@@ -1837,3 +1837,12 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Surprise: the installed fp32 `models/kokoro-v1.0.onnx` has a `duration` output (int64) and the installed kokoro_onnx sets `has_timings` from it. The RT5 gate ("needs a model that reports durations") was measured against an earlier model file and no longer holds, so multi-sentence calls (RT5 case B, 2.49x on 8 sentences) are technically unblocked.
 - Why: measure before building; two of three candidate levers fail on this hardware.
 - Consequences / revisit when: next step is an RT5 spike that checks per-sentence timing accuracy from durations against today's per-sentence render (read-along sync), the pause-handling difference RT5 saw (23.27 vs 29.67 s for the same text), and how the sentence cache keys stay per sentence. Also open: why 8 threads on one session leave the GPU at about 34% (test 2 processes x 4 threads to separate GIL/host contention from device contention). D-209's Rust speedup does not hold on a 6 GB card (issue #38).
+
+### D-216: Multi-sentence calls are rejected; two render processes with four threads each is the lever
+- Date: 2026-11-28
+- Status: Accepted (findings; no production change yet)
+- Decision: Spike results appended to `docs/perf/render-levers-2026-11-28.md` (`scribe/dev/probe_batch_sentences.py`, `scribe/dev/probe_proc_vs_thread.py`, 40 sentences, one run per case).
+  - Multi-sentence calls (2, 4 or 8 sentences per `_infer`, cut back at duration edges) are slower at every size (8 threads: 2.86 sentences/s per sentence, 1.82 for 2 per call, 0.76 for 8 per call), speak faster (duration ratio 0.93, 0.87, 0.80; total audio -6.6% to -19.6%) and cut mid-speech (edge RMS about 0.025 versus 0.0001). Rejected; this supersedes the RT5 batching idea and D-215's "gate is open" note.
+  - Two processes with one session and 4 threads each reach 4.43 sentences/s against 2.94 for one process with 8 threads (1.51x), GPU 85.5% versus 36.9%, total VRAM 4728 MB versus 2561 MB. The limiter is in-process contention (GIL or host-side work), not the GPU. Four processes were not run (VRAM gate).
+- Why: measured, two levers closed, one opened.
+- Consequences / revisit when: the candidate design is 2 worker processes, each with one session running 4 synthesis threads, on cards with about 6 GB (the Rust orchestrator already spawns worker processes; worker.py would synthesize a batch's items on a small thread pool instead of serially). Needs a full-range A/B against Python `fast` before any default changes. See issue #38.
