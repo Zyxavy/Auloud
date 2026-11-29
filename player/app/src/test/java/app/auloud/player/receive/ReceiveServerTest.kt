@@ -513,7 +513,8 @@ class ReceiveServerTest {
     fun lowTempSpaceIs507() {
         val root = booksRoot()
         val body = zipBytes(validEntries())
-        val server = ReceiveServer(0, code, root, storage, library, tempFreeSpace = { 0L })
+        // 1.9x the zip passes a 1x rule but not the 2x NanoHTTPD needs (body temp plus part copy).
+        val server = ReceiveServer(0, code, root, storage, library, tempFreeSpace = { body.size * 19L / 10L })
         server.start()
         try {
             val (status, text) = post(server.listeningPort, code, sha256Hex(body), body)
@@ -568,7 +569,9 @@ class ReceiveServerTest {
         val root = booksRoot()
         // A zero brake lets the requests serialize (the race never shows), so
         // this test keeps them overlapping with a 200 ms brake.
-        val server = ReceiveServer(0, code, root, storage, library, badCodeDelayMs = 200L)
+        val server = ReceiveServer(
+            0, code, root, storage, library, badCodeDelayMs = 200L, maxConcurrent = 100
+        )
         server.start()
         val pool = Executors.newFixedThreadPool(50)
         try {
@@ -638,6 +641,31 @@ class ReceiveServerTest {
         receiver.join(10_000)
         holder.join(10_000)
         assertTrue(outcome is ReceiveOutcome.Imported)
+    }
+
+    @Test
+    fun extraConnectionsBeyondTheCapAreClosed() {
+        val root = booksRoot()
+        val server = ReceiveServer(
+            0, code, root, storage, library, badCodeDelayMs = 1500L, maxConcurrent = 1
+        )
+        server.start()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0)).first })
+            Thread.sleep(300)
+            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0)).first }
+            assertTrue("second connection must be refused", second.isFailure)
+            assertEquals(403, first.get(10, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun uploadCapIsOneGiB() {
+        assertEquals(1L shl 30, ReceiveServer.MAX_UPLOAD_BYTES)
     }
 
     @Test

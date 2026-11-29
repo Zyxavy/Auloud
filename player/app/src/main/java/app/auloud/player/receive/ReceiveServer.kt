@@ -28,7 +28,7 @@ import kotlinx.serialization.json.put
  *
  * Status codes use only long-stable values: 200 imported (or a duplicate
  * resend), 400 malformed/unreadable/invalid, 403 wrong pairing code, 409
- * hash mismatch, 411 no Content-Length, 507 books folder under 2x the upload or app cache under 1x. Every error body is `{"ok":false,"error":"<file: rule:
+ * hash mismatch, 411 no Content-Length, 507 books folder under 2x the upload or app cache under 2x. Every error body is `{"ok":false,"error":"<file: rule:
  * detail>"}` in the codebase's file-and-rule shape.
  *
  * Lifetime: the Receive screen starts the server on open and stops it on
@@ -51,8 +51,14 @@ class ReceiveServer(
     /** App cache dir, the volume uploads spool to; defaults to the books root in tests. */
     private val cacheDir: String = booksRoot,
     /** Usable bytes on [cacheDir]; tests fake it. */
-    private val tempFreeSpace: (String) -> Long = { File(it).usableSpace }
+    private val tempFreeSpace: (String) -> Long = { File(it).usableSpace },
+    /** Connections served at once; extra sockets are closed (default runner spawns without bound). */
+    maxConcurrent: Int = MAX_CONCURRENT
 ) : NanoHTTPD(port) {
+
+    init {
+        setAsyncRunner(BoundedAsyncRunner(maxConcurrent))
+    }
 
     /** TR1 hardening: wrong pairing codes seen this server lifetime. */
     private val badGuesses = AtomicInteger(0)
@@ -119,12 +125,13 @@ class ReceiveServer(
                 error = "bundle.zip: insufficient-storage: books folder needs 2x the upload free"
             )
         }
-        // NanoHTTPD spools the upload to its temp file before parseBody.
-        if (tempFreeSpace(cacheDir) < declared) {
+        // NanoHTTPD 2.3.1 parseBody keeps the whole body in a temp file, then copies
+        // the file part to a second temp file, so the cache needs 2x the upload.
+        if (tempFreeSpace(cacheDir) < 2L * declared) {
             return json(
                 insufficientStorage,
                 ok = false,
-                error = "bundle.zip: insufficient-storage: app cache needs the upload size free"
+                error = "bundle.zip: insufficient-storage: app cache needs 2x the upload free"
             )
         }
         val sha = session.headers["x-sha256"]
@@ -193,8 +200,14 @@ class ReceiveServer(
         /** Wrong pairing codes allowed before the server refuses (429). */
         const val MAX_BAD_GUESSES = 10
 
-        /** Declared-upload ceiling (4 GiB; the pipeline caps unpacked bytes). */
-        const val MAX_UPLOAD_BYTES = 4L * 1024L * 1024L * 1024L
+        /**
+         * Declared-upload ceiling (1 GiB; the pipeline caps unpacked bytes).
+         * NanoHTTPD memory-maps the whole body, which fails on a 32-bit tablet well below 4 GiB.
+         */
+        const val MAX_UPLOAD_BYTES = 1L * 1024L * 1024L * 1024L
+
+        /** Simultaneous connections served; the rest are closed unanswered. */
+        const val MAX_CONCURRENT = 4
 
         /** Six-digit code, regenerated every time the server starts. */
         fun newPairingCode(random: SecureRandom = SecureRandom()): String =
@@ -249,4 +262,29 @@ class ReceiveServer(
         "application/json",
         body(ok, error, bookId, title, duplicate)
     )
+}
+
+/** Bounded replacement for NanoHTTPD's thread-per-connection runner: past [max], the socket is closed. */
+internal class BoundedAsyncRunner(private val max: Int) : NanoHTTPD.AsyncRunner {
+    private val running = HashSet<NanoHTTPD.ClientHandler>()
+
+    override fun exec(clientHandler: NanoHTTPD.ClientHandler) {
+        synchronized(running) {
+            if (running.size >= max) {
+                clientHandler.close()
+                return
+            }
+            running.add(clientHandler)
+        }
+        Thread(clientHandler, "auloud-receive").apply { isDaemon = true }.start()
+    }
+
+    override fun closed(clientHandler: NanoHTTPD.ClientHandler) {
+        synchronized(running) { running.remove(clientHandler) }
+    }
+
+    override fun closeAll() {
+        val copy = synchronized(running) { running.toList() }
+        copy.forEach { it.close() }
+    }
 }
