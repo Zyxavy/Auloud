@@ -222,3 +222,52 @@ def fit_workers(requested: int, free_mb: int | None) -> tuple[int, str | None]:
     if requested <= fit:
         return requested, None
     return fit, f"--workers {requested} needs more VRAM than {free_mb} MB free; using {fit}"
+
+
+def resolve_engine(
+    requested: str,
+    device: str,
+    binary: str | None,
+    free_mb: int | None,
+    explicit_workers: int | None,
+    explicit_threads: int | None,
+    *,
+    render_speed: str,
+    tier_workers: int,
+) -> tuple[str, int, int, str]:
+    """Pick the engine for one build: ``(engine, workers, threads, note)``.
+
+    ``auto`` takes rust only when the binary exists, the device is not cpu,
+    one worker fits in free VRAM and the render is not ``slow``; otherwise python
+    at the ``--render-speed`` tier. Explicit workers and threads always win, and
+    rust workers are capped to free VRAM. ``note`` is the one line the CLI prints.
+    """
+    layout = plan_rust_layout(free_mb)
+    if requested == "rust":
+        use_rust, why = True, "--engine rust"
+    elif requested == "python":
+        use_rust, why = False, "--engine python"
+    else:
+        blocker = (
+            "no orchestrator binary" if binary is None
+            else "device cpu" if device == "cpu"
+            else "render-speed slow" if render_speed == "slow"
+            else "VRAM unknown" if free_mb is None
+            else "too little free VRAM for one worker" if layout is None
+            else None
+        )
+        use_rust, why = blocker is None, blocker or "fits free VRAM"
+    if not use_rust:
+        workers = explicit_workers if explicit_workers is not None else tier_workers
+        return "python", workers, 1, f"engine: python {render_speed} ({why})"
+    workers, threads = layout or (1, DEFAULT_WORKER_THREADS)
+    warning = None
+    if explicit_workers is not None:
+        workers, warning = fit_workers(explicit_workers, free_mb)
+    if explicit_threads is not None:
+        threads = explicit_threads
+    vram = f"{free_mb / 1024:.1f} GB free VRAM" if free_mb is not None else "VRAM unknown"
+    note = f"engine: rust {workers} workers x {threads} threads ({vram})"
+    if warning:
+        note += f"; {warning}"
+    return "rust", workers, threads, note

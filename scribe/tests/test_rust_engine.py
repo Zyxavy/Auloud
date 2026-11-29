@@ -257,6 +257,7 @@ def _touch_binary(root: Path, profile: str, mtime: int) -> Path:
     return path
 
 
+@pytest.mark.real_orchestrator
 def test_newer_release_beats_older_debug(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
     _touch_binary(tmp_path, "debug", 1_000)
@@ -264,6 +265,7 @@ def test_newer_release_beats_older_debug(tmp_path: Path, monkeypatch: pytest.Mon
     assert rust_engine.find_orchestrator_binary(tmp_path) == str(release)
 
 
+@pytest.mark.real_orchestrator
 def test_newer_debug_beats_older_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
     _touch_binary(tmp_path, "release", 1_000)
@@ -271,6 +273,7 @@ def test_newer_debug_beats_older_release(tmp_path: Path, monkeypatch: pytest.Mon
     assert rust_engine.find_orchestrator_binary(tmp_path) == str(debug)
 
 
+@pytest.mark.real_orchestrator
 def test_env_var_beats_both_built_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _touch_binary(tmp_path, "debug", 1_000)
     _touch_binary(tmp_path, "release", 2_000)
@@ -280,6 +283,7 @@ def test_env_var_beats_both_built_binaries(tmp_path: Path, monkeypatch: pytest.M
     assert rust_engine.find_orchestrator_binary(tmp_path) == str(pinned)
 
 
+@pytest.mark.real_orchestrator
 def test_falls_back_to_path_when_nothing_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
     monkeypatch.setattr(rust_engine.shutil, "which", lambda name: f"/on/path/{name}")
@@ -330,6 +334,7 @@ def _fake_smi(monkeypatch: pytest.MonkeyPatch, *, result=None, raises=None) -> N
     monkeypatch.setattr(rust_engine.subprocess, "run", fake_run)
 
 
+@pytest.mark.real_orchestrator
 def test_free_vram_mb_reads_the_first_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_smi(monkeypatch, result=subprocess.CompletedProcess([], 0, stdout="5921\n2000\n"))
     assert rust_engine.free_vram_mb() == 5921
@@ -344,6 +349,7 @@ def test_free_vram_mb_reads_the_first_gpu(monkeypatch: pytest.MonkeyPatch) -> No
         (subprocess.CompletedProcess([], 9, stdout=""), None),
     ],
 )
+@pytest.mark.real_orchestrator
 def test_free_vram_mb_is_none_when_nvidia_smi_fails(
     monkeypatch: pytest.MonkeyPatch, result, raises
 ) -> None:
@@ -520,3 +526,112 @@ def test_rust_fills_count_as_rendered_in_the_build_result(
     )
     assert sentences_total and result.cache_misses == sum(sentences_total)
     assert result.cache_hits == 0
+
+
+# DE3: --engine auto is the default; explicit flags win (resolve_engine is pure)
+
+
+def _resolve(
+    requested: str = "auto",
+    *,
+    device: str = "cuda",
+    binary: str | None = "scribe-orchestrator",
+    free_mb: int | None = 6141,
+    workers: int | None = None,
+    threads: int | None = None,
+    render_speed: str = "balanced",
+    tier_workers: int = 4,
+) -> tuple[str, int, int, str]:
+    return rust_engine.resolve_engine(
+        requested, device, binary, free_mb, workers, threads,
+        render_speed=render_speed, tier_workers=tier_workers,
+    )
+
+
+def test_auto_picks_rust_with_the_vram_layout() -> None:
+    engine, workers, threads, note = _resolve()
+    assert (engine, workers, threads) == ("rust", 2, 4)
+    assert "rust 2 workers x 4 threads" in note
+
+
+def test_auto_without_a_binary_picks_python_at_the_render_speed_tier() -> None:
+    engine, workers, threads, note = _resolve(binary=None)
+    assert (engine, workers, threads) == ("python", 4, 1)
+    assert "no orchestrator binary" in note
+
+
+def test_auto_on_cpu_picks_python() -> None:
+    assert _resolve(device="cpu")[0] == "python"
+
+
+def test_auto_with_too_little_free_vram_picks_python() -> None:
+    assert _resolve(free_mb=3000)[0] == "python"
+
+
+def test_auto_with_unknown_vram_picks_python_and_never_forces_one_worker() -> None:
+    assert _resolve(free_mb=None)[0] == "python"
+
+
+def test_auto_slow_keeps_the_serial_python_render() -> None:
+    engine, workers, threads, _ = _resolve(render_speed="slow", tier_workers=1)
+    assert (engine, workers, threads) == ("python", 1, 1)
+
+
+def test_explicit_rust_with_unknown_vram_runs_one_worker_of_four_threads() -> None:
+    assert _resolve("rust", free_mb=None)[:3] == ("rust", 1, 4)
+
+
+def test_explicit_rust_caps_an_oversized_workers_request_with_a_vram_warning() -> None:
+    engine, workers, _, note = _resolve("rust", workers=8)
+    assert (engine, workers) == ("rust", 2)
+    assert "VRAM" in note
+
+
+def test_explicit_python_ignores_vram() -> None:
+    engine, workers, _, _ = _resolve("python", free_mb=6141, workers=3)
+    assert (engine, workers) == ("python", 3)
+
+
+def test_explicit_workers_and_threads_win_under_auto() -> None:
+    assert _resolve(workers=1, threads=3)[:3] == ("rust", 1, 3)
+
+
+def test_hermetic_by_default_the_suite_never_finds_the_orchestrator_or_a_gpu() -> None:
+    assert rust_engine.find_orchestrator_binary() is None
+    assert rust_engine.free_vram_mb() is None
+
+
+def test_cli_default_engine_is_auto_and_says_which_it_chose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(cli.app, ["build", str(book), "--no-progress"])
+    assert seen["orchestration"] == "python"
+    assert "engine: python balanced (no orchestrator binary)" in result.output
+
+
+def test_cli_auto_uses_rust_when_the_gpu_has_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(cli.app, ["build", str(book), "--no-progress"])
+    assert (seen["orchestration"], seen["workers"], seen["worker_threads"]) == ("rust", 2, 4)
+    assert "engine: rust 2 workers x 4 threads" in result.output
+
+
+def test_cli_auto_with_slow_render_speed_stays_on_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    CliRunner().invoke(cli.app, ["build", str(book), "--no-progress", "--render-speed", "slow"])
+    assert (seen["orchestration"], seen["workers"]) == ("python", 1)

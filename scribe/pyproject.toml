@@ -100,6 +100,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "slow: needs real Kokoro models (deselect with '-m \"not slow\"')",
+    "real_orchestrator: uses the real rust_engine lookup and VRAM query (else stubbed)",
 ]
 
 [tool.ruff]
