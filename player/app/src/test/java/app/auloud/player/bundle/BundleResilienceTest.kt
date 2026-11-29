@@ -2,7 +2,7 @@ package app.auloud.player.bundle
 
 import android.net.Uri
 import app.auloud.player.playback.clampSeekRequest
-import app.auloud.player.playback.restoreStart
+import app.auloud.player.playback.PlaybackQueue
 import app.auloud.player.data.ProgressEntity
 import app.auloud.player.storage.BundleStorage
 import kotlinx.coroutines.runBlocking
@@ -111,7 +111,7 @@ class BundleResilienceTest {
             // IN1: chapter durations are nullable (absent for unrendered
             // chapters); this payload carries one, so default to 0.
             val durations = manifest.chapters.map { it.durationMs ?: 0L }
-            val start = restoreStart(saved, manifest.chapters.size, durations)
+            val start = PlaybackQueue.startFrom(saved, manifest.chapters.size, durations)
             assertTrue("clamped start in range", start.chapterIndex in 0 until manifest.chapters.size)
             assertTrue("clamped position in range", start.positionMs in 0L..(manifest.chapters[start.chapterIndex].durationMs ?: 0L))
             clampSeekRequest(Long.MAX_VALUE, manifest.chapters[start.chapterIndex].durationMs ?: 0L)

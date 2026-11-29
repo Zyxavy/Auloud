@@ -81,17 +81,4 @@ object BookVoiceSamplePicker {
         }
         return current
     }
-
-    /**
-     * Applies the Scribe fallback: when no reserved narration sentence
-     * was found, the first sentence of any speaker reads as narration.
-     */
-    fun withScribeFallback(samples: BookVoiceSamples, chapters: List<ChapterText>): BookVoiceSamples {
-        if (samples.narration != null) return samples
-        for (chapter in chapters) {
-            val first = firstSentenceIn(chapter)
-            if (first != null) return samples.copy(narration = first)
-        }
-        return samples
-    }
 }

@@ -2,7 +2,6 @@ package app.auloud.player.render
 
 import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.ChapterText
-import app.auloud.player.bundle.Manifest
 import app.auloud.player.ingest.SPEAKER_DIALOGUE
 import app.auloud.player.ingest.SPEAKER_NARRATOR
 import app.auloud.player.tts.BookVoices
@@ -101,17 +100,6 @@ data class BookStalenessSummary(
 )
 
 object RenderStaleness {
-
-    /**
-     * True when the parsed chapter carries at least one dialogue
-     * sentence (the cheapest reliable roles-used signal; see file KDoc).
-     */
-    fun hasDialogueSentences(chapter: ChapterText): Boolean {
-        for (sentence in chapter.sentencesInOrder()) {
-            if (sentence.speaker == SPEAKER_DIALOGUE) return true
-        }
-        return false
-    }
 
     /**
      * Used roles for explicit presence flags. Empty chapters (neither
@@ -270,21 +258,6 @@ object RenderStaleness {
         return classifyRendered(stored, expected, usedRoles)
     }
 
-    /** Classifies one chapter from a parsed chapter text (roles derived). */
-    fun classifyChapter(
-        durationMs: Long?,
-        storedJson: JsonElement?,
-        bookVoices: BookVoices,
-        versionOf: (namespace: String) -> String?,
-        chapter: ChapterText
-    ): ChapterStaleState = classifyChapter(
-        durationMs = durationMs,
-        storedJson = storedJson,
-        bookVoices = bookVoices,
-        versionOf = versionOf,
-        usedRoles = rolesUsedInChapter(chapter)
-    )
-
     /** Classifies one manifest chapter with an explicit dialogue flag. */
     fun classifyChapter(
         entry: ChapterInfo,
@@ -353,31 +326,5 @@ object RenderStaleness {
             newBytes = estimate.totalBytes,
             swapBytes = estimate.audioBytes + estimate.totalBytes
         )
-    }
-
-    /**
-     * Summarizes a manifest book. Dialogue presence arrives via
-     * [hasDialogueByIndex] (1-based chapter index to dialogue flag);
-     * missing entries read as narrator-only (conservative: a dialogue
-     * change never stales an unknown chapter, a narrator change still
-     * does). Pure; the caller supplies the flags from one-at-a-time
-     * chapter reads.
-     */
-    fun summarizeBook(
-        manifest: Manifest,
-        bookVoices: BookVoices,
-        versionOf: (namespace: String) -> String?,
-        hasDialogueByIndex: Map<Int, Boolean> = emptyMap()
-    ): BookStalenessSummary {
-        val inputs = manifest.chapters.map { entry ->
-            StaleChapterInput(
-                index = entry.index,
-                durationMs = entry.durationMs,
-                fingerprintJson = entry.renderFingerprint,
-                hasDialogue = hasDialogueByIndex[entry.index] ?: false,
-                hasNarrator = true
-            )
-        }
-        return summarizeChapters(inputs, bookVoices, versionOf)
     }
 }

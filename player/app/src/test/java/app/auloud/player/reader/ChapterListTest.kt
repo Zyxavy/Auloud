@@ -206,13 +206,4 @@ class ChapterListTest {
         assertEquals("1:00", formatChapterSubtitle(60_000L, null))
         assertEquals("1:00", formatChapterSubtitle(60_000L, "  "))
     }
-
-    @Test
-    fun withPageRange_copiesEntryWithPrintableRange() {
-        val entry = ChapterEntry(index = 0, title = "One", durationMs = 60_000L)
-        val ranged = entry.withPageRange(listOf(PageMark(1, 0L), PageMark(2, 1550L)))
-        assertEquals("pp. 1-2", ranged.pageRange)
-        assertNull(entry.pageRange)
-        assertEquals("1:00 - pp. 1-2", formatChapterSubtitle(ranged.durationMs, ranged.pageRange))
-    }
 }

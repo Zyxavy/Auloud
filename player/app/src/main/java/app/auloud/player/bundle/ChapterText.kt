@@ -82,14 +82,4 @@ data class ChapterText(
 ) {
     /** All sentences in document order (block order, then sid order). */
     fun sentencesInOrder(): List<Sentence> = blocks.flatMap { it.sentences }
-
-    /** Page mark lookup: page containing [positionMs] (last start <= pos). */
-    fun pageAt(positionMs: Long): PageMark? {
-        val marks = pages ?: return null
-        var current: PageMark? = null
-        for (mark in marks) {
-            if (positionMs >= mark.startMs) current = mark else break
-        }
-        return current
-    }
 }
