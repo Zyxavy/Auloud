@@ -93,8 +93,25 @@ class StreamPlayer(
     /** Sentences in the loaded chapter (0 when nothing loaded). */
     val chapterSize: Int get() = input?.sentences?.size ?: 0
 
-    private val focusListener = AudioManager.OnAudioFocusChangeListener {
-        if (it != AudioManager.AUDIOFOCUS_GAIN) pauseForInterruption("focus-loss")
+    private val focusPolicy = StreamFocusPolicy()
+    private var duckFactor = 1.0f
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        // Focus callbacks arrive on the main looper (default for this overload).
+        when (focusPolicy.onChange(change, playing)) {
+            StreamFocusPolicy.Action.Duck -> duckFactor = DUCK_VOLUME
+            StreamFocusPolicy.Action.Unduck -> duckFactor = 1.0f
+            StreamFocusPolicy.Action.Pause -> {
+                Log.i(TAG, "pausing (focus-transient)")
+                pauseSpeaking(keepFocus = true)
+            }
+            StreamFocusPolicy.Action.PauseForGood -> pauseForInterruption("focus-loss")
+            StreamFocusPolicy.Action.Resume -> {
+                duckFactor = 1.0f
+                if (!released && !playing) startSpeaking()
+            }
+            StreamFocusPolicy.Action.None -> Unit
+        }
     }
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -239,8 +256,8 @@ class StreamPlayer(
                         // paused player only needs the state to match;
                         // startSpeaking() would requeue from the stale
                         // currentSid and replay the old sentence.
+                        if (!requestFocus()) return Futures.immediateFuture(null)
                         playing = true
-                        requestFocus()
                         wakeLock.acquire()
                         feed(core?.seek(target.sid).orEmpty())
                         invalidateState()
@@ -295,7 +312,12 @@ class StreamPlayer(
             load(chapter.copy(startSid = chapter.sentences.firstOrNull()?.sid ?: 0))
             return startSpeaking()
         }
-        requestFocus()
+        if (!requestFocus()) {
+            // Refused: stay paused instead of talking over another app.
+            playing = false
+            invalidateState()
+            return
+        }
         wakeLock.acquire()
         val first = when (stream.status) {
             StreamCore.Status.Paused -> stream.resume()
@@ -308,11 +330,14 @@ class StreamPlayer(
         invalidateState()
     }
 
-    private fun pauseSpeaking() {
+    private fun pauseSpeaking(keepFocus: Boolean = false) {
         playing = false
         driver.stop()
         core?.pause()
-        abandonFocus()
+        if (!keepFocus) {
+            focusPolicy.reset()
+            abandonFocus()
+        }
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
     }
@@ -332,7 +357,7 @@ class StreamPlayer(
                         utterance.text,
                         voiceFor(utterance.role),
                         speedFor(utterance.role),
-                        (utterance.volume * volume).coerceIn(0.0f, 1.0f),
+                        (utterance.volume * volume * duckFactor).coerceIn(0.0f, 1.0f),
                         utterance.id,
                     )
                     if (!ok) feed(core?.onError(utterance.id).orEmpty())
@@ -371,11 +396,11 @@ class StreamPlayer(
 
     // -- platform glue ----------------------------------------------------
 
-    private fun requestFocus() {
+    private fun requestFocus(): Boolean {
         @Suppress("DEPRECATION")
-        audioManager.requestAudioFocus(
+        return audioManager.requestAudioFocus(
             focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
-        )
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonFocus() {
@@ -422,6 +447,7 @@ class StreamPlayer(
     companion object {
         private const val TAG = "AuloudStream"
         private const val ITEM_UID = "stream-chapter"
+        private const val DUCK_VOLUME = 0.3f
     }
 }
 
