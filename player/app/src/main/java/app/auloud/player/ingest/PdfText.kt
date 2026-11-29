@@ -48,6 +48,13 @@ interface PdfBook : Closeable {
      * and [java.io.IOException] for unreadable content.
      */
     fun pageText(page: Int): String
+
+    /**
+     * Plain text of 1-based pages [first]..[last] in one pass, one entry
+     * per page (same text as [pageText]). Defaults to per-page reads;
+     * the PdfBox adapter overrides it to extract the range with one stripper.
+     */
+    fun pagesText(first: Int, last: Int): List<String> = (first..last).map(::pageText)
 }
 
 /** Opens PDF [file] with the app context (the resource loader needs it). */
@@ -82,12 +89,23 @@ internal class PdfBoxBook(
     override val author: String? =
         document.documentInformation?.author?.takeIf { it.isNotBlank() }
 
-    override fun pageText(page: Int): String {
-        require(page in 1..pageCount) { "page $page out of $pageCount" }
+    override fun pageText(page: Int): String = pagesText(page, page).single()
+
+    // One stripper per range: each getText walks the page tree up to its
+    // start page, so per-page calls cost O(pages^2) on big books. The page
+    // end marker splits the range back into pages.
+    override fun pagesText(first: Int, last: Int): List<String> {
+        require(first in 1..last && last <= pageCount) { "pages $first..$last out of $pageCount" }
         val stripper = PDFTextStripper()
-        stripper.startPage = page
-        stripper.endPage = page
-        return stripper.getText(document).trim()
+        stripper.startPage = first
+        stripper.endPage = last
+        stripper.pageEnd = PAGE_MARK
+        val parts = stripper.getText(document).split(PAGE_MARK)
+        return (0..last - first).map { parts.getOrElse(it) { "" }.trim() }
+    }
+
+    private companion object {
+        const val PAGE_MARK = "@@AULOUD-PAGE-END@@"
     }
 
     override fun close() {
