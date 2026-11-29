@@ -40,7 +40,9 @@ Two sinks share the numbers (tested):
 - :class:`JsonlProgressWriter`: one JSON object per line
   ``{event, chapter, sid, cached, rendered, audio_ms, wall_s}`` for the
   future detached job tailing (server tails ``events.jsonl`` and streams
-  SSE). Same cumulative numbers as the Rich bar.
+  SSE). Same cumulative numbers as the Rich bar. Rust-engine batch progress
+  is ``{event: "synth_progress", done, total, rtf, eta_s}`` (see
+  :func:`make_synth_progress`).
 """
 
 from __future__ import annotations
@@ -52,6 +54,11 @@ from typing import Any, Callable
 
 #: Listener signature (plain callable so the UI can pass any sink).
 ProgressListener = Callable[[dict[str, Any]], None]
+
+
+def make_synth_progress(done: int, total: int, rtf: float, eta_s: float) -> dict[str, Any]:
+    """Rust-engine batch progress: sentence counts only (no chapter or sid to null out)."""
+    return {"event": "synth_progress", "done": done, "total": total, "rtf": rtf, "eta_s": eta_s}
 
 
 def make_event(
@@ -93,15 +100,18 @@ class JsonlProgressWriter:
         self._handle = open(self.path, "a", encoding="utf-8")
 
     def __call__(self, event: dict[str, Any]) -> None:
-        line = {
-            "event": event.get("event"),
-            "chapter": event.get("chapter"),
-            "sid": event.get("sid"),
-            "cached": event.get("cached"),
-            "rendered": event.get("rendered"),
-            "audio_ms": event.get("audio_ms"),
-            "wall_s": event.get("wall_s"),
-        }
+        if event.get("event") == "synth_progress":
+            line = {key: event.get(key) for key in ("event", "done", "total", "rtf", "eta_s")}
+        else:
+            line = {
+                "event": event.get("event"),
+                "chapter": event.get("chapter"),
+                "sid": event.get("sid"),
+                "cached": event.get("cached"),
+                "rendered": event.get("rendered"),
+                "audio_ms": event.get("audio_ms"),
+                "wall_s": event.get("wall_s"),
+            }
         self._handle.write(json.dumps(line, sort_keys=True) + "\n")
         self._handle.flush()
 

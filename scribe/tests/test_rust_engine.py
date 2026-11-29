@@ -28,15 +28,19 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 import cli
 import rust_engine
+from bundle.writer import VOICE_PITCH
 from manifest import write_manifest
+from progress import JsonlProgressWriter
+from tts.cache import get_or_synth
 from typer.testing import CliRunner
-from build import run_build
+from build import BuildStoppedError, run_build
 from test_build import FakeEngine, _make_epub, _needs_ffmpeg
 
 SCRIBE_DIR = Path(__file__).resolve().parent.parent
@@ -345,3 +349,174 @@ def test_free_vram_mb_is_none_when_nvidia_smi_fails(
 ) -> None:
     _fake_smi(monkeypatch, result=result, raises=raises)
     assert rust_engine.free_vram_mb() is None
+
+
+class _FakeOrchestrator:
+    """Stands in for the orchestrator Popen: scripted stdout, optionally one that never ends.
+
+    terminate() and kill() end the stream, as the real pipe does once the process is gone.
+    """
+
+    def __init__(self, lines=(), hang: bool = False) -> None:
+        self._lines = list(lines)
+        self._hang = hang
+        self._ended = threading.Event()
+        self.returncode = 0
+        self.terminated = False
+        self.killed = False
+        self.stdout = self._stream()
+
+    def _stream(self):
+        yield from self._lines
+        if self._hang:
+            self._ended.wait(10)  # bounded so a broken stop cannot hang the suite
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = 1
+        self._ended.set()
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = 1
+        self._ended.set()
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+def test_orchestrator_progress_reaches_events_jsonl_as_synth_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """state lines are not progress, and the JSONL records carry no null fields."""
+    fake = _FakeOrchestrator(
+        [
+            b'{"type":"state","state":"running"}\n',
+            b'{"type":"progress","done":2,"total":4,"rtf":0.5,"eta_s":1.5,"cache_hit_rate":0.0}\n',
+            b'{"type":"progress","done":4,"total":4,"rtf":0.6,"eta_s":0.0,"cache_hit_rate":0.5}\n',
+            b'{"type":"state","state":"done"}\n',
+        ]
+    )
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+    events = tmp_path / "events.jsonl"
+    with JsonlProgressWriter(events) as writer:
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", progress_listener=writer,
+        )
+    records = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
+    assert records == [
+        {"event": "synth_progress", "done": 2, "total": 4, "rtf": 0.5, "eta_s": 1.5},
+        {"event": "synth_progress", "done": 4, "total": 4, "rtf": 0.6, "eta_s": 0.0},
+    ]
+
+
+def test_stop_terminates_a_silent_orchestrator_and_raises_build_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The orchestrator prints nothing; the stop flag still ends the run within a few seconds."""
+    fake = _FakeOrchestrator(hang=True)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+    with pytest.raises(BuildStoppedError, match="stopped"):
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", stopped_fn=stop.is_set,
+        )
+    assert fake.terminated and not fake.killed
+
+
+def test_rendered_sentences_counts_fills_not_cache_hits(tmp_path: Path) -> None:
+    results = {
+        "book_id": "book",
+        "chapters": [
+            {"index": 1, "title": "One", "results": [
+                {"index": 0, "cache_key": "a", "cache_hit": False},
+                {"index": 1, "cache_key": "b", "cache_hit": True},
+            ]},
+            {"index": 2, "title": "Two", "results": [
+                {"index": 0, "cache_key": "c", "cache_hit": False},
+            ]},
+        ],
+    }
+    path = tmp_path / "build_results.json"
+    path.write_text(json.dumps(results), encoding="utf-8")
+    assert rust_engine.rendered_sentences(path) == 2
+    assert rust_engine.rendered_sentences(tmp_path / "absent.json") == 0
+
+
+def test_run_build_hands_its_stop_check_to_the_rust_orchestrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    seen = _record_rust_run(monkeypatch)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust",
+    )
+    assert callable(seen["stopped_fn"]) and seen["stopped_fn"]() is False
+
+
+def test_rust_stop_ends_the_build_as_stopped_not_as_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop must surface as BuildStoppedError, never wrapped as 'rust orchestration failed'."""
+    _needs_ffmpeg()
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+
+    def stopped(**kwargs):
+        raise BuildStoppedError("build: stopped: rust orchestrator terminated")
+
+    monkeypatch.setattr(rust_engine, "run_rust_build", stopped)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    with pytest.raises(BuildStoppedError, match="stopped"):
+        run_build(
+            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+            show_progress=False, orchestration="rust",
+        )
+    assert not list((tmp_path / "out").rglob("manifest.json"))
+
+
+def test_rust_fills_count_as_rendered_in_the_build_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The render loop sees the orchestrator's fills as cache hits; the result must say rendered."""
+    _needs_ffmpeg()
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    sentences_total = []
+
+    def fake_orchestrator(**kwargs):
+        # Stand in for the workers: fill the cache, then report every sentence as synthesized.
+        engine = FakeEngine()
+        chapters = []
+        for chapter in kwargs["chapters"]:
+            items = []
+            for sentence in chapter["sentences"]:
+                get_or_synth(
+                    engine, sentence["text"], sentence["voice"], sentence["speed"],
+                    VOICE_PITCH, kwargs["cache_dir"],
+                )
+                items.append({"index": sentence["sid"], "cache_key": "k", "cache_hit": False})
+            sentences_total.append(len(items))
+            chapters.append({"index": chapter["index"], "title": chapter["title"], "results": items})
+        out = Path(kwargs["work_dir"]) / "build_results.json"
+        out.write_text(json.dumps({"book_id": kwargs["book_id"], "chapters": chapters}), encoding="utf-8")
+
+    monkeypatch.setattr(rust_engine, "run_rust_build", fake_orchestrator)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    result = run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust",
+    )
+    assert sentences_total and result.cache_misses == sum(sentences_total)
+    assert result.cache_hits == 0

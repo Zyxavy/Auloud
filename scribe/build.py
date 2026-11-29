@@ -2117,8 +2117,9 @@ def _run_build_locked(
         todo = [c for c in render_chapters if _up_to_date(c) is None]
     else:
         todo = []
+    rust_rendered = 0  # sentences the orchestrator synthesized (cache misses it saw as hits)
     if todo:
-        from rust_engine import run_rust_build
+        from rust_engine import rendered_sentences, run_rust_build
 
         manifest_chapters = []
         for chapter in todo:
@@ -2158,11 +2159,17 @@ def _run_build_locked(
                 batch_size=32,
                 worker_threads=worker_threads,
                 progress_listener=progress_listener,
+                stopped_fn=stopped_fn,
             )
+        except BuildStoppedError:
+            log_lines.append("rust orchestration stopped (orchestrator terminated; sentence cache kept)")
+            _log_now()
+            raise
         except Exception as exc:
             log_lines.append(f"rust orchestration failed: {exc}")
             _log_now()
             raise BuildError(f"rust orchestration failed: {exc}") from exc
+        rust_rendered = rendered_sentences(work_dir / "build_results.json")
 
     # Stage C encode pool: caps concurrent ffmpeg processes at 2. Created
     # before rendering so _render_chapter can submit as soon as a chapter's
@@ -2284,6 +2291,11 @@ def _run_build_locked(
     stale_bundle = remove_stale_chapter_files(bundle_dir / "audio", len(selected), ".mp3")
     stale_bundle += remove_stale_chapter_files(bundle_dir / "text", len(selected), ".json")
 
+    # The render loop only saw the orchestrator's fills as cache hits: count them as rendered.
+    cache_hits -= rust_rendered
+    cache_misses += rust_rendered
+    totals["cached"] -= rust_rendered
+    totals["rendered"] += rust_rendered
     total_audio_ms = sum(chapter_audio_ms[i] for i in selected)
     total_sentences = sum(len(timed[i].sentences_in_order()) for i in selected)
     wall_seconds = time.monotonic() - wall_start

@@ -9,19 +9,25 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Callable
 
 from manifest import write_manifest
+from progress import make_synth_progress
 
 # D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each); idle free on the 6141 MiB card is 5921 MB.
 PER_WORKER_MB = 2650
 VRAM_HEADROOM_MB = 500
 DEFAULT_WORKER_THREADS = 4
 MAX_RUST_WORKERS = 4
+#: How often a silent orchestrator is checked for a stop request, and how long a stopped one gets to exit.
+STOP_POLL_S = 0.5
+STOP_GRACE_S = 5.0
 
 
 def find_orchestrator_binary(root: Path | None = None) -> str | None:
@@ -49,6 +55,24 @@ def find_orchestrator_binary(root: Path | None = None) -> str | None:
     return shutil.which("scribe-orchestrator")
 
 
+def _pump_lines(stream, out: queue.Queue) -> None:
+    """Copy orchestrator stdout lines to ``out``; ``None`` marks the end of the stream."""
+    try:
+        for raw in stream or ():
+            out.put(raw)
+    finally:
+        out.put(None)
+
+
+def _terminate(proc: subprocess.Popen) -> None:
+    proc.terminate()
+    try:
+        proc.wait(timeout=STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
 def run_rust_build(
     *,
     book_id: str,
@@ -61,12 +85,16 @@ def run_rust_build(
     batch_size: int = 32,
     worker_threads: int = 1,
     progress_listener: Callable[[dict], None] | None = None,
+    stopped_fn: Callable[[], bool] | None = None,
 ) -> None:
     """Fill the sentence cache through the Rust orchestrator.
 
     Raises :class:`RuntimeError` when the binary is missing, the orchestrator
-    reports an error, or it exits non-zero. Progress events are forwarded to
-    ``progress_listener`` as they arrive; non-JSON lines (logs) are ignored.
+    reports an error, or it exits non-zero. Batch progress is forwarded to
+    ``progress_listener`` as ``synth_progress`` events; other lines are ignored.
+    When ``stopped_fn`` turns true the orchestrator is terminated (its workers
+    die with its Job Object) and :class:`build.BuildStoppedError` is raised;
+    the sentence cache keeps every file that finished.
     """
     binary = find_orchestrator_binary()
     if binary is None:
@@ -99,10 +127,27 @@ def run_rust_build(
         cmd += ["--worker-threads", str(worker_threads)]
 
     error: str | None = None
+    lines: queue.Queue = queue.Queue()
     # stderr stays inherited: the orchestrator and its workers log there, and
     # a piped-but-unread stderr would block them once the pipe fills.
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
-        for raw in proc.stdout or ():
+        # A reader thread keeps stdout drained and lets this loop poll for a stop
+        # even while the orchestrator is silent.
+        threading.Thread(target=_pump_lines, args=(proc.stdout, lines), daemon=True).start()
+        while True:
+            if stopped_fn is not None and stopped_fn():
+                _terminate(proc)
+                from build import BuildStoppedError  # lazy: build imports this module
+
+                raise BuildStoppedError(
+                    "build: stopped: rust orchestrator terminated (sentence cache kept)"
+                )
+            try:
+                raw = lines.get(timeout=STOP_POLL_S)
+            except queue.Empty:
+                continue
+            if raw is None:
+                break
             line = raw.decode("utf-8", "replace").strip()
             if not line:
                 continue
@@ -110,17 +155,35 @@ def run_rust_build(
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if event.get("type") == "error":
-                # Keep draining stdout so the child cannot block on a full pipe.
+            kind = event.get("type")
+            if kind == "error":
                 error = error or str(event.get("message", "orchestrator error"))
-            elif progress_listener is not None:
-                progress_listener(event)
+            elif kind == "progress" and progress_listener is not None:
+                progress_listener(
+                    make_synth_progress(
+                        event["done"], event["total"], event["rtf"], event["eta_s"]
+                    )
+                )
         proc.wait()
 
     if error is not None:
         raise RuntimeError(error)
     if proc.returncode != 0:
         raise RuntimeError(f"orchestrator failed (exit {proc.returncode})")
+
+
+def rendered_sentences(results_path: Path | str) -> int:
+    """Sentences the orchestrator synthesized (not cache hits) per its results file; 0 when absent."""
+    try:
+        data = json.loads(Path(results_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    return sum(
+        1
+        for chapter in data.get("chapters", [])
+        for item in chapter.get("results", [])
+        if item.get("cache_hit") is False
+    )
 
 
 def free_vram_mb() -> int | None:
