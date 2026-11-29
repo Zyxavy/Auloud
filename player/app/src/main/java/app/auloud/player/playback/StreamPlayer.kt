@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
@@ -75,6 +76,7 @@ class StreamPlayer(
         setReferenceCounted(false)
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var core: StreamCore? = null
     private var input: StreamChapterInput? = null
     private var playing = false
@@ -103,7 +105,7 @@ class StreamPlayer(
     private var noisyRegistered = false
 
     init {
-        driver.setListener(object : StreamTtsListener {
+        driver.setListener(PostedStreamListener(mainHandler::post, object : StreamTtsListener {
             override fun onStart(utteranceId: String) {
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
@@ -125,7 +127,7 @@ class StreamPlayer(
                 feed(refill)
                 if (core?.status == StreamCore.Status.Failed) onStreamFailed()
             }
-        })
+        }))
     }
 
     // -- loading ----------------------------------------------------------
@@ -421,6 +423,19 @@ class StreamPlayer(
         private const val TAG = "AuloudStream"
         private const val ITEM_UID = "stream-chapter"
     }
+}
+
+/**
+ * A1: TTS engines call back on binder threads; media3 and [StreamCore] need
+ * the main thread, so every callback is posted through [post] (main looper).
+ */
+class PostedStreamListener(
+    private val post: (Runnable) -> Unit,
+    private val delegate: StreamTtsListener,
+) : StreamTtsListener {
+    override fun onStart(utteranceId: String) { post(Runnable { delegate.onStart(utteranceId) }) }
+    override fun onDone(utteranceId: String) { post(Runnable { delegate.onDone(utteranceId) }) }
+    override fun onError(utteranceId: String) { post(Runnable { delegate.onError(utteranceId) }) }
 }
 
 /**
