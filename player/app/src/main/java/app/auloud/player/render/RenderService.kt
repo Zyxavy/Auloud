@@ -49,7 +49,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -1652,7 +1651,7 @@ class RenderService : Service() {
 
     private suspend fun resolveBundleDir(bookId: String): String? {
         return try {
-            libraryRepository.books().first().firstOrNull { it.id == bookId }?.bundlePath
+            libraryRepository.book(bookId)?.bundlePath
         } catch (e: Exception) {
             Log.w(TAG, "book lookup failed: ${e.message}")
             null

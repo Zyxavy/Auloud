@@ -19,11 +19,14 @@ class StreamFocusPolicy {
         ducked = false
     }
 
+    /** Utterance volume multiplier while ducked. */
+    val volumeFactor: Float get() = if (ducked) DUCK_VOLUME else 1.0f
+
     fun onChange(change: Int, playing: Boolean): Action = when (change) {
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
             if (playing) { ducked = true; Action.Duck } else Action.None
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
-            if (playing) { pausedForFocus = true; Action.Pause } else Action.None
+            if (playing) { pausedForFocus = true; ducked = false; Action.Pause } else Action.None
         AudioManager.AUDIOFOCUS_LOSS -> {
             pausedForFocus = false
             ducked = false
@@ -35,5 +38,9 @@ class StreamFocusPolicy {
             else -> Action.None
         }
         else -> Action.None
+    }
+
+    companion object {
+        const val DUCK_VOLUME = 0.3f
     }
 }

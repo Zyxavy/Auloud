@@ -95,22 +95,21 @@ class StreamPlayer(
     val chapterSize: Int get() = input?.sentences?.size ?: 0
 
     private val focusPolicy = StreamFocusPolicy()
-    private var duckFactor = 1.0f
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         // Focus callbacks arrive on the main looper (default for this overload).
         when (focusPolicy.onChange(change, playing)) {
-            StreamFocusPolicy.Action.Duck -> duckFactor = DUCK_VOLUME
-            StreamFocusPolicy.Action.Unduck -> duckFactor = 1.0f
+            // Volume rides on each queued utterance, so requeue to apply it now.
+            StreamFocusPolicy.Action.Duck, StreamFocusPolicy.Action.Unduck -> if (playing) {
+                driver.stop()
+                feed(core?.requeue().orEmpty())
+            }
             StreamFocusPolicy.Action.Pause -> {
                 Log.i(TAG, "pausing (focus-transient)")
                 pauseSpeaking(keepFocus = true)
             }
             StreamFocusPolicy.Action.PauseForGood -> pauseForInterruption("focus-loss")
-            StreamFocusPolicy.Action.Resume -> {
-                duckFactor = 1.0f
-                if (!released && !playing) startSpeaking()
-            }
+            StreamFocusPolicy.Action.Resume -> if (!released && !playing) startSpeaking()
             StreamFocusPolicy.Action.None -> Unit
         }
     }
@@ -125,6 +124,7 @@ class StreamPlayer(
     init {
         driver.setListener(PostedStreamListener(mainHandler::post, object : StreamTtsListener {
             override fun onStart(utteranceId: String) {
+                if (released) return
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
                     _currentSid.value = it
@@ -134,12 +134,14 @@ class StreamPlayer(
             }
 
             override fun onDone(utteranceId: String) {
+                if (released) return
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Done) onChapterDone()
             }
 
             override fun onError(utteranceId: String) {
+                if (released) return
                 val refill = core?.onError(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Failed) onStreamFailed()
@@ -161,7 +163,7 @@ class StreamPlayer(
             return false
         }
         input = chapter
-        indexBySid = chapter.sentences.withIndex().associate { (i, s) -> s.sid to i }
+        indexBySid = firstIndexBySid(chapter.sentences)
         core = fresh
         playing = false
         ended = false
@@ -248,6 +250,7 @@ class StreamPlayer(
                 val target = chapter?.sentences
                     ?.getOrNull(positionMs.toInt().coerceAtLeast(0))
                 if (chapter != null && target != null) {
+                    if (!ended && !requestFocus()) return Futures.immediateFuture(null)
                     driver.stop()
                     // After a chapter end the seek is a no-op in the core
                     // (terminal state), so fall back to restarting it.
@@ -258,7 +261,6 @@ class StreamPlayer(
                         // paused player only needs the state to match;
                         // startSpeaking() would requeue from the stale
                         // currentSid and replay the old sentence.
-                        if (!requestFocus()) return Futures.immediateFuture(null)
                         playing = true
                         wakeLock.acquire()
                         feed(core?.seek(target.sid).orEmpty())
@@ -359,7 +361,7 @@ class StreamPlayer(
                         utterance.text,
                         voiceFor(utterance.role),
                         speedFor(utterance.role),
-                        (utterance.volume * volume * duckFactor).coerceIn(0.0f, 1.0f),
+                        (utterance.volume * volume * focusPolicy.volumeFactor).coerceIn(0.0f, 1.0f),
                         utterance.id,
                     )
                     if (!ok) feed(core?.onError(utterance.id).orEmpty())
@@ -448,9 +450,14 @@ class StreamPlayer(
 
     companion object {
         private const val TAG = "AuloudStream"
-        private const val ITEM_UID = "stream-chapter"
-        private const val DUCK_VOLUME = 0.3f
-    }
+        private const val ITEM_UID = "stream-chapter"    }
+}
+
+/** Sentence index per sid; the first occurrence wins for a duplicate sid. */
+internal fun firstIndexBySid(sentences: List<StreamSentence>): Map<Int, Int> {
+    val map = HashMap<Int, Int>(sentences.size)
+    sentences.forEachIndexed { i, s -> map.putIfAbsent(s.sid, i) }
+    return map
 }
 
 /**

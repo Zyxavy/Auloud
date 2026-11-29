@@ -328,7 +328,8 @@ class PlaybackService : MediaSessionService() {
         // below is unchanged.
         Log.i(
             TAG,
-            "onStartCommand action=${intent?.action} hasBookExtra=${intent?.hasExtra(PlaybackIntents.EXTRA_BOOK_ID)} " +
+            "onStartCommand action=${rawIntent?.action} trusted=${intent != null} " +
+                "hasBookExtra=${intent?.hasExtra(PlaybackIntents.EXTRA_BOOK_ID)} " +
                 "flags=$flags startId=$startId"
         )
         val bookId = intent?.getStringExtra(PlaybackIntents.EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
@@ -794,9 +795,9 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     override fun onSidChanged(sid: Int) {
-                        // TTS callbacks arrive on binder threads. Publish
-                        // on Main so the generation check, the book read
-                        // and the write cannot interleave with a stop.
+                        // Already on Main (StreamPlayer posts driver callbacks);
+                        // the launch keeps the generation check, the book read
+                        // and the write ordered after any pending stop.
                         serviceScope.launch {
                             if (sidGeneration != streamSidGeneration) return@launch
                             streamGap.end()
@@ -1109,9 +1110,9 @@ class PlaybackService : MediaSessionService() {
 
     /** A streamed chapter played to its last sentence: keep going. */
     private fun onStreamChapterDone(generation: Int) {
-        // Driver callbacks land on binder threads; player and session
-        // work stays on the service scope (Main). A late done from a
-        // stopped stream must not advance whatever book runs now.
+        // Player and session work stays on the service scope (Main). A
+        // late done from a stopped stream must not advance whatever
+        // book runs now.
         serviceScope.launch {
             if (generation != streamSidGeneration) return@launch
             streamGap.begin()
