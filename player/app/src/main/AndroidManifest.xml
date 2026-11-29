@@ -39,6 +39,7 @@
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
+        android:allowBackup="false"
         android:theme="@style/Theme.Auloud">
         <activity
             android:name=".MainActivity"
