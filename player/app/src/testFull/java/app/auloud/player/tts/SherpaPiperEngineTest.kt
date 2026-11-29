@@ -230,4 +230,14 @@ class SherpaPiperEngineTest {
         assertTrue(failures.isEmpty())
         assertEquals(1, opens.get())
     }
+
+    @Test
+    fun helper_piperEngineOrNull_needsCompletePack() {
+        assertTrue(emptyList<ModelPack>().piperEngineOrNull() == null)
+        val broken = ModelPack("broken", tmp.root.absolutePath, emptyList(), 0L)
+        assertTrue(listOf(broken).piperEngineOrNull() == null)
+        val voices = listOf(packDir("piper", listOf("v")))
+            .piperEngineOrNull()?.voices().orEmpty()
+        assertEquals(1, voices.size)
+    }
 }

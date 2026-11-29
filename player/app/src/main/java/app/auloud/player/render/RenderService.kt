@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
-import app.auloud.player.BuildConfig
 import app.auloud.player.R
 import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.ChapterInfo
@@ -36,11 +35,9 @@ import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.SherpaKittenEngine
 import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
 import app.auloud.player.tts.bookVoiceVersionOf
-import app.auloud.player.tts.kittenEngineOrNull
+import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
-import app.auloud.player.tts.scanAppModelPacks
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -732,24 +729,11 @@ class RenderService : Service() {
     private fun buildRenderGraph(): RenderGraph? {
         releaseEngines()
         return try {
-            val driver = AndroidSystemTtsDriver(this)
-            systemDriver = driver
-            val scratch = File(cacheDir, "tts-render")
-            val adapter = SystemTtsAdapter(driver, scratch)
-            val packs = scanAppModelPacks(this)
-            val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-            sherpaEngine = sherpa
-            val kitten = packs.kittenEngineOrNull()
-            kittenEngine = kitten
-            val registry = EngineRegistry(
-                listOfNotNull(
-                    adapter,
-                    sherpa,
-                    kitten,
-                    DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-                )
-            )
-            RenderGraph(registry, PrefsTtsStore.fromContext(this))
+            val graph = buildEngineRegistry(this, File(cacheDir, "tts-render"))
+            systemDriver = graph.driver
+            sherpaEngine = graph.sherpa
+            kittenEngine = graph.kitten
+            RenderGraph(graph.registry, PrefsTtsStore.fromContext(this))
         } catch (e: Exception) {
             Log.w(TAG, "render graph failed: ${e.message}")
             null

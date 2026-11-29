@@ -55,6 +55,10 @@ data class KittenPack(
 fun List<ModelPack>.kittenEngineOrNull(): SherpaKittenEngine? =
     SherpaKittenEngine(this).takeIf { it.voices().isNotEmpty() }
 
+/** KT2 sibling: Piper engine for a pack list, or null when no complete Piper pack is present. */
+fun List<ModelPack>.piperEngineOrNull(): SherpaPiperEngine? =
+    SherpaPiperEngine(this).takeIf { it.voices().isNotEmpty() }
+
 /**
  * Voice id for [sid] (`kitten:<sid>`).
  */

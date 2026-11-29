@@ -11,27 +11,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import app.auloud.player.BuildConfig
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
-import app.auloud.player.render.DebugRenderEngines
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderService
 import app.auloud.player.render.rerenderModeName
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.AudioTrackAudioPlayer
 import app.auloud.player.tts.BookVoiceScreen
 import app.auloud.player.tts.BookVoiceViewModel
-import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
 import app.auloud.player.tts.bookVoiceVersionOf
-import app.auloud.player.tts.kittenEngineOrNull
+import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
-import app.auloud.player.tts.scanAppModelPacks
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -56,34 +48,17 @@ internal fun BookVoiceHost(
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
-    val sherpaHolder = remember(book.id) { arrayOfNulls<SherpaPiperEngine>(1) }
-    val kittenHolder = remember(book.id) { arrayOfNulls<SherpaKittenEngine>(1) }
+    val engines = remember(book.id) {
+        buildEngineRegistry(appContext, File(appContext.cacheDir, "book-voice-audition"))
+    }
     val viewModel = remember(book.id) {
-        val scratch = File(appContext.cacheDir, "book-voice-audition")
-        val driver = AndroidSystemTtsDriver(appContext)
-        val adapter = SystemTtsAdapter(driver, scratch)
-        val packs = scanAppModelPacks(appContext)
-        val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-        sherpaHolder[0] = sherpa
-        // KT2: Kitten joins the registry on the same rule (complete pack
-        // present); the holder releases it on dispose below.
-        val kitten = packs.kittenEngineOrNull()
-        kittenHolder[0] = kitten
-        val registry = EngineRegistry(
-            listOfNotNull(
-                adapter,
-                sherpa,
-                kitten,
-                DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-            )
-        )
         BookVoiceViewModel(
             bookId = book.id,
             bundleDir = book.bundleDir,
             storage = storage,
             progress = progress,
             globals = PrefsTtsStore.fromContext(appContext),
-            registry = registry,
+            registry = engines.registry,
             audio = AudioTrackAudioPlayer(),
             versionOf = bookVoiceVersionOf(appContext),
             fileIo = JavaFileRenderIo(),
@@ -115,10 +90,7 @@ internal fun BookVoiceHost(
     DisposableEffect(book.id) {
         onDispose {
             viewModel.clear()
-            sherpaHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            sherpaHolder[0] = null
-            kittenHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            kittenHolder[0] = null
+            releaseOffMain { engines.release() }
         }
     }
     val state by viewModel.state.collectAsState()

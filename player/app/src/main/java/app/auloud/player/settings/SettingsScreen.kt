@@ -22,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import app.auloud.player.tts.scanAppModelPacks
+import app.auloud.player.tts.buildEngineRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,23 +42,16 @@ import app.auloud.player.bundle.Manifest
 import app.auloud.player.reader.ReaderFontSize
 import app.auloud.player.render.AndroidAudioEncoder
 import app.auloud.player.render.BeepSelfCheck
-import app.auloud.player.render.DebugRenderEngines
 import app.auloud.player.storage.WatchFolder
 import app.auloud.player.storage.WatchFolders
 import app.auloud.player.storage.BooksRootResolver
-import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.AudioTrackAudioPlayer
-import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.ModelPack
 import app.auloud.player.tts.ModelPacks
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
 import app.auloud.player.tts.VoiceAuditionScreen
 import app.auloud.player.tts.VoiceAuditionViewModel
 import app.auloud.player.tts.detectKittenPack
-import app.auloud.player.tts.kittenEngineOrNull
 import app.auloud.player.tts.releaseOffMain
 import java.io.File
 
@@ -536,42 +529,18 @@ private fun VoiceAuditionHost(
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
-    val sherpaHolder = remember(appContext) { arrayOfNulls<SherpaPiperEngine>(1) }
-    val kittenHolder = remember(appContext) { arrayOfNulls<SherpaKittenEngine>(1) }
+    // PW7b/KT2/RN10: sherpa Piper and Kitten join when complete packs are present; beep in debug only.
+    val engines = remember(appContext) {
+        buildEngineRegistry(appContext, File(appContext.cacheDir, "tts-audition"))
+    }
     val viewModel = remember(appContext) {
-        val scratch = File(appContext.cacheDir, "tts-audition")
-        val driver = AndroidSystemTtsDriver(appContext)
-        val adapter = SystemTtsAdapter(driver, scratch)
-        // PW7b: sherpa Piper joins the registry when complete packs are
-        // present (constructor never loads models; voices stay lazy).
-        // No packs, no engine — System tier alone, exactly as before.
-        val packs = scanAppModelPacks(appContext)
-        val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-        sherpaHolder[0] = sherpa
-        // KT2: Kitten joins the registry on the same rule as Piper.
-        val kitten = packs.kittenEngineOrNull()
-        kittenHolder[0] = kitten
-        // RN10: the beep engine joins the registry in debug builds only
-        // (null in release, so the release list is exactly what it was
-        // before RN10). The voice-lab beep card renders through it.
-        val registry = EngineRegistry(
-            listOfNotNull(
-                adapter,
-                sherpa,
-                kitten,
-                DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-            )
-        )
         val store = PrefsTtsStore.fromContext(appContext)
-        VoiceAuditionViewModel(registry, store, AudioTrackAudioPlayer())
+        VoiceAuditionViewModel(engines.registry, store, AudioTrackAudioPlayer())
     }
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.clear()
-            sherpaHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            sherpaHolder[0] = null
-            kittenHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            kittenHolder[0] = null
+            releaseOffMain { engines.release() }
         }
     }
     val state by viewModel.state.collectAsState()
