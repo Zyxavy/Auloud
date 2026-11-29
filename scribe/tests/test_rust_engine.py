@@ -140,9 +140,18 @@ def test_run_rust_build_passes_worker_threads_to_the_orchestrator(
     cmd = _FakePopen.seen["cmd"]
     assert cmd[cmd.index("--worker-threads") + 1] == "4"
 
-    rust_engine.run_rust_build(**kwargs)
-    cmd = _FakePopen.seen["cmd"]
-    assert cmd[cmd.index("--worker-threads") + 1] == "1"
+
+def test_run_rust_build_omits_worker_threads_at_the_default_of_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A default build sends the pre-RP2 command line, so old orchestrator binaries still start."""
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", _FakePopen)
+    rust_engine.run_rust_build(
+        book_id="book", chapters=[], models_dir="models", device="cpu",
+        work_dir=tmp_path, cache_dir="cache",
+    )
+    assert "--worker-threads" not in _FakePopen.seen["cmd"]
 
 
 @pytest.mark.parametrize("threads", ["0", "9"])

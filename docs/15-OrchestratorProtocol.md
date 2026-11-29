@@ -12,6 +12,7 @@ The orchestrator is started by `scribe build --engine rust`. Python drafts, reso
 - Parent death detection: worker exits on stdin EOF.
 - Worker cwd = the scribe package folder, so `worker.py` and its flat imports resolve.
 - `scribe-orchestrator --worker-threads N` (1..8, default 1; `scribe build --worker-threads N` sets it) passes `--threads N` to every worker it spawns.
+- `--threads` is left out of the worker command when N is 1 (the worker's default); the CLI and `worker.py` reject N outside 1..8.
 
 ## 2. Framing
 

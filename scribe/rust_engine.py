@@ -84,11 +84,13 @@ def run_rust_build(
         "--manifest", str(manifest_path),
         "--workers", str(workers),
         "--batch-size", str(batch_size),
-        "--worker-threads", str(worker_threads),
         "--python", sys.executable,
         "--worker-dir", str(Path(__file__).resolve().parent),
         "--results", str(work_dir / "build_results.json"),
     ]
+    if worker_threads > 1:
+        # Sent only above 1, so a default build keeps the pre-RP2 command line.
+        cmd += ["--worker-threads", str(worker_threads)]
 
     error: str | None = None
     # stderr stays inherited: the orchestrator and its workers log there, and

@@ -268,7 +268,7 @@ fn write_results(path: &Path, results: &ResultsFile) -> std::io::Result<()> {
 
 /// Arguments for one worker, after the Python executable.
 fn worker_argv(script: &Path, manifest: &Manifest, worker_threads: u8) -> Vec<String> {
-    vec![
+    let mut argv = vec![
         script.display().to_string(),
         "--models-dir".into(),
         manifest.models_dir.clone(),
@@ -276,9 +276,13 @@ fn worker_argv(script: &Path, manifest: &Manifest, worker_threads: u8) -> Vec<St
         manifest.device.clone(),
         "--cache-dir".into(),
         manifest.cache_dir.clone(),
-        "--threads".into(),
-        worker_threads.to_string(),
-    ]
+    ];
+    // Sent only above 1: worker.py defaults to 1, and a default run keeps the pre-RP2 argv.
+    if worker_threads > 1 {
+        argv.push("--threads".into());
+        argv.push(worker_threads.to_string());
+    }
+    argv
 }
 
 fn spawn_workers(args: &Args, manifest: &Manifest, worker_count: usize) -> Vec<Child> {
@@ -388,6 +392,8 @@ mod tests {
         .unwrap();
         let argv = worker_argv(Path::new("worker.py"), &manifest, 4);
         assert!(argv.windows(2).any(|w| w == ["--threads", "4"]), "{argv:?}");
+        let default = worker_argv(Path::new("worker.py"), &manifest, 1);
+        assert!(!default.iter().any(|a| a == "--threads"), "{default:?}");
     }
 
     #[test]
