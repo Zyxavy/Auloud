@@ -139,6 +139,12 @@ class ImportViewModel(
             } catch (e: CancellationException) {
                 _state.value = ImportUiState.Cancelled
                 throw e
+            } catch (e: Exception) {
+                _state.value = ImportUiState.Failed(
+                    displayName = displayName,
+                    headline = "Import failed.",
+                    details = listOf("$displayName: import failed (${e.message})")
+                )
             } finally {
                 deleteScratch(scratch)
             }

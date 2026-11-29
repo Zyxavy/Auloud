@@ -224,7 +224,19 @@ object IngestPipeline {
                     )
                 }
                 try {
-                    val chapters = PdfStructure.chapters(book, reportRange)
+                    val chapters = try {
+                        PdfStructure.chapters(book, reportRange)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@importStructured HeadResult.Failed(
+                            listOf("${pdfFile.name}: cannot read PDF (${e.message})")
+                        )
+                    } catch (e: OutOfMemoryError) {
+                        return@importStructured HeadResult.Failed(
+                            listOf("${pdfFile.name}: PDF is too complex to read on this device (out of memory)")
+                        )
+                    }
                     val title = book.title?.takeIf { it.isNotBlank() }
                         ?: pdfFile.nameWithoutExtension.ifBlank { pdfFile.name }
                     HeadResult.Ready(

@@ -766,6 +766,27 @@ class IngestPipelineTest {
     }
 
     @Test
+    fun pdfImport_pageReadFailureFailsInsteadOfThrowing() {
+        val pdf = File(temp.root, "bad.pdf")
+        pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
+        val throwing = object : PdfBook {
+            override val pageCount = 2
+            override val title: String? = null
+            override val author: String? = null
+            override fun pageText(page: Int): String = throw IOException("bad stream")
+            override fun close() {}
+        }
+        val (outcome, _) = runPdfImport(pdf, throwing)
+        val failed = outcome as? IngestOutcome.Failed ?: failNow("want Failed, got $outcome")
+        assertTrue(failed.errors.single(), "bad.pdf" in failed.errors.single())
+        val oom = object : PdfBook by throwing {
+            override fun pageText(page: Int): String = throw OutOfMemoryError("pdf")
+        }
+        val (outcome2, _) = runPdfImport(pdf, oom)
+        assertTrue("want Failed, got $outcome2", outcome2 is IngestOutcome.Failed)
+    }
+
+    @Test
     fun pdfImport_emptyPagesFailNamingTheFile() {
         val pdf = File(temp.root, "blank.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))

@@ -122,6 +122,15 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun pipelineThrow_becomesFailedState() {
+        val vm = viewModel { _, _ -> throw IllegalStateException("boom") }
+        assertTrue(vm.startImport("book.pdf", copySource = { scratch() }))
+        val state = vm.state.value as? ImportUiState.Failed
+            ?: throw AssertionError("want Failed, got ${vm.state.value}")
+        assertTrue(state.details.single().contains("boom"))
+    }
+
+    @Test
     fun success_reportsSummaryAndDeletesScratch() {
         val vm = viewModel { _, _ -> IngestOutcome.Imported(report()) }
         val file = scratch()
