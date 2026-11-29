@@ -96,8 +96,4 @@ object RenderGuards {
             requiredBytes = requiredBytes
         )
     )
-
-    /** True only when [decide] says PROCEED. */
-    fun shouldRender(conditions: RenderConditions): Boolean =
-        decide(conditions) == RenderGuardDecision.PROCEED
 }

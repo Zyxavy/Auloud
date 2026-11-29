@@ -75,28 +75,6 @@ class BookVoiceSamplesTest {
     }
 
     @Test
-    fun scribeFallback_firstSentenceReadsAsNarration() {
-        val scribe = chapter(
-            "Raskolnikov" to "He thought for a while. ",
-            "Sonia" to "Speak, she said. "
-        )
-        val samples = BookVoiceSamplePicker.select(listOf(scribe))
-        assertNull(samples.narration)
-        assertNull(samples.dialogue)
-        val withFallback = BookVoiceSamplePicker.withScribeFallback(samples, listOf(scribe))
-        assertEquals("He thought for a while. ", withFallback.narration)
-        assertNull(withFallback.dialogue)
-    }
-
-    @Test
-    fun scribeFallback_keepsRealSamples() {
-        val first = chapter("narrator" to "Real narration. ")
-        val samples = BookVoiceSamplePicker.select(listOf(first))
-        val withFallback = BookVoiceSamplePicker.withScribeFallback(samples, listOf(first))
-        assertEquals("Real narration. ", withFallback.narration)
-    }
-
-    @Test
     fun emptyBook_samplesAreNull() {
         val samples = BookVoiceSamplePicker.select(emptyList())
         assertNull(samples.narration)

@@ -3,6 +3,7 @@ package app.auloud.player.reader
 import android.net.Uri
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.bundle.ChapterTextPdfForm
+import app.auloud.player.bundle.PageMark
 import app.auloud.player.playback.PlaybackState
 import app.auloud.player.storage.BundleStorage
 import app.cash.turbine.test
@@ -23,8 +24,8 @@ import org.junit.Test
  * ([SentenceIndex] highlight, [layoutParagraph] + [sidAtOffset] tap
  * mapping, [ReaderViewModel] follow + tap-confirm). Pure pages-without-
  * blocks stays [TextKind.PdfForm] with playback untouched (listening
- * still works). No Page-view code: `pages` marks are only looked up via
- * [app.auloud.player.bundle.ChapterText.pageAt].
+ * still works). No Page-view code: `pages` marks are only carried via
+ * [app.auloud.player.bundle.ChapterText.pages].
  *
  * API 24 safe: `java.io.File` only. No Robolectric, no new dependencies.
  */
@@ -107,11 +108,8 @@ class PdfReaderTest {
         assertEquals(600L, index.startMsOf(2))
         assertEquals(1550L, index.startMsOf(4))
         assertNull(index.startMsOf(99))
-        // Page lookup alongside the highlight (Page view reads this later).
-        assertEquals(1, chapter.pageAt(0)?.page)
-        assertEquals(1, chapter.pageAt(1549)?.page)
-        assertEquals(2, chapter.pageAt(1550)?.page)
-        assertEquals(2, chapter.pageAt(2000)?.page)
+        // Page marks ride along with the highlight (Page view reads them later).
+        assertEquals(listOf(PageMark(1, 0L), PageMark(2, 1550L)), chapter.pages)
     }
 
     @Test
@@ -149,12 +147,10 @@ class PdfReaderTest {
             assertEquals("Chapter 1", state.chapter?.title)
             assertEquals(1, state.currentSid)
             assertEquals(2, state.chapter?.pages?.size)
-            assertEquals(1, state.chapter?.pageAt(100L)?.page)
             // Highlight follows playback through the shared index.
             flow.value = flow.value.copy(positionMs = 1600L)
             state = awaitItem()
             while (state.currentSid != 4) state = awaitItem()
-            assertEquals(2, state.chapter?.pageAt(state.positionMs)?.page)
             // Follow detaches on scroll; tap arms confirm without seeking.
             vm.onUserScrolled()
             assertEquals(FollowState.Detached, awaitItem().follow)

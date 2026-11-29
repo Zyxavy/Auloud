@@ -9,7 +9,7 @@ import app.auloud.player.render.BeepTtsEngine
  * Hoisted from the VS4 book-voice host (which owned a private copy):
  * the library stale scan (via MainActivity) and the complete-book stale
  * load (via BookScreen) need the same sources as the render service
- * (`RenderService.engineVersion`: system TTS package version, the piper
+ * (`RenderService` shares this source: system TTS package version, the piper
  * build pin, the beep pin). Unknown namespaces read as null, never
  * current (an unbuildable expectation classifies stale-ward per VS2).
  *

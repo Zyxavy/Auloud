@@ -12,8 +12,7 @@ package app.auloud.player.tts
  * call sites drops it), so [synthesize] is unreachable in `core`.
  */
 class SherpaKittenEngine(
-    packs: List<ModelPack>,
-    numThreads: Int = 2
+    packs: List<ModelPack>
 ) : TtsEngine {
 
     override val namespace: String = KITTEN_NAMESPACE

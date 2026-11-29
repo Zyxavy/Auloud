@@ -1,7 +1,6 @@
 package app.auloud.player.render
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -25,7 +24,6 @@ class RenderGuardsTest {
     @Test
     fun proceed_whenAllClear() {
         assertEquals(RenderGuardDecision.PROCEED, RenderGuards.decide(conditions()))
-        assertTrue(RenderGuards.shouldRender(conditions()))
     }
 
     @Test

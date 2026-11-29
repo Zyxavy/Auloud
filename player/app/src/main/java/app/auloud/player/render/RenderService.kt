@@ -13,9 +13,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
-import app.auloud.player.BuildConfig
 import app.auloud.player.R
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
@@ -24,24 +24,17 @@ import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
 import app.auloud.player.playback.PlaybackQueue
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
 import app.auloud.player.storage.SafPaths
-import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.BookVoices
+import app.auloud.player.tts.EngineGraph
 import app.auloud.player.tts.EngineRegistry
-import app.auloud.player.tts.KITTEN_NAMESPACE
-import app.auloud.player.tts.ModelPacks
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
-import app.auloud.player.tts.kittenEngineVersion
-import app.auloud.player.tts.kittenEngineOrNull
-import app.auloud.player.tts.piperEngineVersion
+import app.auloud.player.tts.bookVoiceVersionOf
+import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -53,8 +46,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 
 /**
  * RN8: foreground render service (Slice 10).
@@ -118,9 +109,7 @@ class RenderService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var powerReceiver: BroadcastReceiver? = null
-    private var systemDriver: AndroidSystemTtsDriver? = null
-    private var sherpaEngine: SherpaPiperEngine? = null
-    private var kittenEngine: SherpaKittenEngine? = null
+    private var engineGraph: EngineGraph? = null
 
     private val storage: BundleStorage by lazy {
         RoutingBundleStorage(FileBundleStorage()) { treeUri ->
@@ -224,7 +213,7 @@ class RenderService : Service() {
                 Log.w(TAG, "task-removed persist failed: ${e.message}")
             }
             releaseWakeLock("task-removed")
-            refreshNotification(pausedText("Swiped away - rendering paused"))
+            refreshNotification("Swiped away - rendering paused")
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -250,47 +239,18 @@ class RenderService : Service() {
         } catch (_: Exception) {
         }
         powerReceiver = null
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        // Sherpa release waits for an in-flight JNI generate, so it leaves the main thread.
-        val sherpa = sherpaEngine
-        val kitten = kittenEngine
-        sherpaEngine = null
-        kittenEngine = null
-        releaseOffMain {
-            try {
-                sherpa?.release()
-            } catch (_: Exception) {
-            }
-            try {
-                kitten?.release()
-            } catch (_: Exception) {
-            }
-        }
+        // Engine release waits for an in-flight JNI generate, so it leaves the main thread.
+        val graph = engineGraph
+        engineGraph = null
+        releaseOffMain { graph?.release() }
         serviceScope.cancel()
         super.onDestroy()
     }
 
     /** Frees the engines of the previous graph; callers guarantee no render loop uses them. */
     private fun releaseEngines() {
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        try {
-            sherpaEngine?.release()
-        } catch (_: Exception) {
-        }
-        sherpaEngine = null
-        try {
-            kittenEngine?.release()
-        } catch (_: Exception) {
-        }
-        kittenEngine = null
+        engineGraph?.release()
+        engineGraph = null
     }
 
     /** Explicit start (or re-start) for [bookId]; refuses while another book renders. */
@@ -736,34 +696,9 @@ class RenderService : Service() {
     private fun buildRenderGraph(): RenderGraph? {
         releaseEngines()
         return try {
-            val driver = AndroidSystemTtsDriver(this)
-            systemDriver = driver
-            val scratch = File(cacheDir, "tts-render")
-            val adapter = SystemTtsAdapter(driver, scratch)
-            val packs = try {
-                val internal = File(BooksRootResolver.defaultBooksRoot(this))
-                val removable = try {
-                    BooksRootResolver.findRemovableRoot(this)
-                } catch (_: Exception) {
-                    null
-                }
-                ModelPacks.scan(ModelPacks.roots(internal, removable))
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-            sherpaEngine = sherpa
-            val kitten = packs.kittenEngineOrNull()
-            kittenEngine = kitten
-            val registry = EngineRegistry(
-                listOfNotNull(
-                    adapter,
-                    sherpa,
-                    kitten,
-                    DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-                )
-            )
-            RenderGraph(registry, PrefsTtsStore.fromContext(this))
+            val graph = buildEngineRegistry(this, File(cacheDir, "tts-render"))
+            engineGraph = graph
+            RenderGraph(graph.registry, PrefsTtsStore.fromContext(this))
         } catch (e: Exception) {
             Log.w(TAG, "render graph failed: ${e.message}")
             null
@@ -869,16 +804,7 @@ class RenderService : Service() {
         val manifest = readManifest(bundleDir)
             ?: throw IllegalStateException("manifest unreadable")
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = HashMap<Int, Boolean>()
-        for ((pos, entry) in sorted.withIndex()) {
-            hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
-                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
-                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
-            } catch (_: Exception) {
-                false
-            }
-        }
+        val hasDialogue = dialogueFlags(bundleDir, sorted)
         val savedPos = readingChapter
         return RerenderPlanner.select(
             chapterCount = sorted.size,
@@ -889,7 +815,7 @@ class RenderService : Service() {
                 RenderStaleness.classifyChapter(
                     entry = entry,
                     bookVoices = voices,
-                    versionOf = ::engineVersion,
+                    versionOf = bookVoiceVersionOf(this@RenderService),
                     hasDialogue = hasDialogue[pos] == true
                 )
             }
@@ -1126,16 +1052,7 @@ class RenderService : Service() {
             }
         }
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = HashMap<Int, Boolean>()
-        for ((pos, entry) in sorted.withIndex()) {
-            hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
-                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
-                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
-            } catch (_: Exception) {
-                false
-            }
-        }
+        val hasDialogue = dialogueFlags(bundleDir, sorted)
         val mode = when (modeName) {
             RERENDER_FROM_HERE -> RerenderMode.FROM_HERE
             RERENDER_ALL -> RerenderMode.ALL
@@ -1151,7 +1068,7 @@ class RenderService : Service() {
                 RenderStaleness.classifyChapter(
                     entry = entry,
                     bookVoices = bookVoices,
-                    versionOf = ::engineVersion,
+                    versionOf = bookVoiceVersionOf(this@RenderService),
                     hasDialogue = hasDialogue[pos] == true
                 )
             }
@@ -1311,7 +1228,7 @@ class RenderService : Service() {
         val narrowed = RenderVoices.resolveForRoles(
             registry = graph.registry,
             store = BookVoiceStore(bookVoices),
-            versionOf = ::engineVersion,
+            versionOf = bookVoiceVersionOf(this@RenderService),
             roles = usedRoles
         ).getOrElse { e ->
             failJob(job, bundleDir, "chapter $number: voice setup failed (${e.message})")
@@ -1668,48 +1585,27 @@ class RenderService : Service() {
         }
     }
 
+    /** Per-position dialogue flags for the sorted manifest chapters; an unreadable chapter reads as no dialogue. */
+    private fun dialogueFlags(bundleDir: String, sorted: List<ChapterInfo>): Map<Int, Boolean> {
+        val hasDialogue = HashMap<Int, Boolean>()
+        for ((pos, entry) in sorted.withIndex()) {
+            hasDialogue[pos] = try {
+                val raw = storage.readText(joinPath(bundleDir, entry.text))
+                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
+                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+        return hasDialogue
+    }
+
     /** Manifest `gain_db` back to linear gains (empty when absent; RN7 first-wins on write). */
     private fun readManifestGains(bundleDir: String): Map<String, Double> {
         val manifest = readManifest(bundleDir) ?: return emptyMap()
-        val obj = manifest.gainDb as? JsonObject ?: return emptyMap()
-        val out = LinkedHashMap<String, Double>()
-        for ((role, value) in obj) {
-            if (role != "narrator" && role != "dialogue") continue
-            val db = (value as? JsonPrimitive)
-                ?.takeIf { !it.isString }?.doubleOrNull
-                ?.takeIf { it.isFinite() } ?: continue
-            out[role] = AssemblyMath.gainForDb(db)
-        }
-        return out
-    }
-
-    /**
-     * Provisional per-engine version strings (RN10 records the real Tab E
-     * strings). Non-blank by contract: a blank version fails the render
-     * instead of fingerprinting audio that later updates cannot invalidate.
-     */
-    private fun engineVersion(namespace: String): String? = when (namespace) {
-        SystemTtsAdapter.SYSTEM_NAMESPACE -> systemTtsVersion()
-        // VC1: piper pin lives per flavor (null in `core`, sherpa pin in `full`).
-        SherpaPiperEngine.PIPER_NAMESPACE -> piperEngineVersion()
-        // KT2: kitten pin lives per flavor the same way.
-        KITTEN_NAMESPACE -> kittenEngineVersion()
-        BeepTtsEngine.NAMESPACE -> BeepTtsEngine.VERSION
-        else -> null
-    }
-
-    private fun systemTtsVersion(): String {
-        return try {
-            val engine = android.provider.Settings.Secure.getString(
-                contentResolver,
-                android.provider.Settings.Secure.TTS_DEFAULT_SYNTH
-            )
-            val info = packageManager.getPackageInfo(engine, 0)
-            @Suppress("DEPRECATION")
-            info.versionName?.takeIf { !it.isNullOrBlank() } ?: "system"
-        } catch (_: Exception) {
-            "system"
-        }
+        return RerenderGains.gainDbFromJson(manifest.gainDb)
+            ?.mapValues { AssemblyMath.gainForDb(it.value) }
+            ?: emptyMap()
     }
 
     private fun sweepChapterSpool(spoolDir: String, number: Int) {
@@ -1762,8 +1658,6 @@ class RenderService : Service() {
         }
         return "$chapterLabel ($planDone/$planTotal chapters$sentence)"
     }
-
-    private fun pausedText(reason: String): String = reason
 
     /**
      * Resume is a foreground start on API 26+ (a killed service must enter

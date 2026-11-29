@@ -1,7 +1,6 @@
 package app.auloud.player.playback
 
 import androidx.media3.common.PlaybackException
-import app.auloud.player.data.ProgressEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,28 +86,6 @@ fun clampSeekRequest(requestedMs: Long, durationMs: Long): Long {
     val duration = durationMs.coerceAtLeast(0L)
     return requestedMs.coerceIn(0L, duration)
 }
-
-/**
- * WP7 restore entry point: maps a saved [ProgressEntity] to a playlist start.
- *
- * Thin reuse of WP6 [PlaybackQueue.startFrom] so the player screen and the
- * service can never disagree (same 0-based chapter convention, same clamping,
- * finished = last chapter at full duration). Null progress (never saved)
- * starts at `(0, 0)`; an empty book yields `(0, 0)` and the service refuses to
- * load it. The screen itself never computes this: [PlaybackService] reads the
- * entity when it receives its book-id extra; this wrapper exists so WP7
- * unit tests pin the contract without touching the service.
- *
- * Finished-book behavior (D-028, decided in RA7): a book saved at the last
- * chapter's full duration reopens staying at the end, paused — and Play
- * restarts it from chapter 1 ([isFinishedBook],
- * [PlaybackController.playOrRestart]).
- */
-fun restoreStart(
-    progress: ProgressEntity?,
-    chapterCount: Int,
-    durations: List<Long> = emptyList()
-): StartPosition = PlaybackQueue.startFrom(progress, chapterCount, durations)
 
 /**
  * RA7 (D-028): a finished book is the last chapter at (or past) its full

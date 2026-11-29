@@ -128,14 +128,9 @@ class PdfGoldenTest {
     }
 
     @Test
-    fun pdfGolden_pageAtLookup() {
+    fun pdfGolden_pageMarksLoaded() {
         val chapter = loadGolden()
-        assertEquals(1, chapter.pageAt(0)?.page)
-        assertEquals(1, chapter.pageAt(100)?.page)
-        assertEquals(1, chapter.pageAt(1549)?.page)
-        assertEquals(2, chapter.pageAt(1550)?.page)
-        assertEquals(2, chapter.pageAt(2000)?.page)
-        assertEquals(2, chapter.pageAt(999_999)?.page)
+        assertEquals(listOf(PageMark(1, 0L), PageMark(2, 1550L)), chapter.pages)
     }
 
     @Test

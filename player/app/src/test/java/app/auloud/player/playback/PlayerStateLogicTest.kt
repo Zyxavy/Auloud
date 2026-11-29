@@ -159,7 +159,7 @@ class PlayerStateLogicTest {
 
     @Test
     fun restore_nullProgress_startsAtBeginning() {
-        assertEquals(StartPosition(0, 0), restoreStart(null, 2, listOf(600_000L, 400_000L)))
+        assertEquals(StartPosition(0, 0), PlaybackQueue.startFrom(null, 2, listOf(600_000L, 400_000L)))
     }
 
     @Test
@@ -168,7 +168,7 @@ class PlayerStateLogicTest {
 
         assertEquals(
             StartPosition(1, 61_000L),
-            restoreStart(saved, 2, listOf(600_000L, 400_000L))
+            PlaybackQueue.startFrom(saved, 2, listOf(600_000L, 400_000L))
         )
     }
 
@@ -179,7 +179,7 @@ class PlayerStateLogicTest {
 
         assertEquals(
             StartPosition(1, 400_000L),
-            restoreStart(saved, 2, listOf(600_000L, 400_000L))
+            PlaybackQueue.startFrom(saved, 2, listOf(600_000L, 400_000L))
         )
     }
 
@@ -189,7 +189,7 @@ class PlayerStateLogicTest {
 
         assertEquals(
             StartPosition(0, 600_000L),
-            restoreStart(saved, 2, listOf(600_000L, 400_000L))
+            PlaybackQueue.startFrom(saved, 2, listOf(600_000L, 400_000L))
         )
     }
 
@@ -199,7 +199,7 @@ class PlayerStateLogicTest {
 
         assertEquals(
             StartPosition(1, 10L),
-            restoreStart(saved, 2, listOf(600_000L, 400_000L))
+            PlaybackQueue.startFrom(saved, 2, listOf(600_000L, 400_000L))
         )
     }
 
@@ -207,7 +207,7 @@ class PlayerStateLogicTest {
     fun restore_emptyProgressBook_returnsZero() {
         val saved = ProgressEntity("book-1", 1, 61_000L, 0L)
 
-        assertEquals(StartPosition(0, 0), restoreStart(saved, 0))
+        assertEquals(StartPosition(0, 0), PlaybackQueue.startFrom(saved, 0))
     }
 
     // Connect-guard (generation) semantics.

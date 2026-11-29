@@ -43,7 +43,6 @@ import app.auloud.player.playback.StreamRoute
 import app.auloud.player.render.ChapterOpenTarget
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
-import app.auloud.player.render.DebugRenderEngines
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderDebugOverlay
 import app.auloud.player.render.RenderPanel
@@ -59,16 +58,10 @@ import app.auloud.player.render.partialChapterTarget
 import app.auloud.player.render.rerenderModeName
 import app.auloud.player.settings.isRenderDebugAvailable
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.tts.AndroidSystemTtsDriver
-import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
 import app.auloud.player.tts.bookVoiceVersionOf
-import app.auloud.player.tts.kittenEngineOrNull
+import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
-import app.auloud.player.tts.scanAppModelPacks
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -121,27 +114,11 @@ fun PartialBookScreen(
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val scope = rememberCoroutineScope()
-    val panelSherpaHolder = remember(book.id) { arrayOfNulls<SherpaPiperEngine>(1) }
-    val panelKittenHolder = remember(book.id) { arrayOfNulls<SherpaKittenEngine>(1) }
+    val started = remember(book.id) { android.os.SystemClock.uptimeMillis() }
+    val panelEngines = remember(book.id) {
+        buildEngineRegistry(appContext, File(appContext.cacheDir, "panel-tts-probe"))
+    }
     val panelVm = remember(book.id) {
-        val started = android.os.SystemClock.uptimeMillis()
-        val scratch = File(appContext.cacheDir, "panel-tts-probe")
-        val driver = AndroidSystemTtsDriver(appContext)
-        val adapter = SystemTtsAdapter(driver, scratch)
-        val packs = scanAppModelPacks(appContext)
-        val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-        panelSherpaHolder[0] = sherpa
-        // KT2: Kitten joins the registry on the same rule as Piper.
-        val kitten = packs.kittenEngineOrNull()
-        panelKittenHolder[0] = kitten
-        val registry = EngineRegistry(
-            listOfNotNull(
-                adapter,
-                sherpa,
-                kitten,
-                DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-            )
-        )
         RenderPanelViewModel(
             bookId = book.id,
             bundleDir = book.bundleDir,
@@ -177,7 +154,7 @@ fun PartialBookScreen(
                     Log.w(TAG, "re-render start failed: ${e.message}")
                 }
             },
-            registry = registry,
+            registry = panelEngines.registry,
             freeBytes = {
                 try {
                     File(book.bundleDir).usableSpace
@@ -192,10 +169,7 @@ fun PartialBookScreen(
     DisposableEffect(book.id) {
         onDispose {
             panelVm.clear()
-            panelSherpaHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            panelSherpaHolder[0] = null
-            panelKittenHolder[0]?.let { engine -> releaseOffMain { engine.release() } }
-            panelKittenHolder[0] = null
+            releaseOffMain { panelEngines.release() }
         }
     }
     val panelState by panelVm.state.collectAsState()

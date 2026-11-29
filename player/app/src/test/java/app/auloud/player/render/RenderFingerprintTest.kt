@@ -78,15 +78,9 @@ class RenderFingerprintTest {
     }
 
     @Test
-    fun combineEngine_singleAndMixed() {
-        assertEquals("system", RenderFingerprint.combineEngine("system", "system"))
-        assertEquals("piper+system", RenderFingerprint.combineEngine("system", "piper"))
-    }
-
-    @Test
     fun kitten_twoSidsOneModel_roundTripsAndSidFlipInvalidates() {
         val base = RenderFingerprint(
-            engine = RenderFingerprint.combineEngine("kitten", "kitten"),
+            engine = "kitten",
             voices = mapOf("narrator" to "kitten:1", "dialogue" to "kitten:0"),
             speeds = mapOf("narrator" to 1.0f, "dialogue" to 1.0f),
             engineVersions = mapOf("kitten" to "sherpa-1.13.8")

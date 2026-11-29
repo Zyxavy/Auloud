@@ -100,18 +100,6 @@ data class RenderFingerprint(
     companion object {
 
         /**
-         * The `engine` field for a narrator/dialogue engine pair: the one
-         * namespace when both roles share it, else the sorted pair joined
-         * with `+` (spec-valid non-blank string either way).
-         */
-        fun combineEngine(narratorNamespace: String, dialogueNamespace: String): String =
-            if (narratorNamespace == dialogueNamespace) {
-                narratorNamespace
-            } else {
-                sortedSetOf(narratorNamespace, dialogueNamespace).joinToString("+")
-            }
-
-        /**
          * Parses a fingerprint back from JSON (spool index reads). Returns
          * null on any malformed shape instead of throwing: a corrupt index
          * means "fingerprint unknown", which invalidates the spool, never a
