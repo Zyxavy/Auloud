@@ -634,10 +634,13 @@ class ReceiveServerTest {
             }
         }
         receiver.start()
-        receiver.join(500)
-        assertTrue("receive must wait for the book lock", receiver.isAlive)
-        assertTrue(library.imported.isEmpty())
-        release.complete(Unit)
+        try {
+            receiver.join(500)
+            assertTrue("receive must wait for the book lock", receiver.isAlive)
+            assertTrue(library.imported.isEmpty())
+        } finally {
+            release.complete(Unit)
+        }
         receiver.join(10_000)
         holder.join(10_000)
         assertTrue(outcome is ReceiveOutcome.Imported)

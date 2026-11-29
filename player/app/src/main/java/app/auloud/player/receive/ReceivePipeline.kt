@@ -137,7 +137,7 @@ object ReceivePipeline {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(problems)
         }
-        // Same per-book lock as EPUB import: two receives of one id must not race the live/backup swap.
+        // Locks on the bundle id so two receives of one book cannot race the live/backup swap.
         return ImportLocks.withBookLock(manifest.id) {
             swapIntoPlace(root, tempDir, bundleDir, manifest, storage, library)
         }
