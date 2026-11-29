@@ -64,3 +64,11 @@
 - [ ] Sanity: per-chapter duration_ms of A vs B within 3% (CUDA is not bit-identical).
 - [ ] Doc + D-217: facts, then a recommendation line: if B >= 1.25x A with a valid bundle, recommend B for 6 GB cards; else record why not. Commit "RP3: full-range A/B of 2x4 worker processes vs python fast" (no attribution).
 - [ ] Delete the two temp work roots and out dirs afterwards (they are probe output created by this task).
+
+### Task 4: RP4 pick the newest orchestrator binary
+
+**Files:** scribe/rust_engine.py (find_orchestrator_binary ~L21-L34); scribe/tests/test_rust_engine.py.
+
+- [ ] SCRIBE_ORCHESTRATOR still wins when it points at a file. Otherwise collect every existing candidate (both target dirs, both debug and release, exe name scribe-orchestrator.exe on Windows and scribe-orchestrator elsewhere) and return the one with the newest modification time; fall back to shutil.which.
+- [ ] Tests (tmp_path fake tree, monkeypatch the package path or factor the candidate list into a helper taking a root): newer release beats older debug; newer debug beats older release; env var beats both; none found returns which() result.
+- [ ] Commit "RP4: use the newest orchestrator binary" with body "Part of #38" (no attribution).
