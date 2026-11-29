@@ -725,6 +725,7 @@ def build(
     except BuildError as exc:
         typer.echo(f"build failed: {exc}", err=True)
         raise typer.Exit(code=1)
+    render_speed = render_speed.strip().lower()
 
     if engine not in ("auto", "python", "rust"):
         typer.echo(
@@ -760,6 +761,7 @@ def build(
         raise typer.Exit(code=1)
     asked_threads = worker_threads
     asked_device = str(device).strip().lower()
+    engine_auto = engine == "auto"
     # Skip the nvidia-smi query when rust is already ruled out: python, or auto on cpu or slow.
     ruled_out = engine == "python" or (
         engine == "auto" and (asked_device == "cpu" or render_speed == "slow")
@@ -775,6 +777,10 @@ def build(
         tier_workers=tier_workers,
     )
     typer.echo(note)
+    rust_workers = None
+    if engine == "rust":
+        # Rust sizes its own workers to VRAM; the Python stage keeps the --render-speed tier.
+        rust_workers, workers = workers, tier_workers
     if engine == "python" and asked_threads not in (None, 1):
         typer.echo("--worker-threads applies to --engine rust only; ignored.")
     if engine == "rust":
@@ -813,6 +819,8 @@ def build(
             pages=pages,
             device=device,
             workers=workers,
+            rust_workers=rust_workers,
+            engine_auto=engine_auto,
             worker_threads=worker_threads,
             progress_listener=jsonl_writer,
             stop_file=stop_file,

@@ -40,7 +40,7 @@ from manifest import write_manifest
 from progress import JsonlProgressWriter
 from tts.cache import get_or_synth
 from typer.testing import CliRunner
-from build import BuildStoppedError, run_build
+from build import BuildError, BuildStoppedError, run_build, workers_for_speed
 from test_build import FakeEngine, _make_epub, _needs_ffmpeg
 
 SCRIBE_DIR = Path(__file__).resolve().parent.parent
@@ -126,6 +126,9 @@ class _FakePopen:
     def __exit__(self, *exc):
         return False
 
+    def poll(self):
+        return self.returncode
+
     def wait(self):
         return 0
 
@@ -195,6 +198,7 @@ def test_cli_forwards_worker_threads_to_run_build_for_the_rust_engine(
         ["build", str(book), "--engine", "rust", "--worker-threads", "4", "--no-progress"],
     )
     assert seen["worker_threads"] == 4
+    assert seen["engine_auto"] is False
 
 
 def test_cli_ignores_worker_threads_for_the_python_engine(
@@ -370,6 +374,7 @@ class _FakeOrchestrator:
         self.returncode = 0
         self.terminated = False
         self.killed = False
+        self._exited = False
         self.stdout = self._stream()
 
     def _stream(self):
@@ -386,14 +391,20 @@ class _FakeOrchestrator:
     def terminate(self) -> None:
         self.terminated = True
         self.returncode = 1
+        self._exited = True
         self._ended.set()
 
     def kill(self) -> None:
         self.killed = True
         self.returncode = 1
+        self._exited = True
         self._ended.set()
 
+    def poll(self):
+        return self.returncode if self._exited else None
+
     def wait(self, timeout=None):
+        self._exited = True
         return self.returncode
 
 
@@ -621,7 +632,8 @@ def test_cli_auto_uses_rust_when_the_gpu_has_room(
     book = tmp_path / "book.txt"
     book.write_text("x", encoding="utf-8")
     result = CliRunner().invoke(cli.app, ["build", str(book), "--no-progress"])
-    assert (seen["orchestration"], seen["workers"], seen["worker_threads"]) == ("rust", 2, 4)
+    assert (seen["orchestration"], seen["rust_workers"], seen["worker_threads"]) == ("rust", 2, 4)
+    assert seen["engine_auto"] is True
     assert "engine: rust 2 workers x 4 threads" in result.output
 
 
@@ -669,3 +681,170 @@ def test_cli_explicit_rust_still_probes_vram_on_cpu_device(
     )
     assert probed == [1]
     assert seen["orchestration"] == "rust"
+
+
+# DEF: final-review fixes (auto fallback, stream robustness, auto layout cap, tier workers)
+
+
+def test_progress_without_fields_is_skipped_not_a_key_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeOrchestrator(
+        [b'{"type":"progress"}\n', b'{"type":"progress","done":1,"total":2,"rtf":0.5,"eta_s":1.0}\n']
+    )
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+    seen: list[dict] = []
+    rust_engine.run_rust_build(
+        book_id="book", chapters=[], models_dir="models", device="cpu",
+        work_dir=tmp_path, cache_dir="cache", progress_listener=seen.append,
+    )
+    assert [event["done"] for event in seen] == [1]
+
+
+def test_a_failing_progress_listener_terminates_the_orchestrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _FakeOrchestrator(
+        [b'{"type":"progress","done":1,"total":2,"rtf":0.5,"eta_s":1.0}\n'], hang=True
+    )
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+
+    def broken(event: dict) -> None:
+        raise ValueError("listener broke")
+
+    with pytest.raises(ValueError, match="listener broke"):
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", progress_listener=broken,
+        )
+    assert fake.terminated
+
+
+def test_a_stopped_build_never_spawns_the_orchestrator_or_writes_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawned: list = []
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: spawned.append(cmd))
+    with pytest.raises(BuildStoppedError):
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", stopped_fn=lambda: True,
+        )
+    assert spawned == []
+    assert not (tmp_path / "build_manifest.json").exists()
+
+
+@pytest.mark.parametrize(
+    "free_mb, expected",
+    [(5700, None), (5921, (2, 4)), (11000, (2, 4)), (24000, (2, 4))],
+)
+def test_auto_layout_caps_at_two_workers_and_needs_two_to_fit(
+    free_mb: int, expected: tuple[int, int] | None
+) -> None:
+    assert rust_engine.plan_rust_layout(free_mb, max_workers=2, min_workers=2) == expected
+
+
+def test_auto_caps_rust_at_two_workers_on_a_big_card() -> None:
+    assert _resolve(free_mb=11000)[:3] == ("rust", 2, 4)
+
+
+def test_auto_with_room_for_one_worker_only_picks_python() -> None:
+    engine, _, _, note = _resolve(free_mb=5700)
+    assert engine == "python"
+    assert "two workers" in note
+
+
+def test_cli_render_speed_is_case_insensitive_so_slow_stays_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(
+        cli.app, ["build", str(book), "--no-progress", "--render-speed", "Slow"]
+    )
+    assert seen["orchestration"] == "python"
+    assert "engine: python slow" in result.output
+
+
+def test_cli_auto_rust_keeps_the_render_tier_for_the_python_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    CliRunner().invoke(cli.app, ["build", str(book), "--no-progress", "--render-speed", "fast"])
+    assert (seen["rust_workers"], seen["workers"]) == (2, workers_for_speed("fast"))
+
+
+def test_run_build_sends_rust_workers_to_the_orchestrator_not_the_chapter_threads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    seen = _record_rust_run(monkeypatch)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust", workers=3, rust_workers=2,
+    )
+    assert seen["workers"] == 2
+
+
+def _rust_fails(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+
+    def boom(**kwargs):
+        raise exc
+
+    monkeypatch.setattr(rust_engine, "run_rust_build", boom)
+
+
+def test_auto_falls_back_to_python_when_rust_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _needs_ffmpeg()
+    _rust_fails(monkeypatch, RuntimeError("orchestrator failed (exit 1)"))
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    result = run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust", engine_auto=True,
+    )
+    line = "rust engine failed: orchestrator failed (exit 1); continuing with the Python engine"
+    assert result.rendered == 1 and result.failed == []
+    assert list((tmp_path / "out").rglob("manifest.json"))
+    assert line in next((tmp_path / "work").rglob("scribe.log")).read_text(encoding="utf-8")
+    assert line in capsys.readouterr().err
+
+
+def test_explicit_rust_failure_still_raises_build_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    _rust_fails(monkeypatch, RuntimeError("orchestrator failed (exit 1)"))
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    with pytest.raises(BuildError, match="rust orchestration failed: orchestrator failed"):
+        run_build(
+            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+            show_progress=False, orchestration="rust",
+        )
+
+
+def test_auto_does_not_fall_back_when_the_build_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    _rust_fails(monkeypatch, BuildStoppedError("build: stopped: rust orchestrator terminated"))
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    with pytest.raises(BuildStoppedError, match="stopped"):
+        run_build(
+            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+            show_progress=False, orchestration="rust", engine_auto=True,
+        )
+    assert not list((tmp_path / "out").rglob("manifest.json"))

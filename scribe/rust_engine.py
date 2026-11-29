@@ -25,6 +25,8 @@ PER_WORKER_MB = 2650
 VRAM_HEADROOM_MB = 500
 DEFAULT_WORKER_THREADS = 4
 MAX_RUST_WORKERS = 4
+#: Auto runs exactly this many rust workers (the D-217 layout) and needs that many to fit free VRAM.
+AUTO_WORKERS = 2
 #: How often a silent orchestrator is checked for a stop request, and how long a stopped one gets to exit.
 STOP_POLL_S = 0.5
 STOP_GRACE_S = 5.0
@@ -73,6 +75,12 @@ def _terminate(proc: subprocess.Popen) -> None:
         proc.wait()
 
 
+def _stop_error() -> Exception:
+    from build import BuildStoppedError  # lazy: build imports this module
+
+    return BuildStoppedError("build: stopped: rust orchestrator terminated (sentence cache kept)")
+
+
 def run_rust_build(
     *,
     book_id: str,
@@ -101,6 +109,8 @@ def run_rust_build(
         raise RuntimeError(
             "scribe-orchestrator binary not found; set SCRIBE_ORCHESTRATOR or build with cargo"
         )
+    if stopped_fn is not None and stopped_fn():
+        raise _stop_error()
 
     work_dir = Path(work_dir)
     manifest_path = write_manifest(
@@ -134,37 +144,38 @@ def run_rust_build(
         # A reader thread keeps stdout drained and lets this loop poll for a stop
         # even while the orchestrator is silent.
         threading.Thread(target=_pump_lines, args=(proc.stdout, lines), daemon=True).start()
-        while True:
-            if stopped_fn is not None and stopped_fn():
-                _terminate(proc)
-                from build import BuildStoppedError  # lazy: build imports this module
-
-                raise BuildStoppedError(
-                    "build: stopped: rust orchestrator terminated (sentence cache kept)"
-                )
-            try:
-                raw = lines.get(timeout=STOP_POLL_S)
-            except queue.Empty:
-                continue
-            if raw is None:
-                break
-            line = raw.decode("utf-8", "replace").strip()
-            if not line:
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            kind = event.get("type")
-            if kind == "error":
-                error = error or str(event.get("message", "orchestrator error"))
-            elif kind == "progress" and progress_listener is not None:
-                progress_listener(
-                    make_synth_progress(
-                        event["done"], event["total"], event["rtf"], event["eta_s"]
+        try:
+            while True:
+                if stopped_fn is not None and stopped_fn():
+                    raise _stop_error()
+                try:
+                    raw = lines.get(timeout=STOP_POLL_S)
+                except queue.Empty:
+                    continue
+                if raw is None:
+                    break
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                kind = event.get("type")
+                if kind == "error":
+                    error = error or str(event.get("message", "orchestrator error"))
+                elif kind == "progress" and progress_listener is not None:
+                    done, total = event.get("done"), event.get("total")
+                    if done is None or total is None:
+                        continue
+                    progress_listener(
+                        make_synth_progress(done, total, event.get("rtf"), event.get("eta_s"))
                     )
-                )
-        proc.wait()
+            proc.wait()
+        finally:
+            # Covers a stop, a failing listener or any other exception: no orphan worker tree.
+            if proc.poll() is None:
+                _terminate(proc)
 
     if error is not None:
         raise RuntimeError(error)
@@ -207,11 +218,16 @@ def _max_workers(free_mb: int) -> int:
     return max(1, min(MAX_RUST_WORKERS, (free_mb - VRAM_HEADROOM_MB) // PER_WORKER_MB))
 
 
-def plan_rust_layout(free_mb: int | None) -> tuple[int, int] | None:
-    """(workers, threads) that fit in free VRAM, or None when not even one worker fits."""
-    if free_mb is None or free_mb - VRAM_HEADROOM_MB < PER_WORKER_MB:
+def plan_rust_layout(
+    free_mb: int | None, *, max_workers: int = MAX_RUST_WORKERS, min_workers: int = 1
+) -> tuple[int, int] | None:
+    """(workers, threads) that fit in free VRAM, or None when fewer than ``min_workers`` fit."""
+    if free_mb is None:
         return None
-    return _max_workers(free_mb), DEFAULT_WORKER_THREADS
+    fit = (free_mb - VRAM_HEADROOM_MB) // PER_WORKER_MB
+    if fit < min_workers:
+        return None
+    return min(max_workers, fit), DEFAULT_WORKER_THREADS
 
 
 def fit_workers(requested: int, free_mb: int | None) -> tuple[int, str | None]:
@@ -238,11 +254,16 @@ def resolve_engine(
     """Pick the engine for one build: ``(engine, workers, threads, note)``.
 
     ``auto`` takes rust only when the binary exists, the device is not cpu,
-    one worker fits in free VRAM and the render is not ``slow``; otherwise python
-    at the ``--render-speed`` tier. Explicit workers and threads always win, and
-    rust workers are capped to free VRAM. ``note`` is the one line the CLI prints.
+    two workers (AUTO_WORKERS) fit in free VRAM and the render is not ``slow``;
+    otherwise python at the ``--render-speed`` tier. Explicit workers and threads
+    always win, and rust workers are capped to free VRAM. ``note`` is the one line
+    the CLI prints.
     """
-    layout = plan_rust_layout(free_mb)
+    layout = (
+        plan_rust_layout(free_mb)
+        if requested == "rust"
+        else plan_rust_layout(free_mb, max_workers=AUTO_WORKERS, min_workers=AUTO_WORKERS)
+    )
     if requested == "rust":
         use_rust, why = True, "--engine rust"
     elif requested == "python":
@@ -253,7 +274,7 @@ def resolve_engine(
             else "device cpu" if device == "cpu"
             else "render-speed slow" if render_speed == "slow"
             else "VRAM unknown" if free_mb is None
-            else "too little free VRAM for one worker" if layout is None
+            else "too little free VRAM for two workers" if layout is None
             else None
         )
         use_rust, why = blocker is None, blocker or "fits free VRAM"
