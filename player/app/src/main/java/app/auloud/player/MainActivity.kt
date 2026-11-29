@@ -34,6 +34,7 @@ import app.auloud.player.data.ProgressRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
 import app.auloud.player.ingest.IngestPipeline
+import app.auloud.player.ingest.PickedFile
 import app.auloud.player.library.ImportScreen
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.ImportViewModel
@@ -65,8 +66,6 @@ import app.auloud.player.storage.WatchFolders
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.bookVoiceVersionOf
 import java.io.File
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /** WP1 shell; WP5 wires the library screen. WP7 adds the player screen. */
 class MainActivity : ComponentActivity() {
@@ -159,11 +158,12 @@ class MainActivity : ComponentActivity() {
     // cache file the importer owns and deletes afterwards.
     private val importViewModel: ImportViewModel by lazy {
         ImportViewModel(
-            runImport = { file, onProgress ->
+            runImport = { file, displayName, onProgress ->
                 val booksRoot = BooksRootResolver.defaultBooksRoot(applicationContext)
                 if (file.extension.lowercase() == "pdf") {
                     IngestPipeline.importPdf(
                         pdfFile = file,
+                        displayName = displayName,
                         booksRoot = booksRoot,
                         storage = routingStorage,
                         library = libraryRepository,
@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     IngestPipeline.importEpub(
                         epubFile = file,
+                        displayName = displayName,
                         booksRoot = booksRoot,
                         storage = routingStorage,
                         library = libraryRepository,
@@ -248,6 +249,7 @@ class MainActivity : ComponentActivity() {
         libraryViewModel = ViewModelProvider(
             this, LibraryFactory(applicationContext)
         )[LibraryViewModel::class.java]
+        clearStaleImportScratch()
         ensureDefaultFolder()
         pruneLostGrants()
         noticeLegacySharedFolder()
@@ -342,6 +344,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** No import can be running at startup, so leftover scratch copies from a killed process go. */
+    private fun clearStaleImportScratch() {
+        try {
+            cacheDir.listFiles { f -> f.name.startsWith("import-") }?.forEach { it.delete() }
+        } catch (e: Exception) {
+            Log.w(TAG, "scratch cleanup failed: ${e.message}")
         }
     }
 
@@ -527,40 +538,30 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * IN8: streams the picked document into a cache scratch file (8 KB
-     * chunks, cancellable per chunk so the cancel button works while
-     * copying). Throws file-plus-rule `IOException` on failure; the
-     * importer shapes it into the copy-failure message.
+     * IN8: streams the picked document into a cache scratch file through
+     * [PickedFile.copy] (cancellable per chunk, PDF size cap, suffix from
+     * content and MIME type before the name).
      */
     private suspend fun copyUriToCache(uri: Uri, displayName: String): File {
-        // The importer routes PDF vs EPUB on the cache file extension,
-        // so the scratch copy must keep the picked type (a PDF named
-        // *.epub would take the EPUB path and fail).
-        val suffix = if (displayName.endsWith(".pdf", ignoreCase = true)) ".pdf" else ".epub"
-        val target = File(cacheDir, "import-${System.currentTimeMillis()}$suffix")
-        try {
-            val input = contentResolver.openInputStream(uri)
-                ?: throw java.io.IOException("$displayName: picked document cannot be opened")
-            input.use { inputStream ->
-                target.outputStream().use { output ->
-                    val buf = ByteArray(8192)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = inputStream.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            try {
-                target.delete()
-            } catch (_: Exception) {
-            }
-            if (e is java.io.IOException) throw e
-            throw java.io.IOException("$displayName: cannot read picked file (${e.message})", e)
+        val input = contentResolver.openInputStream(uri)
+            ?: throw java.io.IOException("$displayName: picked document cannot be opened")
+        return input.use {
+            PickedFile.copy(
+                input = it,
+                mimeType = contentResolver.getType(uri),
+                displayName = displayName,
+                declaredSize = sizeFor(uri)
+            ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
         }
-        return target
+    }
+
+    private fun sizeFor(uri: Uri): Long? = try {
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /**

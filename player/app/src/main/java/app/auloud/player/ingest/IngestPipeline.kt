@@ -141,13 +141,14 @@ object IngestPipeline {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onProgress: suspend (ImportProgress) -> Unit = {},
         onPrepareProgress: suspend (ImportProgress) -> Unit = {},
+        displayName: String = epubFile.name,
         readBook: (File) -> Result<EpubBook> = EpubContainerReader::read,
         readSpine: ((File, String) -> Result<ByteArray>)? = null
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
         val sha = hashSource(epubFile)
             ?: return@withContext IngestOutcome.Failed(
-                listOf("${epubFile.name}: cannot read source file (missing EPUB)")
+                listOf("$displayName: cannot read source file (missing EPUB)")
             )
         return@withContext importStructured(
             sourceFile = epubFile,
@@ -155,7 +156,7 @@ object IngestPipeline {
             prepareHead = { _ ->
                 val book = readBook(epubFile).getOrElse { cause ->
                     return@importStructured HeadResult.Failed(
-                        listOf(cause.message ?: "${epubFile.name}: cannot read EPUB (unknown error)")
+                        listOf(cause.message ?: "$displayName: cannot read EPUB (unknown error)")
                     )
                 }
                 HeadResult.Ready(
@@ -172,7 +173,7 @@ object IngestPipeline {
                     )
                 )
             },
-            emptyMessage = "${epubFile.name}: no readable chapters " +
+            emptyMessage = "$displayName: no readable chapters " +
                 "(every spine item was skipped or dropped)",
             sourceFileName = IngestWriter.SOURCE_REL,
             bundleType = "epub",
@@ -202,13 +203,14 @@ object IngestPipeline {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onProgress: suspend (ImportProgress) -> Unit = {},
         onPrepareProgress: suspend (ImportProgress) -> Unit = {},
+        displayName: String = pdfFile.name,
         appContext: android.content.Context? = null,
         openBook: (File) -> PdfBook = { openPdfBook(it, appContext) }
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
         val sha = hashSource(pdfFile)
             ?: return@withContext IngestOutcome.Failed(
-                listOf("${pdfFile.name}: cannot read source file (missing PDF)")
+                listOf("$displayName: cannot read source file (missing PDF)")
             )
         return@withContext importStructured(
             sourceFile = pdfFile,
@@ -220,7 +222,7 @@ object IngestPipeline {
                     throw e
                 } catch (e: Exception) {
                     return@importStructured HeadResult.Failed(
-                        listOf("${pdfFile.name}: cannot read PDF (${e.message})")
+                        listOf("$displayName: cannot read PDF (${e.message})")
                     )
                 }
                 try {
@@ -230,15 +232,15 @@ object IngestPipeline {
                         throw e
                     } catch (e: Exception) {
                         return@importStructured HeadResult.Failed(
-                            listOf("${pdfFile.name}: cannot read PDF (${e.message})")
+                            listOf("$displayName: cannot read PDF (${e.message})")
                         )
                     } catch (e: OutOfMemoryError) {
                         return@importStructured HeadResult.Failed(
-                            listOf("${pdfFile.name}: PDF is too complex to read on this device (out of memory)")
+                            listOf("$displayName: PDF is too complex to read on this device (out of memory)")
                         )
                     }
                     val title = book.title?.takeIf { it.isNotBlank() }
-                        ?: pdfFile.nameWithoutExtension.ifBlank { pdfFile.name }
+                        ?: displayName.substringBeforeLast('.').ifBlank { displayName }
                     HeadResult.Ready(
                         StructuredHead(
                             title = title,
@@ -255,7 +257,7 @@ object IngestPipeline {
                     }
                 }
             },
-            emptyMessage = "${pdfFile.name}: no readable chapters " +
+            emptyMessage = "$displayName: no readable chapters " +
                 "(empty pages or a scanned PDF without a text layer?)",
             sourceFileName = IngestWriter.SOURCE_PDF_REL,
             bundleType = "pdf",

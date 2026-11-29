@@ -43,7 +43,11 @@ import kotlinx.coroutines.launch
  * so JVM tests drive it with an injected scope and never need Main.
  */
 typealias RunImport =
-    suspend (epubFile: File, onProgress: suspend (ImportProgress) -> Unit) -> IngestOutcome
+    suspend (
+        epubFile: File,
+        displayName: String,
+        onProgress: suspend (ImportProgress) -> Unit
+    ) -> IngestOutcome
 
 /** IN8: import screen states (thin Compose renders these, owns nothing). */
 sealed interface ImportUiState {
@@ -117,7 +121,7 @@ class ImportViewModel(
                 }
                 scratch = copied
                 _state.value = ImportUiState.Importing(displayName, 0, 0, "", clock())
-                val outcome = runImport(copied) { progress ->
+                val outcome = runImport(copied, displayName) { progress ->
                     _state.value = ImportUiState.Importing(
                         displayName = displayName,
                         chaptersDone = progress.chaptersDone,

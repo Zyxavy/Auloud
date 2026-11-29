@@ -73,7 +73,7 @@ class ImportViewModelTest {
         // must still say how long it has been quiet.
         var now = 1_000L
         val vm = ImportViewModel(
-            runImport = { _, _ -> awaitCancellation() },
+            runImport = { _, _, _ -> awaitCancellation() },
             ioDispatcher = Dispatchers.Unconfined,
             externalScope = scope,
             clock = { now }
@@ -89,7 +89,7 @@ class ImportViewModelTest {
     fun importSilence_everyProgressStepRestamps() {
         var now = 1_000L
         val vm = ImportViewModel(
-            runImport = { _, onProgress ->
+            runImport = { _, _, onProgress ->
                 onProgress(
                     ImportProgress(
                         chapterIndex = 1,
@@ -123,7 +123,7 @@ class ImportViewModelTest {
 
     @Test
     fun pipelineThrow_becomesFailedState() {
-        val vm = viewModel { _, _ -> throw IllegalStateException("boom") }
+        val vm = viewModel { _, _, _ -> throw IllegalStateException("boom") }
         assertTrue(vm.startImport("book.pdf", copySource = { scratch() }))
         val state = vm.state.value as? ImportUiState.Failed
             ?: throw AssertionError("want Failed, got ${vm.state.value}")
@@ -132,7 +132,7 @@ class ImportViewModelTest {
 
     @Test
     fun success_reportsSummaryAndDeletesScratch() {
-        val vm = viewModel { _, _ -> IngestOutcome.Imported(report()) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Imported(report()) }
         val file = scratch()
 
         assertTrue(vm.startImport("book.epub", copySource = { file }))
@@ -152,7 +152,7 @@ class ImportViewModelTest {
 
     @Test
     fun progress_flowsThroughImportingState() {
-        val vm = viewModel { _, onProgress ->
+        val vm = viewModel { _, _, onProgress ->
             onProgress(ImportProgress(1, 1, 2, "First"))
             onProgress(ImportProgress(2, 2, 2, "Second"))
             IngestOutcome.Imported(report())
@@ -169,7 +169,7 @@ class ImportViewModelTest {
     @Test
     fun cancel_midImport_leavesCancelledAndDeletesScratch(): Unit = runBlocking {
         val gate = CompletableDeferred<IngestOutcome>()
-        val vm = viewModel { _, _ -> gate.await() }
+        val vm = viewModel { _, _, _ -> gate.await() }
         val file = scratch()
 
         assertTrue(vm.startImport("book.epub", copySource = { file }))
@@ -188,7 +188,7 @@ class ImportViewModelTest {
     @Test
     fun busySecondStart_isIgnored(): Unit = runBlocking {
         val gate = CompletableDeferred<IngestOutcome>()
-        val vm = viewModel { _, _ -> gate.await() }
+        val vm = viewModel { _, _, _ -> gate.await() }
 
         assertTrue(vm.startImport("first.epub", copySource = { scratch() }))
         assertFalse(vm.startImport("second.epub", copySource = { scratch() }))
@@ -206,7 +206,7 @@ class ImportViewModelTest {
 
     @Test
     fun duplicate_reportsAlreadyInLibrary() {
-        val vm = viewModel { _, _ -> IngestOutcome.Duplicate("book-9", "/books/book-9") }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Duplicate("book-9", "/books/book-9") }
 
         vm.startImport("book.epub", copySource = { scratch() })
         try {
@@ -222,7 +222,7 @@ class ImportViewModelTest {
     @Test
     fun drmFailure_mapsHeadlineAndKeepsRuleToken() {
         val raw = "drm.epub: found META-INF/encryption.xml (DRM-protected books are not supported)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("drm.epub", copySource = { scratch() })
         try {
@@ -238,7 +238,7 @@ class ImportViewModelTest {
     @Test
     fun corruptFailure_mapsHeadlineAndKeepsRuleToken() {
         val raw = "corrupt.epub: not a valid ZIP archive (truncated)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("corrupt.epub", copySource = { scratch() })
         try {
@@ -254,7 +254,7 @@ class ImportViewModelTest {
     @Test
     fun unsupportedFailure_mapsGenericHeadlineAndKeepsRuleToken() {
         val raw = "book.pdf: PDF books stay on the PC (unsupported on this device)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("odd.fb2", copySource = { scratch() })
         try {
@@ -270,7 +270,7 @@ class ImportViewModelTest {
     @Test
     fun oversizeFailure_mapsHeadlineAndKeepsRuleToken() {
         val raw = "big.epub: total uncompressed size exceeds limit (over 268435456 bytes)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("big.epub", copySource = { scratch() })
         try {
@@ -286,7 +286,7 @@ class ImportViewModelTest {
     @Test
     fun emptyBookFailure_mapsHeadlineAndKeepsRuleToken() {
         val raw = "cover.epub: no readable chapters (every spine item was skipped or dropped)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("cover.epub", copySource = { scratch() })
         try {
@@ -305,7 +305,7 @@ class ImportViewModelTest {
     @Test
     fun raceLoserFailure_surfacesRenameRefusalVerbatim() {
         val raw = "/books/id: book folder already exists (duplicate import?)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(raw)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(raw)) }
 
         vm.startImport("book.epub", copySource = { scratch() })
         try {
@@ -325,7 +325,7 @@ class ImportViewModelTest {
     fun multipleFailures_countExtraAndKeepAllTokens() {
         val first = "a.epub: not a valid ZIP archive (truncated)"
         val second = "a.epub: OPF/content.opf: spine missing or empty (no itemrefs)"
-        val vm = viewModel { _, _ -> IngestOutcome.Failed(listOf(first, second)) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(listOf(first, second)) }
 
         vm.startImport("a.epub", copySource = { scratch() })
         try {
@@ -340,7 +340,7 @@ class ImportViewModelTest {
 
     @Test
     fun copyFailure_reportsUnreadablePick() {
-        val vm = viewModel { _, _ -> IngestOutcome.Imported(report()) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Imported(report()) }
 
         vm.startImport("gone.epub", copySource = {
             throw IOException("picked document cannot be opened")
@@ -362,7 +362,7 @@ class ImportViewModelTest {
 
     @Test
     fun reset_returnsToIdleFromTerminalState() {
-        val vm = viewModel { _, _ -> IngestOutcome.Imported(report()) }
+        val vm = viewModel { _, _, _ -> IngestOutcome.Imported(report()) }
 
         vm.startImport("book.epub", copySource = { scratch() })
         try {
@@ -377,7 +377,7 @@ class ImportViewModelTest {
     @Test
     fun reset_ignoredWhileRunning(): Unit = runBlocking {
         val gate = CompletableDeferred<IngestOutcome>()
-        val vm = viewModel { _, _ -> gate.await() }
+        val vm = viewModel { _, _, _ -> gate.await() }
 
         vm.startImport("book.epub", copySource = { scratch() })
         vm.reset()

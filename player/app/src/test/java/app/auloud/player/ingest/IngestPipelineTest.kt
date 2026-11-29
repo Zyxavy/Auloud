@@ -787,6 +787,31 @@ class IngestPipelineTest {
     }
 
     @Test
+    fun pdfImport_usesDisplayNameForTitleAndErrors() = runBlocking {
+        val pdf = File(temp.root, "import-1732.pdf")
+        pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
+        val ok = IngestPipeline.importPdf(
+            pdfFile = pdf,
+            booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
+            storage = MemStorage(),
+            library = MemLibrary(),
+            displayName = "My Novel.pdf",
+            openBook = { FakePdfBook(listOf("Some words here."), title = null) }
+        )
+        assertEquals("My Novel", (ok as IngestOutcome.Imported).report.title)
+        val bad = IngestPipeline.importPdf(
+            pdfFile = pdf,
+            booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud2",
+            storage = MemStorage(),
+            library = MemLibrary(),
+            displayName = "My Novel.pdf",
+            openBook = { FakePdfBook(listOf("", "")) }
+        )
+        val msg = (bad as IngestOutcome.Failed).errors.single()
+        assertTrue(msg, "My Novel.pdf" in msg && "import-1732" !in msg)
+    }
+
+    @Test
     fun pdfImport_emptyPagesFailNamingTheFile() {
         val pdf = File(temp.root, "blank.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
