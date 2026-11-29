@@ -199,6 +199,7 @@ class StreamPlayer(
                     .add(COMMAND_GET_VOLUME)
                     .add(COMMAND_GET_TIMELINE)
                     .add(COMMAND_GET_CURRENT_MEDIA_ITEM)
+                    .add(COMMAND_GET_METADATA)
                     .build()
             )
             .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
