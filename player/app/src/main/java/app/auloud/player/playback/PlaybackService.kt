@@ -318,7 +318,11 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(info: MediaSession.ControllerInfo): MediaSession? =
         session?.takeIf { allowController(info.packageName, packageName, info.isTrusted) }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(rawIntent: Intent?, flags: Int, startId: Int): Int {
+        // C5: command extras count only from this app; media buttons carry none.
+        val intent = rawIntent?.takeIf {
+            PlaybackIntents.isTrustedToken(it.getStringExtra(PlaybackIntents.EXTRA_TOKEN))
+        }
         // WP9: log EVERY start at entry -- a system restart after a
         // Samsung kill arrives with a null intent (or no book extra), which
         // is exactly the case this logging exists to diagnose. Branching
@@ -332,7 +336,7 @@ class PlaybackService : MediaSessionService() {
         // Opening another book must not leave its predecessor talking.
         if (intent?.getBooleanExtra(PlaybackIntents.EXTRA_STOP_STREAM_IF_OTHER, false) == true) {
             stopStreamIfOtherBook(bookId)
-            return super.onStartCommand(intent, flags, startId)
+            return super.onStartCommand(rawIntent, flags, startId)
         }
         if (bookId != null) {
             // Only user starts reset the gate; the automatic reload path does not come through here.
@@ -375,7 +379,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
-        return super.onStartCommand(intent, flags, startId)
+        return super.onStartCommand(rawIntent, flags, startId)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
