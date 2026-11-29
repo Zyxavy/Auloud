@@ -79,6 +79,7 @@ class StreamPlayer(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var core: StreamCore? = null
     private var input: StreamChapterInput? = null
+    private var indexBySid: Map<Int, Int> = emptyMap()
     private var playing = false
     private var ended = false
     private var volume = 1.0f
@@ -127,8 +128,7 @@ class StreamPlayer(
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
                     _currentSid.value = it
-                    positionIndex = (input?.sentences?.indexOfFirst { s -> s.sid == it }
-                        ?: -1).coerceAtLeast(0).toLong()
+                    positionIndex = (indexBySid[it] ?: 0).toLong()
                     callbacks.onSidChanged(it)
                 }
             }
@@ -161,6 +161,7 @@ class StreamPlayer(
             return false
         }
         input = chapter
+        indexBySid = chapter.sentences.withIndex().associate { (i, s) -> s.sid to i }
         core = fresh
         playing = false
         ended = false

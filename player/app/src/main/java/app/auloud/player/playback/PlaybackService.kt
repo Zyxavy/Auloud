@@ -57,7 +57,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -585,7 +584,7 @@ class PlaybackService : MediaSessionService() {
      * caller); an empty playlist is a failure too.
      */
     private suspend fun prepareBook(bookId: String): PreparedBook {
-        val book = libraryRepository.books().first().firstOrNull { it.id == bookId }
+        val book = libraryRepository.book(bookId)
             ?: throw IllegalStateException("unknown bookId=$bookId")
         val manifestText = storage.readText(joinPath(book.bundlePath, MANIFEST_FILE))
         val manifest = BundleParser.parseText(manifestText).getOrThrow()
