@@ -201,21 +201,18 @@ object RerenderSwap {
             return Result.failure(it)
         }
         var deferred: String? = null
-        if (oldAudioRel != newAudioRel) {
-            val oldPath = oldAudioPath
-            var stillThere = false
-            try {
-                io.deleteIfExists(oldPath)
-            } catch (_: Exception) {
-                stillThere = true
-            }
-            try {
-                stillThere = io.exists(oldPath)
-            } catch (_: Exception) {
-            }
-            if (stillThere) {
-                deferred = oldAudioRel
-            }
+        var stillThere = false
+        try {
+            io.deleteIfExists(oldAudioPath)
+        } catch (_: Exception) {
+            stillThere = true
+        }
+        try {
+            stillThere = io.exists(oldAudioPath)
+        } catch (_: Exception) {
+        }
+        if (stillThere) {
+            deferred = oldAudioRel
         }
         return Result.success(
             SwappedChapter(
@@ -393,7 +390,8 @@ object RerenderSwap {
         existing: List<String>
     ): List<String> {
         val root = bundleDir.trimEnd('/')
-        val referencedAbs = referenced.mapNotNull { BundleValidator.safeJoin(root, it) }.toSet()
+        // An unsafe reference means the manifest is not trustworthy: delete nothing.
+        val referencedAbs = referenced.map { BundleValidator.safeJoin(root, it) ?: return emptyList() }.toSet()
         val out = ArrayList<String>()
         for (path in existing) {
             if (!path.startsWith(root + "/audio/")) continue

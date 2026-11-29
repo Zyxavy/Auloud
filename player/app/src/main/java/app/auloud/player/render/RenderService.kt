@@ -615,7 +615,7 @@ class RenderService : Service() {
         audioRel: String
     ): Pair<AssembledChapterResult, EncodedChapter>? {
         val encoder = try {
-            AndroidAudioEncoder(number, joinPath(bundleDir, audioRel))
+            AndroidAudioEncoder(number, resolveInBook(bundleDir, audioRel))
         } catch (e: Exception) {
             Log.w(TAG, "chapter $number: ${e.message}")
             return null
@@ -665,7 +665,7 @@ class RenderService : Service() {
     private suspend fun convertProgress(bookId: String, bundleDir: String, pos: Int, number: Int) {
         try {
             val saved = progressRepository.load(bookId).getOrNull() ?: return
-            val timedRaw = fileIo.readText(joinPath(bundleDir, RenderFinalize.chapterTextRel(number)))
+            val timedRaw = fileIo.readText(resolveInBook(bundleDir, RenderFinalize.chapterTextRel(number)))
             val timed = ChapterTextLoader.parse(RenderFinalize.chapterTextRel(number), timedRaw)
                 .getOrNull() ?: return
             val converted = RenderProgress.convertOnRender(saved, pos, timed)
@@ -708,7 +708,7 @@ class RenderService : Service() {
     /** VS3: first-render voice copy before voice resolution (VS1 seam). */
     private fun ensureFirstRenderCopy(bundleDir: String) {
         try {
-            val manifestPath = joinPath(bundleDir, RenderFinalize.MANIFEST_FILE)
+            val manifestPath = resolveInBook(bundleDir, RenderFinalize.MANIFEST_FILE)
             val raw = try {
                 fileIo.readText(manifestPath)
             } catch (_: Exception) {
@@ -796,7 +796,7 @@ class RenderService : Service() {
     /** VS3: audio dir listing for the rerender orphan sweep (best effort, never throws). */
     private fun listAudioFiles(bundleDir: String): List<String> {
         return try {
-            val audioDir = File(joinPath(bundleDir, "audio"))
+            val audioDir = File(resolveInBook(bundleDir, "audio"))
             if (!audioDir.isDirectory) return emptyList()
             audioDir.listFiles()
                 ?.filter { it.isFile }
@@ -874,7 +874,7 @@ class RenderService : Service() {
         val hasDialogue = HashMap<Int, Boolean>()
         for ((pos, entry) in sorted.withIndex()) {
             hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
+                val raw = storage.readText(resolveInBook(bundleDir, entry.text))
                 val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
                 chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
             } catch (_: Exception) {
@@ -1131,7 +1131,7 @@ class RenderService : Service() {
         val hasDialogue = HashMap<Int, Boolean>()
         for ((pos, entry) in sorted.withIndex()) {
             hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
+                val raw = storage.readText(resolveInBook(bundleDir, entry.text))
                 val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
                 chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
             } catch (_: Exception) {
@@ -1290,7 +1290,7 @@ class RenderService : Service() {
         chapterSentenceDone = 0
         refreshNotification(progressText())
         val rawChapter = try {
-            storage.readText(joinPath(bundleDir, textRel))
+            storage.readText(resolveInBook(bundleDir, textRel))
         } catch (e: Exception) {
             failJob(job, bundleDir, "chapter $number: cannot read text (${e.message})")
             return ChapterStepV2.Stop
@@ -1663,7 +1663,7 @@ class RenderService : Service() {
 
     private fun readManifest(bundleDir: String): app.auloud.player.bundle.Manifest? {
         return try {
-            BundleParser.parseFrom(storage, joinPath(bundleDir, MANIFEST_FILE)).getOrNull()
+            BundleParser.parseFrom(storage, resolveInBook(bundleDir, MANIFEST_FILE)).getOrNull()
         } catch (e: Exception) {
             Log.w(TAG, "manifest read failed: ${e.message}")
             null
@@ -1885,7 +1885,7 @@ class RenderService : Service() {
     }
 
     /** Manifest-derived rels (chapter text) must stay inside the book; callers wrap reads in try. */
-    private fun joinPath(dir: String, rel: String): String =
+    private fun resolveInBook(dir: String, rel: String): String =
         BundleValidator.safeJoin(dir, rel) ?: throw IOException("path escapes the book: $rel")
 
     companion object {

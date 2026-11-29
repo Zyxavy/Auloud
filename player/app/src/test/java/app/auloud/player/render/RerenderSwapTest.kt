@@ -373,4 +373,14 @@ class RerenderSwapTest {
         assertTrue(io.exists(victim))
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun pickSwapOrphans_unsafeReferencedPath_abortsCleanup() {
+        val orphans = RerenderSwap.pickSwapOrphans(
+            bundleDir = bundleDir,
+            referenced = setOf("../../x.m4a", "audio/ch001.m4a"),
+            existing = listOf("$bundleDir/audio/ch001.m4a", "$bundleDir/audio/stale.m4a")
+        )
+        assertTrue(orphans.isEmpty())
+    }
 }
