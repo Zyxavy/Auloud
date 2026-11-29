@@ -35,6 +35,8 @@ import cli
 import rust_engine
 from manifest import write_manifest
 from typer.testing import CliRunner
+from build import run_build
+from test_build import FakeEngine, _make_epub, _needs_ffmpeg
 
 SCRIBE_DIR = Path(__file__).resolve().parent.parent
 
@@ -193,3 +195,37 @@ def test_cli_ignores_worker_threads_for_the_python_engine(
     )
     assert seen["worker_threads"] == 1
     assert "--worker-threads applies to --engine rust only" in result.output
+
+
+def _record_rust_run(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """Stub the orchestrator call so run_build's rust branch records its kwargs."""
+    seen: dict = {}
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "run_rust_build", lambda **kwargs: seen.update(kwargs))
+    return seen
+
+
+def test_run_build_hands_worker_threads_to_the_rust_orchestrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    seen = _record_rust_run(monkeypatch)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust", worker_threads=4,
+    )
+    assert seen["worker_threads"] == 4
+
+
+def test_run_build_defaults_worker_threads_to_1_for_the_rust_orchestrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    seen = _record_rust_run(monkeypatch)
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
+        show_progress=False, orchestration="rust",
+    )
+    assert seen["worker_threads"] == 1
