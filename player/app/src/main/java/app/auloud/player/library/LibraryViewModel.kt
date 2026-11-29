@@ -146,7 +146,13 @@ class LibraryViewModel(
      * (rendered chapter texts stream one at a time), tests inject a
      * fake. Defaults to null so rows render exactly as before.
      */
-    private val staleReader: ((manifest: Manifest, bundleDir: String) -> Int?)? = null
+    private val staleReader: ((manifest: Manifest, bundleDir: String) -> Int?)? = null,
+    /**
+     * Manifest mtimes of books that already passed full validation; a
+     * matching mtime skips the per-chapter text check on rescan. Null
+     * validates every book every time (the old behavior).
+     */
+    private val validationStamps: ValidationStamps? = null
 ) : ViewModel() {
 
     // `viewModelScope` is only touched when no test scope is supplied, so
@@ -350,9 +356,19 @@ class LibraryViewModel(
                             // validator rules via the storage seams
                             // (`exists` + `readText`); huge/missing/invalid
                             // chapter text becomes chapter-scoped errors.
-                            val problems = BundleValidator.validate(
-                                dir, manifest, storage::exists, storage::readText, storage::sizeBytes
-                            )
+                            val manifestMtime = manifestMtimeOf(dir)
+                            val unchanged = manifestMtime != null &&
+                                validationStamps?.get(dir) == manifestMtime
+                            val problems = if (unchanged) {
+                                emptyList()
+                            } else {
+                                BundleValidator.validate(
+                                    dir, manifest, storage::exists, storage::readText, storage::sizeBytes
+                                )
+                            }
+                            if (problems.isEmpty() && manifestMtime != null && !unchanged) {
+                                validationStamps?.put(dir, manifestMtime)
+                            }
                             if (problems.isNotEmpty()) {
                                 val manifestProblems = problems.filterNot { isChapterFileProblem(it) }
                                 val chapterProblems = problems.filter { isChapterFileProblem(it) }
@@ -520,6 +536,25 @@ class LibraryViewModel(
         if (notices.value.none { it == notice }) {
             notices.value = notices.value + notice
         }
+    }
+
+    /**
+     * A finished in-app import already self-validated the book, so stamp it:
+     * the rescan that follows skips its text check instead of re-reading it.
+     */
+    fun markValidated(bundleDir: String) {
+        val stamps = validationStamps ?: return
+        scope.launch(ioDispatcher) {
+            manifestMtimeOf(bundleDir)?.let { stamps.put(bundleDir, it) }
+        }
+    }
+
+    private fun manifestMtimeOf(dir: String): Long? = try {
+        storage.lastModified(join(dir, MANIFEST_FILE))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** Row tap hook that WP7 builds the player screen on. */

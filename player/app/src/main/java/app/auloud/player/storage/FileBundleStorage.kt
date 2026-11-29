@@ -48,6 +48,13 @@ class FileBundleStorage : BundleStorage {
         null
     }
 
+    /** Manifest freshness for rescan: file mtime, null when not a file. Never throws. */
+    override fun lastModified(path: String): Long? = try {
+        File(path).takeIf { it.isFile }?.lastModified()?.takeIf { it > 0L }
+    } catch (_: Exception) {
+        null
+    }
+
     /** FP4: file length, null when not a file (missing or unreadable). Never throws. */
     override fun sizeBytes(path: String): Long? = try {
         File(path).takeIf { it.isFile }?.length()

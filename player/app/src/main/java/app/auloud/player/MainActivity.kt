@@ -43,6 +43,7 @@ import app.auloud.player.library.ImportViewModel
 import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryViewModel
+import app.auloud.player.library.PrefsValidationStamps
 import app.auloud.player.reader.BookScreen
 import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.receive.ReceiveScreen
@@ -530,9 +531,10 @@ class MainActivity : ComponentActivity() {
      * none. The scratch cache file is already deleted by the importer.
      */
     private fun dismissImport() {
-        val succeeded = importViewModel.state.value is ImportUiState.Succeeded
+        val succeeded = importViewModel.state.value as? ImportUiState.Succeeded
         importViewModel.reset()
-        if (succeeded) {
+        if (succeeded != null) {
+            libraryViewModel.markValidated(succeeded.report.bundleDir)
             libraryViewModel.rescan()
         }
     }
@@ -714,6 +716,7 @@ class MainActivity : ComponentActivity() {
                 renderJobReader = { bundleDir ->
                     readRenderJobProgress(bundleDir)
                 },
+                validationStamps = PrefsValidationStamps.fromContext(appContext),
                 // VS5: stale chapter counts for the library chips
                 // (`StaleBookScan` per book; best effort, never throws).
                 staleReader = { manifest, bundleDir ->
