@@ -82,6 +82,13 @@ class StreamPlayer(
     private var indexBySid: Map<Int, Int> = emptyMap()
     private var playing = false
     private var ended = false
+
+    /** True from chapter end until the service starts the next chapter or [finishAdvance]. */
+    var advancing = false
+        private set
+
+    /** True while speaking (false after a refused focus request). */
+    val isSpeaking: Boolean get() = playing
     private var volume = 1.0f
     private var defaultRate = 1.0f
     private var positionIndex = 0L
@@ -167,6 +174,7 @@ class StreamPlayer(
         core = fresh
         playing = false
         ended = false
+        advancing = false
         positionIndex = 0L
         _currentSid.value = null
         registerNoisy()
@@ -205,14 +213,11 @@ class StreamPlayer(
                     .add(COMMAND_GET_METADATA)
                     .build()
             )
-            .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(
-                when {
-                    chapter == null -> STATE_IDLE
-                    ended -> STATE_ENDED
-                    else -> STATE_READY
-                }
+            .setPlayWhenReady(
+                StreamReport.playWhenReady(playing, advancing),
+                Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             )
+            .setPlaybackState(StreamReport.playbackState(chapter != null, ended, advancing))
             .setPlaybackParameters(PlaybackParameters(defaultRate, 1.0f))
             .setVolume(volume)
             .setPlaylist(listOf(item))
@@ -298,6 +303,13 @@ class StreamPlayer(
         return Futures.immediateFuture(null)
     }
 
+    /** No next chapter followed: report the real end of the book. */
+    fun finishAdvance() {
+        if (released || !advancing) return
+        advancing = false
+        invalidateState()
+    }
+
     // -- feed -------------------------------------------------------------
 
     /**
@@ -336,6 +348,7 @@ class StreamPlayer(
 
     private fun pauseSpeaking(keepFocus: Boolean = false) {
         playing = false
+        advancing = false
         driver.stop()
         core?.pause()
         if (!keepFocus) {
@@ -384,6 +397,7 @@ class StreamPlayer(
     private fun onChapterDone() {
         playing = false
         ended = true
+        advancing = true
         abandonFocus()
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
@@ -453,6 +467,18 @@ class StreamPlayer(
         private const val ITEM_UID = "stream-chapter"    }
 }
 
+/** A2: what the player reports; advancing (next chapter pending) must not look ended. */
+internal object StreamReport {
+    fun playbackState(hasChapter: Boolean, ended: Boolean, advancing: Boolean): Int = when {
+        !hasChapter -> Player.STATE_IDLE
+        advancing -> Player.STATE_BUFFERING
+        ended -> Player.STATE_ENDED
+        else -> Player.STATE_READY
+    }
+
+    fun playWhenReady(playing: Boolean, advancing: Boolean): Boolean = playing || advancing
+}
+
 /** Sentence index per sid; the first occurrence wins for a duplicate sid. */
 internal fun firstIndexBySid(sentences: List<StreamSentence>): Map<Int, Int> {
     val map = HashMap<Int, Int>(sentences.size)
@@ -509,6 +535,12 @@ class StreamVoice(
     fun asPlayer(): Player = player
 
     fun load(chapter: StreamChapterInput): Boolean = player.load(chapter)
+
+    val isAdvancing: Boolean get() = player.advancing
+
+    val isSpeaking: Boolean get() = player.isSpeaking
+
+    fun finishAdvance() = player.finishAdvance()
 
     fun play() {
         player.play()

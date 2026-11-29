@@ -182,6 +182,9 @@ class PlaybackService : MediaSessionService() {
      * [streamPausedRender] records a D-134 pause for the render resume.
      */
     private var streamPlayer: StreamVoice? = null
+
+    // A2: previous chapter's player, kept reporting while the next one builds.
+    private var deferredStream: StreamVoice? = null
     private var streamChapterPos = -1
     private var streamChapterSize = 0
     private var streamPausedRender = false
@@ -434,6 +437,7 @@ class PlaybackService : MediaSessionService() {
         // resumes it); destroy never auto-resumes render work (D-134).
         serviceScope.cancel()
         streamGap.end()
+        releaseDeferredStream()
         session?.release()
         session = null
         try {
@@ -725,7 +729,7 @@ class PlaybackService : MediaSessionService() {
             Log.i(TAG, "stream start skipped for book=$bookId; loaded=${loadedBookId ?: "none"}")
             return
         }
-        stopStreamPath(resumeRender = false)
+        stopStreamPath(resumeRender = false, deferRelease = streamPlayer?.isAdvancing == true)
         val sidGeneration = streamSidGeneration
         // Claim the book before the build so opening another book can
         // cancel this start (stopStreamPath bumps the generation).
@@ -756,6 +760,8 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
             if (built == null) {
+                releaseDeferredStream()
+                streamGap.end()
                 streamBookId = null
                 streamChapterPos = -1
                 streamChapterSize = 0
@@ -811,6 +817,7 @@ class PlaybackService : MediaSessionService() {
             streamPlayer = player
             streamChapterSize = built.input.sentences.size
             setSessionPlayer(player.asPlayer())
+            releaseDeferredStream()
             if (!player.load(built.input)) {
                 refuseStream("stream unavailable (chapter failed to load)")
                 stopStreamPath(resumeRender = false)
@@ -820,6 +827,8 @@ class PlaybackService : MediaSessionService() {
             lastSaveUptimeMs = SystemClock.uptimeMillis()
             Log.i(TAG, "stream start book=$bookId chapter=$chapterPos sid=$startSid")
             player.play()
+            // Refused focus leaves it paused: no speech is coming to end the gap.
+            if (!player.isSpeaking) streamGap.end()
         }
     }
 
@@ -994,7 +1003,10 @@ class PlaybackService : MediaSessionService() {
      * paused across them), callers returning to rendered listening pass
      * true. Always saves the sentence spot first.
      */
-    private fun stopStreamPath(resumeRender: Boolean) {
+    private fun stopStreamPath(resumeRender: Boolean, deferRelease: Boolean = false) {
+        releaseDeferredStream()
+        // The gap lock stays through an advance into the next chapter.
+        if (!deferRelease) streamGap.end()
         val player = streamPlayer
         val chapterPos = streamChapterPos
         // The stream's own book, not whichever book was loaded last.
@@ -1022,11 +1034,9 @@ class PlaybackService : MediaSessionService() {
                     )
                 }
             }
-            try {
-                player.release()
-            } catch (e: Exception) {
-                Log.w(TAG, "stream release: ${e.message}")
-            }
+            // A2: an advancing player keeps the session foreground until the
+            // next stream player is attached (or the start is refused).
+            if (deferRelease) deferredStream = player else releaseStream(player)
         }
         if (resumeRender && streamPausedRender &&
             RenderServicePolicy.resumeAfterStream(pausedByStream = true)
@@ -1034,6 +1044,19 @@ class PlaybackService : MediaSessionService() {
             sendRenderAction(RenderService.ACTION_RESUME, bookId)
         }
         streamPausedRender = false
+    }
+
+    private fun releaseStream(player: StreamVoice) {
+        try {
+            player.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "stream release: ${e.message}")
+        }
+    }
+
+    private fun releaseDeferredStream() {
+        deferredStream?.let(::releaseStream)
+        deferredStream = null
     }
 
     /**
@@ -1118,6 +1141,8 @@ class PlaybackService : MediaSessionService() {
             streamGap.begin()
             if (!advanceChapter(1)) {
                 streamGap.end()
+                // Real end of the book: now the player may report ended.
+                streamPlayer?.finishAdvance()
                 saveStreamFinishedNow()
             }
         }
