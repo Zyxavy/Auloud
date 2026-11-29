@@ -245,6 +245,17 @@ class EpubContainerReaderTest {
     }
 
     @Test
+    fun read_withKnownShaSkipsTheSecondHash() {
+        val file = fixtureFile("partial-golden")
+        val fake = "a".repeat(64)
+        assertEquals(fake, EpubContainerReader.read(file, fake).getOrThrow().sha256Hex)
+        assertEquals(
+            EpubContainerReader.sha256Hex(file),
+            EpubContainerReader.read(file).getOrThrow().sha256Hex
+        )
+    }
+
+    @Test
     fun partialGolden_parsesThreeChaptersWithTitles() {
         val file = fixtureFile("partial-golden")
         assertTrue("fixture missing: ${file.path}", file.isFile)

@@ -363,7 +363,7 @@ class IngestPipelineTest {
                 booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
                 storage = storage,
                 library = library,
-                readBook = { file ->
+                readBook = { file, _ ->
                     reads++
                     EpubContainerReader.read(file)
                 }

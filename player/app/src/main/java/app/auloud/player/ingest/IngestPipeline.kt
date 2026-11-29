@@ -143,7 +143,7 @@ object IngestPipeline {
         onProgress: suspend (ImportProgress) -> Unit = {},
         onPrepareProgress: suspend (ImportProgress) -> Unit = {},
         displayName: String = epubFile.name,
-        readBook: (File) -> Result<EpubBook> = EpubContainerReader::read,
+        readBook: (File, String) -> Result<EpubBook> = { file, sha -> EpubContainerReader.read(file, sha) },
         readSpine: ((File, String) -> Result<ByteArray>)? = null
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
@@ -155,7 +155,7 @@ object IngestPipeline {
             sourceFile = epubFile,
             sha = sha,
             prepareHead = { _ ->
-                val book = readBook(epubFile).getOrElse { cause ->
+                val book = readBook(epubFile, sha).getOrElse { cause ->
                     return@importStructured HeadResult.Failed(
                         listOf(cause.message ?: "$displayName: cannot read EPUB (unknown error)")
                     )

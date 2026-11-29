@@ -103,8 +103,8 @@ object EpubContainerReader {
      * archive, DRM, missing/corrupt container.xml or OPF, or an OPF
      * with no usable manifest/spine.
      */
-    fun read(epubFile: File): Result<EpubBook> {
-        return readWithCaps(epubFile, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES)
+    fun read(epubFile: File, knownSha: String? = null): Result<EpubBook> {
+        return readWithCaps(epubFile, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES, knownSha = knownSha)
     }
 
     /**
@@ -117,6 +117,7 @@ object EpubContainerReader {
         epubFile: File,
         maxEntry: Long,
         maxTotal: Long,
+        knownSha: String? = null,
         onSniffBytes: (Int) -> Unit = {}
     ): Result<EpubBook> {
         if (!epubFile.isFile) {
@@ -126,7 +127,7 @@ object EpubContainerReader {
         }
         val sha: String
         try {
-            sha = sha256Hex(epubFile)
+            sha = knownSha ?: sha256Hex(epubFile)
         } catch (e: IOException) {
             return Result.failure(
                 IOException("${epubFile.name}: cannot read source file (${e.message})", e)
