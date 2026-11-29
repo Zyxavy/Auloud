@@ -65,8 +65,8 @@ that is a test input, not the production 50.09 constant.
 
 | Constant | Value | Basis |
 | --- | --- | --- |
-| `BeepOffset.detectOnsets` threshold | 0.08 | Sits far from beep tone peaks (0.5) and digital silence; encoder noise stays far below |
-| `BeepOffset.detectOnsets` minGapMs | 200 ms | Between one 440 Hz sine period (about 2 ms) and the shortest beep-chapter pause (250 ms) |
+| `BeepOffset.detectOnsets` threshold (code removed in D-219) | 0.08 | Sits far from beep tone peaks (0.5) and digital silence; encoder noise stays far below |
+| `BeepOffset.detectOnsets` minGapMs (code removed in D-219) | 200 ms | Between one 440 Hz sine period (about 2 ms) and the shortest beep-chapter pause (250 ms) |
 | `RenderPlanner.DEFAULT_NEXT_N` | 5 | Placeholder scope ("a few chapters"); RN9 replaces with duration-mapped hours only with measured data |
 | Beep chapter known starts | 0/1000/2000/3000 ms, 500 ms tones | Fixed by the debug engine design, verified on JVM (RN10) |
 | Highlight check window | about 300 ms | Acceptance criterion (RN11/VS7 pass by ear and eye), not a code constant; `LagTracker` only measures, nothing thresholds on it |
