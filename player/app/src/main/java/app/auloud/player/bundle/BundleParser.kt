@@ -21,8 +21,16 @@ object BundleParser {
         explicitNulls = false
     }
 
+    /** Same 8 MB ceiling as chapter text ([BundleValidator.MAX_TEXT_BYTES]). */
+    const val MAX_MANIFEST_BYTES = BundleValidator.MAX_TEXT_BYTES
+
+    private fun tooLarge(): Result<Manifest> = Result.failure(
+        IOException("manifest.json: too large: over $MAX_MANIFEST_BYTES bytes")
+    )
+
     fun parse(bundleDir: File): Result<Manifest> {
         val manifestFile = File(bundleDir, "manifest.json")
+        if (manifestFile.length() > MAX_MANIFEST_BYTES) return tooLarge()
         val text: String
         try {
             text = manifestFile.readText(Charsets.UTF_8)
@@ -40,6 +48,7 @@ object BundleParser {
 
     /** Parses an in-memory `manifest.json` payload (used by tests for the unknown-keys case). */
     fun parseText(text: String): Result<Manifest> {
+        if (text.length > MAX_MANIFEST_BYTES) return tooLarge()
         return try {
             Result.success(json.decodeFromString(Manifest.serializer(), text))
         } catch (e: SerializationException) {

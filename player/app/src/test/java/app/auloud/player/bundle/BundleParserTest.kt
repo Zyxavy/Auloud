@@ -82,4 +82,27 @@ class BundleParserTest {
         )
         assertEquals("Example Novel", result.getOrThrow().title)
     }
+
+    @Test
+    fun oversizeManifestFile_isRefusedBeforeReading() {
+        val dir = java.nio.file.Files.createTempDirectory("big-manifest").toFile()
+        try {
+            java.io.RandomAccessFile(File(dir, "manifest.json"), "rw").use {
+                it.setLength(BundleParser.MAX_MANIFEST_BYTES + 1L)
+            }
+            val result = BundleParser.parse(dir)
+            assertTrue(result.isFailure)
+            val message = result.exceptionOrNull()?.message ?: ""
+            assertTrue("was: $message", message.contains("manifest.json") && message.contains("too large"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oversizeManifestText_isRefused() {
+        val result = BundleParser.parseText(" ".repeat(BundleParser.MAX_MANIFEST_BYTES + 1))
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("too large") == true)
+    }
 }
