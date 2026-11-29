@@ -275,9 +275,18 @@ def rendering_percent(script_total: int, tail: dict[str, Any] | None) -> int | N
 
     ``cached + rendered`` over the script sentence total (build events are
     cumulative per the UI1 contract). A ``draft_done``/``build_done`` tail
-    means the run finished, so no percent is reported (not rendering).
+    means the run finished, so no percent is reported (not rendering). A
+    Rust-engine ``synth_progress`` tail reports ``done/total`` of its own batch.
     """
-    if not tail or not script_total or script_total <= 0:
+    if not tail:
+        return None
+    if tail.get("event") == "synth_progress":
+        try:
+            done, total = int(tail.get("done") or 0), int(tail.get("total") or 0)
+        except (TypeError, ValueError):
+            return None
+        return max(0, min(100, round(100.0 * done / total))) if total > 0 else None
+    if not script_total or script_total <= 0:
         return None
     if tail.get("event") in ("draft_done", "build_done"):
         return None

@@ -26,6 +26,9 @@ struct Args {
     workers: usize,
     #[arg(long, default_value_t = 32)]
     batch_size: usize,
+    /// Threads each worker uses for one batch (1..8); passed to worker.py as --threads.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=8))]
+    worker_threads: u8,
     #[arg(long, default_value = "python")]
     python: String,
     /// Folder holding worker.py (the scribe package root).
@@ -263,6 +266,25 @@ fn write_results(path: &Path, results: &ResultsFile) -> std::io::Result<()> {
     std::fs::write(path, json)
 }
 
+/// Arguments for one worker, after the Python executable.
+fn worker_argv(script: &Path, manifest: &Manifest, worker_threads: u8) -> Vec<String> {
+    let mut argv = vec![
+        script.display().to_string(),
+        "--models-dir".into(),
+        manifest.models_dir.clone(),
+        "--device".into(),
+        manifest.device.clone(),
+        "--cache-dir".into(),
+        manifest.cache_dir.clone(),
+    ];
+    // Sent only above 1: worker.py defaults to 1, and a default run keeps the pre-RP2 argv.
+    if worker_threads > 1 {
+        argv.push("--threads".into());
+        argv.push(worker_threads.to_string());
+    }
+    argv
+}
+
 fn spawn_workers(args: &Args, manifest: &Manifest, worker_count: usize) -> Vec<Child> {
     let worker_dir = Path::new(&args.worker_dir);
     let script = worker_dir.join("worker.py");
@@ -273,10 +295,7 @@ fn spawn_workers(args: &Args, manifest: &Manifest, worker_count: usize) -> Vec<C
     let mut children = Vec::new();
     for i in 0..worker_count {
         let mut cmd = Command::new(&args.python);
-        cmd.arg(&script)
-            .arg("--models-dir").arg(&manifest.models_dir)
-            .arg("--device").arg(&manifest.device)
-            .arg("--cache-dir").arg(&manifest.cache_dir)
+        cmd.args(worker_argv(&script, manifest, args.worker_threads))
             .current_dir(worker_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -350,6 +369,31 @@ mod tests {
             default_results_path("build_manifest.json"),
             Path::new("results.json")
         );
+    }
+
+    fn parse(extra: &[&str]) -> Result<Args, clap::Error> {
+        let base = ["scribe-orchestrator", "--manifest", "m.json"];
+        Args::try_parse_from(base.into_iter().chain(extra.iter().copied()))
+    }
+
+    #[test]
+    fn worker_threads_accepts_1_to_8_and_defaults_to_1() {
+        assert_eq!(parse(&[]).unwrap().worker_threads, 1);
+        assert_eq!(parse(&["--worker-threads", "8"]).unwrap().worker_threads, 8);
+        assert!(parse(&["--worker-threads", "0"]).is_err());
+        assert!(parse(&["--worker-threads", "9"]).is_err());
+    }
+
+    #[test]
+    fn worker_argv_passes_the_thread_count() {
+        let manifest: Manifest = serde_json::from_str(
+            r#"{"v":1,"book_id":"b","models_dir":"models","device":"cpu","cache_dir":"cache","workers":2,"batch_size":32,"chapters":[]}"#,
+        )
+        .unwrap();
+        let argv = worker_argv(Path::new("worker.py"), &manifest, 4);
+        assert!(argv.windows(2).any(|w| w == ["--threads", "4"]), "{argv:?}");
+        let default = worker_argv(Path::new("worker.py"), &manifest, 1);
+        assert!(!default.iter().any(|a| a == "--threads"), "{default:?}");
     }
 
     #[test]

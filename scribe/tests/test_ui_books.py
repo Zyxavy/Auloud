@@ -596,3 +596,14 @@ def test_delete_keeps_symlinked_source_outside_workspace(tmp_path: Path) -> None
         delete_book(ws, book_id)
     assert real.is_file()
     assert link.is_file()
+
+
+def test_rendering_percent_reads_rust_progress_from_events_jsonl(tmp_path: Path) -> None:
+    """A Rust-engine build's events.jsonl tail reports done/total, not 0 percent."""
+    from progress import JsonlProgressWriter
+    from ui.books import read_events_tail, rendering_percent
+
+    with JsonlProgressWriter(tmp_path / "events.jsonl") as writer:
+        writer({"event": "synth_progress", "done": 1, "total": 4, "rtf": 0.2, "eta_s": 3.0})
+        writer({"event": "synth_progress", "done": 3, "total": 4, "rtf": 0.4, "eta_s": 1.0})
+    assert rendering_percent(10, read_events_tail(tmp_path)) == 75

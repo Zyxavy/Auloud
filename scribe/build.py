@@ -108,6 +108,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import math
 import time
@@ -1433,6 +1434,7 @@ def run_build(
     strict: bool = False,
     fail_after: int | None = None,
     workers: int = 1,
+    worker_threads: int = 1,
     show_progress: bool = True,
     chapters: str | None = None,
     pages: str | None = None,
@@ -1443,6 +1445,8 @@ def run_build(
     force_chapters: Any = None,
     orchestration: str = "python",
     emotion: str = "off",
+    rust_workers: int | None = None,
+    engine_auto: bool = False,
 ) -> BuildResult:
     """Render ``source`` EPUB or PDF to a validated bundle; return the totals.
 
@@ -1482,6 +1486,8 @@ def run_build(
         chapter is unchanged, so timings, sentence cache reuse and bundle
         bytes do not move). ``1`` is the serial path. The CLI maps
         ``--render-speed`` onto this; see ``workers_for_speed``.
+    :param worker_threads: threads per Rust worker process (1..8); only
+        read with ``orchestration="rust"``.
     :param show_progress: ``rich`` chapter bar with ETA (off in tests).
         Implemented as a :class:`progress.RichProgressListener` (same
         columns/wording as before); combined with ``progress_listener``
@@ -1511,6 +1517,11 @@ def run_build(
         ``"rust"`` first fills the sentence cache through the Rust
         orchestrator (``rust_engine``) for chapters resume would render, then
         assembles here exactly as usual. Same cache files either way.
+    :param rust_workers: Rust worker processes for ``orchestration="rust"``;
+        ``None`` uses ``workers``. ``workers`` then sizes only the chapter stage.
+    :param engine_auto: True when the engine was chosen by ``--engine auto``. A
+        rust failure then logs one line and renders the rest in python; an
+        explicit rust run still raises :class:`BuildError`. A stop never falls back.
     :raises BuildError: missing source, bad cast, bad selection/device,
         work-lock held, chapter failure(s), strict abort, simulated kill.
     :raises BuildStoppedError: cooperative stop (subclass of BuildError).
@@ -1565,6 +1576,7 @@ def run_build(
             strict=strict,
             fail_after=fail_after,
             workers=workers,
+            worker_threads=worker_threads,
             show_progress=show_progress,
             chapters=chapters,
             pages=pages,
@@ -1576,6 +1588,8 @@ def run_build(
             force_chapters=force_chapters,
             orchestration=orchestration,
             emotion=emotion,
+            rust_workers=rust_workers,
+            engine_auto=engine_auto,
         )
     finally:
         if lock is not None:
@@ -1596,6 +1610,7 @@ def _run_build_locked(
     strict: bool,
     fail_after: int | None,
     workers: int,
+    worker_threads: int = 1,
     show_progress: bool,
     chapters: str | None,
     pages: str | None,
@@ -1607,6 +1622,8 @@ def _run_build_locked(
     force_chapters: Any = None,
     orchestration: str = "python",
     emotion: str = "off",
+    rust_workers: int | None = None,
+    engine_auto: bool = False,
 ) -> BuildResult:
     """Inner build (lock already held); see :func:`run_build`."""
     from progress import FanoutProgress, RichProgressListener, make_event
@@ -2112,8 +2129,9 @@ def _run_build_locked(
         todo = [c for c in render_chapters if _up_to_date(c) is None]
     else:
         todo = []
+    rust_rendered = 0  # sentences the orchestrator synthesized (cache misses it saw as hits)
     if todo:
-        from rust_engine import run_rust_build
+        from rust_engine import rendered_sentences, run_rust_build
 
         manifest_chapters = []
         for chapter in todo:
@@ -2149,14 +2167,27 @@ def _run_build_locked(
                 device=normalized_device,
                 work_dir=work_dir,
                 cache_dir=str(cache_dir),
-                workers=workers,
+                workers=workers if rust_workers is None else rust_workers,
                 batch_size=32,
+                worker_threads=worker_threads,
                 progress_listener=progress_listener,
+                stopped_fn=stopped_fn,
             )
-        except Exception as exc:
-            log_lines.append(f"rust orchestration failed: {exc}")
+        except BuildStoppedError:
+            log_lines.append("rust orchestration stopped (orchestrator terminated; sentence cache kept)")
             _log_now()
-            raise BuildError(f"rust orchestration failed: {exc}") from exc
+            raise
+        except Exception as exc:
+            if not engine_auto:
+                log_lines.append(f"rust orchestration failed: {exc}")
+                _log_now()
+                raise BuildError(f"rust orchestration failed: {exc}") from exc
+            # Auto chose rust for speed only: the python render below fills what is missing.
+            line = f"rust engine failed: {exc}; continuing with the Python engine"
+            log_lines.append(line)
+            _log_now()
+            print(line, file=sys.stderr)
+        rust_rendered = rendered_sentences(work_dir / "build_results.json")
 
     # Stage C encode pool: caps concurrent ffmpeg processes at 2. Created
     # before rendering so _render_chapter can submit as soon as a chapter's
@@ -2278,6 +2309,11 @@ def _run_build_locked(
     stale_bundle = remove_stale_chapter_files(bundle_dir / "audio", len(selected), ".mp3")
     stale_bundle += remove_stale_chapter_files(bundle_dir / "text", len(selected), ".json")
 
+    # The render loop only saw the orchestrator's fills as cache hits: count them as rendered.
+    cache_hits -= rust_rendered
+    cache_misses += rust_rendered
+    totals["cached"] -= rust_rendered
+    totals["rendered"] += rust_rendered
     total_audio_ms = sum(chapter_audio_ms[i] for i in selected)
     total_sentences = sum(len(timed[i].sentences_in_order()) for i in selected)
     wall_seconds = time.monotonic() - wall_start

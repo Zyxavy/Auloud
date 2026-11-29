@@ -11,6 +11,8 @@ The orchestrator is started by `scribe build --engine rust`. Python drafts, reso
 - All logging goes to stderr or a file. A stray `print` on stdout corrupts framing. Worker stderr is inherited, never piped, so heavy logging cannot block it.
 - Parent death detection: worker exits on stdin EOF.
 - Worker cwd = the scribe package folder, so `worker.py` and its flat imports resolve.
+- `scribe-orchestrator --worker-threads N` (1..8, default 1; `scribe build --worker-threads N` sets it) passes `--threads N` to every worker it spawns.
+- `--threads` is left out of the worker command when N is 1 (the worker's default); the CLI and `worker.py` reject N outside 1..8.
 
 ## 2. Framing
 
@@ -54,7 +56,7 @@ One JSON object per line on stdout:
 
 ## 5. Batching
 
-Default 32 sentences per frame (tunable). One round trip per batch, never per sentence. Batches are dealt to the workers round-robin and each worker sends and reads its own share on its own thread, so N workers synthesise at once. Batches are whole sentences: a batch is never split across workers.
+Default 32 sentences per frame (tunable). One round trip per batch, never per sentence. Batches are dealt to the workers round-robin and each worker sends and reads its own share on its own thread, so N workers synthesise at once. Batches are whole sentences: a batch is never split across workers. The worker takes `--threads N` (integer 1..8, default 1) and synthesises one batch's items on N threads; results keep item order and the stdout protocol is unchanged.
 
 ## 6. Error semantics
 

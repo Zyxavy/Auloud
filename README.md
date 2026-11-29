@@ -74,13 +74,17 @@ The main commands are exposed through the `scribe` CLI.
 - `--models-dir`: directory containing the Kokoro model files.
 - `--strict`: stop immediately on the first chapter error.
 - `--no-progress`: disable the progress bar.
-- `--engine`: choose `rust` or `python` orchestration.
+- `--engine`: `auto` (default), `rust` or `python` orchestration. `auto` uses the Rust orchestrator when an NVIDIA GPU has VRAM for a worker, and Python otherwise; each build prints which one it chose.
 - `--chapters`: render only selected chapters, such as `3-5,7`.
 - `--pages`: render a page range from a PDF.
 - `--device`: choose `auto`, `cpu`, or `cuda`.
 - `--render-speed`: choose `slow`, `balanced`, or `fast`.
 - `--plan`: preview work without rendering audio.
 - `--force-chapters`: re-render selected chapters even if cached.
+
+### Engine choice (D-218)
+
+By default `scribe build` runs the Rust orchestrator when `scribe-orchestrator` is found, the device is not `cpu`, and `nvidia-smi` reports enough free VRAM for one worker (about 3.1 GB). It then sizes the layout to VRAM: up to four worker processes of four threads each, capped by the free memory. Otherwise it renders with Python as before. `--render-speed slow` keeps the serial Python render. Explicit `--engine python`, `--engine rust`, `--workers` and `--worker-threads` always win.
 
 ## Use with agents
 

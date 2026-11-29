@@ -501,7 +501,7 @@ def check_orchestrator() -> CheckResult:
     return CheckResult(
         name="orchestrator",
         status=INFO,
-        detail="not found (set SCRIBE_ORCHESTRATOR or build with cargo); --engine rust unavailable",
+        detail="not found (set SCRIBE_ORCHESTRATOR or build with cargo); builds use python",
     )
 
 
@@ -635,9 +635,10 @@ def build(
         help="Disable the rich progress bar.",
     ),
     engine: str = typer.Option(
-        "python",
+        "auto",
         "--engine",
-        help="Orchestration engine: python (default) or rust.",
+        help="Orchestration engine: auto (default: rust when the GPU has room for "
+        "a worker, else python), python, or rust.",
     ),
     chapters: str | None = typer.Option(
         None,
@@ -661,13 +662,14 @@ def build(
         "balanced",
         "--render-speed",
         help="How many chapters render at once: slow (1), balanced (4), "
-        "fast (up to 8; the measured GPU knee). One render owns the machine.",
+        "fast (up to 8; the measured GPU knee). One render owns the machine. "
+        "Rust sizes its own workers to VRAM; slow keeps the python render.",
     ),
     workers: int | None = typer.Option(
         None,
         "--workers",
-        help="Override the --render-speed worker count (e.g. --workers 3). "
-        "Ignored when omitted.",
+        help="Override the worker count: chapter threads for python, Rust worker "
+        "processes for rust (capped to free VRAM). Ignored when omitted.",
     ),
     plan: bool = typer.Option(
         False,
@@ -699,6 +701,11 @@ def build(
         "--emotion",
         help="Emotion modulation: off, speed, or speed+gain.",
     ),
+    worker_threads: int | None = typer.Option(
+        None,
+        "--worker-threads",
+        help="Threads per Rust worker process, 1..8 (rust only; default 4).",
+    ),
 ) -> None:
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
@@ -718,10 +725,17 @@ def build(
     except BuildError as exc:
         typer.echo(f"build failed: {exc}", err=True)
         raise typer.Exit(code=1)
-    workers = workers if workers is not None else tier_workers
+    render_speed = render_speed.strip().lower()
 
-    if engine not in ("python", "rust"):
-        typer.echo(f"build failed: engine must be python or rust (got {engine!r})", err=True)
+    if engine not in ("auto", "python", "rust"):
+        typer.echo(
+            f"build failed: engine must be auto, python or rust (got {engine!r})", err=True
+        )
+        raise typer.Exit(code=1)
+    if worker_threads is not None and not 1 <= worker_threads <= 8:
+        typer.echo(
+            f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True
+        )
         raise typer.Exit(code=1)
     if emotion not in ("off", "speed", "speed+gain"):
         typer.echo(
@@ -735,17 +749,41 @@ def build(
         # pretending gain happened.
         typer.echo("emotion: gain is not implemented yet; applying speed only.")
         emotion = "speed"
-    if engine == "rust":
-        from rust_engine import find_orchestrator_binary
+    from rust_engine import find_orchestrator_binary, free_vram_mb, resolve_engine
 
-        binary = find_orchestrator_binary()
-        if binary is None:
-            typer.echo(
-                "build failed: --engine rust requires scribe-orchestrator binary. "
-                "Set SCRIBE_ORCHESTRATOR or build with cargo in scribe-rs/.",
-                err=True,
-            )
-            raise typer.Exit(code=1)
+    binary = find_orchestrator_binary()
+    if engine == "rust" and binary is None:
+        typer.echo(
+            "build failed: --engine rust requires scribe-orchestrator binary. "
+            "Set SCRIBE_ORCHESTRATOR or build with cargo in scribe-rs/.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    asked_threads = worker_threads
+    asked_device = str(device).strip().lower()
+    engine_auto = engine == "auto"
+    # Skip the nvidia-smi query when rust is already ruled out: python, or auto on cpu or slow.
+    ruled_out = engine == "python" or (
+        engine == "auto" and (asked_device == "cpu" or render_speed == "slow")
+    )
+    engine, workers, worker_threads, note = resolve_engine(
+        engine,
+        asked_device,
+        binary,
+        None if ruled_out or binary is None else free_vram_mb(),
+        workers,
+        worker_threads,
+        render_speed=render_speed,
+        tier_workers=tier_workers,
+    )
+    typer.echo(note)
+    rust_workers = None
+    if engine == "rust":
+        # Rust sizes its own workers to VRAM; the Python stage keeps the --render-speed tier.
+        rust_workers, workers = workers, tier_workers
+    if engine == "python" and asked_threads not in (None, 1):
+        typer.echo("--worker-threads applies to --engine rust only; ignored.")
+    if engine == "rust":
         typer.echo(f"using Rust orchestrator: {binary}")
     if plan:
         try:
@@ -781,6 +819,9 @@ def build(
             pages=pages,
             device=device,
             workers=workers,
+            rust_workers=rust_workers,
+            engine_auto=engine_auto,
+            worker_threads=worker_threads,
             progress_listener=jsonl_writer,
             stop_file=stop_file,
             force_chapters=force_chapters,

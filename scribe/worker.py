@@ -10,9 +10,11 @@ import ctypes
 import json
 import struct
 import sys
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
 PROTOCOL_VERSION = 1
 MAX_FRAME = 16 * 1024 * 1024
+MAX_THREADS = 8
 
 #: Real stdout, captured before ``main`` redirects sys.stdout to stderr.
 _REAL_STDOUT = None
@@ -94,38 +96,74 @@ def _classify(frame):
     return "unknown"
 
 
-def _synth_batch(engine, cache_dir, frame):
-    """``(results, error)`` for one synth_batch frame; error aborts the batch."""
+def _check_threads(threads):
+    """Validated synth thread count (1..MAX_THREADS); raises ValueError."""
+    if not 1 <= threads <= MAX_THREADS:
+        raise ValueError(f"threads must be 1..{MAX_THREADS}, got {threads}")
+    return threads
+
+
+def _threads_arg(text):
+    """argparse type for --threads: an int in 1..MAX_THREADS."""
+    try:
+        return _check_threads(int(text))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"--threads: {exc}") from None
+
+
+def _synth_item(engine, cache_dir, item):
+    """One batch item's result dict; raises on synth failure."""
     from bundle.writer import VOICE_PITCH
     from tts.cache import CacheStats, cache_key, cache_path, get_or_synth
 
-    results = []
-    for item in frame.get("items", []):
-        text = item.get("text", "")
-        voice = item.get("voice", "")
-        speed = float(item.get("speed", 1.0))
-        stats = CacheStats()
-        try:
-            audio = get_or_synth(
-                engine, text, voice, speed, VOICE_PITCH, cache_dir, stats=stats
-            )
-        except Exception as exc:
-            return [], str(exc)
-        key = cache_key(text, voice, speed, VOICE_PITCH, engine.engine_version)
-        path = cache_path(cache_dir, key)
-        results.append(
-            {
-                "index": item.get("index", 0),
-                "cache_key": key,
-                "cache_hit": stats.hits > 0 and stats.misses == 0,
-                # Split long sentences cache one entry per clause, so the
-                # full-text path may not exist; the audio is still correct.
-                "audio_path": str(path) if path.is_file() else "",
-                "duration_ms": int(len(audio) * 1000 / engine.sample_rate),
-                "sample_rate": engine.sample_rate,
-            }
-        )
-    return results, None
+    text = item.get("text", "")
+    voice = item.get("voice", "")
+    speed = float(item.get("speed", 1.0))
+    stats = CacheStats()
+    audio = get_or_synth(
+        engine, text, voice, speed, VOICE_PITCH, cache_dir, stats=stats
+    )
+    key = cache_key(text, voice, speed, VOICE_PITCH, engine.engine_version)
+    path = cache_path(cache_dir, key)
+    return {
+        "index": item.get("index", 0),
+        "cache_key": key,
+        "cache_hit": stats.hits > 0 and stats.misses == 0,
+        # Split long sentences cache one entry per clause, so the
+        # full-text path may not exist; the audio is still correct.
+        "audio_path": str(path) if path.is_file() else "",
+        "duration_ms": int(len(audio) * 1000 / engine.sample_rate),
+        "sample_rate": engine.sample_rate,
+    }
+
+
+def _synth_batch(engine, cache_dir, frame, threads=1):
+    """``(results, error)`` for one synth_batch frame; error aborts the batch.
+
+    With threads > 1 the items run on a thread pool. Results keep item order;
+    on the first failure the not-yet-started items are cancelled and the
+    in-flight ones finish before the error is returned.
+    """
+    _check_threads(threads)
+    items = frame.get("items", [])
+    if threads == 1:
+        results = []
+        for item in items:
+            try:
+                results.append(_synth_item(engine, cache_dir, item))
+            except Exception as exc:
+                return [], str(exc)
+        return results, None
+
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        futures = [pool.submit(_synth_item, engine, cache_dir, item) for item in items]
+        wait(futures, return_when=FIRST_EXCEPTION)
+        errors = [f.exception() for f in futures if f.done() and f.exception() is not None]
+        if errors:
+            for future in futures:
+                future.cancel()
+            return [], str(errors[0])
+        return [f.result() for f in futures], None
 
 
 def main(argv=None):
@@ -139,6 +177,7 @@ def main(argv=None):
     parser.add_argument("--models-dir", default="models")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--cache-dir", default=".cache")
+    parser.add_argument("--threads", type=_threads_arg, default=1)
     args = parser.parse_args(argv)
 
     from tts.engine import create_engine
@@ -180,7 +219,7 @@ def main(argv=None):
             )
         elif kind == "synth_batch":
             batch_id = frame["batch_id"]
-            results, error = _synth_batch(engine, args.cache_dir, frame)
+            results, error = _synth_batch(engine, args.cache_dir, frame, args.threads)
             if error is not None:
                 _write_frame(
                     {
