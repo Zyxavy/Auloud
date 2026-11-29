@@ -18,10 +18,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import app.auloud.player.tts.scanAppModelPacks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -501,13 +502,6 @@ private fun modelPackRoots(appContext: android.content.Context): List<java.io.Fi
     }
 }
 
-private fun scanModelPacks(appContext: android.content.Context): List<ModelPack> {
-    return try {
-        ModelPacks.scan(modelPackRoots(appContext))
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
 /** PW8: narrator/dialogue voices entry (pushes the audition screen). */
 @Composable
 private fun VoiceSettingsEntry(
@@ -551,7 +545,7 @@ private fun VoiceAuditionHost(
         // PW7b: sherpa Piper joins the registry when complete packs are
         // present (constructor never loads models; voices stay lazy).
         // No packs, no engine — System tier alone, exactly as before.
-        val packs = scanModelPacks(appContext)
+        val packs = scanAppModelPacks(appContext)
         val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
         sherpaHolder[0] = sherpa
         // KT2: Kitten joins the registry on the same rule as Piper.
