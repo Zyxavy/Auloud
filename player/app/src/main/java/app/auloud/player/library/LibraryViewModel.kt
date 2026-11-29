@@ -354,8 +354,8 @@ class LibraryViewModel(
                         // name; file paths pass through.
                         val dirLabel = WatchFolders.displayPath(dir)
                         try {
-                            val text = storage.readText(join(dir, MANIFEST_FILE))
-                            val manifest = BundleParser.parseText(text).getOrElse { throw it }
+                            val manifest = BundleParser.parseFrom(storage, join(dir, MANIFEST_FILE))
+                                .getOrElse { throw it }
                             // CP4: text-file check runs through the SAME
                             // validator rules via the storage seams
                             // (`exists` + `readText`); huge/missing/invalid

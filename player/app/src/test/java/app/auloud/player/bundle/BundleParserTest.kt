@@ -1,5 +1,6 @@
 package app.auloud.player.bundle
 
+import app.auloud.player.storage.BundleStorage
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -104,5 +105,35 @@ class BundleParserTest {
         val result = BundleParser.parseText(" ".repeat(BundleParser.MAX_MANIFEST_BYTES + 1))
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message?.contains("too large") == true)
+    }
+
+    @Test
+    fun oversizeManifestByUtf8Bytes_isRefused() {
+        // 3 bytes per char: under the cap in chars, over it in bytes.
+        val euro = 0x20AC.toChar().toString()
+        val result = BundleParser.parseText(euro.repeat(BundleParser.MAX_MANIFEST_BYTES / 3 + 1))
+        assertTrue(result.exceptionOrNull()?.message?.contains("too large") == true)
+    }
+
+    private class SizedStorage(private val size: Long?) : BundleStorage {
+        var readCalls = 0
+        override fun listBundleDirs(root: String): List<String> = emptyList()
+        override fun readText(path: String): String {
+            readCalls++
+            return "{}"
+        }
+        override fun exists(path: String): Boolean = true
+        override fun sizeBytes(path: String): Long? = size
+        override fun audioUri(bundleDir: String, relPath: String): android.net.Uri =
+            throw UnsupportedOperationException()
+        override fun coverUri(bundleDirPath: String, coverRel: String): String? = null
+    }
+
+    @Test
+    fun parseFromStorage_hugeReportedSize_isRefusedWithoutReading() {
+        val storage = SizedStorage(BundleParser.MAX_MANIFEST_BYTES + 1L)
+        val result = BundleParser.parseFrom(storage, "/b/manifest.json")
+        assertTrue(result.exceptionOrNull()?.message?.contains("too large") == true)
+        assertEquals(0, storage.readCalls)
     }
 }

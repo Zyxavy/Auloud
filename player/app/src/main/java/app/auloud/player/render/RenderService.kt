@@ -1663,7 +1663,7 @@ class RenderService : Service() {
 
     private fun readManifest(bundleDir: String): app.auloud.player.bundle.Manifest? {
         return try {
-            BundleParser.parseText(storage.readText(joinPath(bundleDir, MANIFEST_FILE))).getOrNull()
+            BundleParser.parseFrom(storage, joinPath(bundleDir, MANIFEST_FILE)).getOrNull()
         } catch (e: Exception) {
             Log.w(TAG, "manifest read failed: ${e.message}")
             null

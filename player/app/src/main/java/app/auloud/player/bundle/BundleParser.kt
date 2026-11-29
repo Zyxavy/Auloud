@@ -1,5 +1,6 @@
 package app.auloud.player.bundle
 
+import app.auloud.player.storage.BundleStorage
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.SerializationException
@@ -46,9 +47,24 @@ object BundleParser {
         return parseText(text)
     }
 
+    /**
+     * Reads and parses the manifest at [path] through [storage], refusing an
+     * oversize file by [BundleStorage.sizeBytes] before reading it into memory.
+     */
+    fun parseFrom(storage: BundleStorage, path: String): Result<Manifest> {
+        val size = storage.sizeBytes(path)
+        if (size != null && size > MAX_MANIFEST_BYTES) return tooLarge()
+        val text = try {
+            storage.readText(path)
+        } catch (e: Exception) {
+            return Result.failure(IOException("manifest.json: cannot read $path: ${e.message}", e))
+        }
+        return parseText(text)
+    }
+
     /** Parses an in-memory `manifest.json` payload (used by tests for the unknown-keys case). */
     fun parseText(text: String): Result<Manifest> {
-        if (text.length > MAX_MANIFEST_BYTES) return tooLarge()
+        if (BundleValidator.utf8ByteLength(text) > MAX_MANIFEST_BYTES) return tooLarge()
         return try {
             Result.success(json.decodeFromString(Manifest.serializer(), text))
         } catch (e: SerializationException) {

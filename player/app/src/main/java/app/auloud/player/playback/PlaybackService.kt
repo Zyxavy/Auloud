@@ -571,8 +571,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun prepareBook(bookId: String): PreparedBook {
         val book = libraryRepository.books().first().firstOrNull { it.id == bookId }
             ?: throw IllegalStateException("unknown bookId=$bookId")
-        val manifestText = storage.readText(joinPath(book.bundlePath, MANIFEST_FILE))
-        val manifest = BundleParser.parseText(manifestText).getOrThrow()
+        val manifest = BundleParser.parseFrom(storage, joinPath(book.bundlePath, MANIFEST_FILE)).getOrThrow()
         // RN8 (D-099 service partial path): the IN9 refusal stays for books
         // with no playable audio at all, but a partially rendered book now
         // loads its rendered subset. `buildPlayable` carries the manifest
