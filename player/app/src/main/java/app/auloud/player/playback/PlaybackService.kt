@@ -529,7 +529,7 @@ class PlaybackService : MediaSessionService() {
             }
             pendingStreamChapter = null
             val streamPos = requestedPos ?: savedPos
-            if (streamingAvailable() && streamPos != null &&
+            if (streamPos != null &&
                 !isRenderedAt(prepared.manifest, streamPos)
             ) {
                 commitLoadedBook(bookId, prepared)
@@ -596,9 +596,7 @@ class PlaybackService : MediaSessionService() {
         // progress can never land on the wrong chapter. Fully rendered
         // books keep the identical-to-before identity path.
         val map = buildChapterMediaMap(manifest)
-        if (map.entries.isEmpty() &&
-            !(streamingAvailable() && manifest.chapters.isNotEmpty())
-        ) {
+        if (map.entries.isEmpty() && manifest.chapters.isEmpty()) {
             PlaybackQueue.requirePlayable(manifest).getOrThrow()
         }
         val saved = progressRepository.load(bookId).getOrThrow()
@@ -617,9 +615,7 @@ class PlaybackService : MediaSessionService() {
                 ?.takeIf { !SafPaths.isSafPath(it) }
                 ?.let { coverToUri(it).toString() }
         )
-        if (items.isEmpty() &&
-            !(streamingAvailable() && manifest.chapters.isNotEmpty())
-        ) {
+        if (items.isEmpty() && manifest.chapters.isEmpty()) {
             throw IllegalStateException("no chapters listed for $bookId")
         }
         val mediaItems = items.map { item ->
@@ -652,13 +648,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     // -- ST4 live-stream path ------------------------------------------------
-
-    /**
-     * Streaming is off until the ST0 gate passes ([StreamRoute.GATE_PASSED]);
-     * the offline-voice half is proven per chapter at stream start by the
-     * driver, which refuses before any silence.
-     */
-    private fun streamingAvailable(): Boolean = StreamRoute.GATE_PASSED
 
     private fun isStreamActive(): Boolean =
         streamPlayer?.let { session?.player === it.asPlayer() } ?: false
@@ -1056,7 +1045,6 @@ class PlaybackService : MediaSessionService() {
         if (loadedBookId != currentBookId) return false
         val manifest = currentManifest ?: return false
         val ordered = manifest.chapters.sortedBy { it.index }
-        val streaming = streamingAvailable()
         val currentPos = if (isStreamActive()) {
             streamChapterPos
         } else {
@@ -1066,7 +1054,7 @@ class PlaybackService : MediaSessionService() {
         }
         val rendered = ordered.map { PlaybackQueue.isRenderedChapter(it) }
         val next = try {
-            StreamRoute.advance(currentPos, rendered, streaming, direction)
+            StreamRoute.advance(currentPos, rendered, true, direction)
         } catch (_: IllegalArgumentException) {
             null
         } ?: return false
@@ -1119,7 +1107,6 @@ class PlaybackService : MediaSessionService() {
             playRenderedChapter(chapterPos)
             return
         }
-        if (!streamingAvailable()) return
         stopStreamPath(resumeRender = false)
         startStreamChapter(bookId, chapterPos, null, ++loadGeneration, stopOnRefusal = false)
     }
@@ -1356,7 +1343,7 @@ class PlaybackService : MediaSessionService() {
             if (map != null && isEndOfRenderedPortion(player.currentMediaItemIndex, map)) {
                 // ST4: the rendered portion ends but the book goes on
                 // streaming: switch instead of stopping with a message.
-                if (streamingAvailable() && advanceChapter(1)) return
+                if (advanceChapter(1)) return
                 Log.i(TAG, "end of rendered portion: message surfaced")
                 SkipNoticeMonitor.publish(END_OF_RENDERED_MESSAGE)
             }

@@ -15,14 +15,6 @@ class StreamRouteTest {
     private val rendered = listOf(true, false, true)
 
     @Test
-    fun gateOpenByOwnerVerdict() {
-        // ST0 measured NO-GO (D-137); owner ordered GO anyway (D-138:
-        // half-second gaps plus 10 s start accepted as "listen now").
-        // Flipping back is its own deliberate diff.
-        assertEquals(true, StreamRoute.GATE_PASSED)
-    }
-
-    @Test
     fun targetMatrix() {
         assertEquals(StreamRoute.Target.Rendered, StreamRoute.targetFor(true, true))
         assertEquals(StreamRoute.Target.Streamed, StreamRoute.targetFor(false, true))

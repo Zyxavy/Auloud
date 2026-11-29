@@ -9,7 +9,7 @@ import app.auloud.player.tts.SystemTtsAdapter
  * The unit of routing is the chapter (`PlaybackQueue.isRenderedChapter`
  * already exists per chapter): rendered chapters play, unrendered
  * chapters stream when available, else refuse exactly as before (IN9).
- * Streaming is off until the ST0 gate passes ([GATE_PASSED]); the
+ * The ST0 gate was passed by owner order (D-138); the
  * offline-voice half is proven at stream start by the driver (a chapter
  * that cannot stream refuses with the render-first message).
  *
@@ -17,14 +17,6 @@ import app.auloud.player.tts.SystemTtsAdapter
  * only wires these answers into player switches and saves.
  */
 object StreamRoute {
-
-    /**
-     * ST0 gate verdict, flipped true by owner order 2026-10-10 (D-138):
-     * the measured medians (400-500 ms) and start latency (10+ s) are
-     * accepted as good enough for "listen now". Until ST7 proves it on
-     * the tablet, every device claim stays with the owner.
-     */
-    const val GATE_PASSED = true
 
     /** Where one chapter plays. */
     enum class Target {

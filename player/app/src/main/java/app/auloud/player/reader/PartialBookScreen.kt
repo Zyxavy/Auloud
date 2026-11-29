@@ -39,7 +39,6 @@ import app.auloud.player.BuildConfig
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlayerScreen
-import app.auloud.player.playback.StreamRoute
 import app.auloud.player.render.ChapterOpenTarget
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
@@ -408,7 +407,7 @@ fun PartialBookScreen(
                 panelState.chapterStates[pos] ?: ChapterRenderState.UNRENDERED
             },
             markerListeningOf = { pos ->
-                map?.let { isChapterListeningEnabled(pos, it, StreamRoute.GATE_PASSED) }
+                map?.let { isChapterListeningEnabled(pos, it, true) }
                     ?: (pos in panelState.renderedPositions)
             },
             onRenderChapter = panelVm::renderChapter,
@@ -481,7 +480,7 @@ fun PartialBookScreen(
                     listenChapterTarget(
                         panelState.renderedPositions,
                         panelState.readingChapter,
-                        StreamRoute.GATE_PASSED
+                        true
                     )
                 }
             }
