@@ -8,7 +8,6 @@ import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.zip.ZipInputStream
 
@@ -236,16 +235,7 @@ object ReceivePipeline {
 
     internal fun sha256Hex(file: File): String? {
         return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().buffered().use { input ->
-                val buf = ByteArray(BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    digest.update(buf, 0, read)
-                }
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
+            file.inputStream().use { BundleValidator.sha256Hex(it) }
         } catch (_: Exception) {
             null
         }
