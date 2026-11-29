@@ -123,6 +123,7 @@ class IngestPipelineTest {
     private class MemLibrary : LibraryRepository {
         val books = mutableMapOf<String, BookEntity>()
         var nowMs = 1000L
+        var deleteChecksCancellation = false
 
         override fun books() = flowOf(books.values.toList())
 
@@ -149,6 +150,7 @@ class IngestPipelineTest {
             Result.success(Unit)
 
         override suspend fun deleteBook(bookId: String): Result<Unit> {
+            if (deleteChecksCancellation) kotlinx.coroutines.yield()
             if (!books.containsKey(bookId)) {
                 return Result.failure(IllegalArgumentException("$bookId: book not in library (nothing to delete)"))
             }
@@ -410,6 +412,41 @@ class IngestPipelineTest {
             storage.keysUnder(root).isEmpty()
         )
         assertTrue("no library row, got: ${library.books}", library.books.isEmpty())
+    }
+
+    @Test
+    fun cancelAfterRowUpsert_stillDeletesTheRow() {
+        val epub = temp.newFile("cancel2.epub")
+        twoChapterEpub(epub, "First Heading")
+        val storage = MemStorage()
+        val library = MemLibrary().also { it.deleteChecksCancellation = true }
+        val root = temp.root.absolutePath.replace('\\', '/') + "/Auloud"
+        runBlocking {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val job = launch {
+                var writes = 0
+                IngestPipeline.importEpub(
+                    epubFile = epub,
+                    booksRoot = root,
+                    storage = storage,
+                    library = library,
+                    onProgress = {
+                        // The second write event comes after the early row upsert.
+                        if (++writes == 2) {
+                            entered.complete(Unit)
+                            release.await()
+                        }
+                    }
+                )
+            }
+            entered.await()
+            assertTrue("row must exist before cancel", library.books.isNotEmpty())
+            job.cancel()
+            job.join()
+        }
+        assertTrue("ghost row left: ${library.books}", library.books.isEmpty())
+        assertTrue(storage.keysUnder(root).isEmpty())
     }
 
     // Same-book serialization (IN8): two concurrent imports of one book

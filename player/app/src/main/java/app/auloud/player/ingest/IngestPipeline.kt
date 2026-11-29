@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -518,9 +519,13 @@ object IngestPipeline {
             if (moved != null) storage.deleteRecursively(moved)
             val row = rowBookId
             if (row != null) {
-                try {
-                    library.deleteBook(row)
-                } catch (_: Exception) {
+                // The coroutine is cancelled: a suspending delete would throw
+                // at its first suspension point and leave a ghost row.
+                withContext(NonCancellable) {
+                    try {
+                        library.deleteBook(row)
+                    } catch (_: Exception) {
+                    }
                 }
             }
             throw e
