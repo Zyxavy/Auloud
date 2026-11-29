@@ -81,14 +81,6 @@ data class BookUiModel(
 )
 
 /**
- * IN8: the "Not rendered" chip shows for unrendered (`none`) and
- * partially rendered (`partial`) books only. Rendered books (`complete`
- * and every 1.x book, whose `render_state` is null) show no chip.
- */
-val BookUiModel.showNotRendered: Boolean
-    get() = renderState == "none" || renderState == "partial"
-
-/**
  * WP5: a bundle folder that was skipped during rescan. [bundleDir] is a
  * DISPLAY label (file paths pass through; SAF `<tree>|<rel>` tokens collapse
  * to their bundle rel, e.g. `my-book`) — raw tokens never reach the UI.

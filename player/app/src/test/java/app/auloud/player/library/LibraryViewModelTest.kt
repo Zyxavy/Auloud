@@ -613,7 +613,6 @@ class LibraryViewModelTest {
             assertTrue(state.errors.isEmpty())
             val book = state.books.single()
             assertEquals("none", book.renderState)
-            assertTrue(book.showNotRendered)
         }
     }
 
@@ -640,7 +639,6 @@ class LibraryViewModelTest {
             assertTrue("partial must import, got: ${state.errors}", state.errors.isEmpty())
             val book = state.books.single()
             assertEquals("partial", book.renderState)
-            assertTrue(book.showNotRendered)
         }
     }
 
@@ -668,7 +666,7 @@ class LibraryViewModelTest {
             assertTrue("both books must import, got: ${state.errors}", state.errors.isEmpty())
             assertEquals(2, state.books.size)
             for (book in state.books) {
-                assertFalse("no chip for ${book.id} (${book.renderState})", book.showNotRendered)
+                assertTrue("no chip for ${book.id} (${book.renderState})", book.renderState !in listOf("none", "partial"))
             }
         }
     }
@@ -707,7 +705,6 @@ class LibraryViewModelTest {
         val book = vm.uiState.value.books.single()
         assertTrue("rendered book must still import, got: ${vm.uiState.value.errors}", vm.uiState.value.errors.isEmpty())
         assertEquals("partial", book.renderState)
-        assertTrue(book.showNotRendered)
     }
 
     @Test
