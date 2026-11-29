@@ -759,11 +759,16 @@ def build(
         )
         raise typer.Exit(code=1)
     asked_threads = worker_threads
+    asked_device = str(device).strip().lower()
+    # Skip the nvidia-smi query when rust is already ruled out: python, or auto on cpu or slow.
+    ruled_out = engine == "python" or (
+        engine == "auto" and (asked_device == "cpu" or render_speed == "slow")
+    )
     engine, workers, worker_threads, note = resolve_engine(
         engine,
-        str(device).strip().lower(),
+        asked_device,
         binary,
-        free_vram_mb() if binary and engine != "python" else None,
+        None if ruled_out or binary is None else free_vram_mb(),
         workers,
         worker_threads,
         render_speed=render_speed,

@@ -635,3 +635,37 @@ def test_cli_auto_with_slow_render_speed_stays_on_python(
     book.write_text("x", encoding="utf-8")
     CliRunner().invoke(cli.app, ["build", str(book), "--no-progress", "--render-speed", "slow"])
     assert (seen["orchestration"], seen["workers"]) == ("python", 1)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["--device", "cpu"], ["--render-speed", "slow"], ["--engine", "python"]],
+)
+def test_cli_skips_the_vram_probe_when_rust_is_ruled_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    probed: list[int] = []
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: probed.append(1) or 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    CliRunner().invoke(cli.app, ["build", str(book), "--no-progress", *flags])
+    assert probed == []
+    assert seen["orchestration"] == "python"
+
+
+def test_cli_explicit_rust_still_probes_vram_on_cpu_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    probed: list[int] = []
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: probed.append(1) or 6141)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    CliRunner().invoke(
+        cli.app, ["build", str(book), "--no-progress", "--engine", "rust", "--device", "cpu"]
+    )
+    assert probed == [1]
+    assert seen["orchestration"] == "rust"
