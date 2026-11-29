@@ -29,12 +29,10 @@ import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
 import app.auloud.player.storage.SafPaths
-import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.BookVoices
+import app.auloud.player.tts.EngineGraph
 import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
 import app.auloud.player.tts.bookVoiceVersionOf
 import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
@@ -111,9 +109,7 @@ class RenderService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var powerReceiver: BroadcastReceiver? = null
-    private var systemDriver: AndroidSystemTtsDriver? = null
-    private var sherpaEngine: SherpaPiperEngine? = null
-    private var kittenEngine: SherpaKittenEngine? = null
+    private var engineGraph: EngineGraph? = null
 
     private val storage: BundleStorage by lazy {
         RoutingBundleStorage(FileBundleStorage()) { treeUri ->
@@ -243,47 +239,18 @@ class RenderService : Service() {
         } catch (_: Exception) {
         }
         powerReceiver = null
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        // Sherpa release waits for an in-flight JNI generate, so it leaves the main thread.
-        val sherpa = sherpaEngine
-        val kitten = kittenEngine
-        sherpaEngine = null
-        kittenEngine = null
-        releaseOffMain {
-            try {
-                sherpa?.release()
-            } catch (_: Exception) {
-            }
-            try {
-                kitten?.release()
-            } catch (_: Exception) {
-            }
-        }
+        // Engine release waits for an in-flight JNI generate, so it leaves the main thread.
+        val graph = engineGraph
+        engineGraph = null
+        releaseOffMain { graph?.release() }
         serviceScope.cancel()
         super.onDestroy()
     }
 
     /** Frees the engines of the previous graph; callers guarantee no render loop uses them. */
     private fun releaseEngines() {
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        try {
-            sherpaEngine?.release()
-        } catch (_: Exception) {
-        }
-        sherpaEngine = null
-        try {
-            kittenEngine?.release()
-        } catch (_: Exception) {
-        }
-        kittenEngine = null
+        engineGraph?.release()
+        engineGraph = null
     }
 
     /** Explicit start (or re-start) for [bookId]; refuses while another book renders. */
@@ -730,9 +697,7 @@ class RenderService : Service() {
         releaseEngines()
         return try {
             val graph = buildEngineRegistry(this, File(cacheDir, "tts-render"))
-            systemDriver = graph.driver
-            sherpaEngine = graph.sherpa
-            kittenEngine = graph.kitten
+            engineGraph = graph
             RenderGraph(graph.registry, PrefsTtsStore.fromContext(this))
         } catch (e: Exception) {
             Log.w(TAG, "render graph failed: ${e.message}")

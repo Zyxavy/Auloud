@@ -14,7 +14,7 @@ Built once per render run in `RenderVoices.resolve` from the global
 `PrefsTtsStore` plus the `EngineRegistry` plus a `versionOf` lambda:
 
 - `engine`: one namespace when both roles share an engine, else the sorted
-  namespaces joined with `+` (`RenderFingerprint.combineEngine`).
+  namespaces joined with `+` (`RenderFingerprint.combineEngine`, removed).
   Examples: `system`, `piper+system`.
 - `voices`: `{narrator, dialogue}` with the full namespaced TTS voice ids
   (for example `system:...`). Both keys always present.
