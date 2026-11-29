@@ -545,6 +545,20 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun manualRescan_leavesALiveImportTempAlone() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        val vm = viewModel()
+        // An import starts after startup: its temp folder is live.
+        storage.strayDirs = listOf("$root/.tmp-live")
+
+        vm.rescan()
+
+        assertTrue("live temp must survive, got: ${storage.deletedPaths}", storage.deletedPaths.isEmpty())
+    }
+
+    @Test
     fun rescan_sweepFailure_doesNotFailRescan() = runBlocking {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson())

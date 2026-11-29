@@ -298,23 +298,21 @@ class LibraryViewModel(
                     // User-visible folder label: decoded display name, never
                     // a raw tree URI.
                     val folderLabel = WatchFolders.displayName(folder)
-                    // IN8: sweep stray import temps (a killed import's
-                    // `.tmp-<id>` folder carries a manifest, so without this
-                    // the listing below would read it as a book). Best
-                    // effort; never fails the rescan. Launch coverage comes
-                    // free: this rescan runs at startup (init), on every
-                    // manual rescan, and after the permission grant.
-                    try {
-                        StrayTempSweep.sweep(root, storage)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                    }
                     // Staged imports (fast open): at startup only, drop
                     // books still marked importing (their process died;
                     // no import can be running yet). Manual rescans never
                     // sweep: a live import's book must survive.
                     if (sweepStaleImports) {
+                        // IN8: sweep stray import temps (a killed import's
+                        // `.tmp-<id>` folder carries a manifest, so without this
+                        // the listing below would read it as a book). Startup
+                        // only: a manual rescan must not delete a live import's temp.
+                        try {
+                            StrayTempSweep.sweep(root, storage)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
                         try {
                             StaleImportSweep.sweep(root, storage)
                         } catch (e: CancellationException) {
