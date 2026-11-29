@@ -1846,3 +1846,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
   - Two processes with one session and 4 threads each reach 4.43 sentences/s against 2.94 for one process with 8 threads (1.51x), GPU 85.5% versus 36.9%, total VRAM 4728 MB versus 2561 MB. The limiter is in-process contention (GIL or host-side work), not the GPU. Four processes were not run (VRAM gate).
 - Why: measured, two levers closed, one opened.
 - Consequences / revisit when: the candidate design is 2 worker processes, each with one session running 4 synthesis threads, on cards with about 6 GB (the Rust orchestrator already spawns worker processes; worker.py would synthesize a batch's items on a small thread pool instead of serially). Needs a full-range A/B against Python `fast` before any default changes. See issue #38.
+
+### D-217: Full-range A/B: two worker processes with four threads each is 1.32x Python fast on the RTX 4050
+- Date: 2026-11-29
+- Status: Accepted (measurement; no default changed)
+- Decision: 20 uncached chapters (201-220) of Reverend Insanity, one run each. Python `--render-speed fast`: 882.3 s wall, RTF 18.83x. Rust `--engine rust --workers 2 --worker-threads 4`: 669.5 s wall, RTF 24.80x. Both bundles validate; per-chapter durations agree within 0.14% (mean 0.05%). Peak VRAM 3557 MiB (Python) against 5282 MiB (Rust) of 6141 MiB. Mean GPU utilization 46.9% against 87.2%. Details and commands in `docs/perf/render-procs-ab-2026-11-29.md`.
+- Why: B is 1.32x A with a valid bundle, which meets the 1.25x bar from the RP0 plan. Measured once each on one book, so this is not yet a stable number.
+- Consequences / revisit when: recommend the Rust 2x4 path for 6 GB cards as an opt-in; keep Python fast as the default until a repeat run confirms the ratio. B leaves about 860 MiB of VRAM spare. Known gaps: the Rust path reports every sentence as cached in the build summary and events (null fields), and `find_orchestrator_binary()` prefers the debug binary over release.
