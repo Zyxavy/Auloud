@@ -280,3 +280,68 @@ def test_falls_back_to_path_when_nothing_is_built(tmp_path: Path, monkeypatch: p
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
     monkeypatch.setattr(rust_engine.shutil, "which", lambda name: f"/on/path/{name}")
     assert rust_engine.find_orchestrator_binary(tmp_path) == "/on/path/scribe-orchestrator"
+
+
+# VRAM-sized layout (DE1, #38)
+
+
+@pytest.mark.parametrize(
+    "free_mb, expected",
+    [
+        (None, None),
+        (3000, None),
+        (5700, (1, 4)),
+        (5921, (2, 4)),
+        (6141, (2, 4)),
+        (11000, (3, 4)),
+        (24000, (4, 4)),
+    ],
+)
+def test_plan_rust_layout_sizes_workers_to_free_vram(
+    free_mb: int | None, expected: tuple[int, int] | None
+) -> None:
+    assert rust_engine.plan_rust_layout(free_mb) == expected
+
+
+def test_fit_workers_caps_an_oversized_request_with_a_vram_warning() -> None:
+    workers, warning = rust_engine.fit_workers(8, 6141)
+    assert workers == 2
+    assert warning is not None and "VRAM" in warning
+
+
+def test_fit_workers_keeps_a_request_that_fits() -> None:
+    assert rust_engine.fit_workers(2, 6141) == (2, None)
+
+
+def test_fit_workers_trusts_the_request_when_vram_is_unknown() -> None:
+    assert rust_engine.fit_workers(3, None) == (3, None)
+
+
+def _fake_smi(monkeypatch: pytest.MonkeyPatch, *, result=None, raises=None) -> None:
+    def fake_run(*args, **kwargs):
+        if raises is not None:
+            raise raises
+        return result
+
+    monkeypatch.setattr(rust_engine.subprocess, "run", fake_run)
+
+
+def test_free_vram_mb_reads_the_first_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_smi(monkeypatch, result=subprocess.CompletedProcess([], 0, stdout="5921\n2000\n"))
+    assert rust_engine.free_vram_mb() == 5921
+
+
+@pytest.mark.parametrize(
+    "result, raises",
+    [
+        (None, FileNotFoundError("nvidia-smi")),
+        (None, subprocess.TimeoutExpired("nvidia-smi", 10)),
+        (subprocess.CompletedProcess([], 0, stdout="No devices were found\n"), None),
+        (subprocess.CompletedProcess([], 9, stdout=""), None),
+    ],
+)
+def test_free_vram_mb_is_none_when_nvidia_smi_fails(
+    monkeypatch: pytest.MonkeyPatch, result, raises
+) -> None:
+    _fake_smi(monkeypatch, result=result, raises=raises)
+    assert rust_engine.free_vram_mb() is None

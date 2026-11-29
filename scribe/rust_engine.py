@@ -17,6 +17,12 @@ from typing import Callable
 
 from manifest import write_manifest
 
+# D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each); idle free on the 6141 MiB card is 5921 MB.
+PER_WORKER_MB = 2650
+VRAM_HEADROOM_MB = 500
+DEFAULT_WORKER_THREADS = 4
+MAX_RUST_WORKERS = 4
+
 
 def find_orchestrator_binary(root: Path | None = None) -> str | None:
     """Locate the scribe-orchestrator binary, or ``None``.
@@ -115,3 +121,41 @@ def run_rust_build(
         raise RuntimeError(error)
     if proc.returncode != 0:
         raise RuntimeError(f"orchestrator failed (exit {proc.returncode})")
+
+
+def free_vram_mb() -> int | None:
+    """Free VRAM of the first NVIDIA GPU in MiB, or None when it cannot be read."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if out.returncode != 0:
+            return None
+        return int(out.stdout.splitlines()[0].strip())
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def _max_workers(free_mb: int) -> int:
+    return max(1, min(MAX_RUST_WORKERS, (free_mb - VRAM_HEADROOM_MB) // PER_WORKER_MB))
+
+
+def plan_rust_layout(free_mb: int | None) -> tuple[int, int] | None:
+    """(workers, threads) that fit in free VRAM, or None when not even one worker fits."""
+    if free_mb is None or free_mb - VRAM_HEADROOM_MB < PER_WORKER_MB:
+        return None
+    return _max_workers(free_mb), DEFAULT_WORKER_THREADS
+
+
+def fit_workers(requested: int, free_mb: int | None) -> tuple[int, str | None]:
+    """Cap an explicit --workers to what fits; unknown VRAM keeps the request."""
+    if free_mb is None:
+        return requested, None
+    fit = _max_workers(free_mb)
+    if requested <= fit:
+        return requested, None
+    return fit, f"--workers {requested} needs more VRAM than {free_mb} MB free; using {fit}"
