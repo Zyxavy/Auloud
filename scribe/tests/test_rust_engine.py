@@ -25,6 +25,7 @@ engine cannot load (which would otherwise report a silent no-op build).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -229,3 +230,44 @@ def test_run_build_defaults_worker_threads_to_1_for_the_rust_orchestrator(
         show_progress=False, orchestration="rust",
     )
     assert seen["worker_threads"] == 1
+
+
+def _orchestrator_exe() -> str:
+    return "scribe-orchestrator.exe" if os.name == "nt" else "scribe-orchestrator"
+
+
+def _touch_binary(root: Path, profile: str, mtime: int) -> Path:
+    path = root / "scribe-rs" / "target" / profile / _orchestrator_exe()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_newer_release_beats_older_debug(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
+    _touch_binary(tmp_path, "debug", 1_000)
+    release = _touch_binary(tmp_path, "release", 2_000)
+    assert rust_engine.find_orchestrator_binary(tmp_path) == str(release)
+
+
+def test_newer_debug_beats_older_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
+    _touch_binary(tmp_path, "release", 1_000)
+    debug = _touch_binary(tmp_path, "debug", 2_000)
+    assert rust_engine.find_orchestrator_binary(tmp_path) == str(debug)
+
+
+def test_env_var_beats_both_built_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _touch_binary(tmp_path, "debug", 1_000)
+    _touch_binary(tmp_path, "release", 2_000)
+    pinned = tmp_path / "pinned-orchestrator"
+    pinned.write_bytes(b"")
+    monkeypatch.setenv("SCRIBE_ORCHESTRATOR", str(pinned))
+    assert rust_engine.find_orchestrator_binary(tmp_path) == str(pinned)
+
+
+def test_falls_back_to_path_when_nothing_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
+    monkeypatch.setattr(rust_engine.shutil, "which", lambda name: f"/on/path/{name}")
+    assert rust_engine.find_orchestrator_binary(tmp_path) == "/on/path/scribe-orchestrator"

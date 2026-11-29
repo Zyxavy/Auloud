@@ -18,19 +18,28 @@ from typing import Callable
 from manifest import write_manifest
 
 
-def find_orchestrator_binary() -> str | None:
-    """Locate the scribe-orchestrator binary, or ``None``."""
+def find_orchestrator_binary(root: Path | None = None) -> str | None:
+    """Locate the scribe-orchestrator binary, or ``None``.
+
+    The newest built binary (by mtime) wins, so a fresh debug build is not
+    hidden by an older release one. ``root`` is the repo root (tests pass one).
+    """
     env = os.environ.get("SCRIBE_ORCHESTRATOR")
     if env and Path(env).is_file():
         return env
     # Cargo's workspace target dir lives at scribe-rs/target; a standalone
     # build of the package puts it in scribe-rs/scribe-orchestrator/target.
-    package = Path(__file__).resolve().parent.parent / "scribe-rs" / "scribe-orchestrator"
-    for target in (package.parent / "target", package / "target"):
-        for profile in ("debug", "release"):
-            candidate = target / profile / "scribe-orchestrator.exe"
-            if candidate.is_file():
-                return str(candidate)
+    repo = root or Path(__file__).resolve().parent.parent
+    package = repo / "scribe-rs" / "scribe-orchestrator"
+    exe = "scribe-orchestrator.exe" if os.name == "nt" else "scribe-orchestrator"
+    candidates = [
+        target / profile / exe
+        for target in (package.parent / "target", package / "target")
+        for profile in ("debug", "release")
+    ]
+    built = [path for path in candidates if path.is_file()]
+    if built:
+        return str(max(built, key=lambda path: path.stat().st_mtime))
     return shutil.which("scribe-orchestrator")
 
 
