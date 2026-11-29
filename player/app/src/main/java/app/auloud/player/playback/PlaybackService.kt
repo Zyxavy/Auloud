@@ -2,6 +2,7 @@ package app.auloud.player.playback
 
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
@@ -116,6 +117,17 @@ class PlaybackService : MediaSessionService() {
     // teardown cannot kill it.
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ticker: Job? = null
+
+    // A2: CPU stays awake across the gap between two streamed chapters.
+    private val gapWakeLock: PowerManager.WakeLock by lazy {
+        (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Auloud:streamgap")
+            .apply { setReferenceCounted(false) }
+    }
+    private val streamGap = StreamGapLock(
+        acquire = { gapWakeLock.acquire(it) },
+        release = { if (gapWakeLock.isHeld) gapWakeLock.release() },
+    )
 
     // Hand-built graph (no DI framework in Slice 1), mirroring MainActivity.
     // WP3/WP5 refinement: routing storage so books imported from SAF watch
@@ -417,6 +429,7 @@ class PlaybackService : MediaSessionService() {
         // A stream-paused render job stays paused here (its notification
         // resumes it); destroy never auto-resumes render work (D-134).
         serviceScope.cancel()
+        streamGap.end()
         session?.release()
         session = null
         try {
@@ -794,6 +807,7 @@ class PlaybackService : MediaSessionService() {
                         // and the write cannot interleave with a stop.
                         serviceScope.launch {
                             if (sidGeneration != streamSidGeneration) return@launch
+                            streamGap.end()
                             streamFailureGate.onSpoken()
                             val book = streamBookId ?: return@launch
                             StreamSidMonitor.publish(book, streamChapterPos, sid)
@@ -1114,7 +1128,9 @@ class PlaybackService : MediaSessionService() {
         // stopped stream must not advance whatever book runs now.
         serviceScope.launch {
             if (generation != streamSidGeneration) return@launch
+            streamGap.begin()
             if (!advanceChapter(1)) {
+                streamGap.end()
                 saveStreamFinishedNow()
             }
         }
@@ -1125,6 +1141,7 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             if (generation != streamSidGeneration) return@launch
             Log.w(TAG, "stream failed")
+            streamGap.end()
             SkipNoticeMonitor.publish(STREAM_FAILED_MESSAGE)
             val bookId = streamBookId ?: currentBookId
             stopStreamPath(resumeRender = true)
