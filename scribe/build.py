@@ -1433,6 +1433,7 @@ def run_build(
     strict: bool = False,
     fail_after: int | None = None,
     workers: int = 1,
+    worker_threads: int = 1,
     show_progress: bool = True,
     chapters: str | None = None,
     pages: str | None = None,
@@ -1482,6 +1483,8 @@ def run_build(
         chapter is unchanged, so timings, sentence cache reuse and bundle
         bytes do not move). ``1`` is the serial path. The CLI maps
         ``--render-speed`` onto this; see ``workers_for_speed``.
+    :param worker_threads: threads per Rust worker process (1..8); only
+        read with ``orchestration="rust"``.
     :param show_progress: ``rich`` chapter bar with ETA (off in tests).
         Implemented as a :class:`progress.RichProgressListener` (same
         columns/wording as before); combined with ``progress_listener``
@@ -2151,6 +2154,7 @@ def _run_build_locked(
                 cache_dir=str(cache_dir),
                 workers=workers,
                 batch_size=32,
+                worker_threads=worker_threads,
                 progress_listener=progress_listener,
             )
         except Exception as exc:

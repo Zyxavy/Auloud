@@ -44,6 +44,7 @@ def run_rust_build(
     cache_dir: str,
     workers: int = 2,
     batch_size: int = 32,
+    worker_threads: int = 1,
     progress_listener: Callable[[dict], None] | None = None,
 ) -> None:
     """Fill the sentence cache through the Rust orchestrator.
@@ -74,6 +75,7 @@ def run_rust_build(
         "--manifest", str(manifest_path),
         "--workers", str(workers),
         "--batch-size", str(batch_size),
+        "--worker-threads", str(worker_threads),
         "--python", sys.executable,
         "--worker-dir", str(Path(__file__).resolve().parent),
         "--results", str(work_dir / "build_results.json"),

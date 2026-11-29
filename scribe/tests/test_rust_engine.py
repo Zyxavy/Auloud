@@ -31,8 +31,10 @@ from pathlib import Path
 
 import pytest
 
+import cli
 import rust_engine
 from manifest import write_manifest
+from typer.testing import CliRunner
 
 SCRIBE_DIR = Path(__file__).resolve().parent.parent
 
@@ -99,3 +101,95 @@ def test_worker_exits_non_zero_when_the_engine_cannot_load(tmp_path: Path) -> No
     )
     assert result.returncode != 0
     assert b"cannot load engine" in result.stderr
+
+
+class _FakePopen:
+    """Records the orchestrator argv and plays a clean, silent run."""
+
+    seen: dict = {}
+    stdout = iter(())
+    returncode = 0
+
+    def __init__(self, cmd, **kwargs):
+        _FakePopen.seen["cmd"] = cmd
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def wait(self):
+        return 0
+
+
+def test_run_rust_build_passes_worker_threads_to_the_orchestrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", _FakePopen)
+    kwargs = dict(
+        book_id="book", chapters=[], models_dir="models", device="cpu",
+        work_dir=tmp_path, cache_dir="cache",
+    )
+
+    rust_engine.run_rust_build(**kwargs, worker_threads=4)
+    cmd = _FakePopen.seen["cmd"]
+    assert cmd[cmd.index("--worker-threads") + 1] == "4"
+
+    rust_engine.run_rust_build(**kwargs)
+    cmd = _FakePopen.seen["cmd"]
+    assert cmd[cmd.index("--worker-threads") + 1] == "1"
+
+
+@pytest.mark.parametrize("threads", ["0", "9"])
+def test_cli_rejects_worker_threads_outside_1_to_8(tmp_path: Path, threads: str) -> None:
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(
+        cli.app, ["build", str(book), "--engine", "rust", "--worker-threads", threads]
+    )
+    assert result.exit_code == 1
+    assert "--worker-threads must be 1..8" in result.output
+
+
+def _capture_run_build(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """Stub run_build so the CLI test sees its kwargs without building a book."""
+    import build as build_module
+
+    seen: dict = {}
+
+    def fake_run_build(*args, **kwargs):
+        seen.update(kwargs)
+        raise build_module.BuildError("stop after capture")
+
+    monkeypatch.setattr(build_module, "run_build", fake_run_build)
+    return seen
+
+
+def test_cli_forwards_worker_threads_to_run_build_for_the_rust_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    CliRunner().invoke(
+        cli.app,
+        ["build", str(book), "--engine", "rust", "--worker-threads", "4", "--no-progress"],
+    )
+    assert seen["worker_threads"] == 4
+
+
+def test_cli_ignores_worker_threads_for_the_python_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _capture_run_build(monkeypatch)
+    book = tmp_path / "book.txt"
+    book.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(
+        cli.app,
+        ["build", str(book), "--engine", "python", "--worker-threads", "3", "--no-progress"],
+    )
+    assert seen["worker_threads"] == 1
+    assert "--worker-threads applies to --engine rust only" in result.output

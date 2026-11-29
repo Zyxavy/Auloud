@@ -11,6 +11,7 @@ The orchestrator is started by `scribe build --engine rust`. Python drafts, reso
 - All logging goes to stderr or a file. A stray `print` on stdout corrupts framing. Worker stderr is inherited, never piped, so heavy logging cannot block it.
 - Parent death detection: worker exits on stdin EOF.
 - Worker cwd = the scribe package folder, so `worker.py` and its flat imports resolve.
+- `scribe-orchestrator --worker-threads N` (1..8, default 1; `scribe build --worker-threads N` sets it) passes `--threads N` to every worker it spawns.
 
 ## 2. Framing
 

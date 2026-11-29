@@ -699,6 +699,11 @@ def build(
         "--emotion",
         help="Emotion modulation: off, speed, or speed+gain.",
     ),
+    worker_threads: int = typer.Option(
+        1,
+        "--worker-threads",
+        help="Threads per Rust worker process, 1..8 (--engine rust only).",
+    ),
 ) -> None:
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
@@ -723,6 +728,14 @@ def build(
     if engine not in ("python", "rust"):
         typer.echo(f"build failed: engine must be python or rust (got {engine!r})", err=True)
         raise typer.Exit(code=1)
+    if not 1 <= worker_threads <= 8:
+        typer.echo(
+            f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True
+        )
+        raise typer.Exit(code=1)
+    if engine != "rust" and worker_threads > 1:
+        typer.echo("--worker-threads applies to --engine rust only; ignored.")
+        worker_threads = 1
     if emotion not in ("off", "speed", "speed+gain"):
         typer.echo(
             f"build failed: emotion must be off, speed or speed+gain (got {emotion!r})",
@@ -781,6 +794,7 @@ def build(
             pages=pages,
             device=device,
             workers=workers,
+            worker_threads=worker_threads,
             progress_listener=jsonl_writer,
             stop_file=stop_file,
             force_chapters=force_chapters,
