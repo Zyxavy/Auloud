@@ -3,6 +3,7 @@ package app.auloud.player.receive
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.BookEntity
 import app.auloud.player.data.LibraryRepository
+import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
 import java.io.ByteArrayOutputStream
@@ -15,8 +16,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -602,6 +605,39 @@ class ReceiveServerTest {
         } finally {
             server.stop()
         }
+    }
+
+    @Test
+    fun receiveWaitsForTheSameBookLockAsImport() {
+        val root = booksRoot()
+        val body = zipBytes(validEntries())
+        val zip = temp.newFile("held.zip").also { it.writeBytes(body) }
+        val held = CountDownLatch(1)
+        val release = CompletableDeferred<Unit>()
+        val holder = Thread {
+            runBlocking {
+                ImportLocks.withBookLock("wifi-book-1") {
+                    held.countDown()
+                    release.await()
+                }
+            }
+        }
+        holder.start()
+        held.await()
+        var outcome: ReceiveOutcome? = null
+        val receiver = Thread {
+            outcome = runBlocking {
+                ReceivePipeline.receive(zip, sha256Hex(body), root, storage, library)
+            }
+        }
+        receiver.start()
+        receiver.join(500)
+        assertTrue("receive must wait for the book lock", receiver.isAlive)
+        assertTrue(library.imported.isEmpty())
+        release.complete(Unit)
+        receiver.join(10_000)
+        holder.join(10_000)
+        assertTrue(outcome is ReceiveOutcome.Imported)
     }
 
     @Test

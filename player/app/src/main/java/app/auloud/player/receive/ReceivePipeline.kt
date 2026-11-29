@@ -2,7 +2,9 @@ package app.auloud.player.receive
 
 import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.BundleValidator
+import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.LibraryRepository
+import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
 import java.io.File
 import java.io.IOException
@@ -136,6 +138,20 @@ object ReceivePipeline {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(problems)
         }
+        // Same per-book lock as EPUB import: two receives of one id must not race the live/backup swap.
+        return ImportLocks.withBookLock(manifest.id) {
+            swapIntoPlace(root, tempDir, bundleDir, manifest, storage, library)
+        }
+    }
+
+    private suspend fun swapIntoPlace(
+        root: File,
+        tempDir: File,
+        bundleDir: File,
+        manifest: Manifest,
+        storage: BundleStorage,
+        library: LibraryRepository
+    ): ReceiveOutcome {
         val finalDir = File(root, manifest.id)
         val backupDir = File(root, BACKUP_PREFIX + manifest.id)
         // Crash recovery: a previous replacement may have parked the old
