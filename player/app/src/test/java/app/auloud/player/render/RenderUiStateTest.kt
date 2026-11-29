@@ -428,11 +428,6 @@ class RenderUiStateTest {
     // UX1: hub Listen entry point.
 
     @Test
-    fun listenChapterTarget_noRendered_returnsNull() {
-        assertNull(listenChapterTarget(emptyList(), 0))
-    }
-
-    @Test
     fun listenChapterTarget_savedRenderedChapter_wins() {
         assertEquals(2, listenChapterTarget(listOf(0, 2, 3), 2))
     }
@@ -447,14 +442,8 @@ class RenderUiStateTest {
 
     @Test
     fun listenChapterTarget_streaming_targetsReadingChapter() {
-        assertEquals(1, listenChapterTarget(emptyList(), 1, streamingAvailable = true))
-        assertEquals(0, listenChapterTarget(emptyList(), 0, streamingAvailable = true))
-    }
-
-    @Test
-    fun listenChapterTarget_streaming_keepsRenderedRule() {
-        assertEquals(2, listenChapterTarget(listOf(0, 2, 3), 2, streamingAvailable = true))
-        assertEquals(0, listenChapterTarget(listOf(0, 2, 3), 1, streamingAvailable = true))
+        assertEquals(1, listenChapterTarget(emptyList(), 1))
+        assertEquals(0, listenChapterTarget(emptyList(), 0))
     }
 
     @Test

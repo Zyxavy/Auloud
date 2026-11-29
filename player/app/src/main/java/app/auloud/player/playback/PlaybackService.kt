@@ -1054,7 +1054,7 @@ class PlaybackService : MediaSessionService() {
         }
         val rendered = ordered.map { PlaybackQueue.isRenderedChapter(it) }
         val next = try {
-            StreamRoute.advance(currentPos, rendered, true, direction)
+            StreamRoute.advance(currentPos, rendered, direction)
         } catch (_: IllegalArgumentException) {
             null
         } ?: return false
@@ -1071,10 +1071,6 @@ class PlaybackService : MediaSessionService() {
                     Log.w(TAG, "exo pause for stream: ${e.message}")
                 }
                 startStreamChapter(bookId, next.chapterPos, null, ++loadGeneration, stopOnRefusal = false)
-            }
-            StreamRoute.Target.Unavailable -> {
-                SkipNoticeMonitor.publish(PlaybackQueue.NEEDS_RENDER_MESSAGE)
-                return false
             }
         }
         return true

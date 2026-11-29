@@ -51,7 +51,6 @@ import app.auloud.player.render.RenderService
 import app.auloud.player.render.RenderServicePolicy
 import app.auloud.player.render.bannerFor
 import app.auloud.player.render.buildChapterMediaMap
-import app.auloud.player.render.isChapterListeningEnabled
 import app.auloud.player.render.listenChapterTarget
 import app.auloud.player.render.listenEntryIsLive
 import app.auloud.player.render.partialChapterTarget
@@ -407,8 +406,8 @@ fun PartialBookScreen(
                 panelState.chapterStates[pos] ?: ChapterRenderState.UNRENDERED
             },
             markerListeningOf = { pos ->
-                map?.let { isChapterListeningEnabled(pos, it, true) }
-                    ?: (pos in panelState.renderedPositions)
+                // Unrendered chapters stream, so a known map lists every chapter.
+                map != null || pos in panelState.renderedPositions
             },
             onRenderChapter = panelVm::renderChapter,
             onDeleteChapterAudio = { pendingDelete = it },
@@ -477,11 +476,7 @@ fun PartialBookScreen(
             // streaming it targets the reading chapter ("Listen now").
             val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
                 map?.let {
-                    listenChapterTarget(
-                        panelState.renderedPositions,
-                        panelState.readingChapter,
-                        true
-                    )
+                    listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
                 }
             }
             val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)

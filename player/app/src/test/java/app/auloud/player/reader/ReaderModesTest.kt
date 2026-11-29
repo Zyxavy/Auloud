@@ -55,9 +55,4 @@ class ReaderModesTest {
         assertFalse(isListenAvailable("partial"))
         assertFalse(isListenAvailable("half"))
     }
-
-    @Test
-    fun listenHint_namesRenderAudio() {
-        assertEquals("render audio to listen", LISTEN_UNAVAILABLE_HINT)
-    }
 }

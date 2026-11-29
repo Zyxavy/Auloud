@@ -22,43 +22,24 @@ object StreamRoute {
     enum class Target {
         Rendered,
         Streamed,
-        Unavailable,
     }
 
-    fun targetFor(isRenderedChapter: Boolean, streamingAvailable: Boolean): Target =
-        when {
-            isRenderedChapter -> Target.Rendered
-            streamingAvailable -> Target.Streamed
-            else -> Target.Unavailable
-        }
+    fun targetFor(isRenderedChapter: Boolean): Target =
+        if (isRenderedChapter) Target.Rendered else Target.Streamed
 
     /** Chapter advance outcome: position plus where it plays. */
     data class Advance(val chapterPos: Int, val target: Target)
 
     /**
      * Adjacent chapter in [direction] (+1 next, -1 previous), or null
-     * past the book ends. With streaming, every adjacent chapter is a
-     * stop (rendered or streamed); without it, unrendered chapters are
-     * skipped exactly like the rendered playlist does today.
+     * past the book ends. Every adjacent chapter is a stop (rendered or
+     * streamed).
      */
-    fun advance(
-        pos: Int,
-        rendered: List<Boolean>,
-        streamingAvailable: Boolean,
-        direction: Int,
-    ): Advance? {
+    fun advance(pos: Int, rendered: List<Boolean>, direction: Int): Advance? {
         require(direction == 1 || direction == -1) { "direction must be +1 or -1." }
-        if (streamingAvailable) {
-            val next = pos + direction
-            if (next < 0 || next >= rendered.size) return null
-            return Advance(next, targetFor(rendered[next], true))
-        }
-        var next = pos + direction
-        while (next in rendered.indices) {
-            if (rendered[next]) return Advance(next, Target.Rendered)
-            next += direction
-        }
-        return null
+        val next = pos + direction
+        if (next < 0 || next >= rendered.size) return null
+        return Advance(next, targetFor(rendered[next]))
     }
 
     /** Validated stream save (chapter position + sentence sid, spec 8). */
