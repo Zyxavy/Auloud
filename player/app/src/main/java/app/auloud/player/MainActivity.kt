@@ -1,5 +1,6 @@
 package app.auloud.player
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +10,7 @@ import android.os.Environment
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import app.auloud.player.ingest.PickedFile
 import app.auloud.player.library.ImportScreen
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.ImportViewModel
+import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryViewModel
 import app.auloud.player.reader.BookScreen
@@ -153,37 +156,44 @@ class MainActivity : ComponentActivity() {
         RoomProgressRepository(database.progressDao())
     }
 
-    // IN8: EPUB import driver (plain class, cleared in onDestroy). The
+    // IN8: import driver, a real ViewModel so a rotation keeps the import
+    // running. The runner captures plain locals, never this activity. The
     // picker hands a document URI; the copy lambda materializes it as a
     // cache file the importer owns and deletes afterwards.
     private val importViewModel: ImportViewModel by lazy {
-        ImportViewModel(
-            runImport = { file, displayName, onProgress ->
-                val booksRoot = BooksRootResolver.defaultBooksRoot(applicationContext)
-                if (file.extension.lowercase() == "pdf") {
-                    IngestPipeline.importPdf(
-                        pdfFile = file,
-                        displayName = displayName,
-                        booksRoot = booksRoot,
-                        storage = routingStorage,
-                        library = libraryRepository,
-                        onProgress = onProgress,
-                        onPrepareProgress = onProgress,
-                        appContext = applicationContext
-                    )
-                } else {
-                    IngestPipeline.importEpub(
-                        epubFile = file,
-                        displayName = displayName,
-                        booksRoot = booksRoot,
-                        storage = routingStorage,
-                        library = libraryRepository,
-                        onProgress = onProgress,
-                        onPrepareProgress = onProgress
-                    )
+        val appContext = applicationContext
+        val storage = routingStorage
+        val library = libraryRepository
+        ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = ImportViewModel(
+                runImport = { file, displayName, onProgress ->
+                    val booksRoot = BooksRootResolver.defaultBooksRoot(appContext)
+                    if (file.extension.lowercase() == "pdf") {
+                        IngestPipeline.importPdf(
+                            pdfFile = file,
+                            displayName = displayName,
+                            booksRoot = booksRoot,
+                            storage = storage,
+                            library = library,
+                            onProgress = onProgress,
+                            onPrepareProgress = onProgress,
+                            appContext = appContext
+                        )
+                    } else {
+                        IngestPipeline.importEpub(
+                            epubFile = file,
+                            displayName = displayName,
+                            booksRoot = booksRoot,
+                            storage = storage,
+                            library = library,
+                            onProgress = onProgress,
+                            onPrepareProgress = onProgress
+                        )
+                    }
                 }
-            }
-        )
+            ) as T
+        })[ImportViewModel::class.java]
     }
 
     // Slice 20 TR1: Wi-Fi receive driver (plain class, cleared in
@@ -284,6 +294,10 @@ class MainActivity : ComponentActivity() {
                         // IN8: the import screen sits above everything while an
                         // import runs or its result is showing.
                         if (importState != ImportUiState.Idle) {
+                            // Back never cancels silently: it is ignored while the
+                            // import runs (the Cancel button is the explicit way out)
+                            // and dismisses a finished result.
+                            BackHandler { if (!importState.isActive) dismissImport() }
                             ImportScreen(
                                 state = importState,
                                 onCancel = importViewModel::cancel,
@@ -498,8 +512,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun onEpubPicked(uri: Uri) {
         val displayName = displayNameFor(uri)
+        val resolver = applicationContext.contentResolver
+        val cache = applicationContext.cacheDir
         val started = importViewModel.startImport(displayName) {
-            copyUriToCache(uri, displayName)
+            copyUriToCache(resolver, cache, uri, displayName)
         }
         if (!started) {
             Log.i(TAG, "import already running, picker result ignored")
@@ -542,28 +558,6 @@ class MainActivity : ComponentActivity() {
      * [PickedFile.copy] (cancellable per chunk, PDF size cap, suffix from
      * content and MIME type before the name).
      */
-    private suspend fun copyUriToCache(uri: Uri, displayName: String): File {
-        val input = contentResolver.openInputStream(uri)
-            ?: throw java.io.IOException("$displayName: picked document cannot be opened")
-        return input.use {
-            PickedFile.copy(
-                input = it,
-                mimeType = contentResolver.getType(uri),
-                displayName = displayName,
-                declaredSize = sizeFor(uri)
-            ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
-        }
-    }
-
-    private fun sizeFor(uri: Uri): Long? = try {
-        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
-        }
-    } catch (e: Exception) {
-        null
-    }
-
     /**
      * Persists the picked folder ONLY after `takePersistableUriPermission`
      * succeeds — a failed grant surfaces a notice and stores nothing, so no
@@ -625,7 +619,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        importViewModel.clear()
         if (receiveVmDelegate.isInitialized()) receiveViewModel.clear()
         super.onDestroy()
     }
@@ -730,3 +723,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/**
+ * IN8: streams the picked document into a cache scratch file through
+ * [PickedFile.copy]. Top level so the import job never captures the activity.
+ */
+private suspend fun copyUriToCache(resolver: ContentResolver, cacheDir: File, uri: Uri, displayName: String): File {
+    val input = resolver.openInputStream(uri)
+        ?: throw java.io.IOException("$displayName: picked document cannot be opened")
+    return input.use {
+        PickedFile.copy(
+            input = it,
+            mimeType = resolver.getType(uri),
+            displayName = displayName,
+            declaredSize = sizeFor(resolver, uri)
+        ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
+    }
+}
+
+private fun sizeFor(resolver: ContentResolver, uri: Uri): Long? = try {
+    resolver.query(uri, null, null, null, null)?.use { cursor ->
+        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
+    }
+} catch (e: Exception) {
+    null
+}
+

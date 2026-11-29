@@ -48,6 +48,8 @@ class ImportViewModelTest {
         externalScope = scope
     )
 
+    private fun ImportViewModel.release() = onCleared()
+
     private fun report() = ImportReport(
         bookId = "book-1",
         bundleDir = "/books/book-1",
@@ -122,6 +124,22 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun viewModelStoreClear_cancelsARunningImport() {
+        val store = androidx.lifecycle.ViewModelStore()
+        val vm = ImportViewModel(
+            runImport = { _, _, _ -> awaitCancellation() },
+            ioDispatcher = Dispatchers.Unconfined,
+            externalScope = scope
+        )
+        assertTrue(vm.startImport("book.epub", copySource = { scratch() }))
+        assertTrue(vm.state.value.isActive)
+        vm.release()
+        assertEquals(ImportUiState.Cancelled, vm.state.value)
+        assertFalse(vm.state.value.isActive)
+        store.clear()
+    }
+
+    @Test
     fun pipelineThrow_becomesFailedState() {
         val vm = viewModel { _, _, _ -> throw IllegalStateException("boom") }
         assertTrue(vm.startImport("book.pdf", copySource = { scratch() }))
@@ -146,7 +164,7 @@ class ImportViewModelTest {
             assertEquals(1, state.report.warnings.size)
             assertFalse("scratch cache must be deleted", file.exists())
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -162,7 +180,7 @@ class ImportViewModelTest {
         try {
             assertTrue(vm.state.value is ImportUiState.Succeeded)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -181,7 +199,7 @@ class ImportViewModelTest {
             assertTrue("want Cancelled, got ${vm.state.value}", vm.state.value is ImportUiState.Cancelled)
             assertFalse("scratch cache must be deleted on cancel", file.exists())
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -200,7 +218,7 @@ class ImportViewModelTest {
         try {
             assertTrue(vm.state.value is ImportUiState.Cancelled)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -215,7 +233,7 @@ class ImportViewModelTest {
             assertEquals("book-9", state.bookId)
             assertEquals("/books/book-9", state.bundleDir)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -231,7 +249,7 @@ class ImportViewModelTest {
             assertTrue("headline names DRM, was: ${state.headline}", "DRM" in state.headline)
             assertEquals(listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -247,7 +265,7 @@ class ImportViewModelTest {
             assertTrue("headline names corruption, was: ${state.headline}", "corrupt" in state.headline)
             assertEquals(listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -263,7 +281,7 @@ class ImportViewModelTest {
             assertTrue("headline is generic, was: ${state.headline}", "could not be imported" in state.headline)
             assertEquals(listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -279,7 +297,7 @@ class ImportViewModelTest {
             assertTrue("headline names size, was: ${state.headline}", "too large" in state.headline)
             assertEquals(listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -298,7 +316,7 @@ class ImportViewModelTest {
             )
             assertEquals(listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -317,7 +335,7 @@ class ImportViewModelTest {
             )
             assertEquals("rename refusal must stay verbatim", listOf(raw), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -334,7 +352,7 @@ class ImportViewModelTest {
             assertTrue("counts the extra error, was: ${state.headline}", "plus 1 more" in state.headline)
             assertEquals(listOf(first, second), state.details)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -356,7 +374,7 @@ class ImportViewModelTest {
             assertEquals(1, state.details.size)
             assertTrue("detail names the file, was: ${state.details}", "gone.epub" in state.details.single())
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -370,7 +388,7 @@ class ImportViewModelTest {
             vm.reset()
             assertTrue(vm.state.value is ImportUiState.Idle)
         } finally {
-            vm.clear()
+            vm.release()
         }
     }
 
@@ -386,7 +404,7 @@ class ImportViewModelTest {
         } finally {
             vm.cancel()
             delay(50)
-            vm.clear()
+            vm.release()
         }
     }
 }

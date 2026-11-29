@@ -3,14 +3,14 @@ package app.auloud.player.library
 import app.auloud.player.ingest.ImportProgress
 import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ingest.IngestOutcome
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -49,6 +49,10 @@ typealias RunImport =
         onProgress: suspend (ImportProgress) -> Unit
     ) -> IngestOutcome
 
+/** True while a copy or import is running (Back must not drop it silently). */
+val ImportUiState.isActive: Boolean
+    get() = this is ImportUiState.Copying || this is ImportUiState.Importing
+
 /** IN8: import screen states (thin Compose renders these, owns nothing). */
 sealed interface ImportUiState {
     data object Idle : ImportUiState
@@ -78,20 +82,17 @@ sealed interface ImportUiState {
 class ImportViewModel(
     private val runImport: RunImport,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
     externalScope: CoroutineScope? = null,
     /** OPEN4: stamp source for the silence line; tests pin it. */
     private val clock: () -> Long = System::currentTimeMillis
-) {
+) : ViewModel() {
 
     private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val state: StateFlow<ImportUiState> = _state
 
-    // Own scope when the UI owns this (mirrors VoiceAuditionViewModel);
-    // tests inject an external scope instead.
-    private val ownedScope: CoroutineScope? =
-        if (externalScope == null) CoroutineScope(SupervisorJob() + dispatcher) else null
-    private val scope: CoroutineScope = externalScope ?: ownedScope!!
+    // viewModelScope outlives the activity (rotation keeps the import running);
+    // it is only touched when no test scope is supplied.
+    private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
     private var job: Job? = null
 
@@ -170,11 +171,11 @@ class ImportViewModel(
         _state.value = ImportUiState.Idle
     }
 
-    /** Releases the owned scope (the activity calls this on destroy). */
-    fun clear() {
+    /** Cancels a running import when the ViewModel is finally dropped (not on rotation). */
+    public override fun onCleared() {
         job?.cancel()
-        ownedScope?.cancel()
     }
+
 
     private fun deleteScratch(scratch: File?) {
         if (scratch == null) return
