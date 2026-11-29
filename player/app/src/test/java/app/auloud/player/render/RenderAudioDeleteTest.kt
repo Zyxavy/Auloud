@@ -179,4 +179,20 @@ class RenderAudioDeleteTest {
 
         assertTrue(RenderAudioDelete.deleteBookAudio(bundleDir, io, io.sleeper).isFailure)
     }
+
+    @Test
+    fun deleteChapterAudio_traversingAudioPath_isNeverDeleted() {
+        val io = partialIo()
+        val victim = "$bundleDir/../../private/victim.m4a"
+        io.files[victim] = "private"
+        io.files[manifestPath] = manifestPartialJson().replace(
+            """{"index": 2, "title": "Ch 2", "text": "text/ch002.json"}""",
+            """{"index": 2, "title": "Ch 2", "audio": "../../private/victim.m4a", "text": "text/ch002.json"}"""
+        )
+
+        val outcome = RenderAudioDelete.deleteChapterAudio(bundleDir, 2, io, io.sleeper)
+
+        assertTrue(outcome.isFailure)
+        assertTrue(io.exists(victim))
+    }
 }

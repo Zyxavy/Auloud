@@ -1,6 +1,7 @@
 package app.auloud.player.render
 
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
 
 /**
@@ -141,7 +142,7 @@ object RerenderRecovery {
                 continue
             }
             val timed = try {
-                val raw = io.readText(join(bundleDir, textRel))
+                val raw = io.readText(BundleValidator.safeJoin(bundleDir, textRel) ?: error("unsafe text path"))
                 ChapterTextLoader.parse(textRel, raw).getOrNull()
             } catch (_: Exception) {
                 null
@@ -215,7 +216,7 @@ object RerenderRecovery {
         for (path in candidates) {
             // Never delete a file the repaired manifest references
             // (the base pass may have just completed it forward).
-            if (path in freshReferenced.map { join(bundleDir, it) }) continue
+            if (path in freshReferenced.mapNotNull { BundleValidator.safeJoin(bundleDir, it) }) continue
             try {
                 io.deleteIfExists(path)
             } catch (_: Exception) {

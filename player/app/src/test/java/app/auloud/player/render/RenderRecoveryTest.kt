@@ -414,4 +414,20 @@ class RenderRecoveryTest {
             deleted
         )
     }
+
+    @Test
+    fun auditChapter_traversingAudioPath_isNeverDeleted() {
+        val io = FakeIo()
+        val victim = "$bundleDir/../../private/victim.m4a"
+        io.files[victim] = "private"
+        io.files["$bundleDir/text/ch002.json"] = untimedChapterJson(2)
+        val manifest = manifestNoneJson().replace(
+            """{"index": 2, "title": "Ch 2", "text": "text/ch002.json"}""",
+            """{"index": 2, "title": "Ch 2", "audio": "../../private/victim.m4a", "text": "text/ch002.json"}"""
+        )
+
+        RenderRecovery.auditChapter(bundleDir, manifest, 2, io)
+
+        assertTrue(io.exists(victim))
+    }
 }

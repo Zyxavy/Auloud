@@ -17,6 +17,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.auloud.player.BuildConfig
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.AuloudDatabase
@@ -831,8 +832,11 @@ class PlaybackService : MediaSessionService() {
         val ordered = manifest.chapters.sortedBy { it.index }
         val chapter = ordered.getOrNull(chapterPos)
             ?: return refuseStream("stream unavailable (unknown chapter)")
-        val text = ChapterTextLoader.load(storage, joinPath(bundlePath, chapter.text))
-            .getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
+        val text = ChapterTextLoader.load(
+            storage,
+            BundleValidator.safeJoin(bundlePath, chapter.text)
+                ?: return refuseStream("stream unavailable (chapter text path unsafe)")
+        ).getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
         val sentences = mutableListOf<app.auloud.player.tts.StreamSentence>()
         val pauses = mutableMapOf<Int, Long>()
         text.blocks.forEach { block ->

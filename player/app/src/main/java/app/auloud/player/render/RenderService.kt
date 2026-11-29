@@ -16,6 +16,7 @@ import android.util.Log
 import app.auloud.player.BuildConfig
 import app.auloud.player.R
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
@@ -44,6 +45,7 @@ import app.auloud.player.tts.kittenEngineOrNull
 import app.auloud.player.tts.piperEngineVersion
 import app.auloud.player.tts.releaseOffMain
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1882,8 +1884,9 @@ class RenderService : Service() {
         }
     }
 
+    /** Manifest-derived rels (chapter text) must stay inside the book; callers wrap reads in try. */
     private fun joinPath(dir: String, rel: String): String =
-        dir.trimEnd('/') + '/' + rel.trimStart('/')
+        BundleValidator.safeJoin(dir, rel) ?: throw IOException("path escapes the book: $rel")
 
     companion object {
         /** Start (or re-enter) a render. API 24: deliver with plain `startService`. */
