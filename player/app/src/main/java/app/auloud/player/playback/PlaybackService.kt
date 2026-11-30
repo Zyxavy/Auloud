@@ -1,15 +1,12 @@
 package app.auloud.player.playback
 
 import android.content.Intent
-import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -17,39 +14,26 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.auloud.player.BuildConfig
-import app.auloud.player.bundle.BundleParser
-import app.auloud.player.bundle.BundleValidator
-import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
-import app.auloud.player.reader.isDialogueSpeaker
-import app.auloud.player.render.AssemblyMath
 import app.auloud.player.render.ChapterMediaMap
-import app.auloud.player.render.END_OF_RENDERED_MESSAGE
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderJobState
 import app.auloud.player.render.RenderService
 import app.auloud.player.render.RenderServicePolicy
 import app.auloud.player.render.RenderStateStore
-import app.auloud.player.render.RerenderFirstRender
-import app.auloud.player.render.buildChapterMediaMap
-import app.auloud.player.render.isEndOfRenderedPortion
 import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.tts.AndroidStreamTtsDriver
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.StreamLeveling
-import app.auloud.player.tts.StreamTtsDriver
-import app.auloud.player.tts.TtsRole
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
-import app.auloud.player.storage.SafPaths
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,8 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * WP6: foreground playback service, the core of Slice 1.
@@ -70,7 +52,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  * One [MediaItem] per rendered manifest chapter (book title as artist, cover as
  * artwork) via `setMediaItems(items, chapterIndex, positionMs)`, starting
  * from the saved [app.auloud.player.data.ProgressEntity]. IN9: unrendered
- * (`none`) books are refused shaped in `prepareBook`
+ * (`none`) books are refused shaped in [BookPreparer.prepare]
  * ([PlaybackQueue.gateFor]) and never reach `setMediaItems`. RN8:
  * partially rendered (`partial`) books load their rendered subset through
  * the explicit chapter-to-media mapping (saves convert back to manifest
@@ -93,6 +75,11 @@ import kotlin.coroutines.EmptyCoroutineContext
  * "storage unavailable" message instead of looping the playlist. At the
  * end of the final chapter the finished position is saved and playback
  * stops.
+ *
+ * Collaborators (each owns one seam, all on the main thread): [StreamSession]
+ * (live-stream path and chapter routing), [ProgressSaver] / [ProgressRecorder]
+ * (progress writes and what to write), [RenderedPlayerListener], [SleepController],
+ * [BookPreparer] (IO half of a load) and [StreamChapterBuilder].
  *
  * Depends on WP2 (parser), WP3 ([BundleStorage]) and WP4 (repositories)
  * as-is. Player-screen controls and the `MediaController` wrapper arrive in
@@ -164,6 +151,7 @@ class PlaybackService : MediaSessionService() {
     private var currentMap: ChapterMediaMap? = null
     private var loadGeneration = 0
     private var chapterDurations: List<Long> = emptyList()
+    private val preparer by lazy { BookPreparer(storage, libraryRepository, progressRepository) }
     private val streamBuilder by lazy {
         StreamChapterBuilder(
             storage = storage,
@@ -475,7 +463,7 @@ class PlaybackService : MediaSessionService() {
         currentBookId = bookId
         serviceScope.launch {
             val prepared = try {
-                withContext(Dispatchers.IO) { prepareBook(bookId) }
+                withContext(Dispatchers.IO) { preparer.prepare(bookId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -571,77 +559,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Blocking half of [loadBook]: book lookup, manifest read/parse,
-     * progress read and MediaItem mapping. Runs on IO; touches no player
-     * state. Returns null only via thrown exceptions (handled by the
-     * caller); an empty playlist is a failure too.
-     */
-    private suspend fun prepareBook(bookId: String): PreparedBook {
-        val book = libraryRepository.book(bookId)
-            ?: throw IllegalStateException("unknown bookId=$bookId")
-        val manifest = BundleParser.parseFrom(storage, joinPath(book.bundlePath, MANIFEST_FILE)).getOrThrow()
-        // RN8 (D-099 service partial path): the IN9 refusal stays for books
-        // with no playable audio at all, but a partially rendered book now
-        // loads its rendered subset. `buildPlayable` carries the manifest
-        // chapter position (not the filtered position) and `startFromMap`
-        // converts the saved chapter through the explicit mapping, so saved
-        // progress can never land on the wrong chapter. Fully rendered
-        // books keep the identical-to-before identity path.
-        val map = buildChapterMediaMap(manifest)
-        if (map.entries.isEmpty() && manifest.chapters.isEmpty()) {
-            PlaybackQueue.requirePlayable(manifest).getOrThrow()
-        }
-        val saved = progressRepository.load(bookId).getOrThrow()
-        val items = PlaybackQueue.buildPlayable(
-            manifest = manifest,
-            bundleDir = book.bundlePath,
-            audioUriOf = { dir, rel -> storage.audioUri(dir, rel).toString() },
-            // EXPLICIT cover policy for SAF books: their `coverPath` is an
-            // opaque `<tree>|<rel>` token no art loader can resolve, so
-            // artwork is intentionally null (system placeholder) rather than
-            // a bogus file:// URI. Documented limitation, not a silent
-            // failure — follow-up: resolve SAF covers to document URIs
-            // (needs a `BundleStorage.coverUri` seam plus storing the
-            // resolved URI at import time; deliberately out of this slice).
-            artworkUri = book.coverPath
-                ?.takeIf { !SafPaths.isSafPath(it) }
-                ?.let { coverToUri(it).toString() }
-        )
-        if (items.isEmpty() && manifest.chapters.isEmpty()) {
-            throw IllegalStateException("no chapters listed for $bookId")
-        }
-        val mediaItems = items.map { item ->
-            MediaItem.Builder()
-                .setUri(Uri.parse(item.audioUri))
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(item.title)
-                        .setArtist(item.artist)
-                        .setArtworkUri(item.artworkUri?.let(Uri::parse))
-                        .build()
-                )
-                .build()
-        }
-        val durations = items.map { it.durationMs }
-        // RN8: identity books keep the exact pre-partial start mapping;
-        // sparse books convert the saved chapter through the map, so an
-        // unrendered saved chapter falls back to the first rendered item.
-        val start = if (map.isIdentity) {
-            PlaybackQueue.startFrom(saved, items.size, durations)
-        } else {
-            val durationsByPos = items.associate { it.chapterIndex to it.durationMs }
-            PlaybackQueue.startFromMap(saved, map, durationsByPos)
-        }
-        return PreparedBook(
-            mediaItems, start, durations, map,
-            manifest, book.bundlePath,
-            saved?.chapterIndex, saved?.sentenceSid
-        )
-    }
-
-    // -- ST4 live-stream path ------------------------------------------------
-
-    /**
      * Swap the session's player in place (exactly one audible path).
      * Rebuilding the session would disconnect the reader's controller, so
      * live sids and seeks stop reaching the UI even though audio continues.
@@ -701,31 +618,7 @@ class PlaybackService : MediaSessionService() {
         return true
     }
 
-    /**
-     * `file://` URI for an absolute cover path, built from the string so
-     * `java.io.File` never leaves the storage layer ([Uri.Builder] encodes
-     * the path).
-     */
-    private fun coverToUri(coverPath: String): Uri =
-        Uri.Builder().scheme("file").path(coverPath).build()
-
-    private fun joinPath(dir: String, rel: String): String =
-        dir.trimEnd('/') + '/' + rel.trimStart('/')
-
-    private data class PreparedBook(
-        val mediaItems: List<MediaItem>,
-        val start: StartPosition,
-        val durations: List<Long>,
-        val map: ChapterMediaMap,
-        val manifest: Manifest,
-        val bundlePath: String,
-        val savedChapter: Int?,
-        val savedSid: Int?
-    )
-
     companion object {
-        private const val MANIFEST_FILE = "manifest.json"
-
         /** ST4: engine-failure notice (saves stand, rendered audio untouched). */
         const val STREAM_FAILED_MESSAGE = "live voice failed"
 

@@ -32,7 +32,7 @@ internal class RenderedPlayerListener(
             reason: Int
         ) {
             // RA7: a seek (tap-to-jump, slider, Read-mode settle) persists
-            // immediately — a paused seek has no other save trigger.
+            // immediately - a paused seek has no other save trigger.
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 recorder.saveNow("seek")
             }
