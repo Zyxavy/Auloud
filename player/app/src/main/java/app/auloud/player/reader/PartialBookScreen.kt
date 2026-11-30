@@ -39,7 +39,6 @@ import app.auloud.player.BuildConfig
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlayerScreen
-import app.auloud.player.playback.StreamRoute
 import app.auloud.player.render.ChapterOpenTarget
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
@@ -51,7 +50,6 @@ import app.auloud.player.render.RenderService
 import app.auloud.player.render.RenderServicePolicy
 import app.auloud.player.render.bannerFor
 import app.auloud.player.render.buildChapterMediaMap
-import app.auloud.player.render.isChapterListeningEnabled
 import app.auloud.player.render.listenChapterTarget
 import app.auloud.player.render.listenEntryIsLive
 import app.auloud.player.render.partialChapterTarget
@@ -382,8 +380,8 @@ fun PartialBookScreen(
                 panelState.chapterStates[pos] ?: ChapterRenderState.UNRENDERED
             },
             markerListeningOf = { pos ->
-                map?.let { isChapterListeningEnabled(pos, it, StreamRoute.GATE_PASSED) }
-                    ?: (pos in panelState.renderedPositions)
+                // Unrendered chapters stream, so a known map lists every chapter.
+                map != null || pos in panelState.renderedPositions
             },
             onRenderChapter = panelVm::renderChapter,
             onDeleteChapterAudio = { pendingDelete = it },
@@ -452,11 +450,7 @@ fun PartialBookScreen(
             // streaming it targets the reading chapter ("Listen now").
             val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
                 map?.let {
-                    listenChapterTarget(
-                        panelState.renderedPositions,
-                        panelState.readingChapter,
-                        StreamRoute.GATE_PASSED
-                    )
+                    listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
                 }
             }
             val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)

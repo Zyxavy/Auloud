@@ -66,6 +66,14 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun book_returnsTheRowByIdOrNull() = runBlocking {
+        val saved = repo.importBundle(bundleDir, manifest()).getOrThrow()
+
+        assertEquals(saved, repo.book(saved.id))
+        assertNull(repo.book("unknown"))
+    }
+
+    @Test
     fun importBundle_twice_leavesOneRowAndKeepsAddedAt() = runBlocking {
         repo.importBundle(bundleDir, manifest()).getOrThrow()
         clockMs = 9_999L

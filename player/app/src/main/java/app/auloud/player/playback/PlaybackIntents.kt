@@ -31,9 +31,18 @@ object PlaybackIntents {
     /** Opening [EXTRA_BOOK_ID] stops a live stream owned by another book. */
     const val EXTRA_STOP_STREAM_IF_OTHER = "app.auloud.player.extra.STOP_STREAM_IF_OTHER"
 
-    /** Explicit intent for the playback service (stable class address). */
+    /** C5: proves a command came from this app; the service is exported for MediaSession. */
+    const val EXTRA_TOKEN = "app.auloud.player.extra.TOKEN"
+
+    /** Random per process: other apps cannot read or guess it. */
+    val processToken: String = java.util.UUID.randomUUID().toString()
+
+    fun isTrustedToken(supplied: String?): Boolean = supplied != null && supplied == processToken
+
+    /** Explicit intent for the playback service (stable class address), carrying the C5 token. */
     fun serviceIntent(appContext: Context): Intent = Intent()
         .setClassName(appContext.packageName, SERVICE_CLASS_NAME)
+        .putExtra(EXTRA_TOKEN, processToken)
 
     /** Component for the media-session token (stable class address). */
     fun serviceComponent(appContext: Context): ComponentName =

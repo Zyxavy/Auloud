@@ -45,9 +45,3 @@ fun isListenAvailable(renderState: String?): Boolean =
 fun shouldOpenRenderHub(renderState: String?): Boolean =
     renderState == "none" || renderState == "partial"
 
-/**
- * IN9: hint shown with the unavailable Listen modes for unrendered books.
- * Slice 10 supplies the rendering that clears it. Kept lowercase verbatim
- * so the UI, the service log and the tests use one string.
- */
-const val LISTEN_UNAVAILABLE_HINT = "render audio to listen"
