@@ -1,10 +1,7 @@
 package app.auloud.player
 
-import android.content.ContentResolver
 import android.content.Context
-import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -32,11 +29,8 @@ import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
-import app.auloud.player.ingest.IngestPipeline
-import app.auloud.player.ingest.PickedFile
 import app.auloud.player.library.ImportScreen
 import app.auloud.player.library.ImportUiState
-import app.auloud.player.library.ImportViewModel
 import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryViewModel
@@ -58,12 +52,22 @@ import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.bookVoiceVersionOf
-import java.io.File
 
 /** WP1 shell; WP5 wires the library screen. WP7 adds the player screen. */
 class MainActivity : ComponentActivity() {
 
     // Registers its result launchers at construction, so it is built eagerly.
+    private val importLauncher = ImportLauncher(
+        activity = this,
+        storage = { routingStorage },
+        library = { libraryRepository },
+        notice = ::notice,
+        onImported = { bundleDir ->
+            libraryViewModel.markValidated(bundleDir)
+            libraryViewModel.rescan()
+        }
+    )
+
     private val folderAccess = FolderAccess(
         activity = this,
         notice = ::notice,
@@ -104,47 +108,6 @@ class MainActivity : ComponentActivity() {
         RoomProgressRepository(database.progressDao())
     }
 
-    // IN8: import driver, a real ViewModel so a rotation keeps the import
-    // running. The runner captures only the application context, the storage
-    // and the repository (none of which reference this activity). The
-    // picker hands a document URI; the copy lambda materializes it as a
-    // cache file the importer owns and deletes afterwards.
-    private val importViewModel: ImportViewModel by lazy {
-        val appContext = applicationContext
-        val storage = routingStorage
-        val library = libraryRepository
-        ViewModelProvider(this, object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = ImportViewModel(
-                runImport = { file, displayName, onProgress ->
-                    val booksRoot = BooksRootResolver.defaultBooksRoot(appContext)
-                    if (file.extension.lowercase() == "pdf") {
-                        IngestPipeline.importPdf(
-                            pdfFile = file,
-                            displayName = displayName,
-                            booksRoot = booksRoot,
-                            storage = storage,
-                            library = library,
-                            onProgress = onProgress,
-                            onPrepareProgress = onProgress,
-                            appContext = appContext
-                        )
-                    } else {
-                        IngestPipeline.importEpub(
-                            epubFile = file,
-                            displayName = displayName,
-                            booksRoot = booksRoot,
-                            storage = storage,
-                            library = library,
-                            onProgress = onProgress,
-                            onPrepareProgress = onProgress
-                        )
-                    }
-                }
-            ) as T
-        })[ImportViewModel::class.java]
-    }
-
     // Slice 20 TR1: Wi-Fi receive driver (plain class, cleared in
     // onDestroy). The server lives only while the Receive screen is open;
     // a settled receive (import or duplicate) rescans so the library picks
@@ -163,18 +126,6 @@ class MainActivity : ComponentActivity() {
         )
     }
     private val receiveViewModel: ReceiveViewModel by receiveVmDelegate
-
-    // IN8: system document picker for EPUBs (ACTION_OPEN_DOCUMENT needs no
-    // new permission). A null URI is a picker cancel and stays silent.
-    private val epubPicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) {
-            Log.i(TAG, "epub picker cancelled")
-            return@registerForActivityResult
-        }
-        onEpubPicked(uri)
-    }
 
     // WP5: single-activity graph built by hand (no navigation-compose in
     // Slice 1). The ViewModel survives config changes via ViewModelProvider;
@@ -195,14 +146,14 @@ class MainActivity : ComponentActivity() {
         libraryViewModel = ViewModelProvider(
             this, LibraryFactory(applicationContext)
         )[LibraryViewModel::class.java]
-        clearStaleImportScratch()
+        importLauncher.clearStaleScratch()
         folderAccess.onCreate()
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         val state by libraryViewModel.uiState.collectAsState()
-                        val importState by importViewModel.state.collectAsState()
+                        val importState by importLauncher.state.collectAsState()
                         // WP8: settings sits above the library/player switch and
                         // returns via Back. WP3/WP5 refinement: Settings also
                         // hosts the watch-folder list (add via picker, remove).
@@ -229,11 +180,11 @@ class MainActivity : ComponentActivity() {
                             // Back never cancels silently: it is ignored while the
                             // import runs (the Cancel button is the explicit way out)
                             // and dismisses a finished result.
-                            BackHandler { if (!importState.isActive) dismissImport() }
+                            BackHandler { if (!importState.isActive) importLauncher.dismiss() }
                             ImportScreen(
                                 state = importState,
-                                onCancel = importViewModel::cancel,
-                                onDismiss = ::dismissImport
+                                onCancel = importLauncher::cancel,
+                                onDismiss = importLauncher::dismiss
                             )
                         } else if (showSpike && BuildConfig.DEBUG) {
                             ReaderPreviewScreen(onBack = { showSpike = false })
@@ -282,7 +233,7 @@ class MainActivity : ComponentActivity() {
                                     folderAccess.refreshFolderState()
                                     showSettings = true
                                 },
-                                onImportEpub = ::launchEpubPicker,
+                                onImportEpub = importLauncher::launchPicker,
                                 onReceiveWifi = { showReceive = true },
                                 onDeleteBook = libraryViewModel::deleteBook
                             )
@@ -290,80 +241,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
-    }
-
-    /** Leftover scratch copies from a killed process go; a rotation's running import keeps its own. */
-    private fun clearStaleImportScratch() {
-        try {
-            PickedFile.clearStale(cacheDir, importViewModel.state.value.isActive)
-        } catch (e: Exception) {
-            Log.w(TAG, "scratch cleanup failed: ${e.message}")
-        }
-    }
-
-    /**
-     * IN8: launches the system document picker (no permission needed; the
-     * picked bytes are copied to cache by [copyUriToCache] and imported
-     * from there). PDF1 adds the PDF type (on-device text extraction).
-     */
-    private fun launchEpubPicker() {
-        try {
-            epubPicker.launch(arrayOf("application/epub+zip", "application/pdf"))
-        } catch (e: Exception) {
-            Log.w(TAG, "epub picker unavailable: ${e.message}")
-            notice("Import", "The file picker is unavailable on this device.")
-        }
-    }
-
-    /**
-     * IN8: hands the picked document to the import driver. The display
-     * name is best-effort (the picker label on the progress screen); the
-     * copy lambda streams the document into a cache file the importer
-     * owns. A second pick while an import runs is refused with a notice
-     * instead of mixing two books into one progress screen.
-     */
-    private fun onEpubPicked(uri: Uri) {
-        val displayName = displayNameFor(uri)
-        val resolver = applicationContext.contentResolver
-        val cache = applicationContext.cacheDir
-        val started = importViewModel.startImport(displayName) {
-            copyUriToCache(resolver, cache, uri, displayName)
-        }
-        if (!started) {
-            Log.i(TAG, "import already running, picker result ignored")
-            notice("Import", "An import is already running - please wait for it to finish.")
-        }
-    }
-
-    /**
-     * IN8: result-screen dismiss. A fresh import (and only that) triggers
-     * a rescan so the new row plus its "Not rendered" chip appear;
-     * duplicates, failures and cancels leave nothing behind and need
-     * none. The scratch cache file is already deleted by the importer.
-     */
-    private fun dismissImport() {
-        val succeeded = importViewModel.state.value as? ImportUiState.Succeeded
-        importViewModel.reset()
-        if (succeeded != null) {
-            libraryViewModel.markValidated(succeeded.report.bundleDir)
-            libraryViewModel.rescan()
-        }
-    }
-
-    private fun displayNameFor(uri: Uri): String {
-        return try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0 && cursor.moveToFirst()) {
-                    cursor.getString(index)?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
-            } ?: "book"
-        } catch (e: Exception) {
-            Log.w(TAG, "display name unreadable: ${e.message}")
-            "book"
         }
     }
 
@@ -460,30 +337,3 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-/**
- * IN8: streams the picked document into a cache scratch file through
- * [PickedFile.copy]. Top level so the import job never captures the activity.
- */
-private suspend fun copyUriToCache(resolver: ContentResolver, cacheDir: File, uri: Uri, displayName: String): File {
-    val input = resolver.openInputStream(uri)
-        ?: throw java.io.IOException("$displayName: picked document cannot be opened")
-    return input.use {
-        PickedFile.copy(
-            input = it,
-            mimeType = resolver.getType(uri),
-            displayName = displayName,
-            declaredSize = sizeFor(resolver, uri)
-        ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
-    }
-}
-
-private fun sizeFor(resolver: ContentResolver, uri: Uri): Long? = try {
-    resolver.query(uri, null, null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
-    }
-} catch (e: Exception) {
-    null
-}
-
