@@ -35,20 +35,25 @@ def _payload(
     overall: tuple[int, int],
     books: dict[str, tuple[int, int]] | None = None,
     high: tuple[int, int] | None = None,
+    fingerprint: str | None = None,
+    predictor: str = "test",
 ) -> dict[str, object]:
     if books is None:
         books = {"a": overall}
     by_confidence = {}
     if high is not None:
         by_confidence["high"] = {"correct": high[0], "total": high[1]}
-    return {
-        "predictor": "test",
+    payload: dict[str, object] = {
+        "predictor": predictor,
         "overall": {"correct": overall[0], "total": overall[1]},
         "by_book": {k: {"correct": c, "total": t} for k, (c, t) in books.items()},
         "by_rule": {},
         "by_confidence": by_confidence,
         "misses": [],
     }
+    if fingerprint is not None:
+        payload["gold_fingerprint"] = fingerprint
+    return payload
 
 
 def _status(payload_base: dict[str, object], payload_cand: dict[str, object]) -> dict[str, bool]:
@@ -177,3 +182,58 @@ def test_malformed_book_counts_is_input_error() -> None:
     bad["by_book"] = {"a": 5}
     with pytest.raises(GateInputError):
         evaluate_gate(good, bad)
+
+
+FP_A = "a" * 64
+FP_B = "b" * 64
+
+
+def test_same_gold_fails_on_differing_fingerprint() -> None:
+    base = _payload((600, 1000), {"a": (300, 500), "b": (300, 500)}, (90, 100), FP_A)
+    cand = _payload((700, 1000), {"a": (350, 500), "b": (350, 500)}, (90, 100), FP_B)
+    checks = {c.tag: c for c in evaluate_gate(base, cand)}
+    assert checks["d"].passed is False
+    text = "\n".join(checks["d"].lines)
+    assert FP_A in text and FP_B in text
+
+
+def test_same_gold_fails_on_differing_predictor() -> None:
+    base = _payload((600, 1000), high=(90, 100), fingerprint=FP_A, predictor="baseline")
+    cand = _payload((700, 1000), high=(90, 100), fingerprint=FP_A, predictor="resolved rules")
+    checks = {c.tag: c for c in evaluate_gate(base, cand)}
+    assert checks["d"].passed is False
+    text = "\n".join(checks["d"].lines)
+    assert "baseline" in text and "resolved rules" in text
+
+
+def test_same_gold_passes_on_equal_fingerprint_and_predictor() -> None:
+    base = _payload((600, 1000), high=(90, 100), fingerprint=FP_A, predictor="resolved")
+    cand = _payload((700, 1000), high=(90, 100), fingerprint=FP_A, predictor="resolved")
+    assert _status(base, cand)["d"] is True
+
+
+def test_same_gold_without_fingerprint_notes_it_and_keeps_count_check() -> None:
+    base = _payload((600, 1000), {"a": (300, 500), "b": (300, 500)}, high=(90, 100))
+    cand = _payload(
+        (700, 1000), {"a": (350, 500), "b": (350, 500)}, high=(90, 100), fingerprint=FP_A
+    )
+    checks = {c.tag: c for c in evaluate_gate(base, cand)}
+    assert checks["d"].passed is True
+    assert "gold_fingerprint missing" in "\n".join(checks["d"].lines)
+    short = _payload((700, 1200), {"a": (350, 600), "b": (350, 600)}, high=(90, 100))
+    assert _status(base, short)["d"] is False
+
+
+def test_main_fails_on_fingerprint_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_path = tmp_path / "a.json"
+    cand_path = tmp_path / "b.json"
+    base = _payload((600, 1000), high=(90, 100), fingerprint=FP_A)
+    cand = _payload((700, 1000), high=(90, 100), fingerprint=FP_B)
+    base_path.write_text(json.dumps(base), encoding="utf-8")
+    cand_path.write_text(json.dumps(cand), encoding="utf-8")
+    assert main(["--baseline", str(base_path), "--candidate", str(cand_path)]) == 1
+    out = capsys.readouterr().out
+    assert "(d)" in out and "casting gate: FAIL (d)" in out
+    assert FP_A in out and FP_B in out

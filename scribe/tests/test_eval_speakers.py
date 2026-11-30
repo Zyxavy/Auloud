@@ -41,6 +41,7 @@ from dev.eval_speakers import (
     QuoteContext,
     evaluate,
     format_result,
+    gold_fingerprint,
     load_gold_entries,
     predict,
     predict_baseline,
@@ -981,3 +982,104 @@ def test_gold_line_without_script_quote_is_no_anchor(tmp_path: Path) -> None:
         }
     ]
     assert payload["by_rule"]["no-anchor"] == {"correct": 0, "total": 1}
+
+
+def _rows_gold(gold_dir: Path, rows: list[dict[str, object]]) -> Path:
+    gold_dir.mkdir(exist_ok=True)
+    (gold_dir / "g.yaml").write_text(yaml.safe_dump(rows), encoding="utf-8")
+    return gold_dir
+
+
+def _ana_row(speaker: str = "Ana", quote: int = 1, book: str = "b") -> dict[str, object]:
+    return {
+        "book": book,
+        "chapter": 1,
+        "block": 1,
+        "quote": quote,
+        "excerpt": "a",
+        "speaker": speaker,
+    }
+
+
+def test_gold_fingerprint_pins_serialized_form() -> None:
+    import hashlib
+
+    entry = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    expected = hashlib.sha256(b'[["b", 1, 1, 1, "Ana", false]]').hexdigest()
+    assert gold_fingerprint([entry]) == expected
+
+
+def test_gold_fingerprint_ignores_order() -> None:
+    ana = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    marcus = GoldEntry(
+        chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b", uncertain=True
+    )
+    first = gold_fingerprint([ana, marcus])
+    assert len(first) == 64
+    assert gold_fingerprint([marcus, ana]) == first
+
+
+def test_gold_fingerprint_changes_when_one_speaker_or_flag_changes() -> None:
+    ana = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    marcus = GoldEntry(chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b")
+    relabelled = GoldEntry(chapter=1, block=1, quote=2, excerpt="b", speaker="Ana", book="b")
+    unsure = GoldEntry(
+        chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b", uncertain=True
+    )
+    base = gold_fingerprint([ana, marcus])
+    assert gold_fingerprint([ana, relabelled]) != base
+    assert gold_fingerprint([ana, unsure]) != base
+
+
+def test_main_json_gold_fingerprint_stable_then_changes(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    gold_dir = _rows_gold(tmp_path / "gold", [_ana_row(), _ana_row("Marcus", 2)])
+
+    def _run(name: str) -> str:
+        out = tmp_path / name
+        assert eval_mod.main(["--gold-dir", str(gold_dir), "--json-out", str(out)]) == 0
+        return json.loads(out.read_text(encoding="utf-8"))["gold_fingerprint"]
+
+    first = _run("one.json")
+    assert _run("two.json") == first
+    _rows_gold(gold_dir, [_ana_row(), _ana_row("Ana", 2)])  # same count, one speaker relabelled
+    assert _run("three.json") != first
+
+
+def test_gold_fingerprint_covers_only_scored_books(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    script_a = _book_script(tmp_path, "a", "Alice")
+    cast_a = _book_cast(tmp_path, "a", "Alice", "alice_liddell")
+    rows_a = {"book": "a", "chapter": 1, "block": 5, "quote": 1, "excerpt": "Hi"}
+    gold_dir = _rows_gold(
+        tmp_path / "gold",
+        [{**rows_a, "speaker": "alice_liddell"}, {**rows_a, "book": "c", "speaker": "carol"}],
+    )
+
+    def _run(name: str) -> str:
+        out = tmp_path / name
+        argv = [
+            "--predictor", "resolved",
+            "--gold-dir", str(gold_dir),
+            "--book", "a",
+            "--script", str(script_a),
+            "--cast", str(cast_a),
+            "--json-out", str(out),
+        ]
+        assert eval_mod.main(argv) == 0
+        return json.loads(out.read_text(encoding="utf-8"))["gold_fingerprint"]
+
+    first = _run("one.json")
+    scored = GoldEntry(chapter=1, block=5, quote=1, excerpt="Hi", speaker="alice_liddell", book="a")
+    assert first == gold_fingerprint([scored])
+    _rows_gold(
+        gold_dir,
+        [{**rows_a, "speaker": "alice_liddell"}, {**rows_a, "book": "c", "speaker": "dave"}],
+    )
+    assert _run("two.json") == first  # an unscored book's line does not move it

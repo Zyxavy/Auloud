@@ -25,8 +25,9 @@ Checks (all exact, computed with fractions):
 - (a) overall accuracy rises strictly;
 - (b) no book present in both files drops by more than one percentage point;
 - (c) precision of the "high" confidence bucket does not drop;
-- (d) both files score the same gold: equal overall line totals and the same
-  set of book labels (missing books are named).
+- (d) both files score the same gold: equal overall line totals, the same set of
+  book labels (missing books are named), the same ``predictor``, and, when both
+  files carry one, the same ``gold_fingerprint`` (a file without it gets a note).
 
 Exit 0 when every check passes, 1 when any fails, 2 when an input file is
 unreadable or not a score file. The library never imports this module.
@@ -163,6 +164,14 @@ def _check_high(base: dict, cand: dict) -> Check:
     return Check("c", title, rc >= rb, lines)
 
 
+def _fingerprint(payload: dict, source: str) -> str | None:
+    """The ``gold_fingerprint`` string, or None when the file predates it."""
+    value = payload.get("gold_fingerprint")
+    if value is not None and (not isinstance(value, str) or not value):
+        raise GateInputError(f"{source}: 'gold_fingerprint' must be a non-empty string")
+    return value
+
+
 def _check_same_gold(base: dict, cand: dict) -> Check:
     before = _counts(_section(base, "overall", "baseline"), "baseline overall")
     after = _counts(_section(cand, "overall", "candidate"), "candidate overall")
@@ -170,18 +179,39 @@ def _check_same_gold(base: dict, cand: dict) -> Check:
     cand_keys = set(_books(cand, "candidate"))
     missing_from_candidate = sorted(base_keys - cand_keys)
     missing_from_baseline = sorted(cand_keys - base_keys)
+    base_fp = _fingerprint(base, "baseline")
+    cand_fp = _fingerprint(cand, "candidate")
+    base_pred, cand_pred = base.get("predictor"), cand.get("predictor")
 
     def _names(books: list[str]) -> str:
         return ", ".join(_label(b) for b in books) if books else "none"
 
-    title = "both files score the same gold (line totals and book labels)"
-    lines = (
+    counts_same = before[1] == after[1] and not missing_from_candidate and not missing_from_baseline
+    predictor_same = base_pred == cand_pred
+    lines = [
         f"overall lines: baseline {before[1]}, candidate {after[1]}",
         f"missing from candidate: {_names(missing_from_candidate)}",
         f"missing from baseline: {_names(missing_from_baseline)}",
-    )
-    same = before[1] == after[1] and not missing_from_candidate and not missing_from_baseline
-    return Check("d", title, same, lines)
+        f"predictor: baseline {base_pred!r}, candidate {cand_pred!r}: {_verdict(predictor_same)}",
+    ]
+    if base_fp is None or cand_fp is None:
+        absent = " and ".join(
+            side for side, fp in (("baseline", base_fp), ("candidate", cand_fp)) if fp is None
+        )
+        lines.append(
+            f"gold_fingerprint missing from {absent}: fingerprint not compared "
+            "(rerun eval_speakers with --json-out)"
+        )
+        fingerprint_same = True
+    else:
+        fingerprint_same = base_fp == cand_fp
+        lines.append(
+            f"gold_fingerprint: baseline {base_fp}, candidate {cand_fp}: "
+            f"{_verdict(fingerprint_same)}"
+        )
+    title = "both files score the same gold (fingerprint, predictor, line totals and book labels)"
+    same = counts_same and predictor_same and fingerprint_same
+    return Check("d", title, same, tuple(lines))
 
 
 def evaluate_gate(baseline: dict, candidate: dict) -> list[Check]:

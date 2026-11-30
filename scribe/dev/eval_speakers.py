@@ -55,6 +55,7 @@ Run directly (NOT a ``scribe`` command)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from collections.abc import Callable
@@ -446,6 +447,17 @@ def result_to_json(result: EvalResult, *, predictor_name: str) -> dict[str, obje
     }
 
 
+def gold_fingerprint(entries: list[GoldEntry]) -> str:
+    """sha256 over the scored gold lines, so the D-226 gate can tell two runs scored the same gold.
+
+    Each line is ``(book, chapter, block, quote, speaker, uncertain)``; the rows are sorted and
+    serialized as JSON, so the digest does not depend on load order.
+    """
+    rows = sorted([e.book, e.chapter, e.block, e.quote, e.speaker, e.uncertain] for e in entries)
+    text = json.dumps(rows, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     """Load the gold set, run the chosen predictor, print the report."""
     parser = argparse.ArgumentParser(description="Score speaker attribution over the gold set.")
@@ -502,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="also write the scores as JSON (overall, by_book, by_rule, "
-        "by_confidence, misses) to this file.",
+        "by_confidence, misses, gold_fingerprint) to this file.",
     )
     args = parser.parse_args(argv)
     try:
@@ -511,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"eval failed: {exc}", file=sys.stderr)
         return 1
     note = ""
+    scored_lines = entries
     if args.predictor == "mv4":
         from text.attribution import attribute_quotes
 
@@ -553,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"eval failed: {exc}", file=sys.stderr)
             return 1
         scored = [entry for entry in entries if entry.book in books]
+        scored_lines = scored
         excluded = [entry for entry in entries if entry.book not in books]
         matched = sum(1 for entry in scored if entry.key in by_key)
 
@@ -593,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
         print(note)
     if args.json_out is not None:
         payload = result_to_json(result, predictor_name=predictor_name)
+        payload["gold_fingerprint"] = gold_fingerprint(scored_lines)
         try:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)
             args.json_out.write_text(
