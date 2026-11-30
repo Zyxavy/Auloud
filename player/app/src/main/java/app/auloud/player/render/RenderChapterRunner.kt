@@ -264,7 +264,7 @@ internal class RenderChapterRunner(
                 host.persistJob(bundleDir, advanced)
                 host.planDone = advanced.completedChapters.size
                 info("chapter done book=$bookId number=$number " +
-                        "duration=${finalized.durationMs}ms done=$host.planDone/$host.planTotal"
+                        "duration=${finalized.durationMs}ms done=${host.planDone}/${host.planTotal}"
                 )
                 host.refreshProgress()
                 return ChapterStepV2.Done(advanced, false)
@@ -371,7 +371,7 @@ internal class RenderChapterRunner(
         host.persistJob(bundleDir, advanced)
         host.planDone = advanced.completedChapters.size
         info("chapter re-rendered book=$bookId number=$number " +
-                "duration=${swapped.durationMs}ms done=$host.planDone/$host.planTotal"
+                "duration=${swapped.durationMs}ms done=${host.planDone}/${host.planTotal}"
         )
         host.refreshProgress()
         return ChapterStepV2.Done(advanced, didGain)
