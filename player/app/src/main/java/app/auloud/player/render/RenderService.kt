@@ -124,6 +124,9 @@ class RenderService : Service() {
     private val progressRepository: ProgressRepository by lazy {
         RoomProgressRepository(database.progressDao())
     }
+    private val reader: RenderBookReader by lazy {
+        RenderBookReader(storage) { Log.w(TAG, it) }
+    }
     private val fileIo = JavaFileRenderIo()
     private val spoolIo = JavaFileSpoolIo()
 
@@ -505,10 +508,10 @@ class RenderService : Service() {
             )
             return
         }
-        bookGainsLinear = readManifestGains(bundleDir)
+        bookGainsLinear = reader.readManifestGains(bundleDir)
         var jobStartVoices = readBookVoicesSnapshot(bundleDir)
         var rerenderGainsDone = false
-        var rerenderGainDb: Map<String, Double>? = readManifestGainMap(bundleDir)
+        var rerenderGainDb: Map<String, Double>? = reader.readManifestGainMap(bundleDir)
         while (true) {
             if (cancelRequested) {
                 cancelJob(job, bundleDir)
@@ -550,8 +553,8 @@ class RenderService : Service() {
                     currentJob = job
                     if (outcome.didRerenderGain) {
                         rerenderGainsDone = true
-                        rerenderGainDb = readManifestGainMap(bundleDir)
-                        bookGainsLinear = readManifestGains(bundleDir)
+                        rerenderGainDb = reader.readManifestGainMap(bundleDir)
+                        bookGainsLinear = reader.readManifestGains(bundleDir)
                     }
                     jobStartVoices = readBookVoicesSnapshot(bundleDir) ?: jobStartVoices
                 }
@@ -709,19 +712,9 @@ class RenderService : Service() {
     /** VS3: per-book voices snapshot for mid-render change detection (null when unreadable). */
     private fun readBookVoicesSnapshot(bundleDir: String): BookVoices? {
         return try {
-            val manifest = readManifest(bundleDir) ?: return null
+            val manifest = reader.readManifest(bundleDir) ?: return null
             val globals = PrefsTtsStore.fromContext(this)
             RerenderFirstRender.readBookVoices(manifest, globals)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** VS3: manifest gain_db as a plain map (null when absent). */
-    private fun readManifestGainMap(bundleDir: String): Map<String, Double>? {
-        return try {
-            val manifest = readManifest(bundleDir) ?: return null
-            RerenderGains.gainDbFromJson(manifest.gainDb)
         } catch (_: Exception) {
             null
         }
@@ -802,10 +795,10 @@ class RenderService : Service() {
         voices: BookVoices,
         readingChapter: Int = 0
     ): List<Int> {
-        val manifest = readManifest(bundleDir)
+        val manifest = reader.readManifest(bundleDir)
             ?: throw IllegalStateException("manifest unreadable")
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = dialogueFlags(bundleDir, sorted)
+        val hasDialogue = reader.dialogueFlags(bundleDir, sorted)
         val savedPos = readingChapter
         return RerenderPlanner.select(
             chapterCount = sorted.size,
@@ -892,7 +885,7 @@ class RenderService : Service() {
             Log.i(TAG, "job resumed book=$bookId state=${resumed.state} pending=${RenderJobs.firstPending(resumed)}")
             return resumed
         }
-        val manifest = readManifest(bundleDir) ?: run {
+        val manifest = reader.readManifest(bundleDir) ?: run {
             notifyError("Render failed", "Manifest unreadable")
             return null
         }
@@ -1022,7 +1015,7 @@ class RenderService : Service() {
             Log.i(TAG, "job resumed book=$bookId state=${resumed.state} pending=${RenderJobs.firstPending(resumed)}")
             return resumed
         }
-        val manifest = readManifest(bundleDir) ?: run {
+        val manifest = reader.readManifest(bundleDir) ?: run {
             notifyError("Render failed", "Manifest unreadable")
             return null
         }
@@ -1053,7 +1046,7 @@ class RenderService : Service() {
             }
         }
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = dialogueFlags(bundleDir, sorted)
+        val hasDialogue = reader.dialogueFlags(bundleDir, sorted)
         val mode = when (modeName) {
             RERENDER_FROM_HERE -> RerenderMode.FROM_HERE
             RERENDER_ALL -> RerenderMode.ALL
@@ -1152,7 +1145,7 @@ class RenderService : Service() {
         rerenderGainsDone: Boolean,
         rerenderGainDb: Map<String, Double>?
     ): ChapterStepV2 {
-        val manifest = readManifest(bundleDir) ?: run {
+        val manifest = reader.readManifest(bundleDir) ?: run {
             failJob(job, bundleDir, "manifest unreadable")
             return ChapterStepV2.Stop
         }
@@ -1577,38 +1570,6 @@ class RenderService : Service() {
         }
     }
 
-    private fun readManifest(bundleDir: String): app.auloud.player.bundle.Manifest? {
-        return try {
-            BundleParser.parseFrom(storage, resolveInBook(bundleDir, MANIFEST_FILE)).getOrNull()
-        } catch (e: Exception) {
-            Log.w(TAG, "manifest read failed: ${e.message}")
-            null
-        }
-    }
-
-    /** Per-position dialogue flags for the sorted manifest chapters; an unreadable chapter reads as no dialogue. */
-    private fun dialogueFlags(bundleDir: String, sorted: List<ChapterInfo>): Map<Int, Boolean> {
-        val hasDialogue = HashMap<Int, Boolean>()
-        for ((pos, entry) in sorted.withIndex()) {
-            hasDialogue[pos] = try {
-                val raw = storage.readText(resolveInBook(bundleDir, entry.text))
-                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
-                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
-            } catch (_: Exception) {
-                false
-            }
-        }
-        return hasDialogue
-    }
-
-    /** Manifest `gain_db` back to linear gains (empty when absent; RN7 first-wins on write). */
-    private fun readManifestGains(bundleDir: String): Map<String, Double> {
-        val manifest = readManifest(bundleDir) ?: return emptyMap()
-        return RerenderGains.gainDbFromJson(manifest.gainDb)
-            ?.mapValues { AssemblyMath.gainForDb(it.value) }
-            ?: emptyMap()
-    }
-
     private fun sweepChapterSpool(spoolDir: String, number: Int) {
         try {
             for (pcm in spoolIo.listFiles(spoolDir, SpoolFiles.chapterPrefix(number), ".pcm")) {
@@ -1777,9 +1738,6 @@ class RenderService : Service() {
         }
     }
 
-    /** Manifest-derived rels (chapter text) must stay inside the book; callers wrap reads in try. */
-    private fun resolveInBook(dir: String, rel: String): String =
-        BundleValidator.safeJoin(dir, rel) ?: throw IOException("path escapes the book: $rel")
 
     companion object {
         /** Start (or re-enter) a render. API 24: deliver with plain `startService`. */
