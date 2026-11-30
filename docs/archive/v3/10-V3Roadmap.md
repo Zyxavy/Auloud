@@ -1,5 +1,7 @@
 # Auloud v3 Roadmap (Revised): Scribe as a Single Native App
 
+> **Status 2026-11-30:** this plan shipped as v3.0.0 with the egui app. D-222 moves the Scribe desktop UI to a Tauri 2 shell with a Svelte 5 frontend (`scribe-rs/scribe-app`, planned). The egui app stays buildable and is retired only at Tauri parity (D-223). Kept as history; planned follow-up items are in `docs/04-Roadmap.md` and `docs/plans/V4-TauriShell.md`.
+
 Supersedes `docs/10-V3Roadmap.md` (Tauri-port version, archived at
 `docs/archive/v3/10-V3Roadmap-tauri-port.md`) and the RS2-onward half of
 `docs/plans/Slice15.md` (marked superseded; RS0 and RS1 stand as built).

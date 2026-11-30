@@ -6,7 +6,7 @@
 
 android
 
-(The Player is a native Android app. Scribe UI, also in redesign scope, is a native Windows desktop app built with egui in `scribe-rs/scribe-ui/`; Material 3 rules apply to the Player only.)
+(The Player is a native Android app. Scribe UI, also in redesign scope, is a Windows desktop app. The plan is Tauri 2 with a Svelte 5 + TypeScript frontend (`scribe-rs/scribe-app`, D-222); the egui app in `scribe-rs/scribe-ui/` stays the shipped app until the Tauri app reaches parity (D-223). Material 3 rules apply to the Player only.)
 
 ## Users
 Primary: webnovel and ebook listeners who want free, offline, private audiobooks of the books they already own. The redesign targets a public release, so a first-time, non-technical user must be able to import a book and start listening without help. The project owner (personal use on a Samsung Galaxy Tab E) remains the first user and the test device owner.
@@ -28,7 +28,7 @@ Multi-voice audiobooks of your own books that run fully offline on an old tablet
 - Network: INTERNET only for the LAN Wi-Fi receiver (D-167). More voices come from Android voice apps (D-220), not in-app downloads.
 - Memory: stream audio, load one chapter's text at a time.
 - Book modes: Listen, Read, Read + Listen; rendered, unrendered (live TTS streaming) and partially rendered books.
-- Scribe UI: Rust egui window that talks to the canonical Python helper over the localhost API; no product logic in Rust (AGENTS.md).
+- Scribe UI: planned Tauri 2 app with a Svelte 5 frontend that talks to the canonical Python helper over the localhost API; no product logic in Rust or TypeScript (AGENTS.md). The egui window is the shipped app until parity.
 - Undecided: navigation library (the Player uses a hand-rolled screen switch today), icon set beyond `material-icons-core`, app icon and logo.
 
 ## Brand Commitments

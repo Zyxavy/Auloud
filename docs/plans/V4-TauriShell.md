@@ -1,0 +1,199 @@
+# V4 Tauri Shell: Scribe desktop app on Tauri 2 and Svelte 5
+
+Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 2 + Svelte 5), D-223 (egui retired at parity), D-227 (dependencies). Contract: `docs/api.md` section 9.1. Run with `/tiered-build docs/plans/V4-TauriShell.md`.
+
+**Goal:** replace the egui Scribe app (`scribe-rs/scribe-ui`) with a Tauri 2 app whose screens are Svelte 5 components, without moving any product logic out of the Python helper, and keep the egui app working until the new one reaches parity.
+
+**Why (read this before any task):** the next screens are rich-text review screens, which HTML does natively and egui does not; a web UI can be checked by agents with screenshots and Playwright; egui's `main.rs` needed splitting anyway. Resource use is measured at the TS1 gate, not assumed.
+
+**Architecture:**
+- `scribe-rs/scribe-host/` (new library crate): the shell jobs moved out of `scribe-ui` unchanged, with their tests: `helper.rs` (spawn, ready line, token, watch), `machine.rs` (lifecycle states), `models.rs` (pinned Kokoro downloads), `send.rs` (Wi-Fi push to the tablet), `settings.rs` (settings file). `scribe-ui` depends on it, so egui keeps building.
+- `scribe-rs/scribe-app/` (new): the standard Tauri layout. The frontend project (Svelte 5, TypeScript, Vite) is the folder root; the Rust crate is `scribe-rs/scribe-app/src-tauri/` (crate name `scribe-app`, a workspace member but NOT in `default-members`, so `cargo test` at the workspace root never needs Node).
+- Data path: the frontend calls the helper's HTTP API directly (`fetch` with the `X-Auloud-Token` header). The helper allows only the Tauri origin through CORS (api.md 9.1).
+- Shell path: everything that is not the helper API is a Tauri command in `src-tauri/src/commands.rs` that calls `scribe-host`: helper connection and restart, settings, model manager, tablet send, licenses folder, open-file dialog (`tauri-plugin-dialog`).
+- The token lives in Rust (`scribe-host` generates it and passes it to the helper by environment). The frontend gets it from the `helper_connection` command and keeps it in a module variable only: never in `localStorage`, URLs, logs or error messages.
+- View logic that is pure today (`scribe-ui/src/books.rs`, `cast.rs`, `progress.rs`, `render.rs`, `validate.rs`) is ported to TypeScript under `src/lib/logic/`, and its Rust unit tests are translated one for one. They are the specification.
+
+**Tech stack:** Tauri 2 (2.13 line), Svelte 5 (runes), TypeScript, Vite, plain scoped CSS, Playwright (dev only), Node LTS. Unit tests for TypeScript use Node's built-in runner (`node --test`), because Vitest is not an approved dependency (D-227). Rust 2021 workspace (`scribe-rs/`), Python 3.11+ helper (`scribe/`).
+
+## Global constraints (every task)
+
+- No product logic in TypeScript or Rust: cast, attribution, spec and validation decisions come from the helper API. The frontend formats and arranges what the API returns.
+- Only the dependencies in D-227. Anything else: stop and ask the owner.
+- Never put the token in a URL, `localStorage`, a log line, an error message or a screenshot fixture. Fixtures use the literal token `test-token`.
+- `EventSource` and `<audio src>` cannot send the token header: read SSE with `fetch` plus a stream reader, and play audio from a fetched `Blob` (`URL.createObjectURL`, revoked after playback).
+- Svelte 5 runes syntax only (`$state`, `$derived`, `$effect`, `$props`). No Svelte 4 syntax (`export let`, `$:`, stores for local state).
+- Every screen is usable with the keyboard alone and has text labels on every control; Playwright checks one keyboard path per screen.
+- Plain scoped CSS in each component plus one `src/app.css` with design tokens as CSS variables. Until DESIGN.md is approved (V4-Redesign RD0), use the existing tokens from `scribe/ui/static/index.html` (`--paper`, `--ink`, `--oxblood`, `--sage`, spacing `8px`, radius `4px`).
+- No em-dashes and no arrow characters in code, comments or docs.
+- One commit per task by the implementer, subject `TSn: short summary`, no Co-Authored-By or "Generated with" lines. Stage only the files you changed.
+- Windows 11, PowerShell. Never claim something works on a clean machine or with Narrator unless the owner ran it; list it under "Owner checks".
+
+## Test commands
+
+- Rust (in `scribe-rs/`): `cargo test -p scribe-host`, `cargo test -p scribe-ui`, `cargo test -p scribe-app`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo deny check`.
+- Python (in `scribe/`): `uv run --extra ui pytest <path> -q -rs`. The UI tests skip silently without the `ui` extra (D-212), so a task is done only when the summary shows **0 skipped** for its tests.
+- Frontend (in `scribe-rs/scribe-app/`): `npm test` (node --test over `src/**/*.test.ts`), `npm run check` (svelte-check), `npx playwright test`, `npm run build`.
+- Full app (in `scribe-rs/scribe-app/`): `npm run tauri build -- --debug` (slow; only where a task says so).
+
+## Playwright setup (used from TS1d on)
+
+- Tests run against `npm run dev` (Vite) in Chromium. `src/lib/tauri.ts` exports `invoke`; when `window.__TAURI_INTERNALS__` is absent it uses a mock (`src/lib/tauri-mock.ts`) that returns `{base_url: "http://127.0.0.1:8137", token: "test-token"}` for `helper_connection` and canned values for other commands.
+- API responses are served with `page.route("http://127.0.0.1:8137/api/**", ...)` from the recorded fixtures in `scribe-rs/scribe-client/tests/data/` (copy the needed files to `tests/fixtures/`; never edit the originals). New fixtures follow the same shape and are listed in `tests/fixtures/README.md` with the api.md section they come from.
+- Each screen test saves a screenshot to `tests/screenshots/<screen>.png` (gitignored) and asserts on roles and text, not on pixels.
+
+---
+
+## TS0: Pin facts and versions (routine, Haiku; no code)
+
+**Why:** later tasks must not guess version numbers, origin strings or flags; wrong guesses here become silent CORS failures.
+
+**Files:** Modify this plan's "Pinned facts" section (end of file); modify `docs/DECISIONS.md` D-227 only if a package name differs from the list there.
+
+**Steps:**
+1. With Context7 or the official docs, record with a URL each: the latest stable `tauri` crate and `@tauri-apps/cli` versions; the exact origin a Tauri 2 window uses on Windows and on Linux for bundled assets (expected `http://tauri.localhost` and `tauri://localhost`); how to set a CSP in `tauri.conf.json`; `tauri-plugin-dialog` version and its capability permission name; `svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`, `vite`, `typescript`, `@playwright/test` versions and licenses; the Node LTS version and whether `node --test` runs `.ts` files with type stripping without flags on it.
+2. If the origin strings differ from api.md 9.1, stop and report: the contract must be corrected first.
+
+**Done when:** every item has a value and a URL in "Pinned facts".
+
+## TS1a: Move the shell modules into `scribe-host` (routine, Haiku)
+
+**Why:** the Tauri app and the egui app both need the helper lifecycle, model downloads, tablet send and settings. Moving the tested Rust code avoids rewriting 2,900 lines.
+
+**Files:**
+- Create: `scribe-rs/scribe-host/Cargo.toml`, `scribe-rs/scribe-host/src/lib.rs`
+- Move (git mv, contents unchanged except `use crate::` paths): `scribe-rs/scribe-ui/src/{helper,machine,models,send,settings}.rs` to `scribe-rs/scribe-host/src/`
+- Modify: `scribe-rs/Cargo.toml` (add `scribe-host` to `members` and `default-members`), `scribe-rs/scribe-ui/Cargo.toml` (depend on `scribe-host`; move `ureq`, `zip`, `sha2` to scribe-host if only those modules use them), `scribe-rs/scribe-ui/src/lib.rs` and `main.rs` (`use scribe_host::...`)
+
+**Must not change:** any public function signature or behavior in the five modules; the settings file path and format (`%APPDATA%\Auloud\scribe-ui.settings`, so users keep their settings); `scribe-client`.
+
+**Steps:**
+1. Run `cargo test -p scribe-ui` and save the passing test names (the before list).
+2. Move the files, fix imports, add `pub mod` lines in `scribe-host/src/lib.rs`.
+3. Run `cargo test -p scribe-host -p scribe-ui`: every test from the before list must still exist and pass (they now run in either crate).
+
+**Done when:** `cargo test -p scribe-host -p scribe-ui`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo deny check` pass, and the egui app still starts (`cargo run -p scribe-ui` shows the window; owner check if the agent cannot see it).
+
+## TS1b: CORS for the Tauri origin in the helper (HIGH-RISK, Sonnet)
+
+**Why:** without it every frontend call fails the browser preflight. It touches the helper's security middleware, so a mistake could expose the API to web pages.
+
+**Files:**
+- Modify: `scribe/ui/security.py` (`ALLOWED_ORIGINS`, an `is_allowed_origin` function), `scribe/ui/app.py` (the `_local_only` middleware and `create_app`), `scribe/cli.py` (`helper` command: `--dev-origin` option)
+- Create: `scribe/tests/test_ui_cors.py`
+- Modify: `docs/api.md` (move 9.1 into section 1, delete it from 9)
+
+**Must not change:** the Host check order (Host check first, always), the token rule for non-preflight requests, the error shapes, existing tests in `tests/test_ui_server.py` and `tests/test_ui10_hardening.py`.
+
+**Steps (test-first):**
+1. Write `test_ui_cors.py` with one test per bullet of api.md 9.1: preflight from each allowed origin (204 and exact headers, no token needed), preflight from `http://evil.example` (403), preflight with a bad Host (421 before anything else), a real GET and an error response from an allowed origin (both carry `Access-Control-Allow-Origin` and `Vary: Origin`), a request with no Origin (no CORS headers, unchanged behavior), no `Access-Control-Allow-Credentials` anywhere, `--dev-origin` accepted for `http://localhost:5173` and rejected for `http://example.com` and `https://localhost:5173`.
+2. Run them: they fail.
+3. Implement in the existing middleware (no CORS library: the rule is a few lines and must stay inside the Host/token middleware).
+4. Run the new and existing UI tests.
+
+**Done when:** `uv run --extra ui pytest tests/test_ui_cors.py tests/test_ui_server.py tests/test_ui10_hardening.py -q -rs` passes with 0 skipped, and `uv run pytest -q` is green.
+
+## TS1c: Tauri app scaffold (routine, Haiku)
+
+**Why:** the skeleton proves the shell, the helper spawn and the CSP before any screen work.
+
+**Files:**
+- Create: `scribe-rs/scribe-app/package.json` (scripts `dev`, `build`, `check`, `test`, `tauri`), `vite.config.ts`, `tsconfig.json`, `svelte.config.js`, `index.html`, `src/main.ts`, `src/App.svelte`, `src/app.css`, `.gitignore` (`node_modules/`, `dist/`, `tests/screenshots/`)
+- Create: `scribe-rs/scribe-app/src-tauri/` (`Cargo.toml` depending on `scribe-host` and `scribe-client`, `build.rs`, `tauri.conf.json`, `capabilities/default.json`, `src/main.rs`, `src/commands.rs`)
+- Modify: `scribe-rs/Cargo.toml` (add `scribe-app/src-tauri` to `members` only), `docs/08-Licenses.md` (rows from TS0, ticked when added)
+
+**Must not change:** `scribe-host` public API; the helper API.
+
+**Steps:**
+1. `tauri.conf.json`: product name `Auloud Scribe`, identifier `app.auloud.scribe`, CSP `default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'` (adjust only as TS0's docs require), one window 1100x760, min 900x600.
+2. `capabilities/default.json`: the main window only, `core:default` plus the dialog open permission. No `remote` section.
+3. `commands.rs`: `helper_connection() -> {state, base_url, token}` and `restart_helper()`, wrapping `scribe_host::helper` the way `scribe-ui/src/main.rs` does (read its `pump()`). Emit a `helper-state` event on every lifecycle change. Kill the helper on app exit.
+4. Unit-test the command result shaping in `src-tauri/src/commands.rs` (`#[cfg(test)]`) without spawning a helper.
+
+**Done when:** `cargo test -p scribe-app`, `npm run build`, `npm run check` pass, and `npm run tauri dev` opens a window that shows the helper state text (owner check).
+
+## TS1d: Frontend foundation (routine, Haiku)
+
+**Why:** every screen needs the same API client, error handling, SSE reader and mock; writing them once keeps screens small.
+
+**Files:**
+- Create: `src/lib/tauri.ts`, `src/lib/tauri-mock.ts`, `src/lib/api/client.ts` (fetch wrapper: base URL plus token header, JSON body, parses the `{file, rule, message}` error envelope into an `ApiError`), `src/lib/api/types.ts` (types for every response in api.md sections 3 to 7, field names exactly as in the fixtures), `src/lib/api/sse.ts` (fetch stream reader: `id:`/`data:` lines, `: ping` comments ignored, resume with `Last-Event-ID`), `src/lib/api/*.test.ts`
+- Create: `playwright.config.ts`, `tests/fixtures/`, `tests/helpers.ts` (route installer)
+
+**Must not change:** api.md (types follow it; if a fixture disagrees with api.md, stop and report).
+
+**Steps (test-first):** tests for the error-envelope parsing (use `error-400-job.json`, `error-403.json`, `error-404-book.json`), the token header on every method, and the SSE parser over `events-sample.txt` (same event count and ids as `scribe-client`'s SSE test).
+
+**Done when:** `npm test` and `npm run check` pass.
+
+## TS1e: Books screen (routine, Haiku)
+
+**Why:** the first real screen, and the one the TS1 gate measures.
+
+**Files:** Create `src/lib/logic/books.ts` (port of `scribe-ui/src/books.rs` minus `stepper`, which TS4 ports), `src/lib/logic/books.test.ts` (each Rust test translated), `src/screens/Books.svelte`, `tests/books.spec.ts`. Add an "Add book" button that opens the dialog plugin (EPUB and PDF filters) and uploads the file with `POST /api/books/upload` (multipart field `file`). Read `books_ui` in `scribe-ui/src/main.rs` for the behavior to match.
+
+**Done when:** `npm test`, `npm run check`, `npx playwright test tests/books.spec.ts` pass; the screenshot shows a filled list from a new `tests/fixtures/books-list.json` (shape from api.md section 3, three books in different states) and the empty state from `books-empty.json`.
+
+## TS1 gate (owner, before TS2)
+
+The owner starts the release build from `npm run tauri build` and records in `docs/test-log.md`:
+1. Idle RAM after 60 s on the Books screen: the sum of `scribe-app.exe` and all `msedgewebview2.exe` children (Task Manager, details view), not counting the Python helper. Reference: egui 282 MB (D-159).
+2. Cold start: double-click to the Books list visible.
+3. Windows Narrator reads the book rows, the status chips and the Add book button.
+
+If RAM is clearly worse than egui, cold start feels slow, or Narrator fails: stop, report, and decide with the owner before TS2 (D-222 revisit clause).
+
+---
+
+## Parity tasks (after the gate)
+
+Each parity task follows the same pattern: read the named egui function in `scribe-ui/src/main.rs` for behavior; port the named pure Rust module to `src/lib/logic/` with its tests translated; build the screen in `src/screens/`; add a Playwright spec with a screenshot and one keyboard-only path. Done when `npm test`, `npm run check` and the task's Playwright spec pass.
+
+| Task | Class | Screen and egui source | Logic to port | Why it matters |
+|---|---|---|---|---|
+| TS2 | routine | Helper halt screens and retry (`halt_ui`, `machine.rs` states) | none (states come from `helper-state` events) | Users must see why the helper did not start and how to fix it |
+| TS3 | routine | Jobs screen and always-visible jobs tray (`jobs_ui`, `tray_ui`, `job_row`) plus the quit guard (`quit_intercept`; Tauri `CloseRequested` event) | `progress.rs` | Long renders: pause, resume, cancel and a warning before quitting with live jobs |
+| TS4 | routine | Book detail stepper (`stepper_ui`) | `books.rs` `stepper` | Shows where each book is in draft, cast, render, validate, send |
+| TS5 | routine | Cast table (`cast_ui`): voice per character, speed, first person, audition | `cast.rs` (not `decode_wav`: play the fetched WAV blob in an `<audio>` element) | Daily editing screen; must handle 150 rows smoothly (plain table, CSS `content-visibility`; no virtualization dependency) |
+| TS6 | routine | Overrides (`quotes_ui`) with paging | `cast.rs` `page_window`, `speaker_options` | Fixes for single quotes; foundation for the review screen (TS16) |
+| TS7 | routine | Cast report (`report_ui`) | none | Shows rule and confidence counts from the API |
+| TS8 | routine | Render form, plan and build (`render_ui`) | `render.rs` | Chapter or page selection rules (one form wins) must match egui exactly |
+| TS9 | routine | Validate (`validate_ui`) | `validate.rs` | Pass or fail per bundle before sending |
+| TS10 | HIGH-RISK (Sonnet) | Send to tablet (`send_ui`): Wi-Fi push via a `send_bundle` command wrapping `scribe_host::send` with progress events; USB/drive transfer via `POST /api/books/{id}/transfer` | none | Carries the tablet pairing code; must never log it or keep it after the send |
+| TS11 | HIGH-RISK (Sonnet) | Models manager (`models_ui`) via commands wrapping `scribe_host::models` (status, download with byte progress events, verify, cancel) | none | Downloads hundreds of MB with sha256 pinning; a wrong path or a skipped hash check is a security bug |
+| TS12 | routine | Voices browser with samples (`voices_ui`) and Settings (`settings_ui`: workspace, device, helper path, keep awake) | none | Settings writes go through `scribe_host::settings` (shell) or `PUT /api/settings` (helper), exactly as egui splits them |
+| TS13 | routine | First-run wizard (`wizard_ui`) and Licenses (`licenses_ui`, a `licenses` command wrapping the moved `licenses.rs` logic in `scribe-host`) | `licenses.rs` moves to `scribe-host` (filesystem) | First impression for new users; licenses screen is a license obligation |
+
+## TS14: Parity check and egui retirement (owner gate, then routine)
+
+**Why:** D-223 retires egui only when nothing is lost.
+
+**Steps:** an Opus review walks every egui screen function in `scribe-ui/src/main.rs` against the Tauri screens and lists gaps; gaps become tasks. When the list is empty and the owner signs off: set D-223 to "In effect", add the ABANDONED banner to `docs/rust-port.md`, write `docs/ui-runbook.md` for the Tauri app (the old one moves to `docs/archive/v3/`), and update AGENTS.md commands.
+
+## TS15: Apply DESIGN.md (blocked until the owner approves V4-Redesign RD0)
+
+**Why:** the visual direction comes from one approved design for both apps, not screen by screen. Replace the token values in `src/app.css`, add light and dark themes following the Windows setting (`prefers-color-scheme`), and refresh every Playwright screenshot. Split into one task per screen group when DESIGN.md exists.
+
+## TS16: Attribution review screen (UNCLEAR: sharpen before dispatch)
+
+**Why:** D-226 makes review the main manual cost. Scope (book text with quotes colored by speaker, click to reassign, search, filter by low confidence) depends on the casting baseline (V4-Casting CA5). Do not dispatch until that task writes this one's spec, including any new API route (contract first in api.md).
+
+## Owner checks (cannot be verified by agents)
+
+- TS1 gate (RAM, cold start, Narrator).
+- Narrator pass per screen group after TS15.
+- 125% and 150% display scaling.
+- A real Wi-Fi send to the tablet (TS10).
+
+## Pinned facts (TS0 fills this)
+
+| Fact | Value | Source URL |
+|---|---|---|
+| tauri crate / @tauri-apps/cli | | |
+| Tauri origin on Windows | | |
+| Tauri origin on Linux | | |
+| CSP config key | | |
+| tauri-plugin-dialog and permission | | |
+| svelte / @sveltejs/vite-plugin-svelte / svelte-check | | |
+| vite / typescript / @playwright/test | | |
+| Node LTS, and `node --test` on `.ts` | | |

@@ -1880,3 +1880,56 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: device tests run on a Samsung Galaxy Tab A7 10.4 (SM-T500, Android 12, SDK 31). `minSdk 24` and the low-memory rules (stream audio, one chapter of text in memory) stay, so the Tab E remains a supported floor, but it is no longer the device that verifies work.
 - Why: the owner switched devices (2026-11-30). `adb` reported the model and version during the stream capture.
 - Consequences: Android 12 behaviors (foreground-service start limits, exact alarms, notification permission is still API 33+ so not yet) are now on the test path, see `docs/plans/V4-Android12-Hardening.md`. Tab E-only checks (1.5 GB RAM, Android 7 TTS) need the old device or an emulator.
+
+### D-222: The Scribe desktop UI moves to Tauri 2 with a Svelte 5 frontend (amends D-147 and D-159)
+- Date: 2026-11-30
+- Status: Accepted (owner decision after a design review; planned, not built)
+- Decision: The Scribe desktop app becomes a Tauri 2 shell (new crate `scribe-rs/scribe-app`). Its frontend is Svelte 5 with TypeScript and Vite, bundled inside the app, styled with plain scoped CSS (no component library, no Tailwind). The Python helper stays canonical and is spawned by the shell as a child process. The frontend calls the helper's localhost API v1 directly; the helper allows exactly the Tauri app origin through CORS, the per-run token stays required, and the Host check is unchanged (contract: `docs/api.md` section 9). The shell jobs that are Rust today in `scribe-ui` (helper lifecycle and token, model downloads, Wi-Fi send to the tablet, app settings) move with their tests into a library crate `scribe-rs/scribe-host` and are exposed to the frontend as Tauri commands. No product logic moves to Rust or TypeScript: cast, attribution, spec and validation stay in Python.
+- Why: (1) The next screens are rich-text review screens (quotes colored by speaker, click to reassign, search). HTML gives mixed-span text, selection, editing, tables and screen-reader support natively; egui needs custom `LayoutJob` widgets for each. (2) Agents can verify a web UI: the frontend runs in a normal browser with Tauri's `invoke` mocked, so each task is checked with screenshots and Playwright flows. egui work is written blind. (3) egui is 0.x with breaking releases, and `scribe-ui/src/main.rs` (about 2,000 lines) needed splitting anyway. Resource use is roughly a tie and is measured at the TS1 gate instead of assumed (egui measured 282 MB idle in D-159).
+- Alternatives considered: stay on egui and restyle it (V4-Redesign RD12 and RD13; rejected for reasons 1 and 2). The helper serves the frontend at `GET /` (rejected: the page would need Tauri's remote-origin capability, which grants commands to any process that serves that port). Rust proxies every API call (rejected: duplicates the client for each endpoint). Solid 2.0 (rejected for now: released 2026-11-17 with renamed core APIs, and ecosystem adapters such as TanStack Virtual do not declare 2.x support yet, so agents would write broken 1.x code). Solid 1.9 (equal alternative, not chosen: smaller training corpus than Svelte). Leptos, Yew or Dioxus (rejected: a small ecosystem plus webview cost).
+- Consequences / revisit when: if the TS1 gate fails (the owner measures idle RAM and cold start against egui's 282 MB, and Narrator reads the Books screen), stop and reconsider before porting more screens. WebView2 becomes a runtime requirement. `cargo deny` needs the webview-stack licenses again (D-144 history). The browser cannot send the token header from `EventSource` or `<audio src>`, so the frontend reads SSE with `fetch` streaming and plays auditions from fetched blobs. The egui app stays buildable until parity (D-223). Dependencies: D-227. Plan: `docs/plans/V4-TauriShell.md`.
+
+### D-223: The egui UI is retired when the Tauri app reaches parity
+- Date: 2026-11-30
+- Status: Accepted (takes effect at TS14 of `docs/plans/V4-TauriShell.md`)
+- Decision: `scribe-rs/scribe-ui` (egui) stays in the workspace and buildable until the Tauri app reaches parity. Then it is marked ABANDONED: code and history stay, and removing it from the workspace members is a separate decision. V4-Redesign RD12 and RD13 (the egui restyle) are superseded by the Tauri plan. An earlier draft of this entry marked egui abandoned on 2026-11-30; that is withdrawn.
+- Why: users keep a working app while the port happens, and the parity checklist needs the egui screens as the reference.
+- Consequences / revisit when: TS14 ticks parity, then this entry's status becomes "In effect" and `docs/rust-port.md` gets the banner.
+
+### D-224: Player stays Kotlin/Android; an iOS/iPadOS Player is planned as native Swift
+- Date: 2026-11-30
+- Status: Accepted (owner decision; iOS is planned, see `docs/V5-iOS-support.md`)
+- Decision: The Android Player stays Kotlin. A later iPad/iPhone Player is a separate native Swift app. The bundle spec stays the one shared contract. No React Native or other cross-platform UI layer.
+- Why: media playback, TTS and Piper need native code on both platforms, and a cross-platform layer adds risk on old hardware (Galaxy Tab E, Android 7.1.1, about 1.5 GB RAM, which stays a supported floor, D-221).
+- Consequences / revisit when: the iOS app is built; any spec change still needs the spec updated first plus a DECISIONS entry.
+
+### D-225: Windows installer and first-run setup
+- Date: 2026-11-30
+- Status: Accepted (owner decision; planned, not built)
+- Decision:
+  1. Tauri's NSIS bundler builds one Windows installer: per-user install (`installMode: currentUser`, under `%LOCALAPPDATA%`), Start-menu and desktop shortcuts, the CPU helper bundle (`dev/package_helper.py --variant cpu`) as bundle resources, and WebView2 through the bootstrapper. Inno Setup 7 is the fallback only if the bundler fails on the helper folder (about 12,000 files, about 500 MB).
+  2. Uninstall keeps the workspace, books, models and settings unless the user ticks the delete option, which defaults to off.
+  3. Kokoro models download on first run with the pinned size and sha256 checks that already exist in `scribe-ui/src/models.rs` (moving to `scribe-host`). Sideloading stays.
+  4. GPU support is opt-in after install. A `gpu-setup` helper job installs the hash-pinned CUDA 12 stack (the `GPU_PACKAGES` set in `package_helper.py`, from the lock) into a separate overlay folder, never into the running helper's own `site-packages`. The shell restarts the helper with the overlay first on its import path. Deleting the overlay returns to CPU. NVIDIA's license text is shown before the download.
+  5. Releases go to GitHub Releases: the installer and the Player APK (signed per `docs/ReleaseSigning.md`).
+  6. Code signing: apply to SignPath Foundation (free for open source). Ship unsigned, with a SmartScreen note in the README and release notes, until they accept. No paid certificate.
+  7. No auto-update in v1. Settings shows the installed version.
+  8. The `scribe doctor --fix` idea is dropped: the installer removes the manual setup it was meant to fix.
+- Why: one toolchain for the app and the installer; per-user install needs no admin rights, which the GPU opt-in also needs. The overlay exists because Windows locks DLLs a running process has loaded, and because the CPU `onnxruntime` and `onnxruntime-gpu` own the same module (D-185), so the two must shadow rather than mix. The GPU stack (about 2.7 GB) stays out of the installer: it exceeds GitHub's 2 GB per-file limit, Tauri issue #7372 reports NSIS and WiX failing above 2 GB, and detecting the GPU is more reliable inside the app. Signing: Azure Artifact Signing does not accept individuals outside the USA and Canada.
+- Licenses: ffmpeg (GPL-3.0-or-later build) and espeak-ng (inside `espeakng_loader`) already ship in the helper bundle with their notices (`docs/08-Licenses.md` section 8, `docs/archive/v3/packaging.md`). New rows needed: Tauri, WebView2 (Microsoft redistributable, bootstrapper), the NSIS bundler output, and the CUDA wheels (NVIDIA license, downloaded by the user at GPU opt-in, not redistributed by us).
+- Consequences / revisit when: needs a clean Windows 11 machine test; the user may see SmartScreen until signing lands. Plan: `docs/plans/V4-Installer.md`.
+
+### D-226: Rule-based casting improves by measurement
+- Date: 2026-11-30
+- Status: Accepted (owner decision; planned, not built)
+- Decision: Casting stays rule-based in the Python library (`text/attribution.py`, `text/speakers.py`, `text/cast.py`); the optional LLM pass stays a later step (PRD S6). Work starts by measuring the five existing rules (explicit, pronoun, alternation, continuation, fallback) with `dev/eval_speakers.py --predictor mv4-real`, then fixes the largest failure groups one at a time. A rule change counts as an improvement only if (a) overall accuracy on the committed gold rises, (b) neither gold book drops by more than 1 point, and (c) precision of the high-confidence bucket does not drop. Each accepted change bumps `ATTRIBUTION_RULES_VERSION`.
+- Gold: the Crime and Punishment gold (107 lines) is re-anchored to the Standard Ebooks edition (the EPUB it was anchored to is gone and Project Gutenberg is down); hand labels keep their speakers. A Pride and Prejudice gold of about 150 lines is added from Standard Ebooks. Another LLM labels it blind (it never sees the rules' prediction); only disagreements get a second look. A copyrighted local book (the owner's Throne of Magical Arcana EPUB) is used only for local pipeline checks in a gitignored folder, never committed and never an accuracy target.
+- Why: the said-X and pronoun rules this entry first proposed already exist (rules version 3); without a baseline, new rules are guesses. High-confidence lines are the ones users do not review, so they must stay trustworthy. Blind labelling keeps the reviewer from inflating the measured accuracy.
+- Consequences / revisit when: a review screen for attribution (quotes colored by speaker, click to reassign) follows the baseline in the Tauri plan. Any change that needs new bundle fields updates the spec first. Plan: `docs/plans/V4-Casting.md`.
+
+### D-227: Dependencies approved for the Tauri app
+- Date: 2026-11-30
+- Status: Accepted (owner approval, AGENTS.md rule 4)
+- Decision: approved to add: Tauri 2 (the `tauri` and `tauri-build` crates on the 2.13 line, `@tauri-apps/cli`, `@tauri-apps/api`, `tauri-plugin-dialog` crate and package), Svelte 5 (`svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`), Vite, TypeScript, Playwright (`@playwright/test`, dev only, for screenshot and flow tests with `invoke` mocked) and Node LTS as a build tool. Unit tests use Node's built-in `node --test`; Vitest is not approved. Each is checked against its current docs (Context7) for license and version when the task adds it, and gets a row in `docs/08-Licenses.md`. Anything else still needs a new approval.
+- Why: the Tauri decision (D-222) needs them; all are MIT or Apache-2.0 (to be confirmed per package).
+- Consequences / revisit when: `cargo deny check` must stay green; a frontend license check (npm license list) joins the release checklist.

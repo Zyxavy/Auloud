@@ -96,7 +96,7 @@ A full novel (10+ hours) is converted on the PC, copied to the tablet, and read 
 ## 13. Later versions
 
 - **v2:** embed the EPUB/PDF in the app so the device runs its own TTS (Kokoro or Piper).
-- **v3:** Scribe ported to Rust with a Tauri v2 desktop app for Windows 11 and Linux (D-133).
+- **v3:** Scribe ported to Rust with a Tauri v2 desktop app for Windows 11 and Linux (D-133). Later amended: native Rust UI (D-147, shipped as v3.0.0), then a Tauri 2 shell with a Svelte 5 frontend replaces the egui UI once it reaches parity (D-222, D-223, planned).
 - **v4:** support later Android versions.
 
 ## 14. v2 addendum (on-device rendering, shipped as Player 2.1.0)

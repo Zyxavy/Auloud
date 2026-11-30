@@ -1,4 +1,4 @@
-# V4 Redesign: Player and Scribe UI
+# V4 Redesign: Player and Scribe UI (Tauri app)
 
 Status: draft, not approved. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
 
@@ -8,7 +8,7 @@ A first-time, non-technical user can import a book, start listening and find the
 ## Owner answers that shape this plan
 - Audience: public release, so onboarding, empty states and plain copy matter.
 - Main use: listening with the screen off, so the book screen leads with playback and the reader is secondary.
-- Scope: the Player and the Scribe UI (`scribe-rs/scribe-ui`).
+- Scope: the Player and the Scribe desktop app. Scribe is now the Tauri 2 app (D-222, `docs/plans/V4-TauriShell.md`), not the egui `scribe-rs/scribe-ui`; RD0 covers both apps and the Scribe screens are styled in the Tauri plan's styling task after the owner approves DESIGN.md.
 
 ## Constraints
 - Player: `minSdk 24`, no Dynamic Color (it needs API 31). Use static light and dark schemes, with a reader-only sepia option. Material 3 components and color roles, sp type, 48 dp targets, and system Back works everywhere (already true after the 2026-11-30 Back fixes).
@@ -92,11 +92,13 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Device: screenshots at `font_scale 1.3`, then restore the setting.
 
 ### RD12: Scribe UI theme
+- Superseded by `docs/plans/V4-TauriShell.md` (D-222). RD0 (DESIGN.md) now covers the Player and the Tauri Scribe app; the Scribe screens get styled in the Tauri plan's styling task after the owner approves DESIGN.md. The text below is kept for history.
 - Map DESIGN.md to egui `Visuals` for light and dark, and follow the Windows app theme. The Source Serif 4 titles stay if DESIGN.md keeps them.
 - Shared widgets in `scribe-ui/src/components.rs`: section headers, status pills and primary and secondary buttons.
 - Tests: `cargo test`, `cargo clippy --workspace --all-targets -D warnings`.
 
 ### RD13: Scribe UI flow
+- Superseded by `docs/plans/V4-TauriShell.md` (D-222). The text below is kept for history.
 - One left rail with the steps in workflow order: Books, Cast, Render, Validate, Send to tablet. Show the current book's step state (draft, cast reviewed, rendered, valid, sent).
 - Send to tablet: show the paired tablet and the transfer progress, with a plain error when the tablet receiver is not open.
 - No logic moves into Rust: state comes from the helper API (`docs/api.md`).
@@ -107,7 +109,7 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Update `06-PlayerDesign.md` section 6 (Screens), `05-ScribeDesign.md`, `ui-runbook.md` and `DECISIONS.md` (the world choice, plus any approved dependency).
 
 ## Order and parallelism
-RD0 comes first and is a gate. Then RD1 and RD12 can run in parallel (different apps), followed by RD2. RD3 to RD10 follow and are independent once RD2 lands, except that RD4 comes before RD5. RD13 follows RD12. RD11 and RD14 come last.
+RD0 comes first and is a gate. Then RD1 can start, followed by RD2 (RD12 and RD13 are superseded). RD3 to RD10 follow and are independent once RD2 lands, except that RD4 comes before RD5. RD11 and RD14 come last.
 
 ## Out of scope
 New features, new TTS engines, a book store, cloud sync, iOS (see `V5-iOS-support.md`), and Scribe backend changes.

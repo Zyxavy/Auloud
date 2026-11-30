@@ -1,3 +1,5 @@
+> **Note (2026-11-30):** this runbook describes the shipped egui app (v3.0.0). It stays accurate until the Tauri app reaches parity (D-222, D-223). A Tauri runbook will replace it.
+
 # UI runbook: fresh install to first render
 
 This is the path from a bare Windows or Linux machine to a rendered
