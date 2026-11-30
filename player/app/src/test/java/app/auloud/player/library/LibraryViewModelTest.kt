@@ -580,6 +580,42 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun rescan_stampedBook_stillReportsMissingAudio() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 1_000L
+        val vm = viewModel(stamps = MemStamps())
+        assertTrue(vm.uiState.value.errors.isEmpty())
+        val reads = storage.chapterTextReads
+
+        storage.existing = storage.existing - "$novelDir/audio/ch002.mp3"
+        vm.rescan()
+
+        assertEquals("text must not be re-read", reads, storage.chapterTextReads)
+        assertTrue(
+            "missing audio must still surface, got: ${vm.uiState.value.errors}",
+            vm.uiState.value.errors.any { "audio" in it.reason }
+        )
+    }
+
+    @Test
+    fun rescan_youngManifest_isNotStamped() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 999_500L
+        val stamps = MemStamps()
+        val vm = viewModel(stamps = stamps)
+        assertTrue(stamps.map.isEmpty())
+        val reads = storage.chapterTextReads
+
+        vm.rescan()
+
+        assertTrue("an unsettled manifest revalidates", storage.chapterTextReads > reads)
+    }
+
+    @Test
     fun rescan_invalidBook_isNeverStamped() = runBlocking {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson()) - "$novelDir/text/ch002.json"
@@ -879,9 +915,11 @@ class LibraryViewModelTest {
     private fun viewModel(
         storage: BundleStorage = this.storage,
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        stamps: ValidationStamps? = null
+        stamps: ValidationStamps? = null,
+        clock: () -> Long = { 1_000_000L }
     ) = LibraryViewModel(
         validationStamps = stamps,
+        clock = clock,
         storage = storage,
         watchFolderStore = folderStore,
         libraryRepository = libraryRepo,

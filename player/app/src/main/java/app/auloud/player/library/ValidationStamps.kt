@@ -13,19 +13,30 @@ interface ValidationStamps {
     fun put(bundleDir: String, manifestMtime: Long)
 }
 
-class PrefsValidationStamps(private val prefs: SharedPreferences) : ValidationStamps {
+/**
+ * [version] (the app version code) is part of every stamp, so an app update
+ * (new validator rules) revalidates every book once.
+ */
+class PrefsValidationStamps(
+    private val prefs: SharedPreferences,
+    private val version: Int
+) : ValidationStamps {
+
+    private fun stamp(manifestMtime: Long) = "$version:$manifestMtime"
 
     override fun get(bundleDir: String): Long? =
-        if (prefs.contains(bundleDir)) prefs.getLong(bundleDir, 0L) else null
+        prefs.getString(bundleDir, null)?.takeIf { it.startsWith("$version:") }
+            ?.substringAfter(':')?.toLongOrNull()
 
     override fun put(bundleDir: String, manifestMtime: Long) {
-        prefs.edit().putLong(bundleDir, manifestMtime).apply()
+        prefs.edit().putString(bundleDir, stamp(manifestMtime)).apply()
     }
 
     companion object {
-        fun fromContext(context: Context): PrefsValidationStamps =
+        fun fromContext(context: Context, version: Int): PrefsValidationStamps =
             PrefsValidationStamps(
-                context.applicationContext.getSharedPreferences("validation_stamps", Context.MODE_PRIVATE)
+                context.applicationContext.getSharedPreferences("validation_stamps", Context.MODE_PRIVATE),
+                version
             )
     }
 }

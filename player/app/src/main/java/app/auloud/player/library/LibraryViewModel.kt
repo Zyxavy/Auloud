@@ -152,7 +152,8 @@ class LibraryViewModel(
      * matching mtime skips the per-chapter text check on rescan. Null
      * validates every book every time (the old behavior).
      */
-    private val validationStamps: ValidationStamps? = null
+    private val validationStamps: ValidationStamps? = null,
+    private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
     // `viewModelScope` is only touched when no test scope is supplied, so
@@ -350,25 +351,25 @@ class LibraryViewModel(
                         // name; file paths pass through.
                         val dirLabel = WatchFolders.displayPath(dir)
                         try {
+                            // Mtime first: a write landing after this read leaves a
+                            // newer mtime than the stamp, never an older one.
+                            val manifestMtime = manifestMtimeOf(dir)
                             val text = storage.readText(join(dir, MANIFEST_FILE))
                             val manifest = BundleParser.parseText(text).getOrElse { throw it }
                             // CP4: text-file check runs through the SAME
                             // validator rules via the storage seams
                             // (`exists` + `readText`); huge/missing/invalid
                             // chapter text becomes chapter-scoped errors.
-                            val manifestMtime = manifestMtimeOf(dir)
                             val unchanged = manifestMtime != null &&
                                 validationStamps?.get(dir) == manifestMtime
-                            val problems = if (unchanged) {
-                                emptyList()
-                            } else {
-                                BundleValidator.validate(
-                                    dir, manifest, storage::exists, storage::readText, storage::sizeBytes
-                                )
-                            }
-                            if (problems.isEmpty() && manifestMtime != null && !unchanged) {
-                                validationStamps?.put(dir, manifestMtime)
-                            }
+                            // Unchanged manifest: still check audio and text files exist
+                            // (cheap), skip only the chapter JSON parse.
+                            val chapterReader: ((String) -> String?)? =
+                                if (unchanged) null else storage::readText
+                            val problems = BundleValidator.validate(
+                                dir, manifest, storage::exists, chapterReader, storage::sizeBytes
+                            )
+                            if (problems.isEmpty() && !unchanged) stampIfSettled(dir, manifestMtime)
                             if (problems.isNotEmpty()) {
                                 val manifestProblems = problems.filterNot { isChapterFileProblem(it) }
                                 val chapterProblems = problems.filter { isChapterFileProblem(it) }
@@ -543,10 +544,13 @@ class LibraryViewModel(
      * the rescan that follows skips its text check instead of re-reading it.
      */
     fun markValidated(bundleDir: String) {
-        val stamps = validationStamps ?: return
-        scope.launch(ioDispatcher) {
-            manifestMtimeOf(bundleDir)?.let { stamps.put(bundleDir, it) }
-        }
+        if (validationStamps == null) return
+        scope.launch(ioDispatcher) { stampIfSettled(bundleDir, manifestMtimeOf(bundleDir)) }
+    }
+
+    /** A manifest still being written (mtime within the age floor) is never stamped. */
+    private fun stampIfSettled(dir: String, mtime: Long?) {
+        if (mtime != null && clock() - mtime >= STAMP_MIN_AGE_MS) validationStamps?.put(dir, mtime)
     }
 
     private fun manifestMtimeOf(dir: String): Long? = try {
@@ -603,6 +607,9 @@ class LibraryViewModel(
 
     companion object {
         private const val MANIFEST_FILE = "manifest.json"
+
+        /** Coarse filesystem mtimes: a manifest younger than this may still change unseen. */
+        private const val STAMP_MIN_AGE_MS = 2_000L
         private val CHAPTER_RE = Regex("chapter (\\d+)")
     }
 }

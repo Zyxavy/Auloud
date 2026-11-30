@@ -715,7 +715,7 @@ class MainActivity : ComponentActivity() {
                 renderJobReader = { bundleDir ->
                     readRenderJobProgress(bundleDir)
                 },
-                validationStamps = PrefsValidationStamps.fromContext(appContext),
+                validationStamps = PrefsValidationStamps.fromContext(appContext, BuildConfig.VERSION_CODE),
                 // VS5: stale chapter counts for the library chips
                 // (`StaleBookScan` per book; best effort, never throws).
                 staleReader = { manifest, bundleDir ->
