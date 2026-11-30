@@ -346,4 +346,41 @@ class RerenderSwapTest {
             orphans
         )
     }
+
+    @Test
+    fun finalizeRerender_traversingOldAudioPath_isNeverDeleted() {
+        val io = FakeIo()
+        val victim = "$bundleDir/../../private/victim.m4a"
+        io.files[victim] = "private"
+        val newFp = newFingerprint()
+        val newRel = RerenderSwap.versionedAudioRel(1, newFp)
+        io.files["$bundleDir/$newRel"] = "new-audio"
+        io.files["$bundleDir/text/ch001.json"] = timedChapterJson()
+        io.files["$bundleDir/manifest.json"] = manifestRenderedJson("../../private/victim.m4a")
+
+        val result = RerenderSwap.finalizeRerender(
+            bundleDir = bundleDir,
+            chapterNumber = 1,
+            oldAudioRel = "../../private/victim.m4a",
+            newAudioRel = newRel,
+            timings = timings(),
+            durationMs = 2000,
+            fingerprint = newFp,
+            io = io,
+            sleeper = io.sleeper
+        )
+
+        assertTrue(io.exists(victim))
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun pickSwapOrphans_unsafeReferencedPath_abortsCleanup() {
+        val orphans = RerenderSwap.pickSwapOrphans(
+            bundleDir = bundleDir,
+            referenced = setOf("../../x.m4a", "audio/ch001.m4a"),
+            existing = listOf("$bundleDir/audio/ch001.m4a", "$bundleDir/audio/stale.m4a")
+        )
+        assertTrue(orphans.isEmpty())
+    }
 }

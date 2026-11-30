@@ -42,7 +42,7 @@ internal suspend fun loadChapterList(
     val path = "$root/manifest.json"
     val outcome = guardedRead(timeoutMs) {
         try {
-            BundleParser.parseText(storage.readText(path)).getOrThrow()
+            BundleParser.parseFrom(storage, path).getOrThrow()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

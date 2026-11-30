@@ -17,6 +17,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.auloud.player.BuildConfig
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.AuloudDatabase
@@ -570,8 +571,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun prepareBook(bookId: String): PreparedBook {
         val book = libraryRepository.books().first().firstOrNull { it.id == bookId }
             ?: throw IllegalStateException("unknown bookId=$bookId")
-        val manifestText = storage.readText(joinPath(book.bundlePath, MANIFEST_FILE))
-        val manifest = BundleParser.parseText(manifestText).getOrThrow()
+        val manifest = BundleParser.parseFrom(storage, joinPath(book.bundlePath, MANIFEST_FILE)).getOrThrow()
         // RN8 (D-099 service partial path): the IN9 refusal stays for books
         // with no playable audio at all, but a partially rendered book now
         // loads its rendered subset. `buildPlayable` carries the manifest
@@ -831,8 +831,11 @@ class PlaybackService : MediaSessionService() {
         val ordered = manifest.chapters.sortedBy { it.index }
         val chapter = ordered.getOrNull(chapterPos)
             ?: return refuseStream("stream unavailable (unknown chapter)")
-        val text = ChapterTextLoader.load(storage, joinPath(bundlePath, chapter.text))
-            .getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
+        val text = ChapterTextLoader.load(
+            storage,
+            BundleValidator.safeJoin(bundlePath, chapter.text)
+                ?: return refuseStream("stream unavailable (chapter text path unsafe)")
+        ).getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
         val sentences = mutableListOf<app.auloud.player.tts.StreamSentence>()
         val pauses = mutableMapOf<Int, Long>()
         text.blocks.forEach { block ->

@@ -1,6 +1,7 @@
 package app.auloud.player.render
 
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -141,7 +142,10 @@ object RerenderSwap {
         require(newAudioRel != oldAudioRel) {
             "chapter $chapterNumber: new audio must differ from old (versioned swap, got \"$newAudioRel\")"
         }
-        val newAudioPath = join(bundleDir, newAudioRel)
+        val newAudioPath = BundleValidator.safeJoin(bundleDir, newAudioRel)
+            ?: return Result.failure(IOException("chapter $chapterNumber: new audio path escapes the book"))
+        val oldAudioPath = BundleValidator.safeJoin(bundleDir, oldAudioRel)
+            ?: return Result.failure(IOException("chapter $chapterNumber: old audio path escapes the book"))
         if (!io.exists(newAudioPath)) {
             return Result.failure(
                 IOException(
@@ -197,21 +201,18 @@ object RerenderSwap {
             return Result.failure(it)
         }
         var deferred: String? = null
-        if (oldAudioRel != newAudioRel) {
-            val oldPath = join(bundleDir, oldAudioRel)
-            var stillThere = false
-            try {
-                io.deleteIfExists(oldPath)
-            } catch (_: Exception) {
-                stillThere = true
-            }
-            try {
-                stillThere = io.exists(oldPath)
-            } catch (_: Exception) {
-            }
-            if (stillThere) {
-                deferred = oldAudioRel
-            }
+        var stillThere = false
+        try {
+            io.deleteIfExists(oldAudioPath)
+        } catch (_: Exception) {
+            stillThere = true
+        }
+        try {
+            stillThere = io.exists(oldAudioPath)
+        } catch (_: Exception) {
+        }
+        if (stillThere) {
+            deferred = oldAudioRel
         }
         return Result.success(
             SwappedChapter(
@@ -389,7 +390,8 @@ object RerenderSwap {
         existing: List<String>
     ): List<String> {
         val root = bundleDir.trimEnd('/')
-        val referencedAbs = referenced.map { join(root, it) }.toSet()
+        // An unsafe reference means the manifest is not trustworthy: delete nothing.
+        val referencedAbs = referenced.map { BundleValidator.safeJoin(root, it) ?: return emptyList() }.toSet()
         val out = ArrayList<String>()
         for (path in existing) {
             if (!path.startsWith(root + "/audio/")) continue
