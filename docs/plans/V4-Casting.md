@@ -145,6 +145,7 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 
 | Date | Rules version | Books | Overall | High-confidence precision | Notes |
 |---|---|---|---|---|---|
+| 2026-11-30 | 3 | C&P (105 lines) | 13/105 = 12.4% | 3/13 = 23.1% | CA4, `--predictor resolved`. Per rule: explicit 3/13, pronoun 4/28, continuation 0/20, fallback 6/44. All 92 misses are a default voice against a gold name absent from the cast; gold labels need blind review (see test-log). |
 
 ## Failure groups (CA8 fills this)
 

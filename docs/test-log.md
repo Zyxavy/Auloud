@@ -752,3 +752,20 @@ numbers were recorded.
 `cargo deny check`, `uv run pytest`, `uv run ruff check .`, both packer
 runs) were green on 2026-10-19 and are not re-run here; the audit commits
 since then are Player-side (v2 line) and do not touch the Scribe tree.
+
+## V4 Casting CA4: Crime and Punishment baseline (agent, 2026-11-30)
+
+Command (in `scribe/`): `uv run python -m dev.eval_speakers --predictor resolved --script <C&P work>/script.json --cast <C&P work>/cast.yaml --book crime-and-punishment --json-out local-gold/baseline-cp.json`. Gold: `crime-and-punishment-2ch.yaml` re-anchored in CA3 (105 lines, 0 uncertain). Rules version 3. Source: the Standard Ebooks EPUB in the speakers-gold README.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 13/105 | 12.4% |
+| High confidence | 3/13 | 23.1% |
+| Medium confidence | 4/30 | 13.3% |
+| Low confidence | 6/62 | 9.7% |
+| Rule explicit | 3/13 | 23.1% |
+| Rule pronoun | 4/28 | 14.3% |
+| Rule continuation | 0/20 | 0.0% |
+| Rule fallback | 6/44 | 13.6% |
+
+Read with care: every one of the 92 misses predicts a default voice (`default_male`/`default_female`) against a gold speaker that the draft cast does not contain ("the old woman" 48, "the orator" 16, Marmeladov 17, "the poor woman" 10, one generic mismatch). The number mostly measures the gold's speaker vocabulary against the cast keys, not the rules. Spot checks also show gold labels that look wrong (Raskolnikov's lines to Alyona Ivanovna labelled "the old woman"), so the labels need a blind review before this baseline drives a rule change.
