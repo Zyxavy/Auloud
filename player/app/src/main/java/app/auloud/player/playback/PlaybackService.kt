@@ -164,14 +164,15 @@ class PlaybackService : MediaSessionService() {
     private var currentMap: ChapterMediaMap? = null
     private var loadGeneration = 0
     private var chapterDurations: List<Long> = emptyList()
-    private var lastSaveUptimeMs: Long = 0L
-    /**
-     * FP2: back-to-back progress-write failures with no intervening success
-     * (see launchSave). At the [ProgressSavePolicy] threshold the service
-     * publishes [SAVE_FAILED_MESSAGE] through the notice channel and the
-     * streak resets, so a stuck store re-notifies instead of spamming.
-     */
-    private var consecutiveSaveFailures = 0
+    private val saver by lazy {
+        ProgressSaver(
+            scope = serviceScope,
+            repository = progressRepository,
+            uptimeMs = SystemClock::uptimeMillis,
+            publishNotice = SkipNoticeMonitor::publish,
+            onSaveStarted = { if (BuildConfig.DEBUG) DebugSaveTracker.recordSave(System.currentTimeMillis()) },
+        )
+    }
     /**
      * ST4: the rendered player, kept across session switches (the session
      * attaches exactly one player at a time; the other idles detached).
@@ -302,7 +303,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(listener)
         exoPlayer = player
         session = MediaSession.Builder(this, player).build()
-        lastSaveUptimeMs = SystemClock.uptimeMillis()
+        saver.markSaved()
         // 5 s save cadence while playing. The loop itself allocates nothing
         // per tick; only an actual save launches a write coroutine.
         ticker = serviceScope.launch {
@@ -310,7 +311,7 @@ class PlaybackService : MediaSessionService() {
                 delay(ProgressSavePolicy.SAVE_INTERVAL_MS)
                 val now = SystemClock.uptimeMillis()
                 val current = session?.player ?: continue
-                if (ProgressSavePolicy.shouldSavePeriodic(lastSaveUptimeMs, now, current.isPlaying)) {
+                if (ProgressSavePolicy.shouldSavePeriodic(saver.lastSaveUptimeMs, now, current.isPlaying)) {
                     saveProgressNow("periodic")
                 }
             }
@@ -418,7 +419,7 @@ class PlaybackService : MediaSessionService() {
         ticker?.cancel()
         ticker = null
         if (streamSave != null) {
-            launchSave(
+            saver.launch(
                 ProgressSavePolicy.SavePoint(streamSave.bookId, streamSave.chapterPos, 0L),
                 "destroy",
                 NonCancellable,
@@ -430,7 +431,7 @@ class PlaybackService : MediaSessionService() {
             // cannot kill it. Residual window: if the process itself is
             // killed mid-write the save is lost; the 5 s cadence bounds
             // that loss. Inherent to process kill, accepted for Slice 1.
-            launchSave(finalPoint, "destroy", NonCancellable)
+            saver.launch(finalPoint, "destroy", NonCancellable)
         }
         // 4. Complete scope ownership; then release per the Slice 1 plan.
         // ST4: the session's player plus whichever path idles detached.
@@ -560,7 +561,7 @@ class PlaybackService : MediaSessionService() {
             exo.prepare()
             // Start paused at the saved spot; WP7 takes over controls.
             exo.playWhenReady = false
-            lastSaveUptimeMs = SystemClock.uptimeMillis()
+            saver.markSaved()
             Log.i(
                 TAG,
                 "loadBook: $bookId chapters=${prepared.mediaItems.size} " +
@@ -824,7 +825,7 @@ class PlaybackService : MediaSessionService() {
                 if (stopOnRefusal) stopSelf()
                 return@launch
             }
-            lastSaveUptimeMs = SystemClock.uptimeMillis()
+            saver.markSaved()
             Log.i(TAG, "stream start book=$bookId chapter=$chapterPos sid=$startSid")
             player.play()
             // Refused focus leaves it paused: no speech is coming to end the gap.
@@ -1030,7 +1031,7 @@ class PlaybackService : MediaSessionService() {
             // sid survives release: save by value, not via the player.
             if (bookId != null) {
                 StreamRoute.streamSaveOrNull(bookId, chapterPos, sid)?.let { save ->
-                    launchSave(
+                    saver.launch(
                         ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
                         "stream-stop",
                         sentenceSid = save.sid
@@ -1180,7 +1181,7 @@ class PlaybackService : MediaSessionService() {
             null
         } ?: return
         stopStreamPath(resumeRender = true)
-        launchSave(
+        saver.launch(
             ProgressSavePolicy.SavePoint(bookId, count - 1, 0L),
             "end-of-book",
             finished = true,
@@ -1198,7 +1199,7 @@ class PlaybackService : MediaSessionService() {
             val save = StreamRoute.streamSaveOrNull(
                 streamBookId ?: currentBookId, streamChapterPos, stream.currentSid.value
             ) ?: return
-            launchSave(
+            saver.launch(
                 ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
                 "stream-$reason",
                 sentenceSid = save.sid
@@ -1225,51 +1226,7 @@ class PlaybackService : MediaSessionService() {
             chapterPos,
             player.currentPosition.coerceAtLeast(0L)
         ) ?: return
-        launchSave(point, reason)
-    }
-
-    /**
-     * Writes [point] in the service scope. [context] defaults to inheriting
-     * scope cancellation; callers that must survive teardown (onDestroy)
-     * pass [NonCancellable].
-     *
-     * WP9: the single choke point for ALL save initiations (periodic, pause,
-     * chapter-change, task-removed, destroy, end-of-book), so every save
-     * point logs in one consistent format under [SAVE_TAG] and records the
-     * wall-clock time for the debug overlay. The tracker write is gated by
-     * `BuildConfig.DEBUG`, so release behavior is unchanged.
-     */
-    private fun launchSave(
-        point: ProgressSavePolicy.SavePoint,
-        reason: String,
-        context: CoroutineContext = EmptyCoroutineContext,
-        finished: Boolean = false,
-        sentenceSid: Int? = null
-    ): Job {
-        if (BuildConfig.DEBUG) DebugSaveTracker.recordSave(System.currentTimeMillis())
-        return serviceScope.launch(context) {
-            val result = progressRepository.save(point.bookId, point.chapterIndex, point.positionMs, sentenceSid)
-            if (result.isSuccess) {
-                // FP2: the throttle advances only on write success, so a
-                // failed save stays armed and the next tick retries it.
-                lastSaveUptimeMs = SystemClock.uptimeMillis()
-                consecutiveSaveFailures = 0
-                Log.i(
-                    SAVE_TAG,
-                    "progress saved reason=$reason book=${point.bookId} " +
-                        "chapter=${point.chapterIndex} pos=${point.positionMs}" +
-                        (if (sentenceSid != null) " sid=$sentenceSid" else "") +
-                        if (finished) " finished" else ""
-                )
-            } else {
-                Log.w(SAVE_TAG, "progress save failed reason=$reason: ${result.exceptionOrNull()?.message}")
-                consecutiveSaveFailures += 1
-                if (ProgressSavePolicy.shouldNotifySaveFailure(consecutiveSaveFailures)) {
-                    consecutiveSaveFailures = 0
-                    SkipNoticeMonitor.publish(SAVE_FAILED_MESSAGE)
-                }
-            }
-        }
+        saver.launch(point, reason)
     }
 
     /**
@@ -1381,7 +1338,7 @@ class PlaybackService : MediaSessionService() {
         val point = ProgressSavePolicy.finishedPoint(
             bookId, count, chapterDurations.lastOrNull() ?: 0L
         )
-        launchSave(point, "end-of-book", finished = true)
+        saver.launch(point, "end-of-book", finished = true)
     }
 
     /**
@@ -1427,15 +1384,6 @@ class PlaybackService : MediaSessionService() {
         private const val STREAM_TTS_READY_WAIT_MS = 5_000
 
         private const val TAG = "AuloudPlayback"
-
-        /**
-         * WP9: progress-save log tag (log-tag convention: `Auloud*`, <= 23
-         * chars). Lifecycle (create/destroy/task-removed/load) stays on
-         * [TAG] so service kills filter separately from save cadence.
-         * Filter both with:
-         * `adb logcat -s AuloudPlayback:V AuloudProgress:V`
-         */
-        private const val SAVE_TAG = "AuloudProgress"
     }
 }
 
