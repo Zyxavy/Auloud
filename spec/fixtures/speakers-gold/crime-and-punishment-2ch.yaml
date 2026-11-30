@@ -1,4 +1,13 @@
-# Crime and Punishment, Part I chapters 1-2 (local 2-chapter EPUB).## Hand-verified 2026-10-02: every speaker field checked against the text;# machine guesses live only in the per-entry machine comments.# Convention: lines no speaker can be assigned (interior thought,# unattributed shouts) keep the generic voice the pipeline renders# (default_female/default_male); supersedes crime-and-punishment-ch01.yaml.# Excerpts are full quote texts; the anchor is (book, chapter, block, quote).# Uncertain lines would carry uncertain: true (none in this file).# machine: unknown (unknown, low)
+# Crime and Punishment, Part I chapters 1-2 (Standard Ebooks edition: draft chapters 2-3).
+# Hand-labelled 2026-10-02 against a local 2-chapter EPUB; re-anchored 2026-11-30 (V4 Casting CA3,
+# see README). Labels look partly copied from MV4 rule surfaces and need a blind review.
+# machine guesses live only in the per-entry machine comments.
+# Convention: lines no speaker can be assigned (interior thought,
+# unattributed shouts) keep the generic voice the pipeline renders
+# (default_female/default_male); supersedes crime-and-punishment-ch01.yaml.
+# Excerpts are full quote texts; the anchor is (book, chapter, block, quote).
+# Uncertain lines would carry uncertain: true (none in this file).
+# machine: unknown (unknown, low)
 # machine: unknown (unknown, low)
 - block: 8
   book: crime-and-punishment

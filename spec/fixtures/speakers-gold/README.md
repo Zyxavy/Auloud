@@ -53,20 +53,24 @@ block in open-quote order, matching this anchor. Multi-sentence quotes stay
 one entry (block 11 quote 2 spans many sids but is a single line here), and
 scare-quote emphasis is not dialogue at all (see below).
 
-## Current content (CP1)
+## Current content (CP1, re-anchored in CA3)
 
-`crime-and-punishment-2ch.yaml`: 107 dialogue lines from C&P Part I
-chapters 1-2 (local 2-chapter EPUB), all hand-verified, 0 uncertain.
+`crime-and-punishment-2ch.yaml`: 105 dialogue lines from C&P Part I
+chapters 1-2, anchored to the Standard Ebooks draft (chapters 2-3; see
+"Re-anchor" below), 0 uncertain. Originally hand-labelled as 107 lines on a
+local 2-chapter EPUB. Caveat (V4 Casting CA4): many speaker values match
+the MV4 rule surfaces ("the old woman", "the orator") rather than canonical
+names, and spot checks found wrong labels; treat the set as unreviewed.
 Excerpts are full quote texts (documentary; the anchor is the key).
 Unattributable lines (interior thought, unattributed shouts) keep the
 generic voice the pipeline renders (`default_female`/`default_male`);
 see D-040. This file supersedes and replaces the MV1 5-line seed, whose
 true-speaker convention conflicted on the same keys.
 
-Deliberately excluded: block 12 quotes 1-2 ("hideous", "rehearsal") are
+Deliberately excluded: chapter 2 (old chapter 1) block 12 quotes 1-2 ("hideous", "rehearsal") are
 scare quotes on narration, not spoken dialogue.
 
-Real-text accuracy on this set (`--predictor mv4-real`, strict): 99/107
+Historical (old anchors): real-text accuracy (`--predictor mv4-real`, strict) 99/107
 = 92.5%; all 8 gaps are unknown-speaker convention lines, zero
 wrong-person errors. Full table in `docs/archive/v1/test-log.md` (CP1 entry).
 
@@ -76,8 +80,10 @@ wrong-person errors. Full table in `docs/archive/v1/test-log.md` (CP1 entry).
 to the CA1 Standard Ebooks EPUB (see Sources): 105 of 107 lines kept, speaker,
 surface and uncertain fields byte-identical (checked by the script). Front
 matter shifts every chapter by one (old chapter 1 is now chapter 2); block and
-quote numbers did not change. 13 lines were anchored by hand through a
-resolutions file (spelling differences such as copecks/kopecks, and short
+quote numbers did not change, except the merged second song (old chapter 1
+block 55 is now chapter 2 block 54). 13 lines were anchored by hand through
+`reanchor/crime-and-punishment-resolutions.yaml` (committed; a subfolder so the gold loader skips it, so the re-anchor
+reproduces with `dev.reanchor_gold --resolutions`) (spelling differences such as copecks/kopecks, and short
 excerpts that recur elsewhere in the book). Two lines were dropped:
 
 - old chapter 1 block 53 quote 1 (second half of the drunk man's song): the new
