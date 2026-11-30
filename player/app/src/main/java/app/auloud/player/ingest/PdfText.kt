@@ -13,7 +13,7 @@ internal const val MAX_PDF_BYTES: Long = 100L * 1024L * 1024L
 
 /** Refusal message when [lengthBytes] is over [MAX_PDF_BYTES], else null. */
 internal fun checkPdfSize(lengthBytes: Long): String? =
-    if (lengthBytes > MAX_PDF_BYTES) "too large: over $MAX_PDF_BYTES bytes" else null
+    if (lengthBytes > MAX_PDF_BYTES) "too large (max ${MAX_PDF_BYTES / (1024L * 1024L)} MB)" else null
 
 /**
  * PDF1: on-device PDF text layer over PdfBox-Android (text extraction

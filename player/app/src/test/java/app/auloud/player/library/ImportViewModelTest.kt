@@ -140,6 +140,14 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun copyError_namingTheFile_isNotPrefixedTwice() {
+        val vm = viewModel { _, _, _ -> IngestOutcome.Failed(emptyList()) }
+        assertTrue(vm.startImport("big.pdf", copySource = { throw java.io.IOException("big.pdf: PDF too large (max 100 MB)") }))
+        val state = vm.state.value as? ImportUiState.Failed ?: throw AssertionError("got ${vm.state.value}")
+        assertEquals(listOf("big.pdf: PDF too large (max 100 MB)"), state.details)
+    }
+
+    @Test
     fun pipelineThrow_becomesFailedState() {
         val vm = viewModel { _, _, _ -> throw IllegalStateException("boom") }
         assertTrue(vm.startImport("book.pdf", copySource = { scratch() }))

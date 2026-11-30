@@ -44,6 +44,6 @@ class PdfTextTest {
         assertNull(checkPdfSize(MAX_PDF_BYTES))
         val refusal = checkPdfSize(MAX_PDF_BYTES + 1)
         assertNotNull("one byte over the cap must be refused", refusal)
-        assertTrue("must say too large, got: $refusal", refusal!!.contains("too large"))
+        assertTrue("must say too large, got: $refusal", refusal!!.contains("too large (max 100 MB)"))
     }
 }

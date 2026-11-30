@@ -30,11 +30,54 @@ class PickedFileTest {
     }
 
     @Test
+    fun suffix_zipHeadBeatsAPdfMime() {
+        assertEquals(".epub", PickedFile.suffix("application/pdf", zipHead, "x.pdf"))
+    }
+
+    @Test
+    fun copy_fillsTheSniffHeaderAcrossShortReads() = runBlocking {
+        val trickle = object : InputStream() {
+            var pos = 0
+            override fun read(): Int = if (pos < pdfHead.size) pdfHead[pos++].toInt() and 0xFF else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= pdfHead.size) return -1
+                b[off] = pdfHead[pos++]
+                return 1
+            }
+        }
+        val out = PickedFile.copy(trickle, null, "book", null, ::target)
+        assertTrue(out.name.endsWith(".pdf"))
+        assertEquals(pdfHead.toList(), out.readBytes().toList())
+    }
+
+    @Test
+    fun copy_oversizeMessageIsClearAndNamesTheFileOnce() {
+        val err = runCatching {
+            runBlocking {
+                PickedFile.copy(ByteArrayInputStream(pdfHead), null, "big.pdf", MAX_PDF_BYTES + 1, ::target)
+            }
+        }.exceptionOrNull()
+        assertEquals("big.pdf: PDF too large (max 100 MB)", err?.message)
+    }
+
+    @Test
+    fun clearStale_deletesScratchOnlyWhenNoImportIsActive() {
+        val scratch = File(temp.root, "import-1.epub").apply { writeText("x") }
+        val other = File(temp.root, "keep.txt").apply { writeText("x") }
+        PickedFile.clearStale(temp.root, importActive = true)
+        assertTrue("a rotation must not delete the running import's file", scratch.exists())
+        PickedFile.clearStale(temp.root, importActive = false)
+        assertFalse(scratch.exists())
+        assertTrue(other.exists())
+    }
+
+    @Test
     fun suffix_mimeThenNameThenEpub() {
-        assertEquals(".pdf", PickedFile.suffix("application/pdf", zipHead, "x"))
-        assertEquals(".epub", PickedFile.suffix("application/epub+zip", zipHead, "x.pdf"))
-        assertEquals(".pdf", PickedFile.suffix(null, zipHead, "x.PDF"))
-        assertEquals(".epub", PickedFile.suffix(null, zipHead, "book"))
+        val blank = byteArrayOf(1, 2, 3, 4)
+        assertEquals(".pdf", PickedFile.suffix("application/pdf", blank, "x"))
+        assertEquals(".epub", PickedFile.suffix("application/epub+zip", blank, "x.pdf"))
+        assertEquals(".pdf", PickedFile.suffix(null, blank, "x.PDF"))
+        assertEquals(".epub", PickedFile.suffix(null, blank, "book"))
     }
 
     @Test

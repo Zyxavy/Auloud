@@ -15,9 +15,14 @@ import kotlinx.coroutines.ensureActive
 object PickedFile {
 
     private val pdfMagic = "%PDF".toByteArray(Charsets.US_ASCII)
+    private val zipMagic = byteArrayOf(0x50, 0x4B, 3, 4)
+
+    private fun startsWith(head: ByteArray, magic: ByteArray) =
+        head.size >= magic.size && magic.indices.all { head[it] == magic[it] }
 
     fun suffix(mimeType: String?, head: ByteArray, displayName: String): String {
-        if (head.size >= pdfMagic.size && pdfMagic.indices.all { head[it] == pdfMagic[it] }) return ".pdf"
+        if (startsWith(head, pdfMagic)) return ".pdf"
+        if (startsWith(head, zipMagic)) return ".epub"
         return when {
             mimeType.equals("application/pdf", ignoreCase = true) -> ".pdf"
             mimeType.equals("application/epub+zip", ignoreCase = true) -> ".epub"
@@ -39,12 +44,18 @@ object PickedFile {
         newTarget: (suffix: String) -> File
     ): File {
         val buf = ByteArray(8192)
-        var read = input.read(buf)
+        // A stream may return fewer than 4 bytes per read; fill the sniff header first.
+        var read = 0
+        while (read < zipMagic.size) {
+            val n = input.read(buf, read, buf.size - read)
+            if (n <= 0) break
+            read += n
+        }
         if (read <= 0) throw IOException("$displayName: picked document is empty")
         val suffix = suffix(mimeType, buf.copyOf(read), displayName)
         val isPdf = suffix == ".pdf"
         if (isPdf && declaredSize != null) {
-            checkPdfSize(declaredSize)?.let { throw IOException("$displayName: $it") }
+            checkPdfSize(declaredSize)?.let { throw IOException("$displayName: PDF $it") }
         }
         val target = newTarget(suffix)
         try {
@@ -53,7 +64,7 @@ object PickedFile {
                 while (read > 0) {
                     currentCoroutineContext().ensureActive()
                     total += read
-                    if (isPdf) checkPdfSize(total)?.let { throw IOException("$displayName: $it") }
+                    if (isPdf) checkPdfSize(total)?.let { throw IOException("$displayName: PDF $it") }
                     output.write(buf, 0, read)
                     read = input.read(buf)
                 }
@@ -67,5 +78,15 @@ object PickedFile {
             throw IOException("$displayName: cannot read picked file (${e.message})", e)
         }
         return target
+    }
+
+    /**
+     * Deletes leftover scratch copies (`import-*` in [cacheDir]) from a killed
+     * process. Skipped while an import is active: a rotation recreates the
+     * activity but keeps the running import, whose scratch file must survive.
+     */
+    fun clearStale(cacheDir: File, importActive: Boolean) {
+        if (importActive) return
+        cacheDir.listFiles { f -> f.name.startsWith("import-") }?.forEach { it.delete() }
     }
 }

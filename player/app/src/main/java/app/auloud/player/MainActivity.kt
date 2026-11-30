@@ -133,10 +133,11 @@ class MainActivity : ComponentActivity() {
     // paths via FileBundleStorage, picked trees via SafBundleStorage.
     // `java.io.File` still never leaves the file branch.
     val routingStorage: BundleStorage by lazy {
+        val appContext = applicationContext
         RoutingBundleStorage(FileBundleStorage()) { treeUri ->
             SafBundleStorage(
                 treeUri,
-                FrameworkSafBackend(applicationContext.contentResolver, treeUri)
+                FrameworkSafBackend(appContext.contentResolver, treeUri)
             )
         }
     }
@@ -145,12 +146,14 @@ class MainActivity : ComponentActivity() {
     // import driver (built once here so both see the same rows).
     private val database by lazy { AuloudDatabase.open(applicationContext) }
     private val libraryRepository: LibraryRepository by lazy {
+        // Locals, not members: the import ViewModel outlives this activity.
+        val db = database
         RoomLibraryRepository(
-            database.bookDao(),
+            db.bookDao(),
             routingStorage,
-            progressDao = database.progressDao(),
+            progressDao = db.progressDao(),
             // FP2: book plus progress rows fall in one Room transaction.
-            inTransaction = { block -> database.withTransaction { block() } }
+            inTransaction = { block -> db.withTransaction { block() } }
         )
     }
     private val progressRepository: ProgressRepository by lazy {
@@ -158,7 +161,8 @@ class MainActivity : ComponentActivity() {
     }
 
     // IN8: import driver, a real ViewModel so a rotation keeps the import
-    // running. The runner captures plain locals, never this activity. The
+    // running. The runner captures only the application context, the storage
+    // and the repository (none of which reference this activity). The
     // picker hands a document URI; the copy lambda materializes it as a
     // cache file the importer owns and deletes afterwards.
     private val importViewModel: ImportViewModel by lazy {
@@ -362,10 +366,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** No import can be running at startup, so leftover scratch copies from a killed process go. */
+    /** Leftover scratch copies from a killed process go; a rotation's running import keeps its own. */
     private fun clearStaleImportScratch() {
         try {
-            cacheDir.listFiles { f -> f.name.startsWith("import-") }?.forEach { it.delete() }
+            PickedFile.clearStale(cacheDir, importViewModel.state.value.isActive)
         } catch (e: Exception) {
             Log.w(TAG, "scratch cleanup failed: ${e.message}")
         }
@@ -548,18 +552,13 @@ class MainActivity : ComponentActivity() {
                 } else {
                     null
                 }
-            } ?: "book.epub"
+            } ?: "book"
         } catch (e: Exception) {
             Log.w(TAG, "display name unreadable: ${e.message}")
-            "book.epub"
+            "book"
         }
     }
 
-    /**
-     * IN8: streams the picked document into a cache scratch file through
-     * [PickedFile.copy] (cancellable per chunk, PDF size cap, suffix from
-     * content and MIME type before the name).
-     */
     /**
      * Persists the picked folder ONLY after `takePersistableUriPermission`
      * succeeds — a failed grant surfaces a notice and stores nothing, so no

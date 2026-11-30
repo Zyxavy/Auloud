@@ -112,7 +112,9 @@ class ImportViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val detail = "$displayName: cannot read picked file (${e.message})"
+                    // Copy errors already name the file; do not prefix it twice.
+                    val detail = e.message?.takeIf { it.startsWith(displayName) }
+                        ?: "$displayName: cannot read picked file (${e.message})"
                     _state.value = ImportUiState.Failed(
                         displayName = displayName,
                         headline = "Could not read the picked file.",
