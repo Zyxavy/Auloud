@@ -107,4 +107,22 @@ class ParagraphLayoutTest {
         assertEquals(2, layout.sentences.size)
         assertEquals(SentenceRange(1, 0, 3), layout.sentences[0])
     }
+
+    @Test
+    fun highlightRange_changesOnlyForBlocksHoldingOldOrNewSid() {
+        val a = layoutParagraph(Block(1, "para", sentences = listOf(sentence(1, "A. "), sentence(2, "B. "))))
+        val b = layoutParagraph(Block(2, "para", sentences = listOf(sentence(3, "C. "), sentence(4, "D. "))))
+        val c = layoutParagraph(Block(3, "para", sentences = listOf(sentence(5, "E. "))))
+        val layouts = listOf(a, b, c)
+        // 2 -> 3 crosses a block boundary: a and b change, c does not.
+        val changed = layouts.map { highlightRangeFor(it.sentences, 2) != highlightRangeFor(it.sentences, 3) }
+        assertEquals(listOf(true, true, false), changed)
+        // 3 -> 4 stays inside b: only b changes.
+        val same = layouts.map { highlightRangeFor(it.sentences, 3) != highlightRangeFor(it.sentences, 4) }
+        assertEquals(listOf(false, true, false), same)
+        assertEquals(null, highlightRangeFor(a.sentences, null))
+        // The range follows the sid sequence a live voice produces.
+        assertEquals(SentenceRange(1, 0, 3), highlightRangeFor(a.sentences, 1))
+        assertEquals(SentenceRange(2, 3, 6), highlightRangeFor(a.sentences, 2))
+    }
 }

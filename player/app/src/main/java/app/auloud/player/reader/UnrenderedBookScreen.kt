@@ -39,6 +39,7 @@ import app.auloud.player.playback.SpeedButton
 import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.settings.debugLog
 import app.auloud.player.storage.BundleStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -275,7 +276,7 @@ private fun UnrenderedContent(
     // extra would restart the chapter from sentence 1 after every pause.
     fun playLive() {
         // Timing probe: tap to first audio is measured from this line.
-        android.util.Log.d("AuloudStream", "listen tap attached=${playerState.streamBookId == book.id} t=${android.os.SystemClock.elapsedRealtime()}")
+        debugLog("AuloudStream") { "listen tap attached=${playerState.streamBookId == book.id} t=${android.os.SystemClock.elapsedRealtime()}" }
         if (playerState.streamBookId == book.id) {
             if (playerState.streamSid != null) controller.play()
             return
@@ -293,7 +294,7 @@ private fun UnrenderedContent(
     // ST7-fix: "Listen now" opens already playing (hub autoplay target).
     LaunchedEffect(book.id, autoPlayChapter) {
         if (autoPlayChapter != null) {
-            android.util.Log.d("AuloudStream", "listen autoplay t=${android.os.SystemClock.elapsedRealtime()}")
+            debugLog("AuloudStream") { "listen autoplay t=${android.os.SystemClock.elapsedRealtime()}" }
             appContext.startService(
                 PlaybackIntents.serviceIntent(appContext)
                     .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)

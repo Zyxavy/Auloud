@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import app.auloud.player.BuildConfig
 import app.auloud.player.reader.coerceChapterJump
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.settings.debugLog
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
@@ -88,7 +89,7 @@ class PlaybackController(
         if (controllerFuture != null) return
         val token = connectGuard.beginConnect()
         val connectStart = SystemClock.elapsedRealtime()
-        Log.d(TAG, "connect start t=$connectStart")
+        debugLog(TAG) { "connect start t=$connectStart" }
         val appToken = SessionToken(appContext, PlaybackIntents.serviceComponent(appContext))
         val future = MediaController.Builder(appContext, appToken).buildAsync()
         controllerFuture = future
@@ -110,7 +111,7 @@ class PlaybackController(
                     holder.onDisconnected()
                     return@addListener
                 }
-                Log.d(TAG, "connected in ${SystemClock.elapsedRealtime() - connectStart}ms")
+                debugLog(TAG) { "connected in ${SystemClock.elapsedRealtime() - connectStart}ms" }
                 controller = resolved
                 resolved.addListener(listener)
                 syncSpeed()

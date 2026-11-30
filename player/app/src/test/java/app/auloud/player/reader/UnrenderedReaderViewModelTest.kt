@@ -8,6 +8,7 @@ import app.auloud.player.storage.BundleStorage
 import app.cash.turbine.test
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -332,6 +333,8 @@ class UnrenderedReaderViewModelTest {
             testScheduler.advanceUntilIdle()
             var state = awaitItem()
             while (state.chapter == null) state = awaitItem()
+            vm.onUserScrolled()
+            assertEquals(FollowState.Detached, awaitItem().follow)
             vm.onTopVisibleSid(1)
             // Half the debounce: the first report is still pending, so the
             // second report cancels it and only the last one settles.
@@ -415,5 +418,53 @@ class UnrenderedReaderViewModelTest {
             assertEquals(FollowState.Following, awaitItem().follow)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun settle_doesNotOverrideTapJumpWithinDebounce() = runTest {
+        val dao = FakeProgressDao()
+        val vm = viewModel(files(), dao, StandardTestDispatcher(testScheduler), debounceMs = 50L)
+        vm.collectTest {
+            testScheduler.advanceUntilIdle()
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.onUserScrolled()
+            vm.onTopVisibleSid(1)
+            testScheduler.advanceTimeBy(10)
+            vm.onSentenceTap(3)
+            testScheduler.advanceUntilIdle()
+            assertEquals(3, vm.state.value.currentSid)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun liveSid_keepsCurrentSidSoStoppingTheVoiceDoesNotSnapBack() = runTest {
+        val dao = FakeProgressDao()
+        val liveSid = MutableStateFlow<Int?>(null)
+        val live = LiveStream(
+            sid = liveSid,
+            restartAt = {},
+            seekToChapter = {},
+            nextChapter = {},
+            previousChapter = {}
+        )
+        val vm = UnrenderedReaderViewModel(
+            bookId = "book-9",
+            storage = FakeStorage(files()),
+            textPathForChapter = { "text/ch00${it + 1}.json" },
+            chapterCount = 2,
+            progress = RoomProgressRepository(dao),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            live = live
+        )
+        testScheduler.advanceUntilIdle()
+        liveSid.value = 3
+        testScheduler.advanceUntilIdle()
+        liveSid.value = null
+        testScheduler.advanceUntilIdle()
+        assertEquals(null, vm.state.value.liveSid)
+        assertEquals(3, vm.state.value.currentSid)
+        vm.clear()
     }
 }

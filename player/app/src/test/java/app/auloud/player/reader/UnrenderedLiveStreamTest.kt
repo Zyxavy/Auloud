@@ -114,8 +114,8 @@ class UnrenderedLiveStreamTest {
                 state = awaitItem()
                 while (state.liveSid == null) state = awaitItem()
                 assertEquals(2, state.liveSid)
-                // Reading position untouched (still the chapter start).
-                assertEquals(1, state.currentSid)
+                // The in-memory position follows the voice; nothing is saved for it.
+                assertEquals(2, state.currentSid)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -228,6 +228,28 @@ class UnrenderedLiveStreamTest {
                 state = awaitItem()
                 while (state.pendingTapSid != null) state = awaitItem()
                 assertEquals(FollowState.Following, state.follow)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
+    fun liveSidArrivingDuringLoad_isNotOverwrittenByChapterStart() = runTest {
+        val dao = FakeProgressDao()
+        val fake = FakeLive()
+        // The voice is already on sentence 2 when the chapter text finishes loading.
+        fake.sids.value = 2
+        val vm = viewModel(dao, StandardTestDispatcher(testScheduler), fake.stream)
+        try {
+            vm.state.test {
+                testScheduler.advanceUntilIdle()
+                var state = awaitItem()
+                while (state.chapter == null) state = awaitItem()
+                testScheduler.advanceUntilIdle()
+                assertEquals(2, vm.state.value.liveSid)
+                assertEquals(2, vm.state.value.currentSid)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

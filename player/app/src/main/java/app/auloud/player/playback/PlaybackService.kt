@@ -27,6 +27,7 @@ import app.auloud.player.render.RenderService
 import app.auloud.player.render.RenderServicePolicy
 import app.auloud.player.render.RenderStateStore
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidStreamTtsDriver
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.storage.BundleStorage
@@ -271,7 +272,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.i(TAG, "onCreate t=${SystemClock.elapsedRealtime()}")
+        Log.i(TAG, "onCreate")
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -322,7 +323,7 @@ class PlaybackService : MediaSessionService() {
             TAG,
             "onStartCommand action=${rawIntent?.action} trusted=${intent != null} " +
                 "hasBookExtra=${intent?.hasExtra(PlaybackIntents.EXTRA_BOOK_ID)} " +
-                "flags=$flags startId=$startId t=${SystemClock.elapsedRealtime()}"
+                "flags=$flags startId=$startId"
         )
         val bookId = intent?.getStringExtra(PlaybackIntents.EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
         // Opening another book must not leave its predecessor talking.
@@ -471,7 +472,7 @@ class PlaybackService : MediaSessionService() {
                 Log.w(TAG, "loadBook: $bookId failed: ${e.message}")
                 null
             }
-            Log.d(TAG, "prepare done ok=${prepared != null} in ${SystemClock.elapsedRealtime() - prepareStart}ms")
+            debugLog(TAG) { "prepare done ok=${prepared != null} in ${SystemClock.elapsedRealtime() - prepareStart}ms" }
             // A newer request superseded this one; leave the newer load alone.
             if (generation != loadGeneration) return@launch
             val player = session?.player ?: return@launch

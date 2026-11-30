@@ -1,5 +1,6 @@
 package app.auloud.player.library
 
+import app.auloud.player.ingest.ImportPhase
 import app.auloud.player.ingest.ImportProgress
 import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ingest.IngestOutcome
@@ -67,7 +68,8 @@ sealed interface ImportUiState {
          * start too), so the screen can name how long the bar has been
          * silent and which step it stopped on.
          */
-        val lastEventAtMs: Long
+        val lastEventAtMs: Long,
+        val phase: ImportPhase? = null
     ) : ImportUiState
     data class Succeeded(val report: ImportReport) : ImportUiState
     data class AlreadyInLibrary(val bookId: String, val bundleDir: String) : ImportUiState
@@ -79,12 +81,17 @@ sealed interface ImportUiState {
     data object Cancelled : ImportUiState
 }
 
+/** Lines the import screen lists before "... and N more" (keep equal to ImportScreen's cap). */
+internal const val MAX_LISTED_ON_SCREEN = 50
+
 class ImportViewModel(
     private val runImport: RunImport,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     externalScope: CoroutineScope? = null,
     /** OPEN4: stamp source for the silence line; tests pin it. */
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Overflow lines (past the 50 the screen lists) go here once per result; tests inject a spy. */
+    private val logOverflow: (String) -> Unit = { android.util.Log.i("AuloudImport", it) }
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
@@ -130,8 +137,17 @@ class ImportViewModel(
                         chaptersDone = progress.chaptersDone,
                         totalChapters = progress.totalChapters,
                         chapterTitle = progress.chapterTitle,
-                        lastEventAtMs = clock()
+                        lastEventAtMs = clock(),
+                        phase = progress.phase
                     )
+                }
+                when (outcome) {
+                    is IngestOutcome.Imported -> {
+                        logPast(MAX_LISTED_ON_SCREEN, "drop", outcome.report.drops)
+                        logPast(MAX_LISTED_ON_SCREEN, "warning", outcome.report.warnings)
+                    }
+                    is IngestOutcome.Failed -> logPast(MAX_LISTED_ON_SCREEN, "detail", outcome.errors)
+                    is IngestOutcome.Duplicate -> Unit
                 }
                 _state.value = when (outcome) {
                     is IngestOutcome.Imported -> ImportUiState.Succeeded(outcome.report)
@@ -157,6 +173,10 @@ class ImportViewModel(
             }
         }
         return true
+    }
+
+    private fun logPast(limit: Int, kind: String, items: List<String>) {
+        items.drop(limit).forEach { logOverflow("$kind: $it") }
     }
 
     /** Cancels the running copy/import; the state becomes Cancelled. */

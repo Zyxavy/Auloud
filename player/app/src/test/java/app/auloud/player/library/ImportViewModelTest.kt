@@ -69,6 +69,22 @@ class ImportViewModelTest {
     }
 
     @Test
+    fun overflowPastFifty_loggedOncePerResult() {
+        val logged = ArrayList<String>()
+        val drops = (1..53).map { "d$it" }
+        val vm = ImportViewModel(
+            runImport = { _, _, _ ->
+                IngestOutcome.Imported(report().copy(drops = drops, warnings = listOf("w1")))
+            },
+            ioDispatcher = Dispatchers.Unconfined,
+            externalScope = scope,
+            logOverflow = { logged.add(it) }
+        )
+        assertTrue(vm.startImport("book.epub", copySource = { scratch() }))
+        assertEquals(listOf("drop: d51", "drop: d52", "drop: d53"), logged)
+    }
+
+    @Test
     fun importSilence_startStampComesFromTheClock() {
         // OPEN4: the silence line counts from the start stamp until the
         // first progress event; a pipeline stuck before its first step

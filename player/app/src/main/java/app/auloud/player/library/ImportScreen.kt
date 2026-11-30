@@ -22,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.auloud.player.ingest.ImportPhase
 import kotlinx.coroutines.delay
 
 /**
@@ -85,12 +87,23 @@ private fun ImportingContent(state: ImportUiState.Importing, onCancel: () -> Uni
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Chapter ${state.chaptersDone} of ${state.totalChapters}: ${state.chapterTitle}",
+            text = when (val phase = state.phase) {
+                ImportPhase.Structure ->
+                    "${phase.label()}: ${state.chaptersDone} of ${state.totalChapters} files"
+                null ->
+                    "Chapter ${state.chaptersDone} of ${state.totalChapters}: ${state.chapterTitle}"
+                else ->
+                    "${phase.label()}: chapter ${state.chaptersDone} of ${state.totalChapters}: " +
+                        state.chapterTitle
+            },
             style = MaterialTheme.typography.bodyMedium
         )
     } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Text(text = "Starting…", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = state.phase?.let { "${it.label()}…" } ?: "Starting…",
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
     ImportSilenceLine(state)
     Spacer(Modifier.height(16.dp))
@@ -113,7 +126,7 @@ private fun ImportSilenceLine(state: ImportUiState.Importing) {
         }
     }
     if (secs < 10) return
-    val last = state.chapterTitle.ifBlank { "starting up" }
+    val last = state.chapterTitle.ifBlank { state.phase?.label() ?: "starting up" }
     Text(
         text = "No progress for ${secs}s (last: $last)",
         style = MaterialTheme.typography.bodySmall
@@ -141,9 +154,7 @@ private fun SucceededContent(state: ImportUiState.Succeeded, onDismiss: () -> Un
             text = "Dropped during cleaning (${report.drops.size}):",
             style = MaterialTheme.typography.titleSmall
         )
-        report.drops.forEach { drop ->
-            Text(text = drop, style = MaterialTheme.typography.bodySmall)
-        }
+        CappedList(report.drops)
     }
     if (report.warnings.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
@@ -151,9 +162,36 @@ private fun SucceededContent(state: ImportUiState.Succeeded, onDismiss: () -> Un
             text = "Warnings (${report.warnings.size}):",
             style = MaterialTheme.typography.titleSmall
         )
-        report.warnings.forEach { warning ->
-            Text(text = warning, style = MaterialTheme.typography.bodySmall)
-        }
+        CappedList(report.warnings)
+    }
+}
+
+// The result column is eager (one scroll column); 800+ warnings composed at once froze Main for ~10 s.
+private const val MAX_LISTED = MAX_LISTED_ON_SCREEN
+
+/** User-facing label for an import pass; the pipeline only reports the typed phase. */
+private fun ImportPhase.label(): String = when (this) {
+    ImportPhase.Structure -> "Reading book structure"
+    ImportPhase.Preparing -> "Preparing"
+    ImportPhase.Saving -> "Saving"
+    ImportPhase.Checking -> "Checking"
+}
+
+/** First [MAX_LISTED] lines plus a "... and N more" line; the rest are logged by [ImportViewModel]. */
+@Composable
+private fun CappedList(
+    items: List<String>,
+    color: Color = Color.Unspecified
+) {
+    items.take(MAX_LISTED).forEach { item ->
+        Text(text = item, style = MaterialTheme.typography.bodySmall, color = color)
+    }
+    if (items.size > MAX_LISTED) {
+        Text(
+            text = "... and ${items.size - MAX_LISTED} more",
+            style = MaterialTheme.typography.bodySmall,
+            color = color
+        )
     }
 }
 
@@ -183,13 +221,7 @@ private fun FailedContent(state: ImportUiState.Failed, onDismiss: () -> Unit) {
     Text(text = state.headline, style = MaterialTheme.typography.bodyMedium)
     if (state.details.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
-        state.details.forEach { detail ->
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+        CappedList(state.details, MaterialTheme.colorScheme.error)
     }
     Spacer(Modifier.height(16.dp))
     TextButton(onClick = onDismiss) { Text("Close") }

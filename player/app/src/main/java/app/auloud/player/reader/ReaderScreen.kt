@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import app.auloud.player.bundle.Block
 
 /**
@@ -310,13 +314,16 @@ private fun ChapterContent(
 ) {
     val chapter = state.chapter ?: return
     val listState = rememberLazyListState()
-    val index = remember(chapter) { SentenceIndex(chapter.blocks) }
+    // Timed or not: unrendered sentences have no start_ms, SentenceIndex skips them.
+    val locations = remember(chapter) { blockLocations(chapter.blocks) }
     // Paragraph layouts computed once per chapter (shared by the items and
     // the auto-scroll below — no per-frame allocation).
     val layouts = remember(chapter) { chapter.blocks.map { layoutParagraph(it) } }
     // Stable reference: items read .value only inside derivedStateOf, so the
     // highlight change recomposes just the flipped blocks (RA0 pattern).
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
+    val followState: State<FollowState> = rememberUpdatedState(state.follow)
+    val following = state.follow == FollowState.Following
     val highlightColor = MaterialTheme.colorScheme.primaryContainer
     // IN9: dialogue sentences in the tertiary accent (off via the reading
     // setting). 1.x chapters carry no dialogue speakers, so they render
@@ -362,6 +369,8 @@ private fun ChapterContent(
             }
         }
     }
+    // Stable across recompositions so paragraphs are not handed a new lambda.
+    val onTextLayout = remember(layoutResults) { { id: Int, r: TextLayoutResult -> layoutResults[id] = r } }
     // Drag source only: finger drags detach, programmatic auto-scrolls never
     // do, so no flag and no jitter loop.
     val dragDetector = remember(onUserScroll) {
@@ -375,31 +384,46 @@ private fun ChapterContent(
     // Auto-scroll while following: the current sentence lands in the upper
     // third (sentence line via the text layout for long paragraphs, block
     // top when the block was never laid out). Restarting on follow change
-    // cancels an in-flight scroll the moment the user takes over.
-    LaunchedEffect(state.currentSid, state.follow, chapter) {
-        if (state.follow != FollowState.Following) return@LaunchedEffect
-        val sid = state.currentSid ?: return@LaunchedEffect
-        val location = index.locationOf(sid) ?: return@LaunchedEffect
-        val total = listState.layoutInfo.totalItemsCount
-        if (location.blockIndex !in 0 until total) return@LaunchedEffect
-        val block = chapter.blocks[location.blockIndex]
-        val sentenceStart = layouts[location.blockIndex].sentences
-            .getOrNull(location.indexInBlock)?.start ?: 0
-        val lineTop = layoutResults[block.id]?.let { result ->
-            try {
-                result.getLineTop(result.getLineForOffset(sentenceStart))
-            } catch (_: Exception) {
-                0f
+    // cancels an in-flight scroll the moment the user takes over. One
+    // collector per follow period (not per sentence): a sentence already
+    // comfortably on screen costs no scroll, and a scroll already heading to
+    // the identical target is not restarted.
+    LaunchedEffect(listState, chapter, following) {
+        if (!following) return@LaunchedEffect
+        // Nothing to measure against before the first layout.
+        snapshotFlow { listState.layoutInfo.totalItemsCount > 0 }.first { it }
+        var job: Job? = null
+        var jobTarget: AutoScrollTarget? = null
+        snapshotFlow { highlightSid.value }.collect { sid ->
+            val location = sid?.let { locations[it] } ?: return@collect
+            val info = listState.layoutInfo
+            if (location.blockIndex !in 0 until info.totalItemsCount) return@collect
+            val block = chapter.blocks[location.blockIndex]
+            val sentenceStart = layouts[location.blockIndex].sentences
+                .getOrNull(location.indexInBlock)?.start ?: 0
+            val lineTop = layoutResults[block.id]?.let { result ->
+                try {
+                    result.getLineTop(result.getLineForOffset(sentenceStart))
+                } catch (_: Exception) {
+                    0f
+                }
             }
-        } ?: 0f
-        val viewportH = listState.layoutInfo.viewportSize.height
-        listState.animateScrollToItem(
-            location.blockIndex,
-            scrollOffsetForLine(lineTop, viewportH)
-        )
+            val blockTop = info.visibleItemsInfo.firstOrNull { it.index == location.blockIndex }?.offset
+            val target = autoScrollTarget(location.blockIndex, blockTop, lineTop, info.viewportSize.height)
+                ?: return@collect
+            if (job?.isActive == true && !shouldRestartAutoScroll(jobTarget, target)) return@collect
+            job?.cancel()
+            jobTarget = target
+            job = launch { listState.animateScrollToItem(target.blockIndex, target.offsetPx) }
+        }
     }
-    val currentBlock = state.currentSid?.let { index.locationOf(it)?.blockIndex }
-    val showBackToNow = shouldShowBackToNow(state.follow, currentBlock, visibleBlocks)
+    // Read inside derivedStateOf: only the button's visibility change recomposes.
+    val showBackToNow by remember(chapter) {
+        derivedStateOf {
+            val block = highlightSid.value?.let { locations[it]?.blockIndex }
+            shouldShowBackToNow(followState.value, block, visibleBlocks)
+        }
+    }
     Box(modifier = modifier) {
         LazyColumn(
             state = listState,
@@ -423,7 +447,7 @@ private fun ChapterContent(
                         dialogueMarking = dialogueMarking,
                         indented = block.type == "quote",
                         fontSize = fontSize,
-                        onTextLayout = { layoutResults[block.id] = it },
+                        onTextLayout = onTextLayout,
                         onSentenceTap = onSentenceTap
                     )
                     else -> BreakBlock()
@@ -467,26 +491,26 @@ private fun ParagraphBlock(
     dialogueMarking: Boolean,
     indented: Boolean,
     fontSize: ReaderFontSize,
-    onTextLayout: (TextLayoutResult) -> Unit,
+    onTextLayout: (Int, TextLayoutResult) -> Unit,
     onSentenceTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (layout.text.isBlank()) return
     // Retained for tap hit-testing (the auto-scroll keeps its own copy in
     // the results map; this one never triggers recomposition on write).
-    var hitLayout by remember(block) { mutableStateOf<TextLayoutResult?>(null) }
+    // A plain holder, not state: a write must not recompose the paragraph, and
+    // draw always runs after the layout that fills it.
+    val hitLayout = remember(block) { arrayOfNulls<TextLayoutResult>(1) }
+    // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
-        derivedStateOf {
-            val sid = highlightSid.value
-            layout.sentences.firstOrNull { it.sid == sid }
-        }
+        derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
     }
     // IN9: dialogue ranges (empty when the setting is off or the block has
     // no dialogue sentences; 1.x blocks always yield empty).
     val dialogueSpans = remember(block, layout, dialogueMarking) {
         dialogueRanges(block, layout, dialogueMarking)
     }
-    val annotated = remember(layout, highlightRange, highlightColor, dialogueSpans, dialogueColor) {
+    val annotated = remember(layout, dialogueSpans, dialogueColor) {
         buildAnnotatedString {
             append(layout.text)
             layout.italics.forEach { range ->
@@ -498,26 +522,36 @@ private fun ParagraphBlock(
             dialogueSpans.forEach { range ->
                 addStyle(SpanStyle(color = dialogueColor), range.first, range.last + 1)
             }
-            highlightRange?.let { range ->
-                addStyle(SpanStyle(background = highlightColor), range.start, range.end)
-            }
         }
     }
     Text(
         text = annotated,
         fontSize = fontSize.bodySp.sp,
         onTextLayout = {
-            hitLayout = it
-            onTextLayout(it)
+            hitLayout[0] = it
+            onTextLayout(block.id, it)
         },
         modifier = modifier
             .fillMaxWidth()
-            .tapToSentence(layout = layout, layoutResult = { hitLayout }, onSentenceTap = onSentenceTap)
+            .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
                 top = 2.dp,
                 bottom = 6.dp
             )
+            // Highlight is drawn, not a text span: moving it never re-lays out
+            // the paragraph, and only this draw layer invalidates.
+            .drawWithCache {
+                // Path rebuilt only when the range or the layout changes.
+                val range = highlightRange
+                val result = hitLayout[0]
+                val path = if (range != null && result != null) {
+                    result.getPathForRange(range.start, range.end)
+                } else {
+                    null
+                }
+                onDrawBehind { path?.let { drawPath(it, highlightColor) } }
+            }
     )
 }
 

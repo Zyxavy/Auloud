@@ -2,8 +2,8 @@ package app.auloud.player.playback
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
 import app.auloud.player.bundle.Manifest
+import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.BookVoices
 import app.auloud.player.tts.PrefsTtsStore
@@ -56,10 +56,10 @@ object VoiceWarmer {
                 VoiceWarmLogic.voicesToWarm(ids[0], ids[1], driver.defaultVoiceName(), warmed, skipNarrator)
             }
             VoiceWarmLogic.warmEach(names, warmed) { name ->
-                Log.d("AuloudStream", "voice warm start voice=${name}")
+                debugLog("AuloudStream") { "voice warm start voice=${name}" }
                 val start = SystemClock.elapsedRealtime()
                 val ok = runInterruptible { driver.renderToFile("Hello.", name, 1.0f, out) }
-                if (ok) Log.d("AuloudStream", "voice warm done voice=${name} in ${SystemClock.elapsedRealtime() - start}ms")
+                if (ok) debugLog("AuloudStream") { "voice warm done voice=${name} in ${SystemClock.elapsedRealtime() - start}ms" }
                 ok
             }
         } finally {

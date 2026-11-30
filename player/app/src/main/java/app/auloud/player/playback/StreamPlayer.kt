@@ -16,6 +16,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.MAX_TTS_SPEED
 import app.auloud.player.tts.MIN_TTS_SPEED
 import app.auloud.player.tts.PauseUtterance
@@ -135,7 +136,7 @@ class StreamPlayer(
         driver.setListener(PostedStreamListener(mainHandler::post, object : StreamTtsListener {
             override fun onStart(utteranceId: String) {
                 // Timing probe: ids are "s<attempt>:<sid>[:p|:h]", never text.
-                Log.d(TAG, "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}")
+                debugLog(TAG) { "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
@@ -146,7 +147,7 @@ class StreamPlayer(
             }
 
             override fun onDone(utteranceId: String) {
-                Log.d(TAG, "utterance done id=$utteranceId t=${SystemClock.elapsedRealtime()}")
+                debugLog(TAG) { "utterance done id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
@@ -154,7 +155,7 @@ class StreamPlayer(
             }
 
             override fun onError(utteranceId: String) {
-                Log.d(TAG, "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}")
+                debugLog(TAG) { "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
                 val refill = core?.onError(utteranceId).orEmpty()
                 feed(refill)

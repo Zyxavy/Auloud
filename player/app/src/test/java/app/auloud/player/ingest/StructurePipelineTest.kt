@@ -122,7 +122,17 @@ class StructurePipelineTest {
 
     private fun ingestFile(target: File): StructureResult {
         val book = EpubContainerReader.read(target).getOrThrow()
-        return EpubStructurePipeline.ingest(target, book)
+        return ingestWith(target, book)
+    }
+
+    private fun ingestWith(
+        file: File,
+        book: EpubBook,
+        readBytes: (File, String) -> Result<ByteArray> = { f, entry ->
+            EpubContainerReader.readSpineBytes(f, entry)
+        }
+    ): StructureResult = kotlinx.coroutines.runBlocking {
+        EpubStructurePipeline.ingest(file, book, readBytes = readBytes)
     }
 
     @Test
@@ -263,13 +273,54 @@ class StructurePipelineTest {
         )
         val chapters = "<h1>Chapter One</h1><p>${longPara("alder", 25)}</p>"
             .toByteArray(Charsets.UTF_8)
-        val result = EpubStructurePipeline.ingest(temp.root, book) { _, entry ->
+        val result = ingestWith(temp.root, book) { _, entry ->
             if (entry == "EPUB/ch1.xhtml") Result.success(chapters)
             else Result.failure(java.io.IOException("entry '$entry' missing in archive"))
         }
         assertEquals(1, result.chapters.size)
         assertEquals("Chapter One", result.chapters[0].title)
         assertTrue(result.drops.any { it.contains("ghost.xhtml") && it.contains("could not read") })
+    }
+
+    @Test
+    fun drops_orderIsParseDropsThenCleaningDrops() {
+        val book = EpubBook(
+            title = "Order",
+            author = null,
+            language = "en",
+            sha256Hex = "0".repeat(64),
+            opfPath = "OEBPS/content.opf",
+            spine = listOf(
+                EpubSpineDocument("nav", "EPUB/nav.xhtml", true, true, null),
+                EpubSpineDocument("img", "EPUB/img.xhtml", true, false, null),
+                EpubSpineDocument("ghost", "EPUB/ghost.xhtml", true, false, null),
+                EpubSpineDocument("ch1", "EPUB/ch1.xhtml", true, false, "Chapter One")
+            ),
+            coverEntry = null,
+            warnings = emptyList(),
+            tocTitles = emptyMap()
+        )
+        val docs = mapOf(
+            "EPUB/nav.xhtml" to navXhtml(listOf(Pair("ch1.xhtml", "Chapter One"))),
+            "EPUB/img.xhtml" to "<div><img src=\"pic.jpg\" alt=\"a\"/></div>".toByteArray(Charsets.UTF_8),
+            "EPUB/ch1.xhtml" to (
+                "<h1>Chapter One</h1><p>${longPara("alder", 25)}</p>" +
+                    "<p>The trail continues.<sup><a href=\"#fn1\">[1]</a></sup> And the fox follows.</p>"
+                ).toByteArray(Charsets.UTF_8)
+        )
+        val result = ingestWith(temp.root, book) { _, entry ->
+            docs[entry]?.let { Result.success(it) }
+                ?: Result.failure(java.io.IOException("entry '$entry' missing in archive"))
+        }
+        assertEquals(
+            listOf(
+                "EPUB/ghost.xhtml: could not read item (entry 'EPUB/ghost.xhtml' missing in archive)",
+                "EPUB/ch1.xhtml: stripped 1 footnote marker(s)",
+                "EPUB/nav.xhtml: dropped nav/TOC page",
+                "EPUB/img.xhtml: dropped image-only page (no text)"
+            ),
+            result.drops
+        )
     }
 
     @Test
@@ -289,7 +340,7 @@ class StructurePipelineTest {
         )
         val chapters = "<h1>Chapter One</h1><p>${longPara("alder", 25)}</p>"
             .toByteArray(Charsets.UTF_8)
-        val result = EpubStructurePipeline.ingest(temp.root, book) { _, _ ->
+        val result = ingestWith(temp.root, book) { _, _ ->
             Result.success(chapters)
         }
         assertEquals(1, result.chapters.size)
@@ -316,7 +367,7 @@ class StructurePipelineTest {
             warnings = emptyList(),
             tocTitles = emptyMap()
         )
-        val result = EpubStructurePipeline.ingest(temp.root, book) { _, _ ->
+        val result = ingestWith(temp.root, book) { _, _ ->
             Result.success(html)
         }
         assertEquals(1, result.chapters.size)

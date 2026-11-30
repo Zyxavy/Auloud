@@ -7,6 +7,7 @@ import app.auloud.player.bundle.Manifest
 import app.auloud.player.reader.isDialogueSpeaker
 import app.auloud.player.render.AssemblyMath
 import app.auloud.player.render.RerenderFirstRender
+import app.auloud.player.settings.debugLog
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.tts.StreamLeveling
 import app.auloud.player.tts.StreamSentence
@@ -90,7 +91,7 @@ internal class StreamChapterBuilder(
             delay(100L)
             waited += 100
         }
-        Log.d("AuloudPlayback", "stream tts ready=${driver.isReady} after ${waited}ms")
+        debugLog("AuloudPlayback") { "stream tts ready=${driver.isReady} after ${waited}ms" }
         // ST7-fix: blank voice ids (never chosen) fall back to the engine
         // default, so "Listen now" works out of the box; non-system ids
         // still refuse.

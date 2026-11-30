@@ -9,8 +9,9 @@ import app.auloud.player.bundle.Sentence
  * There are no milliseconds, so the position is chapter index + sentence
  * sid (spec section 8); the 200 ms audio ticker, lag stats and seek logic
  * of [ReaderState] do not run here. [currentSid] is the reading position:
- * restored from progress on open, moved by chapter jumps, taps and the
- * debounced top-visible report, saved through the progress repository.
+ * restored from progress on open, moved by chapter jumps, taps, the
+ * debounced top-visible report (only while Detached) and, in memory only,
+ * the live voice; the other moves are saved through the progress repository.
  *
  * [chapterCount] is the manifest chapter total (jump validation);
  * [chapter] holds the loaded chapter text (null while loading or on
@@ -30,9 +31,9 @@ data class UnrenderedReaderState(
     val follow: FollowState = FollowState.Following,
     /**
      * ST5: spoken sentence sid (null when no stream is speaking). The
-     * screen highlights this over [currentSid]; the reading position
-     * (saves, back-to-now anchor) stays in [currentSid]. Never saved
-     * from here (the service saves the stream spot on its own cadence).
+     * screen highlights this over [currentSid]; [currentSid] also tracks it
+     * (in memory, so stopping the voice keeps the spot), but it is never
+     * saved from here (the service saves the stream spot on its own cadence).
      */
     val liveSid: Int? = null,
     /**

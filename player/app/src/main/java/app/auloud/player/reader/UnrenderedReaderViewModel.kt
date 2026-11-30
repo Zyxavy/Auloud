@@ -42,7 +42,8 @@ import kotlinx.coroutines.launch
  *   live voice it arms the same confirm prompt as the rendered reader
  *   ([confirmTapJump]/[dismissTapJump]), so an accidental tap never moves
  *   the stream. Unknown sids are ignored. [onTopVisibleSid] debounces rapid
- *   scroll reports and settles the last one the same way.
+ *   scroll reports and settles the last one the same way, but only while
+ *   Detached (a user scroll): while Following, the voice or a tap leads.
  * - Follow reuses the shared machine: manual scroll detaches, back-to-now,
  *   chapter changes and confirmed jumps re-attach. A live jump re-attaches
  *   only when the voice actually reaches the tapped sentence (the restart
@@ -112,6 +113,9 @@ class UnrenderedReaderViewModel(
                     _state.update { current ->
                         current.copy(
                             liveSid = sid,
+                            // Keep the position in step with the voice (memory only,
+                            // no save): stopping it must not snap back to a stale sid.
+                            currentSid = sid ?: current.currentSid,
                             follow = if (reached) {
                                 reduceFollow(current.follow, FollowEvent.TextJump)
                             } else {
@@ -306,6 +310,8 @@ class UnrenderedReaderViewModel(
 
     private fun settleReadingPosition(sid: Int) {
         val current = _state.value
+        // Following means the position is led by the voice or a tap; a stale scroll report must not win.
+        if (current.follow == FollowState.Following) return
         val chapter = current.chapter ?: return
         if (chapter.sentencesInOrder().none { it.sid == sid }) return
         var applied = false
@@ -345,7 +351,9 @@ class UnrenderedReaderViewModel(
                     _state.update { it.copy(
                         chapterIndex = chapterIndex,
                         chapter = chapter,
-                        currentSid = sid,
+                        // A live sid that arrived during the load wins (the flow
+                        // never re-emits it) when it belongs to this chapter.
+                        currentSid = it.liveSid?.takeIf { live -> sentences.any { s -> s.sid == live } } ?: sid,
                         isTextLoading = false,
                         textError = null,
                         textKind = null,

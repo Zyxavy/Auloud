@@ -97,7 +97,7 @@ class DialogueParityTest {
         val epub = File(repoRoot(), "spec/fixtures/$fixture/source/book.epub")
         assertTrue("epub missing: ${epub.path}", epub.isFile)
         val book = EpubContainerReader.read(epub).getOrThrow()
-        val structure = EpubStructurePipeline.ingest(epub, book)
+        val structure = kotlinx.coroutines.runBlocking { EpubStructurePipeline.ingest(epub, book) }
         return structure.chapters.map { chapter ->
             val split = SentenceSplitter.splitChapter(chapter)
             val tagged = DialogueTagger.tagChapter(chapter, split)

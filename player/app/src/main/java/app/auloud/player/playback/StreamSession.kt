@@ -5,6 +5,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.render.RenderServicePolicy
+import app.auloud.player.settings.debugLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -196,11 +197,11 @@ internal class StreamSession(
                 return@launch
             }
             // Timing via logcat timestamps: SystemClock is not mockable in this class's JVM tests.
-            Log.d(TAG, "stream build start chapter=$chapterPos")
+            debugLog(TAG) { "stream build start chapter=$chapterPos" }
             val built = withContext(Dispatchers.IO) {
                 buildChapter(bundlePath, manifest, chapterPos, startSid)
             }
-            Log.d(TAG, "stream build done ok=${built != null}")
+            debugLog(TAG) { "stream build done ok=${built != null}" }
             if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) {
                 try {
                     built?.driver?.shutdown()

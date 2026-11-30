@@ -130,7 +130,8 @@ class ReaderViewModel(
      * on every scroll; when scrolling goes idle (debounced) that sentence
      * becomes the saved position via a paused seek (the service's usual
      * save follows the seek). Ignored outside Read mode, where the audio
-     * owns the position. Rapid scrolls keep only the last report.
+     * owns the position, and while Following (a tap or the audio leads; only
+     * a detached user scroll settles). Rapid scrolls keep only the last report.
      */
     fun onTopVisibleSid(sid: Int) {
         if (_state.value.mode != ReaderMode.Read) return
@@ -144,6 +145,8 @@ class ReaderViewModel(
     private fun settleReadingPosition(sid: Int) {
         val current = _state.value
         if (current.mode != ReaderMode.Read || current.chapter == null) return
+        // Following means a tap or the audio leads; a stale scroll report must not seek over it.
+        if (current.follow == FollowState.Following) return
         val startMs = index?.startMsOf(sid) ?: return
         onSeekTo(startMs)
         val updated = _state.value
