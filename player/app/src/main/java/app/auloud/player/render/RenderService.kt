@@ -127,6 +127,17 @@ class RenderService : Service() {
     private val reader: RenderBookReader by lazy {
         RenderBookReader(storage) { Log.w(TAG, it) }
     }
+    private val notifications = RenderNotifications(
+        this,
+        {
+            RenderNotifications.Snapshot(
+                paused = currentJob?.state == RenderJobState.PAUSED || autoPaused,
+                bookId = currentBookId,
+                planTotal = planTotal,
+                planDone = planDone
+            )
+        }
+    ) { Log.w(TAG, it) }
     private val fileIo = JavaFileRenderIo()
     private val spoolIo = JavaFileSpoolIo()
 
@@ -217,7 +228,7 @@ class RenderService : Service() {
                 Log.w(TAG, "task-removed persist failed: ${e.message}")
             }
             releaseWakeLock("task-removed")
-            refreshNotification("Swiped away - rendering paused")
+            notifications.refresh("Swiped away - rendering paused")
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -285,7 +296,7 @@ class RenderService : Service() {
         cancelRequested = false
         autoPaused = false
         pauseReason = null
-        if (!enterForeground(buildNotification("Preparing render", "Starting..."))) {
+        if (!enterForeground(notifications.build("Preparing render", "Starting..."))) {
             stopSelf()
             return
         }
@@ -315,7 +326,7 @@ class RenderService : Service() {
             Log.w(TAG, "userResume with no book")
             // A foreground start (API 26+) must enter foreground before the service stops.
             enterForeground(
-                buildNotification("Render not resumed", "Open Auloud and start the render again.")
+                notifications.build("Render not resumed", "Open Auloud and start the render again.")
             )
             stopSelf()
             return
@@ -328,7 +339,7 @@ class RenderService : Service() {
         pauseRequested = false
         cancelRequested = false
         pauseReason = null
-        if (!enterForeground(buildNotification("Resuming render", "Checking..."))) {
+        if (!enterForeground(notifications.build("Resuming render", "Checking..."))) {
             stopSelf()
             return
         }
@@ -785,7 +796,7 @@ class RenderService : Service() {
         val message = "Voices changed - rendering paused " +
             "(added ${replan.added.size}, removed ${replan.removed.size}; choose what to do)"
         Log.i(TAG, "mid-render $message new=${replan.newOrdered} old-remaining=${replan.remainingOld}")
-        refreshNotification(message)
+        notifications.refresh(message)
         return true
     }
 
@@ -1197,7 +1208,7 @@ class RenderService : Service() {
         chapterLabel = "Chapter $number"
         chapterSentences = 0
         chapterSentenceDone = 0
-        refreshNotification(progressText())
+        notifications.refresh(progressText())
         val rawChapter = try {
             storage.readText(resolveInBook(bundleDir, textRel))
         } catch (e: Exception) {
@@ -1239,7 +1250,7 @@ class RenderService : Service() {
             onReleasePass = { },
             onSentenceDone = {
                 chapterSentenceDone++
-                refreshNotification(progressText())
+                notifications.refresh(progressText())
             }
         )
         when (spooled) {
@@ -1333,7 +1344,7 @@ class RenderService : Service() {
                     "chapter done book=$bookId number=$number " +
                         "duration=${finalized.durationMs}ms done=$planDone/$planTotal"
                 )
-                refreshNotification(progressText())
+                notifications.refresh(progressText())
                 return ChapterStepV2.Done(advanced, false)
             }
         }
@@ -1443,7 +1454,7 @@ class RenderService : Service() {
             "chapter re-rendered book=$bookId number=$number " +
                 "duration=${swapped.durationMs}ms done=$planDone/$planTotal"
         )
-        refreshNotification(progressText())
+        notifications.refresh(progressText())
         return ChapterStepV2.Done(advanced, didGain)
     }
 
@@ -1496,7 +1507,7 @@ class RenderService : Service() {
             ?: "Rendering paused"
         Log.i(TAG, "pause: $reason")
         releaseWakeLock("pause")
-        refreshNotification(reason)
+        notifications.refresh(reason)
     }
 
     private fun cancelJob(job: RenderJob, bundleDir: String) {
@@ -1513,7 +1524,7 @@ class RenderService : Service() {
         }
         Log.i(TAG, "cancelled book=${job.bookId}")
         releaseWakeLock("cancel")
-        refreshNotification("Render cancelled")
+        notifications.refresh("Render cancelled")
         stopSelf()
     }
 
@@ -1612,132 +1623,26 @@ class RenderService : Service() {
         }
     }
 
-    private fun progressText(): String {
-        val sentence = if (chapterSentences > 0) {
-            ", sentence $chapterSentenceDone/$chapterSentences"
-        } else {
-            ""
-        }
-        return "$chapterLabel ($planDone/$planTotal chapters$sentence)"
+    private fun progressText(): String = RenderNotifications.progressText(
+        chapterLabel, planDone, planTotal, chapterSentenceDone, chapterSentences
+    )
+
+    private fun notifyError(title: String, text: String) {
+        releaseWakeLock("error")
+        notifications.error(title, text)
     }
 
-    /**
-     * Resume is a foreground start on API 26+ (a killed service must enter
-     * foreground, which userResume does). Pause and cancel stay plain starts:
-     * their handlers never enter foreground, so a foreground start there would
-     * time out.
-     */
-    private fun pendingAction(action: String, bookId: String?, requestCode: Int): PendingIntent {
-        val intent = Intent(this, RenderService::class.java).setAction(action)
-        if (bookId != null) intent.putExtra(EXTRA_BOOK_ID, bookId)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return if (action == ACTION_RESUME && Build.VERSION.SDK_INT >= 26) {
-            PendingIntent.getForegroundService(this, requestCode, intent, flags)
-        } else {
-            PendingIntent.getService(this, requestCode, intent, flags)
-        }
-    }
-
-    private fun buildNotification(title: String, text: String): Notification {
-        val paused = currentJob?.state == RenderJobState.PAUSED || autoPaused
-        val bookId = currentBookId
-        val builder = newBuilder()
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-        if (planTotal > 0) builder.setProgress(planTotal, planDone, false)
-        if (paused) {
-            builder.addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Resume",
-                    pendingAction(ACTION_RESUME, bookId, REQUEST_RESUME)
-                ).build()
-            )
-        } else {
-            builder.addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Pause",
-                    pendingAction(ACTION_PAUSE, bookId, REQUEST_PAUSE)
-                ).build()
-            )
-        }
-        builder.addAction(
-            Notification.Action.Builder(
-                null,
-                "Cancel",
-                pendingAction(ACTION_CANCEL, bookId, REQUEST_CANCEL)
-            ).build()
-        )
-        return builder.build()
-    }
-
-    /** Channel-bound on API 26+; the plain builder is the API 24 path (no channels). */
-    @Suppress("DEPRECATION")
-    private fun newBuilder(): Notification.Builder =
-        if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, RenderForeground.CHANNEL_ID)
-        else Notification.Builder(this)
+    private fun notifyDone(title: String, text: String) = notifications.done(title, text)
 
     /** Enters the foreground with [notification]; false when the start was refused (caller stops). */
     private fun enterForeground(notification: Notification): Boolean =
-        RenderForeground.tryStart({ startForeground(NOTIFICATION_ID, notification) }) { e ->
+        RenderForeground.tryStart({ startForeground(RenderNotifications.NOTIFICATION_ID, notification) }) { e ->
             Log.w(TAG, "foreground start refused: ${e.message}")
             notifyError(
                 "Render not started",
                 "Render could not start in the background. Open Auloud and try again."
             )
         }
-
-    /**
-     * Posts or updates the service notification.
-     *
-     * The `NotificationPermission` lint check wants POST_NOTIFICATIONS,
-     * which the plan forbids (an API 33+ runtime permission that does not
-     * exist on the API 24 target). This posts only the foreground
-     * service's own notification plus its progress updates, so the
-     * suppression lives at this single choke point, not at the callers.
-     */
-    @android.annotation.SuppressLint("NotificationPermission")
-    private fun postNotification(notification: Notification) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        manager.notify(NOTIFICATION_ID, notification)
-    }
-
-    private fun refreshNotification(text: String) {
-        try {
-            postNotification(buildNotification("Rendering audiobook", text))
-        } catch (e: Exception) {
-            Log.w(TAG, "notification refresh failed: ${e.message}")
-        }
-    }
-
-    private fun notifyError(title: String, text: String) {
-        releaseWakeLock("error")
-        try {
-            postNotification(buildNotification(title, text))
-        } catch (e: Exception) {
-            Log.w(TAG, "error notification failed: ${e.message}")
-        }
-    }
-
-    private fun notifyDone(title: String, text: String) {
-        try {
-            val done = newBuilder()
-                .setContentTitle(title)
-                .setContentText(text)
-                .setSmallIcon(R.drawable.ic_launcher)
-                .setOngoing(false)
-                .setOnlyAlertOnce(true)
-                .build()
-            postNotification(done)
-        } catch (e: Exception) {
-            Log.w(TAG, "done notification failed: ${e.message}")
-        }
-    }
-
 
     companion object {
         /** Start (or re-enter) a render. API 24: deliver with plain `startService`. */
@@ -1780,10 +1685,6 @@ class RenderService : Service() {
         const val RERENDER_FROM_HERE = "FROM_HERE"
         const val RERENDER_ALL = "ALL"
 
-        private const val NOTIFICATION_ID = 1001
-        private const val REQUEST_PAUSE = 2001
-        private const val REQUEST_RESUME = 2002
-        private const val REQUEST_CANCEL = 2003
         private const val MANIFEST_FILE = "manifest.json"
         private const val WAKE_TAG = "Auloud:Render"
 
