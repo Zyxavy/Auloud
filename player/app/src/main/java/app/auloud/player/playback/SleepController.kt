@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.util.Log
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,6 +17,7 @@ internal data class StreamPosition(val chapterPos: Int, val chapterSize: Int)
  * unchanged. [streamPosition] is non-null only for the stream player
  * attached to the session.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class SleepController(
     private val scope: CoroutineScope,
     private val currentPlayer: () -> Player?,

@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.util.Log
+import androidx.media3.common.util.UnstableApi
 import app.auloud.player.data.ProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,6 +22,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  * [PlaybackService.SAVE_FAILED_MESSAGE] and the streak resets, so a stuck
  * store re-notifies instead of spamming.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class ProgressSaver(
     private val scope: CoroutineScope,
     private val repository: ProgressRepository,
