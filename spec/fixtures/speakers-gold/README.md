@@ -69,3 +69,17 @@ scare quotes on narration, not spoken dialogue.
 Real-text accuracy on this set (`--predictor mv4-real`, strict): 99/107
 = 92.5%; all 8 gaps are unknown-speaker convention lines, zero
 wrong-person errors. Full table in `docs/archive/v1/test-log.md` (CP1 entry).
+
+## Sources (V4 Casting, CA1)
+
+The V4 gold anchors on these exact Standard Ebooks EPUBs (Project Gutenberg
+was down). They are not committed: download them into
+`scribe/local-gold/sources/` (gitignored) and check the SHA-256 before
+drafting. Draft with `uv run scribe draft local-gold/sources/<file>
+--work-dir local-gold/<book-id>/work` from `scribe/`; the draft writes
+`script.json` and `cast.yaml` into a `<uuid>/` folder under that work dir.
+
+| Book id | Title | Book page | EPUB download | File name | Bytes | SHA-256 | Downloaded |
+|---|---|---|---|---|---|---|---|
+| crime-and-punishment | Crime and Punishment (Constance Garnett translation) | https://standardebooks.org/ebooks/fyodor-dostoevsky/crime-and-punishment/constance-garnett | https://standardebooks.org/ebooks/fyodor-dostoevsky/crime-and-punishment/constance-garnett/downloads/fyodor-dostoevsky_crime-and-punishment_constance-garnett.epub (fetched with `?source=download`) | `fyodor-dostoevsky_crime-and-punishment_constance-garnett.epub` | 1217870 | `7A0D381FA51C5BEB156B5ABFF0193C61DDCD040141E9F25ECE5C1482AFDBC7FE` | 2026-11-30 |
+| pride-and-prejudice | Pride and Prejudice | https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice | https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub (fetched with `?source=download`) | `jane-austen_pride-and-prejudice.epub` | 831931 | `BC41E616C102D33C4C37B91BAAA0C87AF9C73838F32D4C75C600939B1C7EA587` | 2026-11-30 |
