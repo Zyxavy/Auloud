@@ -1,6 +1,5 @@
 package app.auloud.player
 
-import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -20,10 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.withTransaction
-import app.auloud.player.BuildConfig
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressRepository
@@ -33,16 +30,12 @@ import app.auloud.player.library.ImportScreen
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
+import app.auloud.player.library.LibraryFactory
 import app.auloud.player.library.LibraryViewModel
-import app.auloud.player.library.PrefsValidationStamps
 import app.auloud.player.reader.BookScreen
 import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
-import app.auloud.player.render.JavaFileRenderIo
-import app.auloud.player.render.RenderJobProgress
-import app.auloud.player.render.RenderStateStore
-import app.auloud.player.render.StaleBookScan
 import app.auloud.player.settings.SettingsScreen
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
@@ -50,8 +43,6 @@ import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
-import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.bookVoiceVersionOf
 
 /** WP1 shell; WP5 wires the library screen. WP7 adds the player screen. */
 class MainActivity : ComponentActivity() {
@@ -144,7 +135,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         libraryViewModel = ViewModelProvider(
-            this, LibraryFactory(applicationContext)
+            this,
+            LibraryFactory(
+                appContext = applicationContext,
+                storage = routingStorage,
+                watchFolderStore = folderAccess.watchFolderStore,
+                libraryRepository = libraryRepository,
+                progressRepository = progressRepository,
+                isPermissionGranted = folderAccess::isPermissionGranted,
+                requestPermission = folderAccess::requestPermission
+            )
         )[LibraryViewModel::class.java]
         importLauncher.clearStaleScratch()
         folderAccess.onCreate()
@@ -249,91 +249,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /**
-     * RN9: render job progress for one bundle dir (library chips).
-     * Best effort and never throwing (a throw reads as no job): SAF
-     * tokens have no `java.io.File` meaning, so they read as no job.
-     */
-    private fun readRenderJobProgress(bundleDir: String): RenderJobProgress? {        return try {
-            val job = RenderStateStore.load(bundleDir, JavaFileRenderIo()).getOrNull()
-                ?: return null
-            val total = job.plan.orderedChapters.size
-            if (total <= 0) return null
-            RenderJobProgress(
-                done = job.completedChapters.size,
-                total = total,
-                state = job.state
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     companion object {
         private const val TAG = "AuloudMain"
-    }
-
-    /**
-     * VS5: stale chapter count for one imported book (library chips).
-     * Best effort and never throwing (null reads as no chip):
-     * read-only books and books with nothing rendered scan as null, and
-     * rendered chapter texts stream one at a time through the routing
-     * storage (file and picked-folder books alike).
-     */
-    private fun readStaleCount(
-        manifest: app.auloud.player.bundle.Manifest,
-        bundleDir: String
-    ): Int? {
-        return try {
-            val root = bundleDir.trimEnd('/')
-            StaleBookScan.scan(
-                manifest = manifest,
-                readChapterText = { rel ->
-                    try {
-                        routingStorage.readText("$root/$rel")
-                    } catch (_: Exception) {
-                        null
-                    }
-                },
-                globals = PrefsTtsStore.fromContext(applicationContext),
-                versionOf = bookVoiceVersionOf(applicationContext)
-            )?.summary?.stale
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /**
-     * WP5: hand-written factory (no DI framework in Slice 1). Reuses the
-     * activity-owned repository graph (IN8: shared with the import driver)
-     * and wires the WP3 permission launcher into the ViewModel's retry
-     * action.
-     */
-    private inner class LibraryFactory(
-        private val appContext: Context
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val storage: BundleStorage = routingStorage
-            return LibraryViewModel(
-                storage = storage,
-                watchFolderStore = folderAccess.watchFolderStore,
-                libraryRepository = libraryRepository,
-                progressRepository = progressRepository,
-                isPermissionGranted = folderAccess::isPermissionGranted,
-                requestPermission = folderAccess::requestPermission,
-                // RN9: render job progress for the library chips
-                // (`render-job.json` per book; best effort, never throws).
-                renderJobReader = { bundleDir ->
-                    readRenderJobProgress(bundleDir)
-                },
-                validationStamps = PrefsValidationStamps.fromContext(appContext, BuildConfig.VERSION_CODE),
-                // VS5: stale chapter counts for the library chips
-                // (`StaleBookScan` per book; best effort, never throws).
-                staleReader = { manifest, bundleDir ->
-                    readStaleCount(manifest, bundleDir)
-                }
-            ) as T
-        }
     }
 }
