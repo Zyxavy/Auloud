@@ -85,15 +85,15 @@ def _write_gold(tmp_path: Path, name: str, entries: list[dict[str, object]]) -> 
 def test_real_gold_loads_with_verified_lines() -> None:
     entries, file_count = load_gold_entries(GOLD_DIR)
     assert file_count == 1
-    assert len(entries) == 107
+    assert len(entries) == 105  # CA3: 2 merged song halves dropped (README)
     assert [e.key for e in entries] == sorted(e.key for e in entries)
-    assert len({e.key for e in entries}) == 107  # anchored, unique, never on sid
+    assert len({e.key for e in entries}) == 105  # anchored, unique, never on sid
     assert all(not e.uncertain for e in entries)
     assert all(e.book == "crime-and-punishment" for e in entries)
-    assert {e.chapter for e in entries} == {1, 2}
+    assert {e.chapter for e in entries} == {2, 3}  # Standard Ebooks numbering
     # D-040: unattributable lines keep the rendered generics.
     assert {"default_female", "default_male"} <= {e.speaker for e in entries}
-    thought = next(e for e in entries if e.key == ("crime-and-punishment", 1, 8, 1))
+    thought = next(e for e in entries if e.key == ("crime-and-punishment", 2, 8, 1))
     assert thought.speaker == "default_female"
 
 

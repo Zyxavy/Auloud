@@ -70,6 +70,21 @@ Real-text accuracy on this set (`--predictor mv4-real`, strict): 99/107
 = 92.5%; all 8 gaps are unknown-speaker convention lines, zero
 wrong-person errors. Full table in `docs/archive/v1/test-log.md` (CP1 entry).
 
+## Re-anchor to the Standard Ebooks edition (V4 Casting, CA3)
+
+`crime-and-punishment-2ch.yaml` was re-anchored with `dev/reanchor_gold.py`
+to the CA1 Standard Ebooks EPUB (see Sources): 105 of 107 lines kept, speaker,
+surface and uncertain fields byte-identical (checked by the script). Front
+matter shifts every chapter by one (old chapter 1 is now chapter 2); block and
+quote numbers did not change. 13 lines were anchored by hand through a
+resolutions file (spelling differences such as copecks/kopecks, and short
+excerpts that recur elsewhere in the book). Two lines were dropped:
+
+- old chapter 1 block 53 quote 1 (second half of the drunk man's song): the new
+  edition merges both song lines into one quote, now anchored by old block 52.
+- old chapter 1 block 56 quote 1 (second half of the second song): same reason,
+  merged into the quote anchored by old block 55.
+
 ## Sources (V4 Casting, CA1)
 
 The V4 gold anchors on these exact Standard Ebooks EPUBs (Project Gutenberg
