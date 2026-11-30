@@ -249,8 +249,18 @@ class PlaybackService : MediaSessionService() {
     private var consecutiveErrors = 0
 
     /** RA8: sleep countdown (service-owned, survives UI closes). */
-    private val sleepTimer = SleepTimer()
-    private var sleepJob: Job? = null
+    private val sleep by lazy {
+        SleepController(
+            scope = serviceScope,
+            currentPlayer = { session?.player },
+            streamPosition = { p ->
+                stream.attachedTo(p)?.let { StreamPosition(stream.streamChapterPos, stream.streamChapterSize) }
+            },
+            chapterDuration = { chapterDurations.getOrElse(it) { 0L } },
+            saveNow = ::saveProgressNow,
+            uptimeMs = SystemClock::uptimeMillis,
+        )
+    }
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -392,7 +402,7 @@ class PlaybackService : MediaSessionService() {
         }
         // RA8: sleep timer command (independent of the book extra, so the
         // timer can be set/cancelled without touching playback).
-        intent?.getStringExtra(PlaybackIntents.EXTRA_SLEEP_OPTION)?.let { applySleepOption(it) }
+        intent?.getStringExtra(PlaybackIntents.EXTRA_SLEEP_OPTION)?.let { sleep.applySleepOption(it) }
         // ST5: live chapter jump inside the loaded book (reader chapter
         // list while streaming); ST7-fix: a jump for a loading book is
         // stashed for loadBook (fresh Listen-now races the async load).
@@ -832,88 +842,6 @@ class PlaybackService : MediaSessionService() {
             player.currentPosition.coerceAtLeast(0L)
         ) ?: return
         saver.launch(point, reason)
-    }
-
-    /**
-     * RA8: sleep timer command from the UI ([PlaybackIntents.EXTRA_SLEEP_OPTION], a
-     * [SleepOption] name). Runs a 1 s countdown job: fades the volume over
-     * the last seconds, then pauses and saves. Cancelling restores full
-     * volume. Survives UI closes (service-owned); the remaining time is
-     * published via [SleepTimerMonitor] for the controller to copy.
-     */
-    private fun applySleepOption(name: String) {
-        val option = try {
-            SleepOption.valueOf(name)
-        } catch (_: Exception) {
-            Log.w(TAG, "sleep timer: unknown option $name")
-            return
-        }
-        sleepJob?.cancel()
-        sleepJob = null
-        val player = session?.player
-        player?.volume = 1f
-        if (option == SleepOption.Off || player == null) {
-            sleepTimer.cancel()
-            SleepTimerMonitor.publish(active = false, remainingMs = null)
-            Log.i(TAG, "sleep timer: off")
-            return
-        }
-        // FP1: refuse End-of-chapter on streams (sentence index is not ms).
-        if (isStreamEndOfChapterRefused(option, stream.isAttached(session?.player))) {
-            sleepTimer.cancel()
-            SleepTimerMonitor.publish(active = false, remainingMs = null)
-            SkipNoticeMonitor.publish(SLEEP_END_OF_CHAPTER_ON_STREAM)
-            Log.i(TAG, "sleep timer: end of chapter refused on stream")
-            return
-        }
-        sleepTimer.start(option, SystemClock.uptimeMillis())
-        Log.i(TAG, "sleep timer: $name")
-        sleepJob = serviceScope.launch {
-            while (isActive) {
-                delay(1_000L)
-                val current = session?.player ?: break
-                val streamVoice = stream.attachedTo(current)
-                // FP1: a timer set on rendered audio that moves onto a
-                // stream refuses instead of fading on sentence counts.
-                if (isStreamEndOfChapterRefused(sleepTimer.option, streamVoice != null)) {
-                    current.volume = 1f
-                    sleepTimer.cancel()
-                    SleepTimerMonitor.publish(active = false, remainingMs = null)
-                    SkipNoticeMonitor.publish(SLEEP_END_OF_CHAPTER_ON_STREAM)
-                    Log.i(TAG, "sleep timer: end of chapter refused on stream")
-                    break
-                }
-                // ST4: streamed chapters count sentences, not milliseconds;
-                // position is the sentence index by the same convention.
-                // Minute options ignore both (wall-clock deadlines); only
-                // End-of-chapter reads them, and streams never reach it.
-                val chapter = streamVoice?.let { stream.streamChapterPos }
-                    ?: current.currentMediaItemIndex
-                val duration = streamVoice?.let { stream.streamChapterSize.toLong() }
-                    ?: chapterDurations.getOrElse(chapter) { 0L }
-                val position = current.currentPosition.coerceAtLeast(0L)
-                val now = SystemClock.uptimeMillis()
-                if (sleepTimer.isExpired(now, position, duration)) {
-                    current.volume = 1f
-                    try {
-                        current.pause()
-                    } catch (e: Exception) {
-                        Log.w(TAG, "sleep timer pause: ${e.message}")
-                    }
-                    saveProgressNow("sleep-timer")
-                    sleepTimer.cancel()
-                    SleepTimerMonitor.publish(active = false, remainingMs = null)
-                    Log.i(TAG, "sleep timer: expired, paused")
-                    break
-                }
-                current.volume = sleepTimer.fadeVolume(now, position, duration)
-                SleepTimerMonitor.publish(
-                    active = true,
-                    remainingMs = sleepTimer.remainingMs(now, position, duration)
-                )
-            }
-            sleepJob = null
-        }
     }
 
     /** At the end of the final chapter: mark finished (last chapter, full duration). */
