@@ -62,7 +62,7 @@ docs/     PRD, architecture, designs, roadmap, test plan, decisions
 3. **Never claim something is verified on the tablet.** You cannot test screen-off behavior, battery, or Samsung quirks; list these as "needs device test" for the user.
 4. Do not add or upgrade dependencies without asking. When proposing one, check its current docs (Context7) for `minSdk 24` support and license.
 5. If the spec is ambiguous, or a change would touch the bundle format, stop and ask.
-6. Small commits, one per work package: `WPn: short summary`.
+6. Small commits, one per work package: `WPn: short summary`. ommit the co-authored/generated with x.
 7. Tick roadmap checkboxes only for items you actually verified; log decisions and surprises in `docs/DECISIONS.md`.
 8. Ask before destructive commands: `git push`, deleting files, `adb uninstall`, `adb shell pm clear`, or any `adb shell` command that writes.
 
