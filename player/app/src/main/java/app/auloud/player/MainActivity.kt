@@ -2,11 +2,8 @@ package app.auloud.player
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -55,18 +52,10 @@ import app.auloud.player.render.StaleBookScan
 import app.auloud.player.settings.SettingsScreen
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.storage.DefaultFolderEnsurer
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
-import app.auloud.player.storage.PrefsWatchFolderStore
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
-import app.auloud.player.storage.StoragePermissions
-import app.auloud.player.storage.WatchFolder
-import app.auloud.player.storage.WatchFolderGrants
-import app.auloud.player.storage.WatchFolderIntents
-import app.auloud.player.storage.WatchFolderStore
-import app.auloud.player.storage.WatchFolders
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.bookVoiceVersionOf
 import java.io.File
@@ -74,60 +63,15 @@ import java.io.File
 /** WP1 shell; WP5 wires the library screen. WP7 adds the player screen. */
 class MainActivity : ComponentActivity() {
 
-    // WP3/WP5 refinement: READ + WRITE together below API 30 (shared-internal
-    // `/Auloud` needs WRITE; none from API 30, D-214). WP5 forwards the result
-    // to the LibraryViewModel so the no-permission state can retry it.
-    private val storagePermissions = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        onStoragePermissionResult(StoragePermissions.allGranted(Build.VERSION.SDK_INT) {
-            grants[it] == true || checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-        })
-    }
-
-    /** Shared by the launch request and the library retry button. */
-    private fun onStoragePermissionResult(granted: Boolean) {
-        Log.i(TAG, "storage granted=$granted")
-        if (granted) {
-            ensureDefaultFolder()
+    // Registers its result launchers at construction, so it is built eagerly.
+    private val folderAccess = FolderAccess(
+        activity = this,
+        notice = ::notice,
+        rescan = { if (::libraryViewModel.isInitialized) libraryViewModel.rescan() },
+        onPermissionResult = { granted ->
+            if (::libraryViewModel.isInitialized) libraryViewModel.onPermissionResult(granted)
         }
-        if (::libraryViewModel.isInitialized) {
-            libraryViewModel.onPermissionResult(granted)
-        }
-    }
-
-    // WP3/WP5 refinement: system folder picker for watch folders (SD card
-    // included). A persistable grant is taken FIRST and the folder is stored
-    // only when the grant succeeds, so no broken entries can persist; the
-    // store then refreshes the hoisted Settings state and triggers a rescan.
-    // Cancel / missing-picker / no-URI outcomes surface as library notices,
-    // never just a log line.
-    //
-    // DEVICE-TEST (user on the Tab E): pick internal `Auloud/`, the SD-card
-    // `Auloud/`, and a nested folder; abandon the picker; reboot and confirm
-    // the folders still list without re-picking.
-    private val folderPicker = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != RESULT_OK) {
-            Log.i(TAG, "folder picker cancelled")
-            notice("Book folders", "No folder was added.")
-            return@registerForActivityResult
-        }
-        val uri: Uri = result.data?.data ?: run {
-            Log.w(TAG, "folder picker returned no URI")
-            notice("Book folders", "The picked folder returned no location — nothing was added.")
-            return@registerForActivityResult
-        }
-        onFolderPicked(uri)
-    }
-
-    // WP3/WP5 refinement: persisted watch-folder list. Default entry is the
-    // auto-created shared-internal `/Auloud`; the legacy single
-    // `books_folder` value migrates on first read.
-    val watchFolderStore: WatchFolderStore by lazy {
-        PrefsWatchFolderStore.fromContext(applicationContext)
-    }
+    )
 
     // Routing storage shared by the ViewModel and the repositories: file
     // paths via FileBundleStorage, picked trees via SafBundleStorage.
@@ -237,19 +181,6 @@ class MainActivity : ComponentActivity() {
     // row taps set `selectedBookId`, which WP7 builds the player screen on.
     private lateinit var libraryViewModel: LibraryViewModel
 
-    // Hoisted watch-folder list for Settings: activity-owned so picker
-    // results, removals and startup pruning can refresh it directly (a local
-    // `remember` inside setContent would go stale until Settings reopened).
-    private val folderState = mutableStateOf<List<WatchFolder>>(emptyList())
-
-    private fun refreshFolderState() {
-        try {
-            folderState.value = watchFolderStore.getWatchFolders()
-        } catch (e: Exception) {
-            Log.w(TAG, "watch folders unreadable: ${e.message}")
-        }
-    }
-
     /** Library notices channel (ViewModel may not exist yet at call time). */
     private fun notice(dir: String, reason: String) {
         if (::libraryViewModel.isInitialized) {
@@ -265,11 +196,7 @@ class MainActivity : ComponentActivity() {
             this, LibraryFactory(applicationContext)
         )[LibraryViewModel::class.java]
         clearStaleImportScratch()
-        ensureDefaultFolder()
-        pruneLostGrants()
-        noticeLegacySharedFolder()
-        refreshFolderState()
-        requestStoragePermissionIfNeeded()
+        folderAccess.onCreate()
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -288,7 +215,7 @@ class MainActivity : ComponentActivity() {
                         var showSpike by remember { mutableStateOf(false) }
                         // Hoisted activity state (see folderState): narrow reads
                         // keep recompositions cheap on the Tab E.
-                        val watchFolders by folderState
+                        val watchFolders by folderAccess.folderState
                         // WP7: two-screen switch, no navigation library. A row tap
                         // sets selectedBookId (WP5 hook); the player screen takes
                         // over, back clears the selection. The service session
@@ -314,8 +241,8 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 onBack = { showSettings = false },
                                 folders = watchFolders,
-                                onAddFolder = ::launchFolderPicker,
-                                onRemoveFolder = ::removeWatchFolder,
+                                onAddFolder = folderAccess::launchFolderPicker,
+                                onRemoveFolder = folderAccess::removeWatchFolder,
                                 onOpenSpike = { showSpike = true }
                             )
                         } else if (showReceive) {
@@ -352,7 +279,7 @@ class MainActivity : ComponentActivity() {
                                 onRetryPermission = libraryViewModel::onRetryPermission,
                                 onBookSelected = libraryViewModel::onBookSelected,
                                 onOpenSettings = {
-                                    refreshFolderState()
+                                    folderAccess.refreshFolderState()
                                     showSettings = true
                                 },
                                 onImportEpub = ::launchEpubPicker,
@@ -372,125 +299,6 @@ class MainActivity : ComponentActivity() {
             PickedFile.clearStale(cacheDir, importViewModel.state.value.isActive)
         } catch (e: Exception) {
             Log.w(TAG, "scratch cleanup failed: ${e.message}")
-        }
-    }
-
-    /**
-     * Auto-creates the shared-internal `/Auloud` default. A failed creation
-     * surfaces in the library error list (existing notices channel), never
-     * just a log line and never a crash.
-     */
-    private fun ensureDefaultFolder() {
-        val defaultPath = try {
-            BooksRootResolver.defaultBooksRoot(applicationContext)
-        } catch (e: Exception) {
-            Log.w(TAG, "default books root unavailable: ${e.message}")
-            notice("Book folders", "The default books folder is unavailable: ${e.message}")
-            return
-        }
-        val dir = File(defaultPath)
-        val result = DefaultFolderEnsurer.ensure(
-            exists = try {
-                dir.exists()
-            } catch (e: Exception) {
-                false
-            },
-            mkdirs = { dir.mkdirs() },
-            pathForMessage = defaultPath
-        )
-        if (result.isFailure) {
-            val message = result.exceptionOrNull()?.message ?: "could not create books folder"
-            Log.w(TAG, "default folder unavailable: $message")
-            notice(
-                WatchFolders.displayPath(defaultPath),
-                "$defaultPath: $message — check storage permission and free space."
-            )
-        }
-    }
-
-    /**
-     * Startup reconciliation: drops picked trees whose persistable grant is
-     * gone (reboot/revocation survival). The drop is surfaced as a library
-     * notice naming each folder — never silent — so the user knows to
-     * re-add it in Settings.
-     */
-    private fun pruneLostGrants() {
-        val granted = try {
-            contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
-        } catch (e: Exception) {
-            Log.w(TAG, "persisted grants unreadable: ${e.message}")
-            return
-        }
-        val folders = try {
-            watchFolderStore.getWatchFolders()
-        } catch (e: Exception) {
-            Log.w(TAG, "watch folders unreadable: ${e.message}")
-            return
-        }
-        val pruned = WatchFolderGrants.prune(folders, granted)
-        if (pruned.dropped.isEmpty()) return
-        try {
-            watchFolderStore.setWatchFolders(pruned.kept)
-        } catch (e: Exception) {
-            Log.w(TAG, "pruned folders not saved: ${e.message}")
-        }
-        for (dropped in pruned.dropped) {
-            val label = WatchFolders.displayName(dropped)
-            Log.i(TAG, "dropped folder without persisted grant: $label")
-            notice(
-                label,
-                "$label: folder permission was lost — please re-add it in Settings."
-            )
-        }
-    }
-
-    /**
-     * FU3 (#32): a saved pre-API-30 shared /Auloud cannot be read from API 30
-     * on, so say once per launch that the user must add it again in Settings.
-     */
-    private fun noticeLegacySharedFolder() {
-        val folders = try {
-            watchFolderStore.getWatchFolders()
-        } catch (e: Exception) {
-            Log.w(TAG, "watch folders unreadable: ${e.message}")
-            return
-        }
-        val appDefault = BooksRootResolver.defaultBooksRoot(applicationContext)
-        val sharedRoot = try {
-            Environment.getExternalStorageDirectory()?.absolutePath
-        } catch (e: Exception) {
-            null
-        }
-        val legacy = folders.any {
-            BooksRootResolver.legacySharedFolderNeedsPick(
-                Build.VERSION.SDK_INT, it, appDefault, sharedRoot
-            )
-        }
-        if (legacy) {
-            notice(
-                "Book folders",
-                "Your Auloud folder moved on Android 11+. Add it again in Settings (Add folder) to keep your books."
-            )
-        }
-    }
-
-    /** False for an empty request (API 30-32 need no storage permission). */
-    private fun storagePermissionPending(): Boolean =
-        StoragePermissions.toRequest(Build.VERSION.SDK_INT)
-            .any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-
-    private fun requestStoragePermissionIfNeeded() {
-        if (storagePermissionPending()) {
-            storagePermissions.launch(StoragePermissions.toRequest(Build.VERSION.SDK_INT))
-        }
-    }
-
-    private fun launchFolderPicker() {
-        try {
-            folderPicker.launch(WatchFolderIntents.newIntent())
-        } catch (e: Exception) {
-            Log.w(TAG, "folder picker unavailable: ${e.message}")
-            notice("Book folders", "The folder picker is unavailable on this device.")
         }
     }
 
@@ -557,66 +365,6 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "display name unreadable: ${e.message}")
             "book"
         }
-    }
-
-    /**
-     * Persists the picked folder ONLY after `takePersistableUriPermission`
-     * succeeds — a failed grant surfaces a notice and stores nothing, so no
-     * broken entries can accumulate. The hoisted Settings state refreshes
-     * right after the store write (a later rescan cannot change the list),
-     * then rescan imports from the new folder.
-     */
-    private fun onFolderPicked(uri: Uri) {
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri, WatchFolderIntents.persistFlags()
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "persistable grant failed for $uri: ${e.message}")
-            notice(
-                "Book folders",
-                "Could not keep access to the picked folder — it was not added."
-            )
-            return
-        }
-        try {
-            watchFolderStore.addFolder(WatchFolder.TreeUri(uri.toString()))
-        } catch (e: Exception) {
-            Log.w(TAG, "watch folder not saved: ${e.message}")
-            notice("Book folders", "The picked folder could not be saved — it was not added.")
-            return
-        }
-        refreshFolderState()
-        libraryViewModel.rescan()
-    }
-
-    /**
-     * Removes a watch folder and releases its persistable grant (tree URIs
-     * only; file paths hold no grant). Grant release is best-effort — an
-     * already-released grant throws and is fine — then the store, the
-     * hoisted state and a rescan follow.
-     */
-    private fun removeWatchFolder(folder: WatchFolder) {
-        if (folder is WatchFolder.TreeUri) {
-            try {
-                contentResolver.releasePersistableUriPermission(
-                    Uri.parse(folder.uriString), WatchFolderIntents.persistFlags()
-                )
-            } catch (e: SecurityException) {
-                Log.i(TAG, "grant already released for ${WatchFolders.displayName(folder)}")
-            } catch (e: Exception) {
-                Log.w(TAG, "grant release failed: ${e.message}")
-            }
-        }
-        try {
-            watchFolderStore.removeFolder(folder)
-        } catch (e: Exception) {
-            Log.w(TAG, "remove folder failed: ${e.message}")
-            notice("Book folders", "The folder could not be removed — please retry.")
-            return
-        }
-        refreshFolderState()
-        libraryViewModel.rescan()
     }
 
     override fun onDestroy() {
@@ -692,24 +440,11 @@ class MainActivity : ComponentActivity() {
             val storage: BundleStorage = routingStorage
             return LibraryViewModel(
                 storage = storage,
-                watchFolderStore = watchFolderStore,
+                watchFolderStore = folderAccess.watchFolderStore,
                 libraryRepository = libraryRepository,
                 progressRepository = progressRepository,
-                isPermissionGranted = {
-                    StoragePermissions.allGranted(Build.VERSION.SDK_INT) { permission ->
-                        checkSelfPermission(permission) ==
-                            PackageManager.PERMISSION_GRANTED
-                    }
-                },
-                requestPermission = {
-                    // Nothing pending (granted in Settings since the last prompt): a
-                    // launch would not call back, so report the grant directly.
-                    if (storagePermissionPending()) {
-                        storagePermissions.launch(StoragePermissions.toRequest(Build.VERSION.SDK_INT))
-                    } else {
-                        onStoragePermissionResult(true)
-                    }
-                },
+                isPermissionGranted = folderAccess::isPermissionGranted,
+                requestPermission = folderAccess::requestPermission,
                 // RN9: render job progress for the library chips
                 // (`render-job.json` per book; best effort, never throws).
                 renderJobReader = { bundleDir ->
