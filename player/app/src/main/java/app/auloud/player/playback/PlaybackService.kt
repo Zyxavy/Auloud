@@ -171,6 +171,53 @@ class PlaybackService : MediaSessionService() {
             driverFactory = { AndroidStreamTtsDriver(this) },
         )
     }
+    private val streamHost = object : StreamHost {
+        override val currentBookId get() = this@PlaybackService.currentBookId
+        override val loadedBookId get() = this@PlaybackService.loadedBookId
+        override val manifest get() = currentManifest
+        override val bundlePath get() = currentBundlePath
+        override val loadGeneration get() = this@PlaybackService.loadGeneration
+        override fun nextLoadGeneration() = ++this@PlaybackService.loadGeneration
+        override fun setSessionPlayer(player: Player) = this@PlaybackService.setSessionPlayer(player)
+        override fun pauseRendered() {
+            exoPlayer?.pause()
+        }
+        override fun attachRenderedPaused() {
+            exoPlayer?.let { exo ->
+                setSessionPlayer(exo)
+                exo.pause()
+            }
+        }
+        override fun advanceChapter(direction: Int) = this@PlaybackService.advanceChapter(direction)
+        override fun loadBook(bookId: String) = this@PlaybackService.loadBook(bookId)
+        override fun abandonLoadedBook() {
+            this@PlaybackService.currentBookId = null
+            this@PlaybackService.loadedBookId = null
+            pendingStreamChapter = null
+            currentMap = null
+            currentManifest = null
+            currentBundlePath = null
+            stopSelf()
+        }
+        override fun stopService() = stopSelf()
+    }
+    private val stream by lazy {
+        StreamSession(
+            scope = serviceScope,
+            host = streamHost,
+            saver = saver,
+            streamGap = streamGap,
+            buildChapter = { path, manifest, pos, sid -> streamBuilder.build(path, manifest, pos, sid) },
+            voiceFactory = { driver, navigator, callbacks ->
+                StreamVoice(this, driver, navigator, callbacks)
+            },
+            isRenderRunning = { path ->
+                RenderStateStore.load(path, JavaFileRenderIo()).getOrNull()?.state == RenderJobState.RUNNING
+            },
+            sendRenderPause = { sendRenderAction(RenderService.ACTION_PAUSE, it) },
+            sendRenderResume = { sendRenderAction(RenderService.ACTION_RESUME, it) },
+        )
+    }
     private val saver by lazy {
         ProgressSaver(
             scope = serviceScope,
@@ -185,23 +232,6 @@ class PlaybackService : MediaSessionService() {
      * attaches exactly one player at a time; the other idles detached).
      */
     private var exoPlayer: ExoPlayer? = null
-    /**
-     * ST4: live-stream path state (null when the rendered path is
-     * attached). [streamChapterPos] is the manifest chapter position;
-     * [streamPausedRender] records a D-134 pause for the render resume.
-     */
-    private var streamPlayer: StreamVoice? = null
-
-    // A2: previous chapter's player, kept reporting while the next one builds.
-    private var deferredStream: StreamVoice? = null
-    private var streamChapterPos = -1
-    private var streamChapterSize = 0
-    private var streamPausedRender = false
-    /** Book the active stream belongs to (render-resume scoping, D-134). */
-    private var streamBookId: String? = null
-    /** Drops late sid callbacks from a stream that was already replaced. */
-    private var streamSidGeneration = 0
-    private val streamFailureGate = StreamFailureGate()
     /**
      * ST7-fix: chapter requested through the stream extra while its book
      * loads (fresh Tap-to-Listen races the async load; the jump branch
@@ -347,12 +377,12 @@ class PlaybackService : MediaSessionService() {
         val bookId = intent?.getStringExtra(PlaybackIntents.EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
         // Opening another book must not leave its predecessor talking.
         if (intent?.getBooleanExtra(PlaybackIntents.EXTRA_STOP_STREAM_IF_OTHER, false) == true) {
-            stopStreamIfOtherBook(bookId)
+            stream.stopStreamIfOtherBook(bookId)
             return super.onStartCommand(rawIntent, flags, startId)
         }
         if (bookId != null) {
             // Only user starts reset the gate; the automatic reload path does not come through here.
-            streamFailureGate.reset()
+            stream.resetFailureGate()
             if (bookId != currentBookId) {
                 Log.i(TAG, "onStartCommand loading bookId=$bookId")
                 loadBook(bookId)
@@ -372,15 +402,15 @@ class PlaybackService : MediaSessionService() {
                 if (StreamRoute.resumesAttachedStream(
                         bookId = bookId,
                         requestedChapter = requested,
-                        streamBookId = streamBookId,
-                        streamChapterPos = streamChapterPos,
-                        hasPlayer = streamPlayer != null
+                        streamBookId = stream.streamBookId,
+                        streamChapterPos = stream.streamChapterPos,
+                        hasPlayer = stream.streamPlayer != null
                     )
                 ) {
                     // ST7-fix: the same chapter is already attached (paused
                     // or playing). Resume it; restarting would send the
                     // listener back to sentence 1 after every pause.
-                    streamPlayer?.play()
+                    stream.streamPlayer?.play()
                 } else {
                     pendingStreamChapter = requested.takeIf { it >= 0 }
                     // Only a loaded book can jump; a loading book consumes
@@ -408,14 +438,7 @@ class PlaybackService : MediaSessionService() {
         // ST4: the stream path saves its sentence sid instead (position 0
         // plus the IN1 column); exactly one path is attached.
         val player = session?.player
-        val attachedStream = streamPlayer?.takeIf { it.asPlayer() === player }
-        val streamSave = attachedStream?.let {
-            StreamRoute.streamSaveOrNull(
-                streamBookId ?: currentBookId,
-                streamChapterPos,
-                it.currentSid.value
-            )
-        }
+        val streamSave = stream.attachedSaveOrNull(player)
         val finalPoint = destroySavePointOrNull(
             loadedBookId ?: currentBookId,
             player?.currentMediaItemIndex ?: C.INDEX_UNSET,
@@ -445,8 +468,7 @@ class PlaybackService : MediaSessionService() {
         // A stream-paused render job stays paused here (its notification
         // resumes it); destroy never auto-resumes render work (D-134).
         serviceScope.cancel()
-        streamGap.end()
-        releaseDeferredStream()
+        stream.endGapAndReleaseDeferred()
         session?.release()
         session = null
         try {
@@ -459,13 +481,8 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             Log.w(TAG, "exo release: ${e.message}")
         }
-        try {
-            streamPlayer?.takeIf { it.asPlayer() !== player }?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "stream release: ${e.message}")
-        }
+        stream.releaseDetached(player)
         exoPlayer = null
-        streamPlayer = null
         // Clear after the players stop: a sid callback in flight during
         // teardown must not republish the book this service just left.
         StreamSidMonitor.clear()
@@ -482,7 +499,7 @@ class PlaybackService : MediaSessionService() {
         }
         // The service's book boundary is here, not only in the UI: a
         // different book's stream must not keep playing during this load.
-        stopStreamIfOtherBook(bookId)
+        stream.stopStreamIfOtherBook(bookId)
         // Persist the outgoing book before its identity changes. Rendered
         // saves key on loadedBookId (still the old book here), so this
         // writes the old spot under the old book, never the new one.
@@ -531,7 +548,7 @@ class PlaybackService : MediaSessionService() {
                 val sid =
                     if (requested != null && requested != prepared.savedChapter) null
                     else prepared.savedSid
-                startStreamChapter(bookId, pos, sid, generation, stopOnRefusal = true)
+                stream.startStreamChapter(bookId, pos, sid, generation, stopOnRefusal = true)
                 return@launch
             }
             // ST4: a saved unrendered chapter streams instead of falling
@@ -548,12 +565,12 @@ class PlaybackService : MediaSessionService() {
             ) {
                 commitLoadedBook(bookId, prepared)
                 val sid = if (streamPos == savedPos) prepared.savedSid else null
-                startStreamChapter(bookId, streamPos, sid, generation, stopOnRefusal = true)
+                stream.startStreamChapter(bookId, streamPos, sid, generation, stopOnRefusal = true)
                 return@launch
             }
             // A render paused for another book's stream stays paused (its
             // notification resumes it); same-book handoffs resume it.
-            stopStreamPath(resumeRender = streamBookId == null || streamBookId == bookId)
+            stream.stopStreamPath(resumeRender = stream.streamBookId == null || stream.streamBookId == bookId)
             val exo = exoPlayer ?: player
             setSessionPlayer(exo)
             exo.setMediaItems(
@@ -662,9 +679,6 @@ class PlaybackService : MediaSessionService() {
 
     // -- ST4 live-stream path ------------------------------------------------
 
-    private fun isStreamActive(): Boolean =
-        streamPlayer?.let { session?.player === it.asPlayer() } ?: false
-
     private fun isRenderedAt(manifest: Manifest, chapterPos: Int): Boolean {
         val chapter = manifest.chapters.sortedBy { it.index }.getOrNull(chapterPos)
             ?: return false
@@ -707,150 +721,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /**
-     * Start streaming [chapterPos] (manifest position) at [startSid] (null
-     * means the chapter start). Refusals publish a message and return
-     * without touching the attached player unless [stopOnRefusal].
-     */
-    private fun startStreamChapter(
-        bookId: String,
-        chapterPos: Int,
-        startSid: Int?,
-        generation: Int,
-        stopOnRefusal: Boolean,
-    ) {
-        val opened = StreamSidMonitor.openedBookId
-        if (opened != null && opened != bookId) {
-            // Before stopStreamPath: a stale start must not kill the
-            // stream of the book the reader is actually on.
-            Log.i(TAG, "stream start skipped for book=$bookId; reader on $opened")
-            return
-        }
-        if (loadedBookId != bookId) {
-            // The attached manifest belongs to another book (or none).
-            // Starting now would speak the previous book's text.
-            Log.i(TAG, "stream start skipped for book=$bookId; loaded=${loadedBookId ?: "none"}")
-            return
-        }
-        stopStreamPath(resumeRender = false, deferRelease = streamPlayer?.isAdvancing == true)
-        val sidGeneration = streamSidGeneration
-        // Claim the book before the build so opening another book can
-        // cancel this start (stopStreamPath bumps the generation).
-        streamBookId = bookId
-        streamChapterPos = chapterPos
-        // Claim it for the reader (and the open-other-book check) before
-        // the TTS build, which can take seconds.
-        StreamSidMonitor.start(bookId, chapterPos)
-        serviceScope.launch {
-            val bundlePath = currentBundlePath
-            val manifest = currentManifest
-            if (bundlePath == null || manifest == null) {
-                if (sidGeneration == streamSidGeneration) {
-                    streamBookId = null
-                    streamChapterPos = -1
-                    StreamSidMonitor.clear()
-                }
-                return@launch
-            }
-            val built = withContext(Dispatchers.IO) {
-                streamBuilder.build(bundlePath, manifest, chapterPos, startSid)
-            }
-            if (generation != loadGeneration || sidGeneration != streamSidGeneration) {
-                try {
-                    built?.driver?.shutdown()
-                } catch (_: Exception) {
-                }
-                return@launch
-            }
-            if (built == null) {
-                releaseDeferredStream()
-                streamGap.end()
-                streamBookId = null
-                streamChapterPos = -1
-                streamChapterSize = 0
-                StreamSidMonitor.clear()
-                if (stopOnRefusal) {
-                    currentBookId = null
-                    loadedBookId = null
-                    pendingStreamChapter = null
-                    currentMap = null
-                    currentManifest = null
-                    currentBundlePath = null
-                    stopSelf()
-                }
-                return@launch
-            }
-            pauseRenderForStream(bundlePath)
-            exoPlayer?.pause()
-            val player = StreamVoice(
-                this@PlaybackService,
-                built.driver,
-                object : StreamNavigator {
-                    override fun onNextChapter() {
-                        advanceChapter(1)
-                    }
-
-                    override fun onPreviousChapter() {
-                        advanceChapter(-1)
-                    }
-                },
-                object : StreamPlayerCallbacks {
-                    override fun onChapterDone() {
-                        onStreamChapterDone(sidGeneration)
-                    }
-
-                    override fun onStreamFailed() {
-                        onStreamFailed(sidGeneration)
-                    }
-
-                    override fun onSidChanged(sid: Int) {
-                        // Already on Main (StreamPlayer posts driver callbacks);
-                        // the launch keeps the generation check, the book read
-                        // and the write ordered after any pending stop.
-                        serviceScope.launch {
-                            if (sidGeneration != streamSidGeneration) return@launch
-                            streamGap.end()
-                            streamFailureGate.onSpoken()
-                            val book = streamBookId ?: return@launch
-                            StreamSidMonitor.publish(book, streamChapterPos, sid)
-                        }
-                    }
-                }
-            )
-            streamPlayer = player
-            streamChapterSize = built.input.sentences.size
-            setSessionPlayer(player.asPlayer())
-            releaseDeferredStream()
-            if (!player.load(built.input)) {
-                refuseStream("stream unavailable (chapter failed to load)")
-                stopStreamPath(resumeRender = false)
-                if (stopOnRefusal) stopSelf()
-                return@launch
-            }
-            saver.markSaved()
-            Log.i(TAG, "stream start book=$bookId chapter=$chapterPos sid=$startSid")
-            player.play()
-            // Refused focus leaves it paused: no speech is coming to end the gap.
-            if (!player.isSpeaking) streamGap.end()
-        }
-    }
-
-    /** D-134: pause a RUNNING render job for the stream (no-op otherwise). */
-    private fun pauseRenderForStream(bundlePath: String) {
-        streamPausedRender = false
-        try {
-            val job = RenderStateStore.load(bundlePath, JavaFileRenderIo()).getOrNull()
-            if (job?.state == RenderJobState.RUNNING) {
-                sendRenderAction(RenderService.ACTION_PAUSE)
-                streamPausedRender = true
-                Log.i(TAG, "render paused for stream")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "render pause check: ${e.message}")
-        }
-    }
-
-    private fun sendRenderAction(action: String, bookId: String? = currentBookId) {
+    private fun sendRenderAction(action: String, bookId: String?) {
         if (bookId == null) return
         try {
             startService(
@@ -864,86 +735,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Opening [openBookId] stops a stream owned by a different book.
-     * Same-book opens (returning from the hub) leave it playing.
-     */
-    private fun stopStreamIfOtherBook(openBookId: String?) {
-        val streaming = streamBookId ?: return
-        if (openBookId == null || streaming == openBookId) return
-        Log.i(TAG, "stop stream book=$streaming for opened book=$openBookId")
-        val attached = streamPlayer != null
-        stopStreamPath(resumeRender = false)
-        if (attached) {
-            exoPlayer?.let { exo ->
-                setSessionPlayer(exo)
-                exo.pause()
-            }
-        }
-    }
-
-    /**
-     * Leave the stream path. [resumeRender] resumes a D-134-paused job;
-     * callers staying inside streamed chapters pass false (the job stays
-     * paused across them), callers returning to rendered listening pass
-     * true. Always saves the sentence spot first.
-     */
-    private fun stopStreamPath(resumeRender: Boolean, deferRelease: Boolean = false) {
-        releaseDeferredStream()
-        // The gap lock stays through an advance into the next chapter.
-        if (!deferRelease) streamGap.end()
-        val player = streamPlayer
-        val chapterPos = streamChapterPos
-        // The stream's own book, not whichever book was loaded last.
-        val bookId = streamBookId ?: currentBookId
-        // Also invalidates an in-flight start, which has no player yet.
-        ++streamSidGeneration
-        streamPlayer = null
-        streamChapterPos = -1
-        streamChapterSize = 0
-        streamBookId = null
-        StreamSidMonitor.clear()
-        if (player != null) {
-            val sid = try {
-                player.currentSid.value
-            } catch (_: Exception) {
-                null
-            }
-            // sid survives release: save by value, not via the player.
-            if (bookId != null) {
-                StreamRoute.streamSaveOrNull(bookId, chapterPos, sid)?.let { save ->
-                    saver.launch(
-                        ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
-                        "stream-stop",
-                        sentenceSid = save.sid
-                    )
-                }
-            }
-            // A2: an advancing player keeps the session foreground until the
-            // next stream player is attached (or the start is refused).
-            if (deferRelease) deferredStream = player else releaseStream(player)
-        }
-        if (resumeRender && streamPausedRender &&
-            RenderServicePolicy.resumeAfterStream(pausedByStream = true)
-        ) {
-            sendRenderAction(RenderService.ACTION_RESUME, bookId)
-        }
-        streamPausedRender = false
-    }
-
-    private fun releaseStream(player: StreamVoice) {
-        try {
-            player.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "stream release: ${e.message}")
-        }
-    }
-
-    private fun releaseDeferredStream() {
-        deferredStream?.let(::releaseStream)
-        deferredStream = null
-    }
-
-    /**
      * Step one chapter in [direction] across the audible path boundary.
      * True when the chapter changed (callers skip their own end handling);
      * false at the book ends or when the target refuses.
@@ -953,8 +744,8 @@ class PlaybackService : MediaSessionService() {
         if (loadedBookId != currentBookId) return false
         val manifest = currentManifest ?: return false
         val ordered = manifest.chapters.sortedBy { it.index }
-        val currentPos = if (isStreamActive()) {
-            streamChapterPos
+        val currentPos = if (stream.isAttached(session?.player)) {
+            stream.streamChapterPos
         } else {
             val media = session?.player?.currentMediaItemIndex ?: C.INDEX_UNSET
             if (media == C.INDEX_UNSET) 0
@@ -969,7 +760,7 @@ class PlaybackService : MediaSessionService() {
         val bookId = currentBookId ?: return false
         when (next.target) {
             StreamRoute.Target.Rendered -> {
-                stopStreamPath(resumeRender = true)
+                stream.stopStreamPath(resumeRender = true)
                 if (!playRenderedChapter(next.chapterPos)) return false
             }
             StreamRoute.Target.Streamed -> {
@@ -978,7 +769,7 @@ class PlaybackService : MediaSessionService() {
                 } catch (e: Exception) {
                     Log.w(TAG, "exo pause for stream: ${e.message}")
                 }
-                startStreamChapter(bookId, next.chapterPos, null, ++loadGeneration, stopOnRefusal = false)
+                stream.startStreamChapter(bookId, next.chapterPos, null, streamHost.nextLoadGeneration(), stopOnRefusal = false)
             }
         }
         return true
@@ -1007,85 +798,19 @@ class PlaybackService : MediaSessionService() {
         if (chapterPos < 0 || chapterPos >= manifest.chapters.size) return
         pendingStreamChapter = null
         if (isRenderedAt(manifest, chapterPos)) {
-            stopStreamPath(resumeRender = true)
+            stream.stopStreamPath(resumeRender = true)
             playRenderedChapter(chapterPos)
             return
         }
-        stopStreamPath(resumeRender = false)
-        startStreamChapter(bookId, chapterPos, null, ++loadGeneration, stopOnRefusal = false)
-    }
-
-    /** A streamed chapter played to its last sentence: keep going. */
-    private fun onStreamChapterDone(generation: Int) {
-        // Player and session work stays on the service scope (Main). A
-        // late done from a stopped stream must not advance whatever
-        // book runs now.
-        serviceScope.launch {
-            if (generation != streamSidGeneration) return@launch
-            streamGap.begin()
-            if (!advanceChapter(1)) {
-                streamGap.end()
-                // Real end of the book: now the player may report ended.
-                streamPlayer?.finishAdvance()
-                saveStreamFinishedNow()
-            }
-        }
-    }
-
-    /** The engine failed mid-chapter: message, save the spot, fall back. */
-    private fun onStreamFailed(generation: Int) {
-        serviceScope.launch {
-            if (generation != streamSidGeneration) return@launch
-            Log.w(TAG, "stream failed")
-            streamGap.end()
-            SkipNoticeMonitor.publish(STREAM_FAILED_MESSAGE)
-            val bookId = streamBookId ?: currentBookId
-            stopStreamPath(resumeRender = true)
-            // WP12: a stream that keeps failing before speech stops here.
-            if (bookId != null && streamFailureGate.onFailure()) {
-                loadBook(bookId)
-            }
-        }
-    }
-
-    /** Finished save for a book whose last chapter streamed (sid-based). */
-    private fun saveStreamFinishedNow() {
-        val bookId = streamBookId ?: currentBookId ?: return
-        val manifest = currentManifest ?: return
-        val count = manifest.chapters.size
-        if (count <= 0 || streamChapterPos != count - 1) return
-        val player = streamPlayer ?: return
-        val sid = try {
-            player.currentSid.value
-        } catch (_: Exception) {
-            null
-        } ?: return
-        stopStreamPath(resumeRender = true)
-        saver.launch(
-            ProgressSavePolicy.SavePoint(bookId, count - 1, 0L),
-            "end-of-book",
-            finished = true,
-            sentenceSid = sid
-        )
+        stream.stopStreamPath(resumeRender = false)
+        stream.startStreamChapter(bookId, chapterPos, null, streamHost.nextLoadGeneration(), stopOnRefusal = false)
     }
 
     /** Persists the current spot; skipped when nothing playable is loaded. */
     private fun saveProgressNow(reason: String) {
         val player = session?.player ?: return
-        // ST4: the stream path saves its sentence sid (position 0 plus
-        // the IN1 column), never milliseconds.
-        val stream = streamPlayer?.takeIf { it.asPlayer() === player }
-        if (stream != null) {
-            val save = StreamRoute.streamSaveOrNull(
-                streamBookId ?: currentBookId, streamChapterPos, stream.currentSid.value
-            ) ?: return
-            saver.launch(
-                ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
-                "stream-$reason",
-                sentenceSid = save.sid
-            )
-            return
-        }
+        // ST4: the stream path saves its sentence sid, never milliseconds.
+        if (stream.saveAttached(player, reason)) return
         // RN8 (media-to-chapter save conversion): the playlist index is a
         // media index, but the store is keyed by manifest chapter position.
         // Unmapped indexes save nothing instead of the wrong chapter.
@@ -1134,7 +859,7 @@ class PlaybackService : MediaSessionService() {
             return
         }
         // FP1: refuse End-of-chapter on streams (sentence index is not ms).
-        if (isStreamEndOfChapterRefused(option, isStreamActive())) {
+        if (isStreamEndOfChapterRefused(option, stream.isAttached(session?.player))) {
             sleepTimer.cancel()
             SleepTimerMonitor.publish(active = false, remainingMs = null)
             SkipNoticeMonitor.publish(SLEEP_END_OF_CHAPTER_ON_STREAM)
@@ -1147,10 +872,10 @@ class PlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(1_000L)
                 val current = session?.player ?: break
-                val stream = streamPlayer?.takeIf { it.asPlayer() === current }
+                val streamVoice = stream.attachedTo(current)
                 // FP1: a timer set on rendered audio that moves onto a
                 // stream refuses instead of fading on sentence counts.
-                if (isStreamEndOfChapterRefused(sleepTimer.option, stream != null)) {
+                if (isStreamEndOfChapterRefused(sleepTimer.option, streamVoice != null)) {
                     current.volume = 1f
                     sleepTimer.cancel()
                     SleepTimerMonitor.publish(active = false, remainingMs = null)
@@ -1162,9 +887,9 @@ class PlaybackService : MediaSessionService() {
                 // position is the sentence index by the same convention.
                 // Minute options ignore both (wall-clock deadlines); only
                 // End-of-chapter reads them, and streams never reach it.
-                val chapter = stream?.let { streamChapterPos }
+                val chapter = streamVoice?.let { stream.streamChapterPos }
                     ?: current.currentMediaItemIndex
-                val duration = stream?.let { streamChapterSize.toLong() }
+                val duration = streamVoice?.let { stream.streamChapterSize.toLong() }
                     ?: chapterDurations.getOrElse(chapter) { 0L }
                 val position = current.currentPosition.coerceAtLeast(0L)
                 val now = SystemClock.uptimeMillis()
