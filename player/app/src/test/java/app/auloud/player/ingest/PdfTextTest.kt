@@ -40,10 +40,17 @@ class PdfTextTest {
     }
 
     @Test
+    fun splitPageMarks_keepsPageBoundariesWhenAPageHasNoMarker() {
+        // PdfBox skips a page without content: page 22 never writes its marker.
+        val text = "@@AULOUD-PAGE-21@@ first\n@@AULOUD-PAGE-23@@ third \n"
+        assertEquals(listOf("first", "", "third"), splitPageMarks(text, 21, 23))
+    }
+
+    @Test
     fun oversizePdfIsRefusedBeforeLoad() {
         assertNull(checkPdfSize(MAX_PDF_BYTES))
         val refusal = checkPdfSize(MAX_PDF_BYTES + 1)
         assertNotNull("one byte over the cap must be refused", refusal)
-        assertTrue("must say too large, got: $refusal", refusal!!.contains("too large"))
+        assertTrue("must say too large, got: $refusal", refusal!!.contains("too large (max 100 MB)"))
     }
 }

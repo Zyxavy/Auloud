@@ -545,6 +545,112 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun manualRescan_leavesALiveImportTempAlone() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        val vm = viewModel()
+        // An import starts after startup: its temp folder is live.
+        storage.strayDirs = listOf("$root/.tmp-live")
+
+        vm.rescan()
+
+        assertTrue("live temp must survive, got: ${storage.deletedPaths}", storage.deletedPaths.isEmpty())
+    }
+
+    @Test
+    fun rescan_unchangedManifest_skipsChapterTextValidation() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 1_000L
+        val vm = viewModel(stamps = MemStamps())
+        val firstReads = storage.chapterTextReads
+        assertTrue("first scan must validate", firstReads > 0)
+
+        vm.rescan()
+
+        assertEquals("unchanged manifest must not re-read chapters", firstReads, storage.chapterTextReads)
+        assertEquals(1, vm.uiState.value.books.size)
+        assertTrue(vm.uiState.value.errors.isEmpty())
+
+        storage.modified[manifestPath] = 2_000L
+        vm.rescan()
+        assertTrue("changed manifest must revalidate", storage.chapterTextReads > firstReads)
+    }
+
+    @Test
+    fun rescan_stampedBook_stillReportsMissingAudio() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 1_000L
+        val vm = viewModel(stamps = MemStamps())
+        assertTrue(vm.uiState.value.errors.isEmpty())
+        val reads = storage.chapterTextReads
+
+        storage.existing = storage.existing - "$novelDir/audio/ch002.mp3"
+        vm.rescan()
+
+        assertEquals("text must not be re-read", reads, storage.chapterTextReads)
+        assertTrue(
+            "missing audio must still surface, got: ${vm.uiState.value.errors}",
+            vm.uiState.value.errors.any { "audio" in it.reason }
+        )
+    }
+
+    @Test
+    fun rescan_youngManifest_isNotStamped() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 999_500L
+        val stamps = MemStamps()
+        val vm = viewModel(stamps = stamps)
+        assertTrue(stamps.map.isEmpty())
+        val reads = storage.chapterTextReads
+
+        vm.rescan()
+
+        assertTrue("an unsettled manifest revalidates", storage.chapterTextReads > reads)
+    }
+
+    @Test
+    fun rescan_invalidBook_isNeverStamped() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson()) - "$novelDir/text/ch002.json"
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 1_000L
+        val stamps = MemStamps()
+        val vm = viewModel(stamps = stamps)
+        assertTrue(stamps.map.isEmpty())
+        val reads = storage.chapterTextReads
+
+        vm.rescan()
+
+        assertTrue("a failing book is revalidated", storage.chapterTextReads > reads)
+    }
+
+    @Test
+    fun markValidated_stampsTheBookSoRescanSkipsIt() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        storage.modified[manifestPath] = 5L
+        val stamps = MemStamps()
+        permissionGranted = false
+        val vm = viewModel(stamps = stamps)
+
+        vm.markValidated(novelDir)
+        assertEquals(5L, stamps.map[novelDir])
+        permissionGranted = true
+        vm.rescan()
+
+        assertEquals(0, storage.chapterTextReads)
+        assertEquals(1, vm.uiState.value.books.size)
+    }
+
+    @Test
     fun rescan_sweepFailure_doesNotFailRescan() = runBlocking {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson())
@@ -599,7 +705,6 @@ class LibraryViewModelTest {
             assertTrue(state.errors.isEmpty())
             val book = state.books.single()
             assertEquals("none", book.renderState)
-            assertTrue(book.showNotRendered)
         }
     }
 
@@ -626,7 +731,6 @@ class LibraryViewModelTest {
             assertTrue("partial must import, got: ${state.errors}", state.errors.isEmpty())
             val book = state.books.single()
             assertEquals("partial", book.renderState)
-            assertTrue(book.showNotRendered)
         }
     }
 
@@ -654,7 +758,7 @@ class LibraryViewModelTest {
             assertTrue("both books must import, got: ${state.errors}", state.errors.isEmpty())
             assertEquals(2, state.books.size)
             for (book in state.books) {
-                assertFalse("no chip for ${book.id} (${book.renderState})", book.showNotRendered)
+                assertTrue("no chip for ${book.id} (${book.renderState})", book.renderState !in listOf("none", "partial"))
             }
         }
     }
@@ -693,7 +797,6 @@ class LibraryViewModelTest {
         val book = vm.uiState.value.books.single()
         assertTrue("rendered book must still import, got: ${vm.uiState.value.errors}", vm.uiState.value.errors.isEmpty())
         assertEquals("partial", book.renderState)
-        assertTrue(book.showNotRendered)
     }
 
     @Test
@@ -801,10 +904,22 @@ class LibraryViewModelTest {
         assertEquals(1, vm.uiState.value.books.size)
     }
 
+    private class MemStamps : ValidationStamps {
+        val map = mutableMapOf<String, Long>()
+        override fun get(bundleDir: String): Long? = map[bundleDir]
+        override fun put(bundleDir: String, manifestMtime: Long) {
+            map[bundleDir] = manifestMtime
+        }
+    }
+
     private fun viewModel(
         storage: BundleStorage = this.storage,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        stamps: ValidationStamps? = null,
+        clock: () -> Long = { 1_000_000L }
     ) = LibraryViewModel(
+        validationStamps = stamps,
+        clock = clock,
         storage = storage,
         watchFolderStore = folderStore,
         libraryRepository = libraryRepo,
@@ -950,6 +1065,10 @@ class LibraryViewModelTest {
         var failStrayRoots: Set<String> = emptySet()
         var throwOnMarkerExists = false
         val deletedPaths = mutableListOf<String>()
+        val modified = mutableMapOf<String, Long>()
+        var chapterTextReads = 0
+
+        override fun lastModified(path: String): Long? = modified[path]
 
         override fun listBundleDirs(root: String): List<String> {
             if (root in failRoots) throw IOException("$root: cannot list books folder: denied")
@@ -962,8 +1081,10 @@ class LibraryViewModelTest {
         override fun deleteRecursively(path: String) {
             deletedPaths.add(path)
         }
-        override fun readText(path: String): String =
-            texts[path] ?: throw IOException("$path: file not found or not readable")
+        override fun readText(path: String): String {
+            if ("/text/ch" in path) chapterTextReads++
+            return texts[path] ?: throw IOException("$path: file not found or not readable")
+        }
         override fun exists(path: String): Boolean {
             if (throwOnMarkerExists && path.endsWith("/.importing")) {
                 throw IOException("$path: grant revoked")

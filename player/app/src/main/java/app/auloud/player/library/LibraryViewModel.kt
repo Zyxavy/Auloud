@@ -81,14 +81,6 @@ data class BookUiModel(
 )
 
 /**
- * IN8: the "Not rendered" chip shows for unrendered (`none`) and
- * partially rendered (`partial`) books only. Rendered books (`complete`
- * and every 1.x book, whose `render_state` is null) show no chip.
- */
-val BookUiModel.showNotRendered: Boolean
-    get() = renderState == "none" || renderState == "partial"
-
-/**
  * WP5: a bundle folder that was skipped during rescan. [bundleDir] is a
  * DISPLAY label (file paths pass through; SAF `<tree>|<rel>` tokens collapse
  * to their bundle rel, e.g. `my-book`) — raw tokens never reach the UI.
@@ -154,7 +146,14 @@ class LibraryViewModel(
      * (rendered chapter texts stream one at a time), tests inject a
      * fake. Defaults to null so rows render exactly as before.
      */
-    private val staleReader: ((manifest: Manifest, bundleDir: String) -> Int?)? = null
+    private val staleReader: ((manifest: Manifest, bundleDir: String) -> Int?)? = null,
+    /**
+     * Manifest mtimes of books that already passed full validation; a
+     * matching mtime skips the per-chapter text check on rescan. Null
+     * validates every book every time (the old behavior).
+     */
+    private val validationStamps: ValidationStamps? = null,
+    private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
     // `viewModelScope` is only touched when no test scope is supplied, so
@@ -298,23 +297,21 @@ class LibraryViewModel(
                     // User-visible folder label: decoded display name, never
                     // a raw tree URI.
                     val folderLabel = WatchFolders.displayName(folder)
-                    // IN8: sweep stray import temps (a killed import's
-                    // `.tmp-<id>` folder carries a manifest, so without this
-                    // the listing below would read it as a book). Best
-                    // effort; never fails the rescan. Launch coverage comes
-                    // free: this rescan runs at startup (init), on every
-                    // manual rescan, and after the permission grant.
-                    try {
-                        StrayTempSweep.sweep(root, storage)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                    }
                     // Staged imports (fast open): at startup only, drop
                     // books still marked importing (their process died;
                     // no import can be running yet). Manual rescans never
                     // sweep: a live import's book must survive.
                     if (sweepStaleImports) {
+                        // IN8: sweep stray import temps (a killed import's
+                        // `.tmp-<id>` folder carries a manifest, so without this
+                        // the listing below would read it as a book). Startup
+                        // only: a manual rescan must not delete a live import's temp.
+                        try {
+                            StrayTempSweep.sweep(root, storage)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
                         try {
                             StaleImportSweep.sweep(root, storage)
                         } catch (e: CancellationException) {
@@ -354,15 +351,25 @@ class LibraryViewModel(
                         // name; file paths pass through.
                         val dirLabel = WatchFolders.displayPath(dir)
                         try {
+                            // Mtime first: a write landing after this read leaves a
+                            // newer mtime than the stamp, never an older one.
+                            val manifestMtime = manifestMtimeOf(dir)
                             val manifest = BundleParser.parseFrom(storage, join(dir, MANIFEST_FILE))
                                 .getOrElse { throw it }
                             // CP4: text-file check runs through the SAME
                             // validator rules via the storage seams
                             // (`exists` + `readText`); huge/missing/invalid
                             // chapter text becomes chapter-scoped errors.
+                            val unchanged = manifestMtime != null &&
+                                validationStamps?.get(dir) == manifestMtime
+                            // Unchanged manifest: still check audio and text files exist
+                            // (cheap), skip only the chapter JSON parse.
+                            val chapterReader: ((String) -> String?)? =
+                                if (unchanged) null else storage::readText
                             val problems = BundleValidator.validate(
-                                dir, manifest, storage::exists, storage::readText, storage::sizeBytes
+                                dir, manifest, storage::exists, chapterReader, storage::sizeBytes
                             )
+                            if (problems.isEmpty() && !unchanged) stampIfSettled(dir, manifestMtime)
                             if (problems.isNotEmpty()) {
                                 val manifestProblems = problems.filterNot { isChapterFileProblem(it) }
                                 val chapterProblems = problems.filter { isChapterFileProblem(it) }
@@ -532,6 +539,28 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * A finished in-app import already self-validated the book, so stamp it:
+     * the rescan that follows skips its text check instead of re-reading it.
+     */
+    fun markValidated(bundleDir: String) {
+        if (validationStamps == null) return
+        scope.launch(ioDispatcher) { stampIfSettled(bundleDir, manifestMtimeOf(bundleDir)) }
+    }
+
+    /** A manifest still being written (mtime within the age floor) is never stamped. */
+    private fun stampIfSettled(dir: String, mtime: Long?) {
+        if (mtime != null && clock() - mtime >= STAMP_MIN_AGE_MS) validationStamps?.put(dir, mtime)
+    }
+
+    private fun manifestMtimeOf(dir: String): Long? = try {
+        storage.lastModified(join(dir, MANIFEST_FILE))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /** Row tap hook that WP7 builds the player screen on. */
     fun onBookSelected(bookId: String) {
         selectedBookId.value = bookId
@@ -578,6 +607,9 @@ class LibraryViewModel(
 
     companion object {
         private const val MANIFEST_FILE = "manifest.json"
+
+        /** Coarse filesystem mtimes: a manifest younger than this may still change unseen. */
+        private const val STAMP_MIN_AGE_MS = 2_000L
         private val CHAPTER_RE = Regex("chapter (\\d+)")
     }
 }

@@ -132,6 +132,18 @@ class RoutingBundleStorage(
             }
         }
 
+    /** Only file folders report an mtime; SAF trees read as unknown (always validate). */
+    override fun lastModified(path: String): Long? =
+        if (SafPaths.isSafPath(path)) {
+            null
+        } else {
+            try {
+                fileStorage.lastModified(path)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     /**
      * IN8: stray import temps route file roots to the file branch; SAF
      * roots yield an empty list (imports never target picked trees, so no

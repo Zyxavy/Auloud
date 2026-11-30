@@ -3,14 +3,14 @@ package app.auloud.player.library
 import app.auloud.player.ingest.ImportProgress
 import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ingest.IngestOutcome
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -43,7 +43,15 @@ import kotlinx.coroutines.launch
  * so JVM tests drive it with an injected scope and never need Main.
  */
 typealias RunImport =
-    suspend (epubFile: File, onProgress: suspend (ImportProgress) -> Unit) -> IngestOutcome
+    suspend (
+        epubFile: File,
+        displayName: String,
+        onProgress: suspend (ImportProgress) -> Unit
+    ) -> IngestOutcome
+
+/** True while a copy or import is running (Back must not drop it silently). */
+val ImportUiState.isActive: Boolean
+    get() = this is ImportUiState.Copying || this is ImportUiState.Importing
 
 /** IN8: import screen states (thin Compose renders these, owns nothing). */
 sealed interface ImportUiState {
@@ -74,20 +82,17 @@ sealed interface ImportUiState {
 class ImportViewModel(
     private val runImport: RunImport,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
     externalScope: CoroutineScope? = null,
     /** OPEN4: stamp source for the silence line; tests pin it. */
     private val clock: () -> Long = System::currentTimeMillis
-) {
+) : ViewModel() {
 
     private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val state: StateFlow<ImportUiState> = _state
 
-    // Own scope when the UI owns this (mirrors VoiceAuditionViewModel);
-    // tests inject an external scope instead.
-    private val ownedScope: CoroutineScope? =
-        if (externalScope == null) CoroutineScope(SupervisorJob() + dispatcher) else null
-    private val scope: CoroutineScope = externalScope ?: ownedScope!!
+    // viewModelScope outlives the activity (rotation keeps the import running);
+    // it is only touched when no test scope is supplied.
+    private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
     private var job: Job? = null
 
@@ -107,7 +112,9 @@ class ImportViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val detail = "$displayName: cannot read picked file (${e.message})"
+                    // Copy errors already name the file; do not prefix it twice.
+                    val detail = e.message?.takeIf { it.startsWith(displayName) }
+                        ?: "$displayName: cannot read picked file (${e.message})"
                     _state.value = ImportUiState.Failed(
                         displayName = displayName,
                         headline = "Could not read the picked file.",
@@ -117,7 +124,7 @@ class ImportViewModel(
                 }
                 scratch = copied
                 _state.value = ImportUiState.Importing(displayName, 0, 0, "", clock())
-                val outcome = runImport(copied) { progress ->
+                val outcome = runImport(copied, displayName) { progress ->
                     _state.value = ImportUiState.Importing(
                         displayName = displayName,
                         chaptersDone = progress.chaptersDone,
@@ -139,6 +146,12 @@ class ImportViewModel(
             } catch (e: CancellationException) {
                 _state.value = ImportUiState.Cancelled
                 throw e
+            } catch (e: Exception) {
+                _state.value = ImportUiState.Failed(
+                    displayName = displayName,
+                    headline = "Import failed.",
+                    details = listOf("$displayName: import failed (${e.message})")
+                )
             } finally {
                 deleteScratch(scratch)
             }
@@ -160,11 +173,11 @@ class ImportViewModel(
         _state.value = ImportUiState.Idle
     }
 
-    /** Releases the owned scope (the activity calls this on destroy). */
-    fun clear() {
+    /** Cancels a running import when the ViewModel is finally dropped (not on rotation). */
+    public override fun onCleared() {
         job?.cancel()
-        ownedScope?.cancel()
     }
+
 
     private fun deleteScratch(scratch: File?) {
         if (scratch == null) return

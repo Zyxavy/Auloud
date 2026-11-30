@@ -1,10 +1,10 @@
 package app.auloud.player.ingest
 
+import app.auloud.player.bundle.BundleValidator
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -103,8 +103,8 @@ object EpubContainerReader {
      * archive, DRM, missing/corrupt container.xml or OPF, or an OPF
      * with no usable manifest/spine.
      */
-    fun read(epubFile: File): Result<EpubBook> {
-        return readWithCaps(epubFile, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES)
+    fun read(epubFile: File, knownSha: String? = null): Result<EpubBook> {
+        return readWithCaps(epubFile, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES, knownSha = knownSha)
     }
 
     /**
@@ -117,6 +117,7 @@ object EpubContainerReader {
         epubFile: File,
         maxEntry: Long,
         maxTotal: Long,
+        knownSha: String? = null,
         onSniffBytes: (Int) -> Unit = {}
     ): Result<EpubBook> {
         if (!epubFile.isFile) {
@@ -126,7 +127,7 @@ object EpubContainerReader {
         }
         val sha: String
         try {
-            sha = sha256Hex(epubFile)
+            sha = knownSha ?: sha256Hex(epubFile)
         } catch (e: IOException) {
             return Result.failure(
                 IOException("${epubFile.name}: cannot read source file (${e.message})", e)
@@ -190,16 +191,7 @@ object EpubContainerReader {
 
     /** Streaming lowercase hex SHA-256 of a file (Scribe `sha256_of_file` parity). */
     internal fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(8192)
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                digest.update(buf, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return file.inputStream().use { BundleValidator.sha256Hex(it) }
     }
 
     internal fun isJpeg(bytes: ByteArray): Boolean {

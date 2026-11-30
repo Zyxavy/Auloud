@@ -27,6 +27,21 @@ class PdfStructureTest {
     }
 
     @Test
+    fun chapters_extractsOneChunkPerTwentyPages() = runBlocking {
+        val ranges = ArrayList<IntRange>()
+        val inner = FakePdfBook(List(45) { "Page ${it + 1} words." })
+        val counting = object : PdfBook by inner {
+            override fun pagesText(first: Int, last: Int): List<String> {
+                ranges.add(first..last)
+                return inner.pagesText(first, last)
+            }
+        }
+        val chapters = PdfStructure.chapters(counting)
+        assertEquals(listOf(1..20, 21..40, 41..45), ranges)
+        assertEquals(3, chapters.size)
+    }
+
+    @Test
     fun emptyPagesAndRangesFallOut() = runBlocking {
         val chapters = PdfStructure.chapters(FakePdfBook(listOf("", "   ", "Kept words here.")))
 

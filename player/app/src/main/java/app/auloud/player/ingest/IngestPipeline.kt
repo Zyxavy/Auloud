@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -141,21 +142,26 @@ object IngestPipeline {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onProgress: suspend (ImportProgress) -> Unit = {},
         onPrepareProgress: suspend (ImportProgress) -> Unit = {},
-        readBook: (File) -> Result<EpubBook> = EpubContainerReader::read,
+        displayName: String = epubFile.name,
+        readBook: (File, String) -> Result<EpubBook> = { file, sha -> EpubContainerReader.read(file, sha) },
         readSpine: ((File, String) -> Result<ByteArray>)? = null
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
         val sha = hashSource(epubFile)
             ?: return@withContext IngestOutcome.Failed(
-                listOf("${epubFile.name}: cannot read source file (missing EPUB)")
+                listOf("$displayName: cannot read source file (missing EPUB)")
             )
         return@withContext importStructured(
             sourceFile = epubFile,
             sha = sha,
             prepareHead = { _ ->
-                val book = readBook(epubFile).getOrElse { cause ->
+                val book = readBook(epubFile, sha).getOrElse { cause ->
+                    // The reader names the scratch file; the user knows the picked name.
                     return@importStructured HeadResult.Failed(
-                        listOf(cause.message ?: "${epubFile.name}: cannot read EPUB (unknown error)")
+                        listOf(
+                            cause.message?.replace(epubFile.name, displayName)
+                                ?: "$displayName: cannot read EPUB (unknown error)"
+                        )
                     )
                 }
                 HeadResult.Ready(
@@ -172,7 +178,7 @@ object IngestPipeline {
                     )
                 )
             },
-            emptyMessage = "${epubFile.name}: no readable chapters " +
+            emptyMessage = "$displayName: no readable chapters " +
                 "(every spine item was skipped or dropped)",
             sourceFileName = IngestWriter.SOURCE_REL,
             bundleType = "epub",
@@ -202,13 +208,14 @@ object IngestPipeline {
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onProgress: suspend (ImportProgress) -> Unit = {},
         onPrepareProgress: suspend (ImportProgress) -> Unit = {},
+        displayName: String = pdfFile.name,
         appContext: android.content.Context? = null,
         openBook: (File) -> PdfBook = { openPdfBook(it, appContext) }
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
         val sha = hashSource(pdfFile)
             ?: return@withContext IngestOutcome.Failed(
-                listOf("${pdfFile.name}: cannot read source file (missing PDF)")
+                listOf("$displayName: cannot read source file (missing PDF)")
             )
         return@withContext importStructured(
             sourceFile = pdfFile,
@@ -220,13 +227,29 @@ object IngestPipeline {
                     throw e
                 } catch (e: Exception) {
                     return@importStructured HeadResult.Failed(
-                        listOf("${pdfFile.name}: cannot read PDF (${e.message})")
+                        listOf("$displayName: cannot read PDF (${e.message})")
+                    )
+                } catch (e: OutOfMemoryError) {
+                    return@importStructured HeadResult.Failed(
+                        listOf("$displayName: PDF is too complex to read on this device (out of memory)")
                     )
                 }
                 try {
-                    val chapters = PdfStructure.chapters(book, reportRange)
+                    val chapters = try {
+                        PdfStructure.chapters(book, reportRange)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@importStructured HeadResult.Failed(
+                            listOf("$displayName: cannot read PDF (${e.message})")
+                        )
+                    } catch (e: OutOfMemoryError) {
+                        return@importStructured HeadResult.Failed(
+                            listOf("$displayName: PDF is too complex to read on this device (out of memory)")
+                        )
+                    }
                     val title = book.title?.takeIf { it.isNotBlank() }
-                        ?: pdfFile.nameWithoutExtension.ifBlank { pdfFile.name }
+                        ?: displayName.replace(DOC_EXTENSION, "").ifBlank { displayName }
                     HeadResult.Ready(
                         StructuredHead(
                             title = title,
@@ -243,7 +266,7 @@ object IngestPipeline {
                     }
                 }
             },
-            emptyMessage = "${pdfFile.name}: no readable chapters " +
+            emptyMessage = "$displayName: no readable chapters " +
                 "(empty pages or a scanned PDF without a text layer?)",
             sourceFileName = IngestWriter.SOURCE_PDF_REL,
             bundleType = "pdf",
@@ -305,7 +328,7 @@ object IngestPipeline {
         var rowBookId: String? = null
         try {
             tempDir = temp
-            return ImportLocks.withBookLock(sha.lowercase()) {
+            return ImportLocks.withBookLock(bookId) {
                 findDuplicate(storage, booksRoot, sha)?.let { existing ->
                     return@withBookLock IngestOutcome.Duplicate(existing.first, existing.second)
                 }
@@ -433,14 +456,16 @@ object IngestPipeline {
             movedDir = finalDir
 
             this.ensureActive()
+            // Set before the upsert: a cancel mid-upsert may leave the row behind.
+            rowBookId = bookId
             val upserted = library.importBundle(finalDir, manifest)
             if (upserted.isFailure) {
                 val reason = upserted.exceptionOrNull()?.message ?: "library upsert failed"
                 storage.deleteRecursively(finalDir)
                 movedDir = null
+                rowBookId = null
                 return@withBookLock IngestOutcome.Failed(listOf(reason))
             }
-            rowBookId = bookId
 
             // The book is openable from here (manifest, source, chapter
             // one); the remaining chapters stream into the final dir
@@ -504,14 +529,21 @@ object IngestPipeline {
             if (moved != null) storage.deleteRecursively(moved)
             val row = rowBookId
             if (row != null) {
-                try {
-                    library.deleteBook(row)
-                } catch (_: Exception) {
+                // The coroutine is cancelled: a suspending delete would throw
+                // at its first suspension point and leave a ghost row.
+                withContext(NonCancellable) {
+                    try {
+                        library.deleteBook(row)
+                    } catch (_: Exception) {
+                    }
                 }
             }
             throw e
         }
     }
+
+    // Only a real document extension is dropped from a fallback title ("Vol. 2" stays).
+    private val DOC_EXTENSION = Regex("\\.(pdf|epub)$", RegexOption.IGNORE_CASE)
 
     private fun hashSource(sourceFile: File): String? {
         return try {

@@ -97,6 +97,14 @@ interface BundleStorage {
     fun sizeBytes(path: String): Long? = null
 
     /**
+     * Last-modified epoch millis of the file at [path], or null when unknown
+     * (missing file, SAF tree, any failure). Lets rescan skip re-validating
+     * a book whose manifest has not changed. Default null so read-only
+     * fakes compile untouched and unknown always means "validate".
+     */
+    fun lastModified(path: String): Long? = null
+
+    /**
      * Opens [path] for a streamed read (the source sha256 check on one-time
      * imports reads it in 8 KB pieces). Null when the storage cannot stream
      * the file, which the validator reports as unreadable. Default null so

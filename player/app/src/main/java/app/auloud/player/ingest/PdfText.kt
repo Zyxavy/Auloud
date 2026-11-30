@@ -13,7 +13,25 @@ internal const val MAX_PDF_BYTES: Long = 100L * 1024L * 1024L
 
 /** Refusal message when [lengthBytes] is over [MAX_PDF_BYTES], else null. */
 internal fun checkPdfSize(lengthBytes: Long): String? =
-    if (lengthBytes > MAX_PDF_BYTES) "too large: over $MAX_PDF_BYTES bytes" else null
+    if (lengthBytes > MAX_PDF_BYTES) "too large (max ${MAX_PDF_BYTES / (1024L * 1024L)} MB)" else null
+
+private fun pageMark(page: Int) = "@@AULOUD-PAGE-$page@@"
+
+private val PAGE_MARK_RE = Regex("@@AULOUD-PAGE-(\\d+)@@")
+
+/**
+ * Splits text written with [pageMark] lines back into pages [first]..[last]:
+ * every page gets an entry, empty when its marker never appeared.
+ */
+internal fun splitPageMarks(text: String, first: Int, last: Int): List<String> {
+    val byPage = HashMap<Int, String>()
+    val marks = PAGE_MARK_RE.findAll(text).toList()
+    for ((i, mark) in marks.withIndex()) {
+        val end = marks.getOrNull(i + 1)?.range?.first ?: text.length
+        byPage[mark.groupValues[1].toInt()] = text.substring(mark.range.last + 1, end).trim()
+    }
+    return (first..last).map { byPage[it] ?: "" }
+}
 
 /**
  * PDF1: on-device PDF text layer over PdfBox-Android (text extraction
@@ -48,6 +66,14 @@ interface PdfBook : Closeable {
      * and [java.io.IOException] for unreadable content.
      */
     fun pageText(page: Int): String
+
+    /**
+     * Plain text of 1-based pages [first]..[last], exactly `last - first + 1`
+     * entries in page order, each trimmed like [pageText] (a page with no
+     * text layer is an empty string). Defaults to per-page reads; the PdfBox
+     * adapter overrides it to extract the range with one stripper.
+     */
+    fun pagesText(first: Int, last: Int): List<String> = (first..last).map(::pageText)
 }
 
 /** Opens PDF [file] with the app context (the resource loader needs it). */
@@ -82,12 +108,25 @@ internal class PdfBoxBook(
     override val author: String? =
         document.documentInformation?.author?.takeIf { it.isNotBlank() }
 
-    override fun pageText(page: Int): String {
-        require(page in 1..pageCount) { "page $page out of $pageCount" }
-        val stripper = PDFTextStripper()
-        stripper.startPage = page
-        stripper.endPage = page
-        return stripper.getText(document).trim()
+    override fun pageText(page: Int): String = pagesText(page, page).single()
+
+    // One stripper per range: each getText walks the page tree up to its
+    // start page, so per-page calls cost O(pages^2) on big books. PdfBox
+    // skips pages without a content stream entirely, so the marker carries
+    // the page number instead of relying on a count of page ends.
+    override fun pagesText(first: Int, last: Int): List<String> {
+        require(first in 1..last && last <= pageCount) { "pages $first..$last out of $pageCount" }
+        val stripper = MarkedStripper()
+        stripper.startPage = first
+        stripper.endPage = last
+        return splitPageMarks(stripper.getText(document), first, last)
+    }
+
+    private class MarkedStripper : PDFTextStripper() {
+        override fun writePageStart() {
+            output.write(pageMark(currentPageNo))
+            super.writePageStart()
+        }
     }
 
     override fun close() {
