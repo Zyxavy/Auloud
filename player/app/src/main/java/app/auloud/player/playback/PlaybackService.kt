@@ -178,6 +178,15 @@ class PlaybackService : MediaSessionService() {
         override val bundlePath get() = currentBundlePath
         override val loadGeneration get() = this@PlaybackService.loadGeneration
         override fun nextLoadGeneration() = ++this@PlaybackService.loadGeneration
+        override val sessionPlayer get() = session?.player
+        override fun renderedChapterPosOrZero(): Int {
+            val media = session?.player?.currentMediaItemIndex ?: C.INDEX_UNSET
+            return if (media == C.INDEX_UNSET) 0 else currentMap?.chapterPosOf(media) ?: 0
+        }
+        override fun playRenderedChapter(chapterPos: Int) = this@PlaybackService.playRenderedChapter(chapterPos)
+        override fun clearPendingStreamChapter() {
+            pendingStreamChapter = null
+        }
         override fun setSessionPlayer(player: Player) = this@PlaybackService.setSessionPlayer(player)
         override fun pauseRendered() {
             exoPlayer?.pause()
@@ -188,7 +197,6 @@ class PlaybackService : MediaSessionService() {
                 exo.pause()
             }
         }
-        override fun advanceChapter(direction: Int) = this@PlaybackService.advanceChapter(direction)
         override fun loadBook(bookId: String) = this@PlaybackService.loadBook(bookId)
         override fun abandonLoadedBook() {
             this@PlaybackService.currentBookId = null
@@ -226,14 +234,14 @@ class PlaybackService : MediaSessionService() {
             loadedBookId = { loadedBookId },
             currentMap = { currentMap },
             chapterDurations = { chapterDurations },
-            advanceChapter = ::advanceChapter,
+            advanceChapter = stream::advanceChapter,
         )
     }
     private val listener by lazy {
         RenderedPlayerListener(
             currentPlayer = { session?.player },
             recorder = recorder,
-            advanceChapter = ::advanceChapter,
+            advanceChapter = stream::advanceChapter,
         )
     }
     private val saver by lazy {
@@ -370,7 +378,7 @@ class PlaybackService : MediaSessionService() {
                     // Only a loaded book can jump; a loading book consumes
                     // the stashed chapter after its prepare swaps the text.
                     if (bookId == loadedBookId) {
-                        jumpStreamToChapter(requested)
+                        stream.jumpStreamToChapter(requested)
                     }
                 }
             }
@@ -633,12 +641,6 @@ class PlaybackService : MediaSessionService() {
 
     // -- ST4 live-stream path ------------------------------------------------
 
-    private fun isRenderedAt(manifest: Manifest, chapterPos: Int): Boolean {
-        val chapter = manifest.chapters.sortedBy { it.index }.getOrNull(chapterPos)
-            ?: return false
-        return PlaybackQueue.isRenderedChapter(chapter)
-    }
-
     /**
      * Swap the session's player in place (exactly one audible path).
      * Rebuilding the session would disconnect the reader's controller, so
@@ -688,47 +690,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /**
-     * Step one chapter in [direction] across the audible path boundary.
-     * True when the chapter changed (callers skip their own end handling);
-     * false at the book ends or when the target refuses.
-     */
-    private fun advanceChapter(direction: Int): Boolean {
-        // During a load the attached manifest is still the old book's.
-        if (loadedBookId != currentBookId) return false
-        val manifest = currentManifest ?: return false
-        val ordered = manifest.chapters.sortedBy { it.index }
-        val currentPos = if (stream.isAttached(session?.player)) {
-            stream.streamChapterPos
-        } else {
-            val media = session?.player?.currentMediaItemIndex ?: C.INDEX_UNSET
-            if (media == C.INDEX_UNSET) 0
-            else currentMap?.chapterPosOf(media) ?: 0
-        }
-        val rendered = ordered.map { PlaybackQueue.isRenderedChapter(it) }
-        val next = try {
-            StreamRoute.advance(currentPos, rendered, direction)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return false
-        val bookId = currentBookId ?: return false
-        when (next.target) {
-            StreamRoute.Target.Rendered -> {
-                stream.stopStreamPath(resumeRender = true)
-                if (!playRenderedChapter(next.chapterPos)) return false
-            }
-            StreamRoute.Target.Streamed -> {
-                try {
-                    exoPlayer?.pause()
-                } catch (e: Exception) {
-                    Log.w(TAG, "exo pause for stream: ${e.message}")
-                }
-                stream.startStreamChapter(bookId, next.chapterPos, null, streamHost.nextLoadGeneration(), stopOnRefusal = false)
-            }
-        }
-        return true
-    }
-
     /** Seek the rendered path at a manifest chapter (false when unmapped). */
     private fun playRenderedChapter(chapterPos: Int): Boolean {
         val media = currentMap?.mediaIndexOf(chapterPos) ?: return false
@@ -738,26 +699,6 @@ class PlaybackService : MediaSessionService() {
         exo.prepare()
         exo.play()
         return true
-    }
-
-    /**
-     * ST5: reader chapter jump inside the loaded book. Unrendered chapters
-     * move the stream; rendered chapters move the rendered path; anything
-     * else (out of range, no manifest) is ignored.
-     */
-    private fun jumpStreamToChapter(chapterPos: Int) {
-        val bookId = currentBookId ?: return
-        if (loadedBookId != bookId) return
-        val manifest = currentManifest ?: return
-        if (chapterPos < 0 || chapterPos >= manifest.chapters.size) return
-        pendingStreamChapter = null
-        if (isRenderedAt(manifest, chapterPos)) {
-            stream.stopStreamPath(resumeRender = true)
-            playRenderedChapter(chapterPos)
-            return
-        }
-        stream.stopStreamPath(resumeRender = false)
-        stream.startStreamChapter(bookId, chapterPos, null, streamHost.nextLoadGeneration(), stopOnRefusal = false)
     }
 
     /**

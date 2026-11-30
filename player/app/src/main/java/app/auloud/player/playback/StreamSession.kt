@@ -24,13 +24,19 @@ internal interface StreamHost {
     val bundlePath: String?
     val loadGeneration: Int
     fun nextLoadGeneration(): Int
+    /** The player the session currently holds (rendered or stream). */
+    val sessionPlayer: Player?
+    /** Manifest chapter position of the rendered item playing now (0 when none or unmapped). */
+    fun renderedChapterPosOrZero(): Int
+    /** Seek the rendered path at a manifest chapter (false when unmapped). */
+    fun playRenderedChapter(chapterPos: Int): Boolean
+    /** A jump owns the pending stream chapter request: drop it. */
+    fun clearPendingStreamChapter()
     fun setSessionPlayer(player: Player)
     /** Pause the rendered player (it stays attached or idles detached). */
     fun pauseRendered()
     /** Reattach the rendered player to the session, paused. */
     fun attachRenderedPaused()
-    /** Step one chapter across the audible path boundary; true when it changed. */
-    fun advanceChapter(direction: Int): Boolean
     fun loadBook(bookId: String)
     /** A refused start that owns the load: forget the loaded book and stop the service. */
     fun abandonLoadedBook()
@@ -215,11 +221,11 @@ internal class StreamSession(
                 built.driver,
                 object : StreamNavigator {
                     override fun onNextChapter() {
-                        host.advanceChapter(1)
+                        advanceChapter(1)
                     }
 
                     override fun onPreviousChapter() {
-                        host.advanceChapter(-1)
+                        advanceChapter(-1)
                     }
                 },
                 object : StreamPlayerCallbacks {
@@ -365,7 +371,7 @@ internal class StreamSession(
         scope.launch {
             if (generation != streamSidGeneration) return@launch
             streamGap.begin()
-            if (!host.advanceChapter(1)) {
+            if (!advanceChapter(1)) {
                 streamGap.end()
                 // Real end of the book: now the player may report ended.
                 streamPlayer?.finishAdvance()
@@ -411,7 +417,73 @@ internal class StreamSession(
         )
     }
 
+    /**
+     * Step one chapter in [direction] across the audible path boundary.
+     * True when the chapter changed (callers skip their own end handling);
+     * false at the book ends or when the target refuses.
+     */
+    fun advanceChapter(direction: Int): Boolean {
+        // During a load the attached manifest is still the old book's.
+        if (host.loadedBookId != host.currentBookId) return false
+        val manifest = host.manifest ?: return false
+        val ordered = manifest.chapters.sortedBy { it.index }
+        val currentPos = if (isAttached(host.sessionPlayer)) {
+            streamChapterPos
+        } else {
+            host.renderedChapterPosOrZero()
+        }
+        val rendered = ordered.map { PlaybackQueue.isRenderedChapter(it) }
+        val next = try {
+            StreamRoute.advance(currentPos, rendered, direction)
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: return false
+        val bookId = host.currentBookId ?: return false
+        when (next.target) {
+            StreamRoute.Target.Rendered -> {
+                stopStreamPath(resumeRender = true)
+                if (!host.playRenderedChapter(next.chapterPos)) return false
+            }
+            StreamRoute.Target.Streamed -> {
+                try {
+                    host.pauseRendered()
+                } catch (e: Exception) {
+                    Log.w(TAG, "exo pause for stream: ${e.message}")
+                }
+                startStreamChapter(bookId, next.chapterPos, null, host.nextLoadGeneration(), stopOnRefusal = false)
+            }
+        }
+        return true
+    }
+
+    /**
+     * ST5: reader chapter jump inside the loaded book. Unrendered chapters
+     * move the stream; rendered chapters move the rendered path; anything
+     * else (out of range, no manifest) is ignored.
+     */
+    fun jumpStreamToChapter(chapterPos: Int) {
+        val bookId = host.currentBookId ?: return
+        if (host.loadedBookId != bookId) return
+        val manifest = host.manifest ?: return
+        if (chapterPos < 0 || chapterPos >= manifest.chapters.size) return
+        host.clearPendingStreamChapter()
+        if (isRenderedAt(manifest, chapterPos)) {
+            stopStreamPath(resumeRender = true)
+            host.playRenderedChapter(chapterPos)
+            return
+        }
+        stopStreamPath(resumeRender = false)
+        startStreamChapter(bookId, chapterPos, null, host.nextLoadGeneration(), stopOnRefusal = false)
+    }
+
     private companion object {
         private const val TAG = "AuloudPlayback"
     }
+}
+
+/** True when the manifest chapter at [chapterPos] has rendered audio. */
+internal fun isRenderedAt(manifest: Manifest, chapterPos: Int): Boolean {
+    val chapter = manifest.chapters.sortedBy { it.index }.getOrNull(chapterPos)
+        ?: return false
+    return PlaybackQueue.isRenderedChapter(chapter)
 }
