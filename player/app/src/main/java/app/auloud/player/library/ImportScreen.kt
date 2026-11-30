@@ -132,6 +132,9 @@ private fun SucceededContent(state: ImportUiState.Succeeded, onDismiss: () -> Un
         text = "${report.chapters} chapters, ${report.words} words",
         style = MaterialTheme.typography.bodyMedium
     )
+    // Device feedback: Done sits above the (often long) lists so no scroll is needed.
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = onDismiss) { Text("Done") }
     if (report.drops.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
         Text(
@@ -152,8 +155,6 @@ private fun SucceededContent(state: ImportUiState.Succeeded, onDismiss: () -> Un
             Text(text = warning, style = MaterialTheme.typography.bodySmall)
         }
     }
-    Spacer(Modifier.height(16.dp))
-    Button(onClick = onDismiss) { Text("Done") }
 }
 
 @Composable

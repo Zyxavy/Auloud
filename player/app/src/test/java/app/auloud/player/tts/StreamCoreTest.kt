@@ -9,7 +9,7 @@ import org.junit.Test
  * calls: start/done/error in any order the engine may produce).
  *
  * Fixture: 6 alternating-role sentences, pauses after sids 1 (250 ms),
- * 3 (500 ms) and 5 (100 ms). Pure JVM, no Android, no storage.
+ * 3 (500 ms) and 5 (300 ms). Pure JVM, no Android, no storage.
  */
 class StreamCoreTest {
 
@@ -22,7 +22,7 @@ class StreamCoreTest {
         StreamSentence(6, "Six.", TtsRole.Dialogue),
     )
 
-    private fun pauses() = mapOf(1 to 250L, 3 to 500L, 5 to 100L)
+    private fun pauses() = mapOf(1 to 250L, 3 to 500L, 5 to 300L)
 
     private fun volumes() = mapOf(TtsRole.Narrator to 1.0f, TtsRole.Dialogue to 0.8f)
 
@@ -81,7 +81,7 @@ class StreamCoreTest {
         // s5 plus its pause; s6 waits for the next done.
         assertEquals(listOf(5), speaks(refill).map { it.sid })
         assertEquals("s0:5", refill[0].id)
-        assertEquals(100L, (refill[1] as PauseUtterance).durationMs)
+        assertEquals(300L, (refill[1] as PauseUtterance).durationMs)
     }
 
     @Test
@@ -189,17 +189,28 @@ class StreamCoreTest {
     }
 
     @Test
-    fun requeueAfterSeekReplansFromThePreSeekSentence() {
+    fun requeueAfterSeekReplansFromTheSeekTarget() {
         val core = core()
         core.start(1)
         core.onStart("s0:1")
         core.onDone("s0:1")
         val jumped = core.seek(4)
         assertEquals(listOf(4, 5, 6), speaks(jumped).map { it.sid })
-        // StreamPlayer.handleSeek() must feed the seek plan and, while
-        // paused, must not also start through startSpeaking(): a requeue
-        // replans from the last started sentence, not from the seek.
-        assertEquals(listOf(1, 2, 3, 4), speaks(core.requeue()).map { it.sid })
+        // Tap-to-jump seeks and then plays; a play that reaches
+        // requeue() before the target started must stay on the target,
+        // not fall back to the pre-seek sentence (stale highlight).
+        assertEquals(listOf(4, 5, 6), speaks(core.requeue()).map { it.sid })
+    }
+
+    @Test
+    fun pauseAfterSeekBeforeTargetStartsResumesAtTarget() {
+        val core = core()
+        core.start(1)
+        core.onStart("s0:1")
+        core.onDone("s0:1")
+        core.seek(4)
+        assertEquals(4, core.pause())
+        assertEquals(listOf(4, 5, 6), speaks(core.resume()).map { it.sid })
     }
 
     @Test
@@ -243,6 +254,27 @@ class StreamCoreTest {
     }
 
     @Test
+    fun pauseBetweenSentencesAfterSeekResumesAfterCurrent() {
+        val core = core()
+        core.start(1)
+        core.seek(4)
+        core.onStart("s1:4")
+        core.onDone("s1:4")
+        assertEquals(5, core.pause())
+        assertEquals(listOf(5, 6), speaks(core.resume()).map { it.sid })
+    }
+
+    @Test
+    fun pauseBetweenSentencesAfterMidChapterStartResumesAfterCurrent() {
+        val core = core()
+        core.start(3)
+        core.onStart("s0:3")
+        core.onDone("s0:3")
+        assertEquals(4, core.pause())
+        assertEquals(listOf(4, 5, 6), speaks(core.resume()).map { it.sid })
+    }
+
+    @Test
     fun noPauseAfterLastSentence() {
         val core = core()
         val plan = core.start(5)
@@ -268,6 +300,197 @@ class StreamCoreTest {
         assertEquals(StreamCore.Status.Done, core.status)
         assertEquals(listOf(1, 2, 3, 4, 5, 6), sids)
         assertEquals(6, core.currentSid)
+    }
+
+    @Test
+    fun livePausesScaleWithSpeechRateAndShortOnesDrop() {
+        val plan = StreamCore(sentences(), volumes(), pauses(), rateFor = { 2.0f }).start(1)
+        // 250/2 = 125 ms is under the engine's own gap: dropped. 500/2 stays.
+        assertEquals(
+            listOf("s0:1", "s0:2", "s0:3", "s0:3:p", "s0:4"),
+            plan.map { it.id },
+        )
+        assertEquals(250L, (plan[3] as PauseUtterance).durationMs)
+    }
+
+    @Test
+    fun livePauseUsesTheRateOfTheSentenceBeforeIt() {
+        val rates = mapOf(TtsRole.Narrator to 1.0f, TtsRole.Dialogue to 1.6f)
+        val plan = StreamCore(
+            sentences(), volumes(), mapOf(1 to 500L, 2 to 500L), rateFor = { rates.getValue(it) }
+        ).start(1)
+        val pausesById = plan.filterIsInstance<PauseUtterance>().associate { it.id to it.durationMs }
+        assertEquals(mapOf("s0:1:p" to 500L, "s0:2:p" to 313L), pausesById)
+    }
+
+    @Test
+    fun requeueReplansPausesAtTheNewRate() {
+        var rate = 1.0f
+        val core = StreamCore(sentences(), volumes(), pauses(), rateFor = { rate })
+        core.start(1)
+        core.onStart("s0:1")
+        rate = 0.5f
+        val requeued = core.requeue()
+        assertEquals(500L, (requeued[1] as PauseUtterance).durationMs)
+    }
+
+    @Test
+    fun noLivePauseAfterLastSentenceEvenWhenSlowed() {
+        val plan = StreamCore(sentences(), volumes(), mapOf(6 to 500L), rateFor = { 0.5f }).start(5)
+        assertEquals(listOf("s0:5", "s0:6"), plan.map { it.id })
+    }
+
+    @Test
+    fun commaInsideANumberNeverSplits() {
+        val text = "x".repeat(50) + " 1,000,000 " + "y".repeat(40) + " tail words here to pass the limit okay"
+        assertTrue(text.length > 120)
+        val (head, tail) = StreamPlanner.splitFirst(text)!!
+        assertEquals(text, head + " " + tail)
+        assertTrue(!head.endsWith("1,") && !head.endsWith("1,000,"))
+    }
+
+    @Test
+    fun commaFollowedByWhitespaceStillSplits() {
+        val text = "a".repeat(60) + ", " + "b".repeat(30) + " " + "c".repeat(40)
+        assertEquals("a".repeat(60) + "," , StreamPlanner.splitFirst(text)!!.first)
+    }
+
+    @Test
+    fun livePauseAtExactlyTheThresholdIsKept() {
+        assertEquals(250L, StreamPlanner.livePauseMs(250L, 1.0f))
+        assertEquals(0L, StreamPlanner.livePauseMs(249L, 1.0f))
+    }
+
+    @Test
+    fun nonPositiveRateReadsAsOneNotDivideByZero() {
+        assertEquals(500L, StreamPlanner.livePauseMs(500L, 0f))
+        assertEquals(500L, StreamPlanner.livePauseMs(500L, -2f))
+    }
+
+    @Test
+    fun headErrorKeepsTheTailAndTheHighlightAndCountsOneError() {
+        val core = longCore()
+        core.start(1)
+        // The head fails before it starts: the tail is still queued and plays.
+        assertTrue(core.onError("s0:1:h").isEmpty())
+        assertEquals(StreamCore.Status.Playing, core.status)
+        assertEquals(1, core.consecutiveErrors)
+        assertEquals(null, core.currentSid)
+        core.onStart("s0:1")
+        assertEquals(1, core.currentSid)
+        core.onDone("s0:1")
+        assertEquals(0, core.consecutiveErrors)
+        // The failed head left the sentence in progress; pause after the tail's end resumes at the next one.
+        assertEquals(2, core.pause())
+    }
+
+    // 166 chars; the last break at or before char 120 is the comma after "foolishness".
+    private val longFirst =
+        "It was the best of times, it was the worst of times, it was the age of wisdom, " +
+            "it was the age of foolishness; it was the epoch of belief and the epoch of incredulity."
+    private val longHead = "It was the best of times, it was the worst of times, it was the age of wisdom, " +
+        "it was the age of foolishness;"
+    private val longTail = "it was the epoch of belief and the epoch of incredulity."
+
+    private fun longSentences() = listOf(StreamSentence(1, longFirst, TtsRole.Narrator)) + sentences().drop(1)
+
+    private fun longCore() = StreamCore(longSentences(), volumes(), pauses())
+
+    @Test
+    fun longFirstSentenceSplitsAtANaturalBreakUnderOneSid() {
+        val plan = longCore().start(1)
+        assertEquals(listOf("s0:1:h", "s0:1", "s0:1:p", "s0:2", "s0:3", "s0:3:p", "s0:4"), plan.map { it.id })
+        val (head, tail) = speaks(plan).take(2)
+        assertEquals(longHead, head.text)
+        assertEquals(longTail, tail.text)
+        assertEquals(listOf(1, 1), listOf(head.sid, tail.sid))
+    }
+
+    @Test
+    fun longFirstSentenceWithoutPunctuationSplitsAtAWordBoundary() {
+        val words = (1..40).joinToString(" ") { "word" }
+        val plan = StreamCore(listOf(StreamSentence(1, words, TtsRole.Narrator))).start(1)
+        val (head, tail) = speaks(plan)
+        assertTrue(head.text.length <= 120)
+        assertEquals(words, head.text + " " + tail.text)
+    }
+
+    @Test
+    fun onlyTheFirstQueuedSentenceSplits() {
+        val sentences = sentences().take(4) + StreamSentence(5, longFirst, TtsRole.Narrator)
+        val core = StreamCore(sentences)
+        core.start(1)
+        core.onStart("s0:1")
+        val refill = core.onDone("s0:1")
+        assertEquals(listOf("s0:5"), refill.map { it.id })
+    }
+
+    @Test
+    fun splitHalvesKeepHighlightAndRefillAccounting() {
+        val core = longCore()
+        core.start(1)
+        core.onStart("s0:1:h")
+        assertEquals(1, core.currentSid)
+        // The tail is still unstarted, so the queue is full: no refill yet.
+        assertTrue(core.onDone("s0:1:h").isEmpty())
+        core.onStart("s0:1")
+        assertEquals(1, core.currentSid)
+        assertEquals(listOf("s0:5", "s0:5:p"), core.onDone("s0:1").map { it.id })
+    }
+
+    @Test
+    fun pauseDuringTheFirstHalfResumesTheWholeSentenceSplitAgain() {
+        val core = longCore()
+        core.start(1)
+        core.onStart("s0:1:h")
+        assertEquals(1, core.pause())
+        assertTrue(core.onDone("s0:1:h").isEmpty())
+        val resumed = core.resume()
+        assertEquals(listOf("s1:1:h", "s1:1"), resumed.take(2).map { it.id })
+    }
+
+    @Test
+    fun pauseBetweenTheHalvesResumesTheSameSentence() {
+        val core = longCore()
+        core.start(1)
+        core.onStart("s0:1:h")
+        core.onDone("s0:1:h")
+        assertEquals(1, core.pause())
+        assertEquals(1, speaks(core.resume()).first().sid)
+    }
+
+    @Test
+    fun seekAndRequeueSplitALongTargetAndOldHalvesGoStale() {
+        val core = StreamCore(sentences().take(3) + StreamSentence(4, longFirst, TtsRole.Dialogue))
+        core.start(1)
+        core.onStart("s0:1")
+        assertEquals(listOf("s1:4:h", "s1:4"), core.seek(4).map { it.id })
+        core.onStart("s1:4:h")
+        val requeued = core.requeue()
+        assertEquals(listOf("s2:4:h", "s2:4"), requeued.map { it.id })
+        assertTrue(core.onDone("s1:4:h").isEmpty())
+        core.onStart("s2:4:h")
+        core.onDone("s2:4:h")
+        core.onStart("s2:4")
+        core.onDone("s2:4")
+        assertEquals(StreamCore.Status.Done, core.status)
+    }
+
+    @Test
+    fun fullChapterWithSplitFirstSentenceEndsDone() {
+        val core = longCore()
+        val worklist = core.start(1).toMutableList()
+        val sids = mutableListOf<Int>()
+        while (worklist.isNotEmpty() && core.status == StreamCore.Status.Playing) {
+            val next = worklist.removeAt(0)
+            if (next is SpeakUtterance) {
+                core.onStart(next.id)
+                sids += next.sid
+            }
+            worklist += core.onDone(next.id)
+        }
+        assertEquals(StreamCore.Status.Done, core.status)
+        assertEquals(listOf(1, 1, 2, 3, 4, 5, 6), sids)
     }
 
     @Test

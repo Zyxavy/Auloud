@@ -90,6 +90,7 @@ internal class StreamChapterBuilder(
             delay(100L)
             waited += 100
         }
+        Log.d("AuloudPlayback", "stream tts ready=${driver.isReady} after ${waited}ms")
         // ST7-fix: blank voice ids (never chosen) fall back to the engine
         // default, so "Listen now" works out of the box; non-system ids
         // still refuse.

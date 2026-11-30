@@ -1,5 +1,6 @@
 package app.auloud.player.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -123,6 +124,8 @@ private fun ChapterListContent(
     onOpenVoices: (() -> Unit)? = null,
     onPlayChapter: ((Int) -> Unit)? = null
 ) {
+    // System Back closes the list like the on-screen button (the host screens are not nested handlers).
+    BackHandler(onBack = onBack)
     Column(modifier = modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
             TextButton(onClick = onBack) { Text("Back") }

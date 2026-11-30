@@ -51,6 +51,7 @@ import app.auloud.player.tts.ModelPacks
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.VoiceAuditionScreen
 import app.auloud.player.tts.VoiceAuditionViewModel
+import app.auloud.player.tts.VoiceAppIntents
 import app.auloud.player.tts.detectKittenPack
 import app.auloud.player.tts.releaseOffMain
 import java.io.File
@@ -513,6 +514,22 @@ private fun VoiceSettingsEntry(
         )
         Spacer(Modifier.height(8.dp))
         Button(onClick = onClick) { Text("Choose voices") }
+        // D-220: more voices come from Android voice apps, not an in-app download.
+        val context = LocalContext.current
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Want more or lighter voices? Install a voice app such as Google " +
+                "Speech Services, then pick it in Android's text-to-speech settings.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { VoiceAppIntents.openGoogleTtsListing(context) }) {
+                Text("Get Google voices")
+            }
+            TextButton(onClick = { VoiceAppIntents.openTtsSettings(context) }) {
+                Text("Android voice settings")
+            }
+        }
     }
 }
 

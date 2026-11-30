@@ -215,6 +215,9 @@ class MainActivity : ComponentActivity() {
                             // RN9: partial books show the render hub (panel plus
                             // per-chapter reader/player routing); renders and
                             // deletes rescan so the library chips follow.
+                            // System back leaves the book from the top screen; nested screens (chapter list,
+                            // hub reader, voices) register their own BackHandler later, which wins.
+                            BackHandler { libraryViewModel.clearSelection() }
                             BookScreen(
                                 book = selectedBook,
                                 storage = routingStorage,

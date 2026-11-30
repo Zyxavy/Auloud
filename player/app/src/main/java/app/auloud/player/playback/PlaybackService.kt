@@ -271,7 +271,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        Log.i(TAG, "onCreate")
+        Log.i(TAG, "onCreate t=${SystemClock.elapsedRealtime()}")
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -322,7 +322,7 @@ class PlaybackService : MediaSessionService() {
             TAG,
             "onStartCommand action=${rawIntent?.action} trusted=${intent != null} " +
                 "hasBookExtra=${intent?.hasExtra(PlaybackIntents.EXTRA_BOOK_ID)} " +
-                "flags=$flags startId=$startId"
+                "flags=$flags startId=$startId t=${SystemClock.elapsedRealtime()}"
         )
         val bookId = intent?.getStringExtra(PlaybackIntents.EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
         // Opening another book must not leave its predecessor talking.
@@ -462,6 +462,7 @@ class PlaybackService : MediaSessionService() {
         val generation = ++loadGeneration
         currentBookId = bookId
         serviceScope.launch {
+            val prepareStart = SystemClock.elapsedRealtime()
             val prepared = try {
                 withContext(Dispatchers.IO) { preparer.prepare(bookId) }
             } catch (e: CancellationException) {
@@ -470,6 +471,7 @@ class PlaybackService : MediaSessionService() {
                 Log.w(TAG, "loadBook: $bookId failed: ${e.message}")
                 null
             }
+            Log.d(TAG, "prepare done ok=${prepared != null} in ${SystemClock.elapsedRealtime() - prepareStart}ms")
             // A newer request superseded this one; leave the newer load alone.
             if (generation != loadGeneration) return@launch
             val player = session?.player ?: return@launch

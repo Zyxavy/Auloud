@@ -1,5 +1,7 @@
 package app.auloud.player.tts
 
+import kotlin.math.roundToLong
+
 /**
  * ST2: one streamable sentence (role already resolved by the caller via
  * `isDialogueSpeaker`: `dialogue` speaker reads as [TtsRole.Dialogue],
@@ -23,9 +25,11 @@ data class SpeakUtterance(
     val text: String,
     val role: TtsRole,
     val volume: Float,
+    /** First half of a split sentence: the same sid goes on in the next speak. */
+    val isHead: Boolean = false,
 ) : StreamUtterance
 
-/** Silent pause (rendered-rule lengths, measured by LiveSil). */
+/** Silent pause (rendered-rule length scaled to the live speech rate). */
 data class PauseUtterance(
     override val id: String,
     val durationMs: Long,
@@ -37,16 +41,49 @@ data class PauseUtterance(
  *
  * Plans at most [maxSentences] sentences from [startIndex], each with
  * its configured pause (`pausesAfterSid`, absent or non-positive means
- * none). No pause trails the chapter's last sentence. Pure, no state.
+ * none), divided by the sentence's live speech rate ([rateFor]) and
+ * dropped under [MIN_LIVE_PAUSE_MS]. No pause trails the chapter's last
+ * sentence. [splitFirstSentence] speaks a long first sentence as a head
+ * plus tail under one sid ([splitFirst]). Pure, no state.
  */
 object StreamPlanner {
 
     /** Sentences planned per chunk (plan decision 2: queue 3-5 ahead). */
     const val QUEUE_AHEAD = 4
 
+    /** Shorter live pauses are dropped: the engine's own ~150 ms inter-utterance gap already covers them. */
+    const val MIN_LIVE_PAUSE_MS = 250L
+
     fun speakId(attempt: Int, sid: Int): String = "s$attempt:$sid"
 
     fun pauseId(attempt: Int, sid: Int): String = "s$attempt:$sid:p"
+
+    fun headId(attempt: Int, sid: Int): String = "s$attempt:$sid:h"
+
+    /** A first sentence longer than this splits, so speech starts before the whole sentence is synthesized. */
+    const val SPLIT_FIRST_OVER_CHARS = 120
+
+    /**
+     * [text] as (head, tail) at the last comma, semicolon or dash within
+     * [SPLIT_FIRST_OVER_CHARS], else the last space there; null when short
+     * or no break sits past the first third.
+     */
+    fun splitFirst(text: String): Pair<String, String>? {
+        if (text.length <= SPLIT_FIRST_OVER_CHARS) return null
+        val window = text.take(SPLIT_FIRST_OVER_CHARS + 1)
+        val minCut = SPLIT_FIRST_OVER_CHARS / 3
+        val cut = window.indices.lastOrNull { i ->
+            val c = window[i]
+            // "1,000" must not split: a comma or semicolon needs whitespace (or the end) after it.
+            c == '\u2013' || c == '\u2014' ||
+                ((c == ',' || c == ';') && (i + 1 >= text.length || text[i + 1].isWhitespace()))
+        }?.takeIf { it >= minCut }?.plus(1)
+            ?: window.lastIndexOf(' ').takeIf { it >= minCut }
+            ?: return null
+        val head = text.substring(0, cut).trim()
+        val tail = text.substring(cut).trim()
+        return if (head.isEmpty() || tail.isEmpty()) null else head to tail
+    }
 
     fun plan(
         sentences: List<StreamSentence>,
@@ -55,6 +92,8 @@ object StreamPlanner {
         attempt: Int = 0,
         volumeFor: (TtsRole) -> Float = { 1.0f },
         pausesAfterSid: Map<Int, Long> = emptyMap(),
+        rateFor: (TtsRole) -> Float = { 1.0f },
+        splitFirstSentence: Boolean = false,
     ): List<StreamUtterance> {
         require(maxSentences > 0) { "maxSentences must be positive." }
         if (startIndex < 0 || startIndex >= sentences.size) return emptyList()
@@ -63,14 +102,19 @@ object StreamPlanner {
         var count = 0
         while (index < sentences.size && count < maxSentences) {
             val sentence = sentences[index]
+            val volume = volumeFor(sentence.role)
+            val split = if (splitFirstSentence && count == 0) splitFirst(sentence.text) else null
+            if (split != null) {
+                out += SpeakUtterance(headId(attempt, sentence.sid), sentence.sid, split.first, sentence.role, volume, isHead = true)
+            }
             out += SpeakUtterance(
                 id = speakId(attempt, sentence.sid),
                 sid = sentence.sid,
-                text = sentence.text,
+                text = split?.second ?: sentence.text,
                 role = sentence.role,
-                volume = volumeFor(sentence.role),
+                volume = volume,
             )
-            val pauseMs = pausesAfterSid[sentence.sid] ?: 0L
+            val pauseMs = livePauseMs(pausesAfterSid[sentence.sid] ?: 0L, rateFor(sentence.role))
             if (pauseMs > 0 && index < sentences.size - 1) {
                 out += PauseUtterance(pauseId(attempt, sentence.sid), pauseMs)
             }
@@ -78,6 +122,12 @@ object StreamPlanner {
             count++
         }
         return out
+    }
+
+    /** [pauseMs] at [rate] (non-positive rates read as 1), or 0 when under [MIN_LIVE_PAUSE_MS]. */
+    fun livePauseMs(pauseMs: Long, rate: Float): Long {
+        val scaled = (pauseMs / (if (rate > 0f) rate else 1.0f)).roundToLong()
+        return if (scaled < MIN_LIVE_PAUSE_MS) 0L else scaled
     }
 }
 
@@ -92,7 +142,7 @@ object StreamPlanner {
  * ignored.
  *
  * Rules:
- * - highlight follows the voice: [currentSid] moves only on start;
+ * - highlight follows the voice: [currentSid] moves on start, and seek and start reset it to null;
  *   done never moves it.
  * - missing done tolerated: starting a new speak supersedes an older
  *   started-but-undone one (its late done is then ignored).
@@ -106,7 +156,8 @@ object StreamPlanner {
  *   or rebuild the core, then requeue).
  *
  * Pure Kotlin, no Android: tested against a fake driver (see
- * `StreamCoreTest`). Speed lives in the driver, not here.
+ * `StreamCoreTest`). Speed lives in the driver; the core reads it
+ * through [rateFor] only to scale pauses at plan time.
  */
 class StreamCore(
     private val sentences: List<StreamSentence>,
@@ -115,6 +166,7 @@ class StreamCore(
         TtsRole.Dialogue to 1.0f,
     ),
     private val pausesAfterSid: Map<Int, Long> = emptyMap(),
+    private val rateFor: (TtsRole) -> Float = { 1.0f },
 ) {
 
     enum class Status {
@@ -149,20 +201,23 @@ class StreamCore(
     private var inProgressSid: Int? = null
     private val active = LinkedHashMap<String, StreamUtterance>()
     private val started = mutableSetOf<String>()
-    /** Sids started this attempt (cleared with it; drives pause resume). */
-    private val heard = mutableSetOf<Int>()
 
     private fun volumeFor(role: TtsRole): Float = volumes[role] ?: 1.0f
 
     private fun indexOfSid(sid: Int): Int = sentences.indexOfFirst { it.sid == sid }
 
-    private fun takePlan(index: Int, maxSentences: Int = StreamPlanner.QUEUE_AHEAD): List<StreamUtterance> {
+    /** [fresh]: a start, seek, resume or requeue, whose long first sentence splits (time to first speech). */
+    private fun takePlan(
+        index: Int,
+        maxSentences: Int = StreamPlanner.QUEUE_AHEAD,
+        fresh: Boolean = true,
+    ): List<StreamUtterance> {
         if (index < 0 || index >= sentences.size) return emptyList()
         val planned = StreamPlanner.plan(
-            sentences, index, maxSentences, attempt, ::volumeFor, pausesAfterSid
+            sentences, index, maxSentences, attempt, ::volumeFor, pausesAfterSid, rateFor, fresh
         )
         planned.forEach { active[it.id] = it }
-        plannedUpTo = index + planned.count { it is SpeakUtterance }
+        plannedUpTo = index + planned.count { it is SpeakUtterance && !it.isHead }
         return planned
     }
 
@@ -177,7 +232,7 @@ class StreamCore(
             .count { it.id !in started }
         val need = (StreamPlanner.QUEUE_AHEAD - unstarted).coerceAtLeast(0)
         if (need == 0) return emptyList()
-        return takePlan(plannedUpTo, need)
+        return takePlan(plannedUpTo, need, fresh = false)
     }
 
     private fun finishIfDrained(): Boolean {
@@ -195,7 +250,6 @@ class StreamCore(
         attempt = 0
         active.clear()
         started.clear()
-        heard.clear()
         consecutiveErrors = 0
         currentSid = null
         inProgressSid = null
@@ -214,7 +268,6 @@ class StreamCore(
                 .forEach { active.remove(it); started.remove(it) }
             currentSid = utterance.sid
             inProgressSid = utterance.sid
-            heard += utterance.sid
         }
     }
 
@@ -225,7 +278,8 @@ class StreamCore(
         started.remove(id)
         if (utterance is SpeakUtterance) {
             consecutiveErrors = 0
-            if (inProgressSid == utterance.sid) inProgressSid = null
+            // A finished head leaves its sentence in progress until the tail ends.
+            if (!utterance.isHead && inProgressSid == utterance.sid) inProgressSid = null
         }
         val refill = topUp()
         finishIfDrained()
@@ -238,7 +292,7 @@ class StreamCore(
         val utterance = active.remove(id) ?: return emptyList()
         started.remove(id)
         consecutiveErrors++
-        if (utterance is SpeakUtterance && inProgressSid == utterance.sid) {
+        if (utterance is SpeakUtterance && !utterance.isHead && inProgressSid == utterance.sid) {
             inProgressSid = null
         }
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -246,7 +300,6 @@ class StreamCore(
             attempt++
             active.clear()
             started.clear()
-            heard.clear()
             return emptyList()
         }
         val refill = if (active.isEmpty()) topUp() else emptyList()
@@ -270,9 +323,8 @@ class StreamCore(
         // mid-chapter start must not resume from the chapter's first).
         resumeSid = inProgressSid
             ?: (if (currentSid == null) resumeSid else null)
-            ?: sentences.firstOrNull { it.sid !in heard }?.sid
+            ?: currentSid?.let { sid -> sentences.getOrNull(indexOfSid(sid) + 1)?.sid }
             ?: currentSid
-        heard.clear()
         inProgressSid = null
         return resumeSid
     }
@@ -284,7 +336,6 @@ class StreamCore(
         val index = indexOfSid(sid)
         if (index < 0) return emptyList()
         status = Status.Playing
-        heard.clear()
         return takePlan(index)
     }
 
@@ -299,9 +350,11 @@ class StreamCore(
         attempt++
         active.clear()
         started.clear()
-        heard.clear()
         consecutiveErrors = 0
         inProgressSid = null
+        // Like start(): nothing of the new attempt has started, so a
+        // requeue/pause before the target starts must not use the old sid.
+        currentSid = null
         resumeSid = sid
         status = Status.Playing
         return takePlan(index)
@@ -321,7 +374,6 @@ class StreamCore(
         attempt++
         active.clear()
         started.clear()
-        heard.clear()
         resumeSid = sid
         return takePlan(index)
     }

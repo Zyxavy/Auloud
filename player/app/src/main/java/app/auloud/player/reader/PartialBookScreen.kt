@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -248,16 +249,19 @@ fun PartialBookScreen(
         return
     }
     if (readAt != null) {
+        val closeReader = {
+            readAt = null
+            readAutoPlay = false
+            readerDismissed = true
+            panelVm.refresh()
+        }
+        // System Back runs the on-screen Back lambda (the chapter list inside registers deeper and wins).
+        BackHandler(onBack = closeReader)
         UnrenderedBookScreen(
             book = book,
             storage = storage,
             progress = progress,
-            onBack = {
-                readAt = null
-                readAutoPlay = false
-                readerDismissed = true
-                panelVm.refresh()
-            },
+            onBack = closeReader,
             modifier = modifier,
             // OPEN6: the reader's gate waits on this list; dropping it made
             // every imported book wait forever on a load nobody started.
@@ -267,12 +271,7 @@ fun PartialBookScreen(
             showChapters = showChapters,
             onOpenChapters = { showChapters = true },
             onDismissChapters = { showChapters = false },
-            onOpenRender = {
-                readAt = null
-                readAutoPlay = false
-                readerDismissed = true
-                panelVm.refresh()
-            },
+            onOpenRender = closeReader,
             autoPlayChapter = readAt?.takeIf { readAutoPlay }
         )
         return

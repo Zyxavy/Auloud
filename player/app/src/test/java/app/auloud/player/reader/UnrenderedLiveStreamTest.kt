@@ -201,6 +201,81 @@ class UnrenderedLiveStreamTest {
     }
 
     @Test
+    fun confirmTapJump_onSentenceAlreadySpoken_reattachesImmediately() = runTest {
+        val dao = FakeProgressDao()
+        val fake = FakeLive()
+        val vm = viewModel(dao, StandardTestDispatcher(testScheduler), fake.stream)
+        try {
+            vm.state.test {
+                testScheduler.advanceUntilIdle()
+                var state = awaitItem()
+                while (state.chapter == null) state = awaitItem()
+                fake.sids.value = 3
+                testScheduler.advanceUntilIdle()
+                state = awaitItem()
+                while (state.liveSid != 3) state = awaitItem()
+                vm.onUserScrolled()
+                testScheduler.advanceUntilIdle()
+                state = awaitItem()
+                while (state.follow != FollowState.Detached) state = awaitItem()
+                vm.onSentenceTap(3)
+                testScheduler.advanceUntilIdle()
+                state = awaitItem()
+                while (state.pendingTapSid != 3) state = awaitItem()
+                vm.confirmTapJump()
+                testScheduler.advanceUntilIdle()
+                // The sid flow never re-emits 3, so follow must not wait for it.
+                state = awaitItem()
+                while (state.pendingTapSid != null) state = awaitItem()
+                assertEquals(FollowState.Following, state.follow)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
+    fun confirmTapJump_afterChapterChanged_isDropped() = runTest {
+        val dao = FakeProgressDao()
+        val fake = FakeLive()
+        val vm = UnrenderedReaderViewModel(
+            bookId = "book-live",
+            storage = FakeStorage(files()),
+            textPathForChapter = { "text/ch001.json" },
+            chapterCount = 2,
+            progress = RoomProgressRepository(dao),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            debounceMs = 25L,
+            live = fake.stream
+        )
+        try {
+            vm.state.test {
+                testScheduler.advanceUntilIdle()
+                var state = awaitItem()
+                while (state.chapter == null) state = awaitItem()
+                fake.sids.value = 1
+                testScheduler.advanceUntilIdle()
+                while (state.liveSid == null) state = awaitItem()
+                vm.onSentenceTap(3)
+                testScheduler.advanceUntilIdle()
+                while (state.pendingTapSid != 3) state = awaitItem()
+                fake.chapterPositions.value = 1
+                testScheduler.advanceUntilIdle()
+                while (state.chapterIndex != 1 || state.chapter == null) state = awaitItem()
+                vm.confirmTapJump()
+                testScheduler.advanceUntilIdle()
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertTrue(fake.restarts.isEmpty())
+            assertEquals(1, vm.state.value.chapterIndex)
+            assertEquals(1, vm.state.value.currentSid)
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
     fun dismissTapJump_keepsVoiceAndReadingPosition() = runTest {
         val dao = FakeProgressDao()
         val fake = FakeLive()

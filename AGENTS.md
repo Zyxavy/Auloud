@@ -2,7 +2,7 @@
 
 Auloud turns ebooks into multi-voice audiobooks on a PC (**Scribe**, Python) and plays them on an old Android tablet (**Player**, Kotlin) with read-along text. Scribe renders the best-quality multi-voice audio; since v2 the tablet also renders its own audio on-device (System TTS, plus Piper in the `full` flavor) and streams unrendered chapters live.
 
-Target device: Samsung Galaxy Tab E (SM-T560NU), Android 7.1.1, `minSdk 24`, about 1.5 GB RAM (unverified). Language: English only.
+Test device (since 2026-11-30, D-221): Samsung Galaxy Tab A7 10.4 (SM-T500), Android 12 (SDK 31). The app still supports `minSdk 24` (the original Samsung Galaxy Tab E, SM-T560NU, Android 7.1.1, about 1.5 GB RAM) and keeps its low-memory rules. Language: English only.
 
 ## Read first
 - `docs/03-BundleSpec.md` (or `spec/bundle.md`): the contract between Scribe and Player. Treat as law.

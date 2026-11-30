@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -37,7 +38,8 @@ import kotlinx.coroutines.launch
  * releases the controller but the service session (playlist + position)
  * survives, so returning reconnects to the same spot.
  *
- * Position ticker: ~500 ms, main-safe reads of the controller. [PlayerStateHolder]
+ * Position ticker: ~500 ms (150 ms while a claimed stream is playing),
+ * main-safe reads of the controller. [PlayerStateHolder]
  * suppresses emissions when nothing changed, so idle ticks allocate nothing
  * and recompose nothing on the slow Tab E.
  *
@@ -85,6 +87,8 @@ class PlaybackController(
     fun connect() {
         if (controllerFuture != null) return
         val token = connectGuard.beginConnect()
+        val connectStart = SystemClock.elapsedRealtime()
+        Log.d(TAG, "connect start t=$connectStart")
         val appToken = SessionToken(appContext, PlaybackIntents.serviceComponent(appContext))
         val future = MediaController.Builder(appContext, appToken).buildAsync()
         controllerFuture = future
@@ -106,6 +110,7 @@ class PlaybackController(
                     holder.onDisconnected()
                     return@addListener
                 }
+                Log.d(TAG, "connected in ${SystemClock.elapsedRealtime() - connectStart}ms")
                 controller = resolved
                 resolved.addListener(listener)
                 syncSpeed()
@@ -280,7 +285,10 @@ class PlaybackController(
         // Caller-owned scope; only this Job is cancelled in release().
         ticker = scope.launch {
             while (isActive) {
-                delay(TICKER_MS)
+                // The stream sid rides this poll: 500 ms lagged the highlight
+                // and dropped sentences shorter than one tick.
+                val streamTick = StreamSidMonitor.bookId != null && controller?.isPlaying == true
+                delay(if (streamTick) STREAM_TICKER_MS else TICKER_MS)
                 val c = controller ?: continue
                 // Cheap read; holder drops the update when nothing changed,
                 // so a paused screen costs no allocations/recompositions.
@@ -351,6 +359,7 @@ class PlaybackController(
 
     companion object {
         private const val TICKER_MS = 500L
+        private const val STREAM_TICKER_MS = 150L
         private const val TAG = "AuloudPlayer"
     }
 }

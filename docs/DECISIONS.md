@@ -1869,3 +1869,14 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: removed `render/RenderQueue.kt`, `render/BeepOffset.kt`, `tts/StreamGapStats.kt` and `tts/KittenBench.kt` with their JVM tests. None had a caller outside its own test. Their numbers stay in `docs/test-log.md` and the archive; re-add the code from git history if a future slice needs it.
 - Why: dead code in the render and TTS packages made the audit harder to trust; the staleness and voice paths it sat beside do not use it.
 - Consequences / revisit when: a device measurement that needs one of these helpers returns. Nothing in the app behaviour changed.
+
+### D-220: More voices come from Android voice apps, not an in-app download
+- Decision: Settings > Voices gains two links: "Get Google voices" (Play Store listing for `com.google.android.tts`, web listing as fallback) and "Android voice settings" (`com.android.settings.TTS_SETTINGS`, falling back to `TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA`). Auloud downloads nothing itself. Code: `player/.../tts/VoiceAppIntents.kt`.
+- Why: the owner asked for an optional downloadable light voice (device feedback 2026-11-30, `logs/device-test-feedback-2026-11-30.md`) and chose option (a). System TTS already exposes any installed engine and its voices, so this needs no new dependency, no GPL code in `core`, and no change to the LAN-only INTERNET rule (D-167). The store app does the download.
+- Alternatives considered: (b) bundle a small voice in the APK (size, license review, and it duplicates the `full` flavor's Piper packs); (c) in-app voice downloads (would widen INTERNET past LAN-only and reverse D-167). Both rejected by the owner.
+- Needs device test: both links on the Tab E (Samsung TTS settings path, Play Store present).
+
+### D-221: The test device is now a Galaxy Tab A7 10.4 (Android 12)
+- Decision: device tests run on a Samsung Galaxy Tab A7 10.4 (SM-T500, Android 12, SDK 31). `minSdk 24` and the low-memory rules (stream audio, one chapter of text in memory) stay, so the Tab E remains a supported floor, but it is no longer the device that verifies work.
+- Why: the owner switched devices (2026-11-30). `adb` reported the model and version during the stream capture.
+- Consequences: Android 12 behaviors (foreground-service start limits, exact alarms, notification permission is still API 33+ so not yet) are now on the test path, see `docs/plans/V4-Android12-Hardening.md`. Tab E-only checks (1.5 GB RAM, Android 7 TTS) need the old device or an emulator.

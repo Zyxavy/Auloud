@@ -121,6 +121,7 @@ fun PlayerScreen(
     var speed by remember(book.id) { mutableStateOf(speedStore.playbackSpeed()) }
     var sleepOption by remember(book.id) { mutableStateOf(SleepOption.Off) }
 
+    // The chapter list screen registers its own BackHandler, which wins while shown.
     BackHandler { onBack() }
 
     LaunchedEffect(book.id) {

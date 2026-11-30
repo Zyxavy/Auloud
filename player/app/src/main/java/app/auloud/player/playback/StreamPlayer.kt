@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -15,6 +16,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import app.auloud.player.tts.MAX_TTS_SPEED
+import app.auloud.player.tts.MIN_TTS_SPEED
 import app.auloud.player.tts.PauseUtterance
 import app.auloud.player.tts.SpeakUtterance
 import app.auloud.player.tts.StreamCore
@@ -116,7 +119,7 @@ class StreamPlayer(
                 pauseSpeaking(keepFocus = true)
             }
             StreamFocusPolicy.Action.PauseForGood -> pauseForInterruption("focus-loss")
-            StreamFocusPolicy.Action.Resume -> if (!released && !playing) startSpeaking()
+            StreamFocusPolicy.Action.Resume -> if (!released) startSpeaking()
             StreamFocusPolicy.Action.None -> Unit
         }
     }
@@ -131,6 +134,8 @@ class StreamPlayer(
     init {
         driver.setListener(PostedStreamListener(mainHandler::post, object : StreamTtsListener {
             override fun onStart(utteranceId: String) {
+                // Timing probe: ids are "s<attempt>:<sid>[:p|:h]", never text.
+                Log.d(TAG, "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}")
                 if (released) return
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
@@ -141,6 +146,7 @@ class StreamPlayer(
             }
 
             override fun onDone(utteranceId: String) {
+                Log.d(TAG, "utterance done id=$utteranceId t=${SystemClock.elapsedRealtime()}")
                 if (released) return
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
@@ -148,6 +154,7 @@ class StreamPlayer(
             }
 
             override fun onError(utteranceId: String) {
+                Log.d(TAG, "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}")
                 if (released) return
                 val refill = core?.onError(utteranceId).orEmpty()
                 feed(refill)
@@ -165,7 +172,10 @@ class StreamPlayer(
     fun load(chapter: StreamChapterInput): Boolean {
         if (released) return false
         driver.stop()
-        val fresh = StreamCore(chapter.sentences, chapter.volumes, chapter.pausesAfterSid)
+        // Pauses scale with the clamped rate the driver actually speaks at.
+        val fresh = StreamCore(chapter.sentences, chapter.volumes, chapter.pausesAfterSid) { role ->
+            speedFor(role).coerceIn(MIN_TTS_SPEED, MAX_TTS_SPEED)
+        }
         if (fresh.start(chapter.startSid).isEmpty() && chapter.sentences.isNotEmpty()) {
             return false
         }
@@ -258,14 +268,15 @@ class StreamPlayer(
                     if (!ended && !requestFocus()) return Futures.immediateFuture(null)
                     driver.stop()
                     // After a chapter end the seek is a no-op in the core
-                    // (terminal state), so fall back to restarting it.
+                    // (terminal state), so reload the chapter at the target.
                     if (ended) {
+                        input?.let { load(it.copy(startSid = target.sid)) }
                         startSpeaking()
                     } else {
                         // seek() already planned the target sentence, so a
                         // paused player only needs the state to match;
-                        // startSpeaking() would requeue from the stale
-                        // currentSid and replay the old sentence.
+                        // startSpeaking() would requeue the plan it just
+                        // made and double-feed the driver.
                         playing = true
                         wakeLock.acquire()
                         feed(core?.seek(target.sid).orEmpty())
@@ -323,6 +334,8 @@ class StreamPlayer(
         val chapter = input
         val stream = core
         if (chapter == null || stream == null) return
+        // Already speaking (tap-to-jump seeks, then plays): a second start would requeue and double-feed the driver.
+        if (playing) return
         if (ended) {
             // Play after the chapter end restarts it from the top.
             load(chapter.copy(startSid = chapter.sentences.firstOrNull()?.sid ?: 0))

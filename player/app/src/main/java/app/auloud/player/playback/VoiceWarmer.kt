@@ -1,0 +1,70 @@
+package app.auloud.player.playback
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import app.auloud.player.bundle.Manifest
+import app.auloud.player.tts.AndroidSystemTtsDriver
+import app.auloud.player.tts.BookVoices
+import app.auloud.player.tts.PrefsTtsStore
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+
+/**
+ * Android glue around [VoiceWarmLogic]: synthesizes one word to a temp
+ * file per voice on a short-lived TextToSpeech of its own, so the warm-up
+ * never plays audio and never touches the stream's speak queue. The
+ * pipelines live in the engine's process, so the stream's instance
+ * benefits. Not JVM-testable (framework); needs the device.
+ */
+object VoiceWarmer {
+
+    /** Voices whose warm-up synthesis finished in this process session. */
+    private val warmed = mutableSetOf<String>()
+
+    /** Background warm-up; cancelling it (leaving the screen) shuts the instance down. */
+    suspend fun warm(context: Context, manifest: Manifest, skipNarrator: Boolean = false) = withContext(Dispatchers.IO) {
+        val voices = try {
+            BookVoices.read(manifest, PrefsTtsStore.fromContext(context))
+        } catch (_: Exception) {
+            return@withContext
+        }
+        val ids = listOf(voices.narratorVoiceId, voices.resolvedDialogueVoiceId())
+        // Piper/Kitten books never bind the system engine.
+        if (ids.none { it.isBlank() || StreamRoute.systemVoiceNameOrNull(it) != null }) {
+            return@withContext
+        }
+        // Both ids explicit: the names are known without a driver.
+        if (ids.none { it.isBlank() } &&
+            synchronized(warmed) { VoiceWarmLogic.voicesToWarm(ids[0], ids[1], null, warmed, skipNarrator) }.isEmpty()
+        ) {
+            return@withContext
+        }
+        val driver = AndroidSystemTtsDriver(context)
+        val out = File(context.cacheDir, "voice-warm.wav")
+        try {
+            var waited = 0
+            while (!driver.isReady && waited < 5_000) {
+                delay(100L)
+                waited += 100
+            }
+            if (!driver.isReady) return@withContext
+            val names = synchronized(warmed) {
+                VoiceWarmLogic.voicesToWarm(ids[0], ids[1], driver.defaultVoiceName(), warmed, skipNarrator)
+            }
+            VoiceWarmLogic.warmEach(names, warmed) { name ->
+                Log.d("AuloudStream", "voice warm start voice=${name}")
+                val start = SystemClock.elapsedRealtime()
+                val ok = runInterruptible { driver.renderToFile("Hello.", name, 1.0f, out) }
+                if (ok) Log.d("AuloudStream", "voice warm done voice=${name} in ${SystemClock.elapsedRealtime() - start}ms")
+                ok
+            }
+        } finally {
+            driver.shutdown()
+            out.delete()
+        }
+    }
+}
