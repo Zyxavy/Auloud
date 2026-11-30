@@ -164,6 +164,13 @@ class PlaybackService : MediaSessionService() {
     private var currentMap: ChapterMediaMap? = null
     private var loadGeneration = 0
     private var chapterDurations: List<Long> = emptyList()
+    private val streamBuilder by lazy {
+        StreamChapterBuilder(
+            storage = storage,
+            voiceStore = { PrefsTtsStore.fromContext(this) },
+            driverFactory = { AndroidStreamTtsDriver(this) },
+        )
+    }
     private val saver by lazy {
         ProgressSaver(
             scope = serviceScope,
@@ -700,11 +707,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private data class BuiltStream(
-        val driver: StreamTtsDriver,
-        val input: StreamChapterInput,
-    )
-
     /**
      * Start streaming [chapterPos] (manifest position) at [startSid] (null
      * means the chapter start). Refusals publish a message and return
@@ -751,7 +753,7 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
             val built = withContext(Dispatchers.IO) {
-                buildStreamChapter(bundlePath, manifest, chapterPos, startSid)
+                streamBuilder.build(bundlePath, manifest, chapterPos, startSid)
             }
             if (generation != loadGeneration || sidGeneration != streamSidGeneration) {
                 try {
@@ -831,128 +833,6 @@ class PlaybackService : MediaSessionService() {
             // Refused focus leaves it paused: no speech is coming to end the gap.
             if (!player.isSpeaking) streamGap.end()
         }
-    }
-
-    /**
-     * Blocking stream build (IO): text, sentences with roles, rendered-rule
-     * pauses, system role voices, ready offline driver. Null means refused
-     * (message already published). ST6 calibrates [volumes]; until then
-     * roles play full.
-     */
-    private suspend fun buildStreamChapter(
-        bundlePath: String,
-        manifest: Manifest,
-        chapterPos: Int,
-        startSid: Int?,
-    ): BuiltStream? {
-        val ordered = manifest.chapters.sortedBy { it.index }
-        val chapter = ordered.getOrNull(chapterPos)
-            ?: return refuseStream("stream unavailable (unknown chapter)")
-        val text = ChapterTextLoader.load(
-            storage,
-            BundleValidator.safeJoin(bundlePath, chapter.text)
-                ?: return refuseStream("stream unavailable (chapter text path unsafe)")
-        ).getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
-        val sentences = mutableListOf<app.auloud.player.tts.StreamSentence>()
-        val pauses = mutableMapOf<Int, Long>()
-        text.blocks.forEach { block ->
-            block.sentences.forEachIndexed { index, sentence ->
-                if (sentence.text.isBlank()) return@forEachIndexed
-                val role = if (isDialogueSpeaker(sentence.speaker)) {
-                    TtsRole.Dialogue
-                } else {
-                    TtsRole.Narrator
-                }
-                sentences += app.auloud.player.tts.StreamSentence(sentence.sid, sentence.text, role)
-                val pauseMs = try {
-                    AssemblyMath.pauseAfterSentence(block.type, index == block.sentences.size - 1)
-                } catch (_: IllegalArgumentException) {
-                    0
-                }
-                if (pauseMs > 0) pauses[sentence.sid] = pauseMs.toLong()
-            }
-        }
-        if (sentences.isEmpty()) return refuseStream("stream unavailable (no sentences)")
-        val store = PrefsTtsStore.fromContext(this)
-        val voices = try {
-            RerenderFirstRender.readBookVoices(manifest, store)
-        } catch (_: Exception) {
-            null
-        } ?: return refuseStream("stream unavailable (voice settings unreadable)")
-        val driver = AndroidStreamTtsDriver(this)
-        var waited = 0
-        while (!driver.isReady && waited < STREAM_TTS_READY_WAIT_MS) {
-            delay(100L)
-            waited += 100
-        }
-        // ST7-fix: blank voice ids (never chosen) fall back to the engine
-        // default, so "Listen now" works out of the box; non-system ids
-        // still refuse.
-        val narrator = StreamRoute.streamVoiceNameOrDefault(
-            voices.narratorVoiceId, driver.defaultVoiceName()
-        ) ?: run {
-            try {
-                driver.shutdown()
-            } catch (_: Exception) {
-            }
-            return refuseStream("streaming needs a system voice")
-        }
-        val dialogue = StreamRoute.streamVoiceNameOrDefault(
-            voices.resolvedDialogueVoiceId(), driver.defaultVoiceName()
-        ) ?: run {
-            try {
-                driver.shutdown()
-            } catch (_: Exception) {
-            }
-            return refuseStream("streaming needs a system voice")
-        }
-        val installed = driver.offlineVoiceNames()
-        if (narrator !in installed || dialogue !in installed) {
-            try {
-                driver.shutdown()
-            } catch (_: Exception) {
-            }
-            return refuseStream("stream unavailable (no offline system voice)")
-        }
-        val firstSid = sentences.firstOrNull { it.sid == startSid }?.sid
-            ?: sentences.first().sid
-        return BuiltStream(
-            driver,
-            StreamChapterInput(
-                sentences = sentences,
-                startSid = firstSid,
-                voiceNames = mapOf(TtsRole.Narrator to narrator, TtsRole.Dialogue to dialogue),
-                speeds = mapOf(
-                    TtsRole.Narrator to voices.narratorSpeed,
-                    TtsRole.Dialogue to voices.dialogueSpeed
-                ),
-                // ST6: stored level match when the pair still uses the
-                // measured voices, else full (recalibrate after changes).
-                volumes = StreamLeveling.volumesFor(
-                    currentVoices = mapOf(
-                        TtsRole.Narrator to voices.narratorVoiceId,
-                        TtsRole.Dialogue to voices.resolvedDialogueVoiceId()
-                    ),
-                    calibratedVoices = mapOf(
-                        TtsRole.Narrator to store.streamVolumeVoice(TtsRole.Narrator),
-                        TtsRole.Dialogue to store.streamVolumeVoice(TtsRole.Dialogue)
-                    ),
-                    calibratedVolumes = mapOf(
-                        TtsRole.Narrator to store.streamVolume(TtsRole.Narrator),
-                        TtsRole.Dialogue to store.streamVolume(TtsRole.Dialogue)
-                    )
-                ),
-                pausesAfterSid = pauses,
-                title = text.title.ifBlank { chapter.title },
-                bookTitle = manifest.title
-            )
-        )
-    }
-
-    private fun refuseStream(message: String): Nothing? {
-        Log.w(TAG, "stream refused: $message")
-        SkipNoticeMonitor.publish(message)
-        return null
     }
 
     /** D-134: pause a RUNNING render job for the stream (no-op otherwise). */
@@ -1379,9 +1259,6 @@ class PlaybackService : MediaSessionService() {
         /** FP1: End-of-chapter sleep refusal on the stream path. */
         const val SLEEP_END_OF_CHAPTER_ON_STREAM =
             "End-of-chapter sleep needs rendered audio."
-
-        /** ST4: how long stream start waits for the TTS engine init. */
-        private const val STREAM_TTS_READY_WAIT_MS = 5_000
 
         private const val TAG = "AuloudPlayback"
     }
