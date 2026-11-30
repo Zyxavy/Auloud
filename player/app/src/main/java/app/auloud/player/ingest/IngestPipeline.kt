@@ -156,8 +156,12 @@ object IngestPipeline {
             sha = sha,
             prepareHead = { _ ->
                 val book = readBook(epubFile, sha).getOrElse { cause ->
+                    // The reader names the scratch file; the user knows the picked name.
                     return@importStructured HeadResult.Failed(
-                        listOf(cause.message ?: "$displayName: cannot read EPUB (unknown error)")
+                        listOf(
+                            cause.message?.replace(epubFile.name, displayName)
+                                ?: "$displayName: cannot read EPUB (unknown error)"
+                        )
                     )
                 }
                 HeadResult.Ready(
@@ -225,6 +229,10 @@ object IngestPipeline {
                     return@importStructured HeadResult.Failed(
                         listOf("$displayName: cannot read PDF (${e.message})")
                     )
+                } catch (e: OutOfMemoryError) {
+                    return@importStructured HeadResult.Failed(
+                        listOf("$displayName: PDF is too complex to read on this device (out of memory)")
+                    )
                 }
                 try {
                     val chapters = try {
@@ -241,7 +249,7 @@ object IngestPipeline {
                         )
                     }
                     val title = book.title?.takeIf { it.isNotBlank() }
-                        ?: displayName.substringBeforeLast('.').ifBlank { displayName }
+                        ?: displayName.replace(DOC_EXTENSION, "").ifBlank { displayName }
                     HeadResult.Ready(
                         StructuredHead(
                             title = title,
@@ -320,7 +328,7 @@ object IngestPipeline {
         var rowBookId: String? = null
         try {
             tempDir = temp
-            return ImportLocks.withBookLock(sha.lowercase()) {
+            return ImportLocks.withBookLock(bookId) {
                 findDuplicate(storage, booksRoot, sha)?.let { existing ->
                     return@withBookLock IngestOutcome.Duplicate(existing.first, existing.second)
                 }
@@ -448,14 +456,16 @@ object IngestPipeline {
             movedDir = finalDir
 
             this.ensureActive()
+            // Set before the upsert: a cancel mid-upsert may leave the row behind.
+            rowBookId = bookId
             val upserted = library.importBundle(finalDir, manifest)
             if (upserted.isFailure) {
                 val reason = upserted.exceptionOrNull()?.message ?: "library upsert failed"
                 storage.deleteRecursively(finalDir)
                 movedDir = null
+                rowBookId = null
                 return@withBookLock IngestOutcome.Failed(listOf(reason))
             }
-            rowBookId = bookId
 
             // The book is openable from here (manifest, source, chapter
             // one); the remaining chapters stream into the final dir
@@ -531,6 +541,9 @@ object IngestPipeline {
             throw e
         }
     }
+
+    // Only a real document extension is dropped from a fallback title ("Vol. 2" stays).
+    private val DOC_EXTENSION = Regex("\\.(pdf|epub)$", RegexOption.IGNORE_CASE)
 
     private fun hashSource(sourceFile: File): String? {
         return try {

@@ -124,6 +124,7 @@ class IngestPipelineTest {
         val books = mutableMapOf<String, BookEntity>()
         var nowMs = 1000L
         var deleteChecksCancellation = false
+        var afterStore: (suspend () -> Unit)? = null
 
         override fun books() = flowOf(books.values.toList())
 
@@ -143,6 +144,7 @@ class IngestPipelineTest {
                 isMissing = false
             )
             books[manifest.id] = book
+            afterStore?.invoke()
             return Result.success(book)
         }
 
@@ -846,6 +848,101 @@ class IngestPipelineTest {
         )
         val msg = (bad as IngestOutcome.Failed).errors.single()
         assertTrue(msg, "My Novel.pdf" in msg && "import-1732" !in msg)
+    }
+
+    @Test
+    fun pdfImport_openOutOfMemoryFailsInsteadOfThrowing() = runBlocking {
+        val pdf = File(temp.root, "huge.pdf")
+        pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
+        val outcome = IngestPipeline.importPdf(
+            pdfFile = pdf,
+            booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
+            storage = MemStorage(),
+            library = MemLibrary(),
+            displayName = "huge.pdf",
+            openBook = { throw OutOfMemoryError("pdf") }
+        )
+        val msg = (outcome as IngestOutcome.Failed).errors.single()
+        assertTrue(msg, "huge.pdf" in msg && "out of memory" in msg)
+    }
+
+    @Test
+    fun pdfImport_fallbackTitleKeepsADotThatIsNotAnExtension() = runBlocking {
+        val pdf = File(temp.root, "import-9.pdf")
+        pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
+        val ok = IngestPipeline.importPdf(
+            pdfFile = pdf,
+            booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
+            storage = MemStorage(),
+            library = MemLibrary(),
+            displayName = "Vol. 2",
+            openBook = { FakePdfBook(listOf("Some words here."), title = null) }
+        )
+        assertEquals("Vol. 2", (ok as IngestOutcome.Imported).report.title)
+    }
+
+    @Test
+    fun epubImport_readFailureNamesThePickedFileNotTheScratchFile() = runBlocking {
+        val scratch = File(temp.root, "import-1732.epub")
+        scratch.writeText("this is not a zip")
+        val outcome = IngestPipeline.importEpub(
+            epubFile = scratch,
+            booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
+            storage = MemStorage(),
+            library = MemLibrary(),
+            displayName = "My Novel.epub"
+        )
+        val msg = (outcome as IngestOutcome.Failed).errors.single()
+        assertTrue(msg, "My Novel.epub" in msg && "import-1732" !in msg)
+    }
+
+    @Test
+    fun cancelMidUpsert_stillDeletesTheRow() {
+        val epub = temp.newFile("cancel3.epub")
+        twoChapterEpub(epub, "First Heading")
+        val storage = MemStorage()
+        val library = MemLibrary().also { it.deleteChecksCancellation = true }
+        val root = temp.root.absolutePath.replace('\\', '/') + "/Auloud"
+        runBlocking {
+            val entered = CompletableDeferred<Unit>()
+            library.afterStore = {
+                entered.complete(Unit)
+                CompletableDeferred<Unit>().await()
+            }
+            val job = launch {
+                IngestPipeline.importEpub(epubFile = epub, booksRoot = root, storage = storage, library = library)
+            }
+            entered.await()
+            job.cancel()
+            job.join()
+        }
+        assertTrue("ghost row left: ${library.books}", library.books.isEmpty())
+        assertTrue(storage.keysUnder(root).isEmpty())
+    }
+
+    @Test
+    fun import_waitsForAnyHolderOfTheBundleIdLock() {
+        val epub = temp.newFile("locked.epub")
+        twoChapterEpub(epub, "First Heading")
+        val library = MemLibrary()
+        val root = temp.root.absolutePath.replace('\\', '/') + "/Auloud"
+        val bookId = DeviceBookIds.idForSha256(EpubContainerReader.sha256Hex(epub))
+        runBlocking {
+            val release = CompletableDeferred<Unit>()
+            val held = CompletableDeferred<Unit>()
+            val holder = launch(Dispatchers.Default) {
+                ImportLocks.withBookLock(bookId) { held.complete(Unit); release.await() }
+            }
+            held.await()
+            val job = launch(Dispatchers.Default) {
+                IngestPipeline.importEpub(epubFile = epub, booksRoot = root, storage = MemStorage(), library = library)
+            }
+            kotlinx.coroutines.delay(300)
+            assertTrue("import must wait for the bundle-id lock", library.books.isEmpty() && job.isActive)
+            release.complete(Unit)
+            withTimeout(30_000L) { job.join(); holder.join() }
+            assertEquals(1, library.books.size)
+        }
     }
 
     @Test

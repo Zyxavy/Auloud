@@ -8,7 +8,9 @@ import kotlinx.coroutines.sync.withLock
  * IN8: per-book import serialization (Slice 9).
  *
  * [IngestPipeline] wraps each import in [withBookLock] keyed by the
- * lowercase source SHA, so two concurrent imports of the SAME book can
+ * device book id (derived from the source SHA, the id the bundle carries),
+ * so any other importer of the same book (e.g. Wi-Fi receive) shares the
+ * key by locking on its bundle id. So two concurrent imports of the SAME book can
  * never race through the duplicate scan into the rename: the second
  * waiter blocks until the first finishes, then sees the finished book
  * in its duplicate scan and reports `Duplicate`. Imports of DIFFERENT
