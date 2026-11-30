@@ -2,6 +2,7 @@ package app.auloud.player.data
 
 import app.auloud.player.bundle.Manifest
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /**
  * WP4: library of imported books.
@@ -15,6 +16,10 @@ interface LibraryRepository {
 
     /** All books (including missing ones), newest first. Failures surface as [DataError.Local]. */
     fun books(): Flow<List<BookEntity>>
+
+    /** One book by id, or null when unknown (no full-library scan). */
+    suspend fun book(bookId: String): BookEntity? =
+        books().first().firstOrNull { it.id == bookId }
 
     /**
      * Inserts or updates the book for [manifest] (`id` is the upsert key).

@@ -2,11 +2,12 @@ package app.auloud.player.receive
 
 import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.BundleValidator
+import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.LibraryRepository
+import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.zip.ZipInputStream
 
@@ -136,6 +137,20 @@ object ReceivePipeline {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(problems)
         }
+        // Locks on the bundle id so two receives of one book cannot race the live/backup swap.
+        return ImportLocks.withBookLock(manifest.id) {
+            swapIntoPlace(root, tempDir, bundleDir, manifest, storage, library)
+        }
+    }
+
+    private suspend fun swapIntoPlace(
+        root: File,
+        tempDir: File,
+        bundleDir: File,
+        manifest: Manifest,
+        storage: BundleStorage,
+        library: LibraryRepository
+    ): ReceiveOutcome {
         val finalDir = File(root, manifest.id)
         val backupDir = File(root, BACKUP_PREFIX + manifest.id)
         // Crash recovery: a previous replacement may have parked the old
@@ -220,16 +235,7 @@ object ReceivePipeline {
 
     internal fun sha256Hex(file: File): String? {
         return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().buffered().use { input ->
-                val buf = ByteArray(BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    digest.update(buf, 0, read)
-                }
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
+            file.inputStream().use { BundleValidator.sha256Hex(it) }
         } catch (_: Exception) {
             null
         }

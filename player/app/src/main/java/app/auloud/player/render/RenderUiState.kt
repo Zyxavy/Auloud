@@ -316,26 +316,17 @@ fun partialChapterTarget(chapterPos: Int, map: ChapterMediaMap): ChapterOpenTarg
     if (isChapterListeningEnabled(chapterPos, map)) ChapterOpenTarget.LISTEN else ChapterOpenTarget.READ
 
 /**
- * UX1: hub Listen target (0-based manifest position), or null when no
- * chapter is rendered yet (the hub then shows no Listen entry point).
+ * UX1: hub Listen target (0-based manifest position).
  *
  * The saved reading chapter wins when it is rendered; otherwise the
- * first rendered chapter, so Listen never lands on the text reader.
- * ST5: with streaming available an unrendered book still gets an entry:
- * the reading chapter (it streams via "Listen now"). The default keeps
- * every current caller exactly as before. Gating stays single-sourced:
+ * first rendered chapter. ST5: with nothing rendered it is the reading
+ * chapter (it streams via "Listen now"). Gating stays single-sourced:
  * callers still open through [partialChapterTarget].
  */
-fun listenChapterTarget(
-    renderedPositions: List<Int>,
-    readingChapter: Int,
-    streamingAvailable: Boolean = false
-): Int? {
-    if (renderedPositions.isEmpty()) {
-        return if (streamingAvailable) readingChapter else null
-    }
+fun listenChapterTarget(renderedPositions: List<Int>, readingChapter: Int): Int {
+    if (renderedPositions.isEmpty()) return readingChapter
     return if (readingChapter in renderedPositions) readingChapter
-    else renderedPositions.minOrNull()
+    else renderedPositions.min()
 }
 
 /**

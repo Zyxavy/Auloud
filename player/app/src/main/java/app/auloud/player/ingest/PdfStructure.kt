@@ -28,8 +28,8 @@ object PdfStructure {
 
     /**
      * Pages into 20-page chapters. Suspends cooperatively ([yield] per
-     * page, so import cancel lands promptly instead of after the whole
-     * book) and reports each finished range through [onRange] (the
+     * 20-page range, so import cancel lands promptly instead of after
+     * the whole book) and reports each finished range through [onRange] (the
      * import screen moves during extraction instead of freezing).
      */
     suspend fun chapters(
@@ -43,9 +43,9 @@ object PdfStructure {
         while (first <= book.pageCount) {
             val last = minOf(first + PAGES_PER_CHAPTER - 1, book.pageCount)
             val blocks = ArrayList<IngestBlock>()
-            for (page in first..last) {
-                yield()
-                for (para in paragraphs(book.pageText(page))) {
+            yield()
+            for (pageText in book.pagesText(first, last)) {
+                for (para in paragraphs(pageText)) {
                     blocks.add(IngestBlock(kind = BLOCK_PARA, text = para))
                 }
             }

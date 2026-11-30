@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
@@ -75,10 +76,19 @@ class StreamPlayer(
         setReferenceCounted(false)
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var core: StreamCore? = null
     private var input: StreamChapterInput? = null
+    private var indexBySid: Map<Int, Int> = emptyMap()
     private var playing = false
     private var ended = false
+
+    /** True from chapter end until the service starts the next chapter or [finishAdvance]. */
+    var advancing = false
+        private set
+
+    /** True while speaking (false after a refused focus request). */
+    val isSpeaking: Boolean get() = playing
     private var volume = 1.0f
     private var defaultRate = 1.0f
     private var positionIndex = 0L
@@ -91,8 +101,24 @@ class StreamPlayer(
     /** Sentences in the loaded chapter (0 when nothing loaded). */
     val chapterSize: Int get() = input?.sentences?.size ?: 0
 
-    private val focusListener = AudioManager.OnAudioFocusChangeListener {
-        if (it != AudioManager.AUDIOFOCUS_GAIN) pauseForInterruption("focus-loss")
+    private val focusPolicy = StreamFocusPolicy()
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        // Focus callbacks arrive on the main looper (default for this overload).
+        when (focusPolicy.onChange(change, playing)) {
+            // Volume rides on each queued utterance, so requeue to apply it now.
+            StreamFocusPolicy.Action.Duck, StreamFocusPolicy.Action.Unduck -> if (playing) {
+                driver.stop()
+                feed(core?.requeue().orEmpty())
+            }
+            StreamFocusPolicy.Action.Pause -> {
+                Log.i(TAG, "pausing (focus-transient)")
+                pauseSpeaking(keepFocus = true)
+            }
+            StreamFocusPolicy.Action.PauseForGood -> pauseForInterruption("focus-loss")
+            StreamFocusPolicy.Action.Resume -> if (!released && !playing) startSpeaking()
+            StreamFocusPolicy.Action.None -> Unit
+        }
     }
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -103,29 +129,31 @@ class StreamPlayer(
     private var noisyRegistered = false
 
     init {
-        driver.setListener(object : StreamTtsListener {
+        driver.setListener(PostedStreamListener(mainHandler::post, object : StreamTtsListener {
             override fun onStart(utteranceId: String) {
+                if (released) return
                 core?.onStart(utteranceId)
                 core?.currentSid?.let {
                     _currentSid.value = it
-                    positionIndex = (input?.sentences?.indexOfFirst { s -> s.sid == it }
-                        ?: -1).coerceAtLeast(0).toLong()
+                    positionIndex = (indexBySid[it] ?: 0).toLong()
                     callbacks.onSidChanged(it)
                 }
             }
 
             override fun onDone(utteranceId: String) {
+                if (released) return
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Done) onChapterDone()
             }
 
             override fun onError(utteranceId: String) {
+                if (released) return
                 val refill = core?.onError(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Failed) onStreamFailed()
             }
-        })
+        }))
     }
 
     // -- loading ----------------------------------------------------------
@@ -142,9 +170,11 @@ class StreamPlayer(
             return false
         }
         input = chapter
+        indexBySid = firstIndexBySid(chapter.sentences)
         core = fresh
         playing = false
         ended = false
+        advancing = false
         positionIndex = 0L
         _currentSid.value = null
         registerNoisy()
@@ -180,16 +210,14 @@ class StreamPlayer(
                     .add(COMMAND_GET_VOLUME)
                     .add(COMMAND_GET_TIMELINE)
                     .add(COMMAND_GET_CURRENT_MEDIA_ITEM)
+                    .add(COMMAND_GET_METADATA)
                     .build()
             )
-            .setPlayWhenReady(playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(
-                when {
-                    chapter == null -> STATE_IDLE
-                    ended -> STATE_ENDED
-                    else -> STATE_READY
-                }
+            .setPlayWhenReady(
+                StreamReport.playWhenReady(playing, advancing),
+                Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             )
+            .setPlaybackState(StreamReport.playbackState(chapter != null, ended, advancing))
             .setPlaybackParameters(PlaybackParameters(defaultRate, 1.0f))
             .setVolume(volume)
             .setPlaylist(listOf(item))
@@ -227,6 +255,7 @@ class StreamPlayer(
                 val target = chapter?.sentences
                     ?.getOrNull(positionMs.toInt().coerceAtLeast(0))
                 if (chapter != null && target != null) {
+                    if (!ended && !requestFocus()) return Futures.immediateFuture(null)
                     driver.stop()
                     // After a chapter end the seek is a no-op in the core
                     // (terminal state), so fall back to restarting it.
@@ -238,7 +267,6 @@ class StreamPlayer(
                         // startSpeaking() would requeue from the stale
                         // currentSid and replay the old sentence.
                         playing = true
-                        requestFocus()
                         wakeLock.acquire()
                         feed(core?.seek(target.sid).orEmpty())
                         invalidateState()
@@ -275,6 +303,13 @@ class StreamPlayer(
         return Futures.immediateFuture(null)
     }
 
+    /** No next chapter followed: report the real end of the book. */
+    fun finishAdvance() {
+        if (released || !advancing) return
+        advancing = false
+        invalidateState()
+    }
+
     // -- feed -------------------------------------------------------------
 
     /**
@@ -293,7 +328,12 @@ class StreamPlayer(
             load(chapter.copy(startSid = chapter.sentences.firstOrNull()?.sid ?: 0))
             return startSpeaking()
         }
-        requestFocus()
+        if (!requestFocus()) {
+            // Refused: stay paused instead of talking over another app.
+            playing = false
+            invalidateState()
+            return
+        }
         wakeLock.acquire()
         val first = when (stream.status) {
             StreamCore.Status.Paused -> stream.resume()
@@ -306,11 +346,15 @@ class StreamPlayer(
         invalidateState()
     }
 
-    private fun pauseSpeaking() {
+    private fun pauseSpeaking(keepFocus: Boolean = false) {
         playing = false
+        advancing = false
         driver.stop()
         core?.pause()
-        abandonFocus()
+        if (!keepFocus) {
+            focusPolicy.reset()
+            abandonFocus()
+        }
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
     }
@@ -330,7 +374,7 @@ class StreamPlayer(
                         utterance.text,
                         voiceFor(utterance.role),
                         speedFor(utterance.role),
-                        (utterance.volume * volume).coerceIn(0.0f, 1.0f),
+                        (utterance.volume * volume * focusPolicy.volumeFactor).coerceIn(0.0f, 1.0f),
                         utterance.id,
                     )
                     if (!ok) feed(core?.onError(utterance.id).orEmpty())
@@ -353,6 +397,7 @@ class StreamPlayer(
     private fun onChapterDone() {
         playing = false
         ended = true
+        advancing = true
         abandonFocus()
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
@@ -369,11 +414,11 @@ class StreamPlayer(
 
     // -- platform glue ----------------------------------------------------
 
-    private fun requestFocus() {
+    private fun requestFocus(): Boolean {
         @Suppress("DEPRECATION")
-        audioManager.requestAudioFocus(
+        return audioManager.requestAudioFocus(
             focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
-        )
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonFocus() {
@@ -419,8 +464,39 @@ class StreamPlayer(
 
     companion object {
         private const val TAG = "AuloudStream"
-        private const val ITEM_UID = "stream-chapter"
+        private const val ITEM_UID = "stream-chapter"    }
+}
+
+/** A2: what the player reports; advancing (next chapter pending) must not look ended. */
+internal object StreamReport {
+    fun playbackState(hasChapter: Boolean, ended: Boolean, advancing: Boolean): Int = when {
+        !hasChapter -> Player.STATE_IDLE
+        advancing -> Player.STATE_BUFFERING
+        ended -> Player.STATE_ENDED
+        else -> Player.STATE_READY
     }
+
+    fun playWhenReady(playing: Boolean, advancing: Boolean): Boolean = playing || advancing
+}
+
+/** Sentence index per sid; the first occurrence wins for a duplicate sid. */
+internal fun firstIndexBySid(sentences: List<StreamSentence>): Map<Int, Int> {
+    val map = HashMap<Int, Int>(sentences.size)
+    sentences.forEachIndexed { i, s -> map.putIfAbsent(s.sid, i) }
+    return map
+}
+
+/**
+ * A1: TTS engines call back on binder threads; media3 and [StreamCore] need
+ * the main thread, so every callback is posted through [post] (main looper).
+ */
+class PostedStreamListener(
+    private val post: (Runnable) -> Unit,
+    private val delegate: StreamTtsListener,
+) : StreamTtsListener {
+    override fun onStart(utteranceId: String) { post(Runnable { delegate.onStart(utteranceId) }) }
+    override fun onDone(utteranceId: String) { post(Runnable { delegate.onDone(utteranceId) }) }
+    override fun onError(utteranceId: String) { post(Runnable { delegate.onError(utteranceId) }) }
 }
 
 /**
@@ -459,6 +535,12 @@ class StreamVoice(
     fun asPlayer(): Player = player
 
     fun load(chapter: StreamChapterInput): Boolean = player.load(chapter)
+
+    val isAdvancing: Boolean get() = player.advancing
+
+    val isSpeaking: Boolean get() = player.isSpeaking
+
+    fun finishAdvance() = player.finishAdvance()
 
     fun play() {
         player.play()

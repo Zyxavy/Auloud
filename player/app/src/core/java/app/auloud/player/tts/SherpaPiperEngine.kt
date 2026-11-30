@@ -11,8 +11,7 @@ package app.auloud.player.tts
  * call sites drops it), so [synthesize] is unreachable in `core`.
  */
 class SherpaPiperEngine(
-    packs: List<ModelPack>,
-    numThreads: Int = 2
+    packs: List<ModelPack>
 ) : TtsEngine {
 
     override val namespace: String = PIPER_NAMESPACE

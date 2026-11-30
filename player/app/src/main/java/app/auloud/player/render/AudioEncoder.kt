@@ -69,13 +69,6 @@ data class EncoderConfig(
 
         /** Codec MIME selected at encoder creation. */
         const val MIME_TYPE = "audio/mp4a-latm"
-
-        /**
-         * AAC-LC profile selector. The platform file maps this to
-         * `MediaCodecInfo.CodecProfileLevel.AACObjectLC` (same value 2);
-         * the int lives here so this file stays free of `android.*`.
-         */
-        const val AAC_LC_PROFILE = 2
     }
 }
 

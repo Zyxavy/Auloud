@@ -89,7 +89,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = vKitten,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, state)
     }
@@ -108,7 +108,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = vKitten,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, state)
     }
@@ -127,7 +127,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versions("kitten" to "sherpa-1.13.9"),
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.OUTDATED, state)
     }
@@ -141,7 +141,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.STALE, state)
     }
@@ -155,7 +155,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, state)
     }
@@ -169,7 +169,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, state)
     }
@@ -184,7 +184,7 @@ class RenderStalenessTest {
                 storedJson = stored.toJsonObject(),
                 bookVoices = voices,
                 versionOf = v1,
-                chapter = chapter
+                usedRoles = RenderStaleness.rolesUsedInChapter(chapter)
             )
             assertEquals(ChapterStaleState.STALE, state)
         }
@@ -199,7 +199,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, free)
         val withDialogue = RenderStaleness.classifyChapter(
@@ -207,7 +207,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, withDialogue)
     }
@@ -226,7 +226,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versionOf,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, state)
     }
@@ -241,7 +241,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versionOf,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, free)
         val withDialogue = RenderStaleness.classifyChapter(
@@ -249,7 +249,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versionOf,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, withDialogue)
     }
@@ -263,7 +263,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versions("system" to "v2"),
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.OUTDATED, state)
     }
@@ -282,7 +282,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = versions("system" to "v1", "piper" to "new-pack"),
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, state)
     }
@@ -297,7 +297,7 @@ class RenderStalenessTest {
                 storedJson = json,
                 bookVoices = voices,
                 versionOf = v1,
-                chapter = narratorOnlyChapter()
+                usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
             )
             assertEquals(ChapterStaleState.NOT_RENDERED, free)
             val withDialogue = RenderStaleness.classifyChapter(
@@ -305,7 +305,7 @@ class RenderStalenessTest {
                 storedJson = json,
                 bookVoices = voices,
                 versionOf = v1,
-                chapter = dialogueChapter()
+                usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
             )
             assertEquals(ChapterStaleState.NOT_RENDERED, withDialogue)
         }
@@ -321,7 +321,7 @@ class RenderStalenessTest {
                 storedJson = json,
                 bookVoices = voices,
                 versionOf = v1,
-                chapter = narratorOnlyChapter()
+                usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
             )
             assertEquals(ChapterStaleState.STALE, state)
         }
@@ -336,7 +336,7 @@ class RenderStalenessTest {
             storedJson = singleStored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = dialogueChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(dialogueChapter())
         )
         assertEquals(ChapterStaleState.STALE, state)
     }
@@ -350,7 +350,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, state)
     }
@@ -364,7 +364,7 @@ class RenderStalenessTest {
             storedJson = stored.toJsonObject(),
             bookVoices = voices,
             versionOf = v1,
-            chapter = narratorOnlyChapter()
+            usedRoles = RenderStaleness.rolesUsedInChapter(narratorOnlyChapter())
         )
         assertEquals(ChapterStaleState.CURRENT, state)
     }

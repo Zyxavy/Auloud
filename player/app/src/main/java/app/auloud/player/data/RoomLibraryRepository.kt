@@ -41,6 +41,8 @@ class RoomLibraryRepository(
             throw DataError.Local(e)
         }
 
+    override suspend fun book(bookId: String): BookEntity? = bookDao.getById(bookId)
+
     override suspend fun importBundle(bundleDir: String, manifest: Manifest): Result<BookEntity> {
         if (manifest.id.isBlank() || manifest.title.isBlank()) {
             return Result.failure(

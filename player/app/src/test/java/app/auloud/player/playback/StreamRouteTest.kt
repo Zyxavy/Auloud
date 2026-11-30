@@ -15,54 +15,31 @@ class StreamRouteTest {
     private val rendered = listOf(true, false, true)
 
     @Test
-    fun gateOpenByOwnerVerdict() {
-        // ST0 measured NO-GO (D-137); owner ordered GO anyway (D-138:
-        // half-second gaps plus 10 s start accepted as "listen now").
-        // Flipping back is its own deliberate diff.
-        assertEquals(true, StreamRoute.GATE_PASSED)
-    }
-
-    @Test
     fun targetMatrix() {
-        assertEquals(StreamRoute.Target.Rendered, StreamRoute.targetFor(true, true))
-        assertEquals(StreamRoute.Target.Streamed, StreamRoute.targetFor(false, true))
-        assertEquals(StreamRoute.Target.Unavailable, StreamRoute.targetFor(false, false))
+        assertEquals(StreamRoute.Target.Rendered, StreamRoute.targetFor(true))
+        assertEquals(StreamRoute.Target.Streamed, StreamRoute.targetFor(false))
     }
 
     @Test
-    fun advanceWithStreaming_stopsAtEveryChapter() {
+    fun advance_stopsAtEveryChapter() {
         assertEquals(
             StreamRoute.Advance(1, StreamRoute.Target.Streamed),
-            StreamRoute.advance(0, rendered, true, 1),
+            StreamRoute.advance(0, rendered, 1),
         )
         assertEquals(
             StreamRoute.Advance(2, StreamRoute.Target.Rendered),
-            StreamRoute.advance(1, rendered, true, 1),
+            StreamRoute.advance(1, rendered, 1),
         )
         assertEquals(
             StreamRoute.Advance(0, StreamRoute.Target.Rendered),
-            StreamRoute.advance(1, rendered, true, -1),
-        )
-    }
-
-    @Test
-    fun advanceWithoutStreaming_skipsUnrendered() {
-        assertEquals(
-            StreamRoute.Advance(2, StreamRoute.Target.Rendered),
-            StreamRoute.advance(0, rendered, false, 1),
-        )
-        assertEquals(
-            StreamRoute.Advance(0, StreamRoute.Target.Rendered),
-            StreamRoute.advance(2, rendered, false, -1),
+            StreamRoute.advance(1, rendered, -1),
         )
     }
 
     @Test
     fun advancePastEndsIsNull() {
-        assertNull(StreamRoute.advance(2, rendered, true, 1))
-        assertNull(StreamRoute.advance(0, rendered, true, -1))
-        assertNull(StreamRoute.advance(2, rendered, false, 1))
-        assertNull(StreamRoute.advance(0, listOf(false), false, 1))
+        assertNull(StreamRoute.advance(2, rendered, 1))
+        assertNull(StreamRoute.advance(0, rendered, -1))
     }
 
     @Test

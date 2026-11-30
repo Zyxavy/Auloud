@@ -1862,3 +1862,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Alternatives considered: keep Python as the default (the previous state; rejected by the owner). Always rust (rejected: unknown or small VRAM could run out of memory).
 - Consequences / revisit when: a repeat full-range A/B confirms the 1.32x ratio. Other GPUs and Linux are not measured, and the VRAM model is for a 6 GB card read through nvidia-smi. With `--device auto` on a machine whose onnxruntime has no CUDA, rust workers would run on CPU; check that case before relying on it. Needs a device test on this PC: one default `scribe build` on the GPU, confirm the `engine:` line and the bundle validates.
 - Revisit when (device gap): auto checks nvidia-smi VRAM and the orchestrator binary, not whether the workers' onnxruntime has CUDA. On a CPU-only onnxruntime with an NVIDIA card, the Rust workers would run on CPU. Windows installs onnxruntime-gpu, so the exposure is Linux/macOS. Fix later with a device probe in the worker's ready frame (its providers), not a Python-side check.
+
+### D-219: Remove unused render, bench and stream-stats helpers (E1 audit)
+- Date: 2026-11-29
+- Status: Accepted (owner-approved removal of unused code)
+- Decision: removed `render/RenderQueue.kt`, `render/BeepOffset.kt`, `tts/StreamGapStats.kt` and `tts/KittenBench.kt` with their JVM tests. None had a caller outside its own test. Their numbers stay in `docs/test-log.md` and the archive; re-add the code from git history if a future slice needs it.
+- Why: dead code in the render and TTS packages made the audit harder to trust; the staleness and voice paths it sat beside do not use it.
+- Consequences / revisit when: a device measurement that needs one of these helpers returns. Nothing in the app behaviour changed.

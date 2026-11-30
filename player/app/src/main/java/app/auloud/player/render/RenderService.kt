@@ -3,7 +3,6 @@ package app.auloud.player.render
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,35 +12,22 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
-import app.auloud.player.BuildConfig
-import app.auloud.player.R
-import app.auloud.player.bundle.BundleParser
-import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
-import app.auloud.player.playback.PlaybackQueue
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
 import app.auloud.player.storage.SafPaths
-import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.BookVoices
-import app.auloud.player.tts.EngineRegistry
-import app.auloud.player.tts.KITTEN_NAMESPACE
-import app.auloud.player.tts.ModelPacks
+import app.auloud.player.tts.EngineGraph
 import app.auloud.player.tts.PrefsTtsStore
-import app.auloud.player.tts.SherpaKittenEngine
-import app.auloud.player.tts.SherpaPiperEngine
-import app.auloud.player.tts.SystemTtsAdapter
-import app.auloud.player.tts.kittenEngineVersion
-import app.auloud.player.tts.kittenEngineOrNull
-import app.auloud.player.tts.piperEngineVersion
+import app.auloud.player.tts.bookVoiceVersionOf
+import app.auloud.player.tts.buildEngineRegistry
 import app.auloud.player.tts.releaseOffMain
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -49,12 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 
 /**
  * RN8: foreground render service (Slice 10).
@@ -118,9 +100,7 @@ class RenderService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var powerReceiver: BroadcastReceiver? = null
-    private var systemDriver: AndroidSystemTtsDriver? = null
-    private var sherpaEngine: SherpaPiperEngine? = null
-    private var kittenEngine: SherpaKittenEngine? = null
+    private var engineGraph: EngineGraph? = null
 
     private val storage: BundleStorage by lazy {
         RoutingBundleStorage(FileBundleStorage()) { treeUri ->
@@ -133,6 +113,80 @@ class RenderService : Service() {
     }
     private val progressRepository: ProgressRepository by lazy {
         RoomProgressRepository(database.progressDao())
+    }
+    private val reader: RenderBookReader by lazy {
+        RenderBookReader(storage) { Log.w(TAG, it) }
+    }
+    private val notifications = RenderNotifications(
+        this,
+        {
+            RenderNotifications.Snapshot(
+                paused = currentJob?.state == RenderJobState.PAUSED || autoPaused,
+                bookId = currentBookId,
+                planTotal = planTotal,
+                planDone = planDone
+            )
+        }
+    ) { Log.w(TAG, it) }
+    private val planner: RenderJobPlanner by lazy {
+        RenderJobPlanner(
+            reader = reader,
+            fileIo = fileIo,
+            versionOf = bookVoiceVersionOf(this),
+            notifier = object : RenderJobNotifier {
+                override fun done(title: String, text: String) = notifyDone(title, text)
+                override fun error(title: String, text: String) = notifyError(title, text)
+            },
+            globals = { PrefsTtsStore.fromContext(this) },
+            freeBytes = { dir -> AndroidRenderSignals(this, dir).freeBytes() },
+            persist = ::persistJob,
+            onJob = { currentJob = it },
+            info = { Log.i(TAG, it) },
+            warn = { Log.w(TAG, it) }
+        )
+    }
+    private val chapterHost = object : RenderChapterHost {
+        override var bookGainsLinear: Map<String, Double>
+            get() = this@RenderService.bookGainsLinear
+            set(value) { this@RenderService.bookGainsLinear = value }
+        override var chapterLabel: String
+            get() = this@RenderService.chapterLabel
+            set(value) { this@RenderService.chapterLabel = value }
+        override var chapterSentences: Int
+            get() = this@RenderService.chapterSentences
+            set(value) { this@RenderService.chapterSentences = value }
+        override var chapterSentenceDone: Int
+            get() = this@RenderService.chapterSentenceDone
+            set(value) { this@RenderService.chapterSentenceDone = value }
+        override var planDone: Int
+            get() = this@RenderService.planDone
+            set(value) { this@RenderService.planDone = value }
+        override val planTotal: Int get() = this@RenderService.planTotal
+        override val pauseRequested: Boolean get() = this@RenderService.pauseRequested
+        override val cancelRequested: Boolean get() = this@RenderService.cancelRequested
+        override fun refreshProgress() = notifications.refresh(progressText())
+        override fun failJob(job: RenderJob, bundleDir: String, reason: String) =
+            this@RenderService.failJob(job, bundleDir, reason)
+        override fun cancelJob(job: RenderJob, bundleDir: String) =
+            this@RenderService.cancelJob(job, bundleDir)
+        override fun pauseJob(job: RenderJob, bundleDir: String) =
+            this@RenderService.pauseJob(job, bundleDir)
+        override fun persistJob(bundleDir: String, job: RenderJob) =
+            this@RenderService.persistJob(bundleDir, job)
+    }
+    private val chapterRunner: RenderChapterRunner by lazy {
+        RenderChapterRunner(
+            host = chapterHost,
+            reader = reader,
+            storage = storage,
+            fileIo = fileIo,
+            spoolIo = spoolIo,
+            progressRepository = { progressRepository },
+            versionOf = bookVoiceVersionOf(this),
+            freeBytes = { dir -> AndroidRenderSignals(this, dir).freeBytes() },
+            info = { Log.i(TAG, it) },
+            warn = { Log.w(TAG, it) }
+        )
     }
     private val fileIo = JavaFileRenderIo()
     private val spoolIo = JavaFileSpoolIo()
@@ -224,7 +278,7 @@ class RenderService : Service() {
                 Log.w(TAG, "task-removed persist failed: ${e.message}")
             }
             releaseWakeLock("task-removed")
-            refreshNotification(pausedText("Swiped away - rendering paused"))
+            notifications.refresh("Swiped away - rendering paused")
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -250,47 +304,18 @@ class RenderService : Service() {
         } catch (_: Exception) {
         }
         powerReceiver = null
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        // Sherpa release waits for an in-flight JNI generate, so it leaves the main thread.
-        val sherpa = sherpaEngine
-        val kitten = kittenEngine
-        sherpaEngine = null
-        kittenEngine = null
-        releaseOffMain {
-            try {
-                sherpa?.release()
-            } catch (_: Exception) {
-            }
-            try {
-                kitten?.release()
-            } catch (_: Exception) {
-            }
-        }
+        // Engine release waits for an in-flight JNI generate, so it leaves the main thread.
+        val graph = engineGraph
+        engineGraph = null
+        releaseOffMain { graph?.release() }
         serviceScope.cancel()
         super.onDestroy()
     }
 
     /** Frees the engines of the previous graph; callers guarantee no render loop uses them. */
     private fun releaseEngines() {
-        try {
-            systemDriver?.shutdown()
-        } catch (_: Exception) {
-        }
-        systemDriver = null
-        try {
-            sherpaEngine?.release()
-        } catch (_: Exception) {
-        }
-        sherpaEngine = null
-        try {
-            kittenEngine?.release()
-        } catch (_: Exception) {
-        }
-        kittenEngine = null
+        engineGraph?.release()
+        engineGraph = null
     }
 
     /** Explicit start (or re-start) for [bookId]; refuses while another book renders. */
@@ -321,7 +346,7 @@ class RenderService : Service() {
         cancelRequested = false
         autoPaused = false
         pauseReason = null
-        if (!enterForeground(buildNotification("Preparing render", "Starting..."))) {
+        if (!enterForeground(notifications.build("Preparing render", "Starting..."))) {
             stopSelf()
             return
         }
@@ -351,7 +376,7 @@ class RenderService : Service() {
             Log.w(TAG, "userResume with no book")
             // A foreground start (API 26+) must enter foreground before the service stops.
             enterForeground(
-                buildNotification("Render not resumed", "Open Auloud and start the render again.")
+                notifications.build("Render not resumed", "Open Auloud and start the render again.")
             )
             stopSelf()
             return
@@ -364,7 +389,7 @@ class RenderService : Service() {
         pauseRequested = false
         cancelRequested = false
         pauseReason = null
-        if (!enterForeground(buildNotification("Resuming render", "Checking..."))) {
+        if (!enterForeground(notifications.build("Resuming render", "Checking..."))) {
             stopSelf()
             return
         }
@@ -511,14 +536,14 @@ class RenderService : Service() {
             }
         }
         var job = if (rerenderMode != null) {
-            loadOrPlanRerenderJob(
+            planner.loadOrPlanRerenderJob(
                 bookId, bundleDir, readingChapter, rerenderMode, rerenderGraph?.registry
             ) ?: run {
                 stopSelf()
                 return
             }
         } else {
-            loadOrPlanJob(bookId, bundleDir, readingChapter, scopeName, nextN) ?: run {
+            planner.loadOrPlanJob(bookId, bundleDir, readingChapter, scopeName, nextN) ?: run {
                 stopSelf()
                 return
             }
@@ -544,10 +569,10 @@ class RenderService : Service() {
             )
             return
         }
-        bookGainsLinear = readManifestGains(bundleDir)
+        bookGainsLinear = reader.readManifestGains(bundleDir)
         var jobStartVoices = readBookVoicesSnapshot(bundleDir)
         var rerenderGainsDone = false
-        var rerenderGainDb: Map<String, Double>? = readManifestGainMap(bundleDir)
+        var rerenderGainDb: Map<String, Double>? = reader.readManifestGainMap(bundleDir)
         while (true) {
             if (cancelRequested) {
                 cancelJob(job, bundleDir)
@@ -574,7 +599,7 @@ class RenderService : Service() {
                 job = currentJob ?: job
                 return
             }
-            when (val outcome = renderOneChapterV2(
+            when (val outcome = chapterRunner.renderOneChapterV2(
                 bookId = bookId,
                 bundleDir = bundleDir,
                 spoolDir = spoolDir,
@@ -589,8 +614,8 @@ class RenderService : Service() {
                     currentJob = job
                     if (outcome.didRerenderGain) {
                         rerenderGainsDone = true
-                        rerenderGainDb = readManifestGainMap(bundleDir)
-                        bookGainsLinear = readManifestGains(bundleDir)
+                        rerenderGainDb = reader.readManifestGainMap(bundleDir)
+                        bookGainsLinear = reader.readManifestGains(bundleDir)
                     }
                     jobStartVoices = readBookVoicesSnapshot(bundleDir) ?: jobStartVoices
                 }
@@ -599,114 +624,11 @@ class RenderService : Service() {
         }
     }
 
-    private sealed interface ChapterStepV2 {
-        data class Done(val job: RenderJob, val didRerenderGain: Boolean = false) : ChapterStepV2
-        data object Stop : ChapterStepV2
-    }
-
-    /** Assembly plus platform encode for one chapter (null on any failure). */
-    private fun assembleAndEncode(
-        bundleDir: String,
-        spoolDir: String,
-        number: Int,
-        chapter: app.auloud.player.bundle.ChapterText,
-        audioRel: String
-    ): Pair<AssembledChapterResult, EncodedChapter>? {
-        val encoder = try {
-            AndroidAudioEncoder(number, joinPath(bundleDir, audioRel))
-        } catch (e: Exception) {
-            Log.w(TAG, "chapter $number: ${e.message}")
-            return null
-        }
-        val adapter = AudioEncoderSinkAdapter(encoder, number)
-        return try {
-            val indexRaw = spoolIo.readText(SpoolFiles.indexPath(spoolDir, number))
-            val index = SpoolIndex.parse(indexRaw)
-                ?: throw IllegalStateException("chapter $number: spool index unreadable")
-            val assembled = ChapterAssembler.assembleFromSpool(
-                chapterNumber = number,
-                chapter = chapter,
-                index = index,
-                loadPcm = { entry ->
-                    val bytes = try {
-                        File(SpoolFiles.path(spoolDir, entry.file)).readBytes()
-                    } catch (e: Exception) {
-                        throw IllegalArgumentException(
-                            "chapter $number sentence ${entry.sid}: " +
-                                "spool file ${entry.file} unreadable (${e.message})"
-                        )
-                    }
-                    SpoolPcm.decodePcm16(bytes)
-                },
-                bookGainsLinear = bookGainsLinear,
-                sink = adapter
-            )
-            val encoded = adapter.encoded
-                ?: throw IllegalStateException("chapter $number: encoder produced no file")
-            if (encoded.sampleCount != assembled.sampleCount ||
-                encoded.durationMs != assembled.durationMs
-            ) {
-                throw IllegalStateException("chapter $number: encoder file disagrees with assembly")
-            }
-            assembled to encoded
-        } catch (e: Exception) {
-            try {
-                encoder.abort()
-            } catch (_: Exception) {
-            }
-            Log.w(TAG, "chapter $number: assembly or encode failed (${e.message})")
-            null
-        }
-    }
-
-    /** Best-effort sid-to-ms progress conversion after a chapter renders (RN7 hook). */
-    private suspend fun convertProgress(bookId: String, bundleDir: String, pos: Int, number: Int) {
-        try {
-            val saved = progressRepository.load(bookId).getOrNull() ?: return
-            val timedRaw = fileIo.readText(joinPath(bundleDir, RenderFinalize.chapterTextRel(number)))
-            val timed = ChapterTextLoader.parse(RenderFinalize.chapterTextRel(number), timedRaw)
-                .getOrNull() ?: return
-            val converted = RenderProgress.convertOnRender(saved, pos, timed)
-            if (converted != null && converted != saved) {
-                progressRepository.save(converted.bookId, converted.chapterIndex, converted.positionMs)
-                Log.i(TAG, "progress converted book=$bookId chapter=$pos to ${converted.positionMs}ms")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "progress conversion skipped: ${e.message}")
-        }
-    }
-
-    /** VS3: best-effort ms conversion after a successful re-render swap (D-117). */
-    private suspend fun convertRerenderProgressAfterSwap(
-        bookId: String,
-        bundleDir: String,
-        pos: Int,
-        number: Int,
-        oldChapter: app.auloud.player.bundle.ChapterText
-    ) {
-        try {
-            val saved = progressRepository.load(bookId).getOrNull() ?: return
-            val converted = RerenderProgressAfterSwap.convertAfterSwap(
-                bundleDir, number, saved, pos, oldChapter, fileIo
-            ) ?: return
-            if (converted != saved) {
-                progressRepository.save(
-                    converted.bookId,
-                    converted.chapterIndex,
-                    converted.positionMs,
-                    converted.sentenceSid
-                )
-                Log.i(TAG, "progress rerender converted book=$bookId chapter=$pos to ${converted.positionMs}ms")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "progress rerender conversion skipped: ${e.message}")
-        }
-    }
 
     /** VS3: first-render voice copy before voice resolution (VS1 seam). */
     private fun ensureFirstRenderCopy(bundleDir: String) {
         try {
-            val manifestPath = joinPath(bundleDir, RenderFinalize.MANIFEST_FILE)
+            val manifestPath = resolveInBook(bundleDir, RenderFinalize.MANIFEST_FILE)
             val raw = try {
                 fileIo.readText(manifestPath)
             } catch (_: Exception) {
@@ -727,43 +649,13 @@ class RenderService : Service() {
         }
     }
 
-    /** VS3: engine graph for one render run (registry plus globals, released on destroy or at the next build). */
-    private data class RenderGraph(
-        val registry: EngineRegistry,
-        val globals: PrefsTtsStore
-    )
 
     private fun buildRenderGraph(): RenderGraph? {
         releaseEngines()
         return try {
-            val driver = AndroidSystemTtsDriver(this)
-            systemDriver = driver
-            val scratch = File(cacheDir, "tts-render")
-            val adapter = SystemTtsAdapter(driver, scratch)
-            val packs = try {
-                val internal = File(BooksRootResolver.defaultBooksRoot(this))
-                val removable = try {
-                    BooksRootResolver.findRemovableRoot(this)
-                } catch (_: Exception) {
-                    null
-                }
-                ModelPacks.scan(ModelPacks.roots(internal, removable))
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val sherpa = SherpaPiperEngine(packs).takeIf { it.voices().isNotEmpty() }
-            sherpaEngine = sherpa
-            val kitten = packs.kittenEngineOrNull()
-            kittenEngine = kitten
-            val registry = EngineRegistry(
-                listOfNotNull(
-                    adapter,
-                    sherpa,
-                    kitten,
-                    DebugRenderEngines.beepEngineIfDebug(BuildConfig.DEBUG)
-                )
-            )
-            RenderGraph(registry, PrefsTtsStore.fromContext(this))
+            val graph = buildEngineRegistry(this, File(cacheDir, "tts-render"))
+            engineGraph = graph
+            RenderGraph(graph.registry, PrefsTtsStore.fromContext(this))
         } catch (e: Exception) {
             Log.w(TAG, "render graph failed: ${e.message}")
             null
@@ -773,19 +665,9 @@ class RenderService : Service() {
     /** VS3: per-book voices snapshot for mid-render change detection (null when unreadable). */
     private fun readBookVoicesSnapshot(bundleDir: String): BookVoices? {
         return try {
-            val manifest = readManifest(bundleDir) ?: return null
+            val manifest = reader.readManifest(bundleDir) ?: return null
             val globals = PrefsTtsStore.fromContext(this)
             RerenderFirstRender.readBookVoices(manifest, globals)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** VS3: manifest gain_db as a plain map (null when absent). */
-    private fun readManifestGainMap(bundleDir: String): Map<String, Double>? {
-        return try {
-            val manifest = readManifest(bundleDir) ?: return null
-            RerenderGains.gainDbFromJson(manifest.gainDb)
         } catch (_: Exception) {
             null
         }
@@ -794,7 +676,7 @@ class RenderService : Service() {
     /** VS3: audio dir listing for the rerender orphan sweep (best effort, never throws). */
     private fun listAudioFiles(bundleDir: String): List<String> {
         return try {
-            val audioDir = File(joinPath(bundleDir, "audio"))
+            val audioDir = File(resolveInBook(bundleDir, "audio"))
             if (!audioDir.isDirectory) return emptyList()
             audioDir.listFiles()
                 ?.filter { it.isFile }
@@ -835,7 +717,7 @@ class RenderService : Service() {
         if (!changed) return false
         Log.i(TAG, "voices changed mid-render: pausing and recomputing")
         val newOrdered: List<Int> = try {
-            computeRerenderSelection(bundleDir, current, job.plan.startChapter)
+            planner.computeRerenderSelection(bundleDir, current, job.plan.startChapter)
         } catch (e: Exception) {
             Log.w(TAG, "mid-render recompute failed: ${e.message}")
             emptyList()
@@ -856,685 +738,10 @@ class RenderService : Service() {
         val message = "Voices changed - rendering paused " +
             "(added ${replan.added.size}, removed ${replan.removed.size}; choose what to do)"
         Log.i(TAG, "mid-render $message new=${replan.newOrdered} old-remaining=${replan.remainingOld}")
-        refreshNotification(message)
+        notifications.refresh(message)
         return true
     }
 
-    /** VS3: best-effort rerender selection under [voices] (planning-time chapter reads). */
-    private fun computeRerenderSelection(
-        bundleDir: String,
-        voices: BookVoices,
-        readingChapter: Int = 0
-    ): List<Int> {
-        val manifest = readManifest(bundleDir)
-            ?: throw IllegalStateException("manifest unreadable")
-        val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = HashMap<Int, Boolean>()
-        for ((pos, entry) in sorted.withIndex()) {
-            hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
-                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
-                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
-            } catch (_: Exception) {
-                false
-            }
-        }
-        val savedPos = readingChapter
-        return RerenderPlanner.select(
-            chapterCount = sorted.size,
-            readingChapter = savedPos,
-            mode = RerenderMode.STALE_ONLY,
-            staleState = { pos ->
-                val entry = sorted.getOrNull(pos) ?: return@select ChapterStaleState.NOT_RENDERED
-                RenderStaleness.classifyChapter(
-                    entry = entry,
-                    bookVoices = voices,
-                    versionOf = ::engineVersion,
-                    hasDialogue = hasDialogue[pos] == true
-                )
-            }
-        )
-    }
-
-    /** Loads the persisted job or plans a fresh one; null when there is nothing to run. */
-    private suspend fun loadOrPlanJob(
-        bookId: String,
-        bundleDir: String,
-        readingChapter: Int,
-        scopeName: String,
-        nextN: Int
-    ): RenderJob? {
-        val stored = RenderStateStore.load(bundleDir, fileIo).getOrElse { e ->
-            Log.w(TAG, "job load failed: ${e.message}")
-            null
-        }
-        if (stored != null && stored.bookId == bookId) {
-            val resumed: RenderJob = when (stored.state) {
-                RenderJobState.RUNNING,
-                RenderJobState.PAUSED,
-                RenderJobState.INTERRUPTED,
-                RenderJobState.QUEUED -> try {
-                    RenderJobs.transition(
-                        stored,
-                        RenderJobState.RUNNING,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "resume failed: ${e.message}")
-                    return null
-                }
-                RenderJobState.FAILED,
-                RenderJobState.CANCELLED -> try {
-                    val queued = RenderJobs.transition(
-                        stored,
-                        RenderJobState.QUEUED,
-                        clock = { System.currentTimeMillis() }
-                    )
-                    RenderJobs.transition(
-                        queued,
-                        RenderJobState.RUNNING,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "retry failed: ${e.message}")
-                    return null
-                }
-                RenderJobState.DONE -> {
-                    Log.i(TAG, "job already done book=$bookId")
-                    notifyDone("Render complete", "All planned chapters are rendered")
-                    return null
-                }
-            }
-            if (RenderJobs.firstPending(resumed) == null) {
-                val done = try {
-                    RenderJobs.transition(
-                        resumed,
-                        RenderJobState.DONE,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (_: Exception) {
-                    resumed
-                }
-                persistJob(bundleDir, done)
-                currentJob = done
-                notifyDone("Render complete", "All planned chapters are rendered")
-                return null
-            }
-            persistJob(bundleDir, resumed)
-            currentJob = resumed
-            Log.i(TAG, "job resumed book=$bookId state=${resumed.state} pending=${RenderJobs.firstPending(resumed)}")
-            return resumed
-        }
-        val manifest = readManifest(bundleDir) ?: run {
-            notifyError("Render failed", "Manifest unreadable")
-            return null
-        }
-        val sorted = manifest.chapters.sortedBy { it.index }
-        val scope = when (scopeName) {
-            SCOPE_FROM_HERE -> RenderScope.FromHere
-            SCOPE_NEXT_N -> RenderScope.NextN(nextN.coerceAtLeast(1))
-            else -> RenderScope.WholeBook
-        }
-        val plan = RenderPlanner.plan(
-            bookId = bookId,
-            chapterCount = sorted.size,
-            readingChapter = readingChapter,
-            scope = scope,
-            isRendered = { pos -> sorted.getOrNull(pos)?.let(PlaybackQueue::isRenderedChapter) == true }
-        )
-        if (plan.orderedChapters.isEmpty()) {
-            Log.i(TAG, "plan empty book=$bookId (nothing unrendered)")
-            notifyDone("Nothing to render", "Every planned chapter already has audio")
-            return null
-        }
-        val now = System.currentTimeMillis()
-        val fresh = RenderJob(
-            bookId = bookId,
-            state = RenderJobState.QUEUED,
-            plan = plan,
-            createdAt = now,
-            updatedAt = now
-        )
-        val running = try {
-            RenderJobs.transition(fresh, RenderJobState.RUNNING, clock = { now })
-        } catch (e: Exception) {
-            Log.w(TAG, "job start failed: ${e.message}")
-            return null
-        }
-        persistJob(bundleDir, running)
-        currentJob = running
-        Log.i(TAG, "job planned book=$bookId chapters=${plan.orderedChapters}")
-        return running
-    }
-
-    /**
-     * VS3: loads the persisted job or plans a fresh re-render.
-     *
-     * Stored jobs resume unchanged (first-render and re-render jobs share
-     * the same file shape and queue rules). Fresh re-render jobs select
-     * via [RerenderPlanner] from VS2 staleness (OUTDATED never auto,
-     * NOT_RENDERED stays on the first-render path). Null when there is
-     * nothing stale to do.
-     *
-     * VS6: fresh plans are guarded before any job is created
-     * ([RerenderGuards]): read-only books refuse with the plain model
-     * message, missing engine or voice refuses naming the missing piece
-     * plus the voice-screen fix path (only when [registry] is supplied),
-     * and low swap storage refuses with needed vs free numbers. Every
-     * refusal notifies and creates no job, leaving audio plus manifest
-     * untouched. Playback never consults these guards (it keys on audio
-     * presence only), so existing audio keeps playing while planning
-     * refuses. The voice block is conservative: it refuses the whole job
-     * even when only an unused role is missing (D-125).
-     */
-    private suspend fun loadOrPlanRerenderJob(
-        bookId: String,
-        bundleDir: String,
-        readingChapter: Int,
-        modeName: String,
-        registry: EngineRegistry? = null
-    ): RenderJob? {
-        val stored = RenderStateStore.load(bundleDir, fileIo).getOrElse { e ->
-            Log.w(TAG, "job load failed: ${e.message}")
-            null
-        }
-        if (stored != null && stored.bookId == bookId) {
-            val resumed: RenderJob = when (stored.state) {
-                RenderJobState.RUNNING,
-                RenderJobState.PAUSED,
-                RenderJobState.INTERRUPTED,
-                RenderJobState.QUEUED -> try {
-                    RenderJobs.transition(
-                        stored,
-                        RenderJobState.RUNNING,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "resume failed: ${e.message}")
-                    return null
-                }
-                RenderJobState.FAILED,
-                RenderJobState.CANCELLED -> try {
-                    val queued = RenderJobs.transition(
-                        stored,
-                        RenderJobState.QUEUED,
-                        clock = { System.currentTimeMillis() }
-                    )
-                    RenderJobs.transition(
-                        queued,
-                        RenderJobState.RUNNING,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "retry failed: ${e.message}")
-                    return null
-                }
-                RenderJobState.DONE -> {
-                    Log.i(TAG, "job already done book=$bookId")
-                    notifyDone("Render complete", "All planned chapters are rendered")
-                    return null
-                }
-            }
-            if (RenderJobs.firstPending(resumed) == null) {
-                val done = try {
-                    RenderJobs.transition(
-                        resumed,
-                        RenderJobState.DONE,
-                        clock = { System.currentTimeMillis() }
-                    )
-                } catch (_: Exception) {
-                    resumed
-                }
-                persistJob(bundleDir, done)
-                currentJob = done
-                notifyDone("Render complete", "All planned chapters are rendered")
-                return null
-            }
-            persistJob(bundleDir, resumed)
-            currentJob = resumed
-            Log.i(TAG, "job resumed book=$bookId state=${resumed.state} pending=${RenderJobs.firstPending(resumed)}")
-            return resumed
-        }
-        val manifest = readManifest(bundleDir) ?: run {
-            notifyError("Render failed", "Manifest unreadable")
-            return null
-        }
-        RerenderGuards.checkNotReadOnly(BookVoices.isReadOnly(manifest)).onFailure { e ->
-            notifyError("Render unavailable", e.message ?: BookVoices.READ_ONLY_MESSAGE)
-            return null
-        }
-        val globals = try {
-            PrefsTtsStore.fromContext(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "global voices unreadable: ${e.message}")
-            return null
-        }
-        val bookVoices = try {
-            RerenderFirstRender.readBookVoices(manifest, globals)
-        } catch (e: Exception) {
-            Log.w(TAG, "book voices unreadable: ${e.message}")
-            return null
-        }
-        if (registry != null) {
-            val voiceCheck = RerenderGuards.checkVoicesAvailable(bookVoices, registry)
-            if (voiceCheck.isFailure) {
-                val message = voiceCheck.exceptionOrNull()?.message
-                    ?: "voice setup failed"
-                Log.w(TAG, "rerender voices unavailable: $message")
-                notifyError("Re-render unavailable", message)
-                return null
-            }
-        }
-        val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = HashMap<Int, Boolean>()
-        for ((pos, entry) in sorted.withIndex()) {
-            hasDialogue[pos] = try {
-                val raw = storage.readText(joinPath(bundleDir, entry.text))
-                val chapter = ChapterTextLoader.parse(entry.text, raw).getOrNull()
-                chapter?.let { RenderStaleness.rolesUsedInChapter(it).contains("dialogue") } == true
-            } catch (_: Exception) {
-                false
-            }
-        }
-        val mode = when (modeName) {
-            RERENDER_FROM_HERE -> RerenderMode.FROM_HERE
-            RERENDER_ALL -> RerenderMode.ALL
-            else -> RerenderMode.STALE_ONLY
-        }
-        val plan = RerenderPlanner.plan(
-            bookId = bookId,
-            chapterCount = sorted.size,
-            readingChapter = readingChapter,
-            mode = mode,
-            staleState = { pos ->
-                val entry = sorted.getOrNull(pos) ?: return@plan ChapterStaleState.NOT_RENDERED
-                RenderStaleness.classifyChapter(
-                    entry = entry,
-                    bookVoices = bookVoices,
-                    versionOf = ::engineVersion,
-                    hasDialogue = hasDialogue[pos] == true
-                )
-            }
-        )
-        if (plan.orderedChapters.isEmpty()) {
-            Log.i(TAG, "rerender plan empty book=$bookId mode=$modeName (nothing stale)")
-            notifyDone("Nothing to re-render", "Every rendered chapter already matches the voices")
-            return null
-        }
-        var staleAudioMs = 0L
-        for (pos in plan.orderedChapters) {
-            val entry = sorted.getOrNull(pos) ?: continue
-            val known = entry.durationMs
-            staleAudioMs += if (known != null && known > 0) {
-                known
-            } else {
-                RenderEstimates.DEFAULT_CHAPTER_AUDIO_MS
-            }
-        }
-        if (staleAudioMs > 0) {
-            val free = try {
-                AndroidRenderSignals(this, bundleDir).freeBytes()
-            } catch (_: Exception) {
-                Long.MAX_VALUE
-            }
-            val storageCheck = RerenderGuards.checkSwapStorage(free, staleAudioMs)
-            if (storageCheck.isFailure) {
-                val message = storageCheck.exceptionOrNull()?.message
-                    ?: "Not enough storage for re-render swap"
-                Log.w(TAG, "rerender storage refused: $message")
-                notifyError("Re-render unavailable", message)
-                return null
-            }
-        }
-        val now = System.currentTimeMillis()
-        val fresh = RenderJob(
-            bookId = bookId,
-            state = RenderJobState.QUEUED,
-            plan = plan,
-            createdAt = now,
-            updatedAt = now
-        )
-        val running = try {
-            RenderJobs.transition(fresh, RenderJobState.RUNNING, clock = { now })
-        } catch (e: Exception) {
-            Log.w(TAG, "rerender job start failed: ${e.message}")
-            return null
-        }
-        persistJob(bundleDir, running)
-        currentJob = running
-        Log.i(TAG, "rerender job planned book=$bookId mode=$modeName chapters=${plan.orderedChapters}")
-        return running
-    }
-
-    /**
-     * VS3: renders one plan chapter with narrowed voices and swap-safe
-     * finalize (D-114, D-116, D-117, D-120).
-     *
-     * Unrendered chapters take the first-render path (canonical audio,
-     * narrowed fingerprint, first-wins gains, sid conversion). Rendered
-     * chapters take the swap path (versioned audio, retimed JSON,
-     * manifest switch, deferred old delete, merged gains, ms conversion
-     * after a successful swap via [RerenderProgressAfterSwap]). Cancel or
-     * failure skips the conversion entirely and leaves old audio plus
-     * the old fingerprint untouched and the chapter stays Stale.
-     *
-     * VS6: re-render chapters re-check voices plus swap storage before
-     * spooling (a byte of new audio): a missing engine, voice or model
-     * pack fails the job with the missing piece plus the voice-screen
-     * fix path, and low storage fails it with needed vs free numbers.
-     * Both leave the old audio plus the manifest untouched.
-     */
-    private suspend fun renderOneChapterV2(
-        bookId: String,
-        bundleDir: String,
-        spoolDir: String,
-        job: RenderJob,
-        pos: Int,
-        graph: RenderGraph,
-        rerenderGainsDone: Boolean,
-        rerenderGainDb: Map<String, Double>?
-    ): ChapterStepV2 {
-        val manifest = readManifest(bundleDir) ?: run {
-            failJob(job, bundleDir, "manifest unreadable")
-            return ChapterStepV2.Stop
-        }
-        RerenderGuards.checkNotReadOnly(BookVoices.isReadOnly(manifest)).onFailure { e ->
-            failJob(job, bundleDir, e.message ?: BookVoices.READ_ONLY_MESSAGE)
-            return ChapterStepV2.Stop
-        }
-        val bookVoices = try {
-            RerenderFirstRender.readBookVoices(manifest, graph.globals)
-        } catch (e: Exception) {
-            failJob(job, bundleDir, "book voices unreadable (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        val sorted = manifest.chapters.sortedBy { it.index }
-        val entry = sorted.getOrNull(pos) ?: run {
-            failJob(job, bundleDir, "plan chapter $pos is out of range")
-            return ChapterStepV2.Stop
-        }
-        val number = entry.index
-        val textRel = entry.text
-        val isRerender = entry.durationMs != null && entry.audio.isNotBlank()
-        if (isRerender) {
-            val voiceCheck = RerenderGuards.checkVoicesAvailable(bookVoices, graph.registry)
-            if (voiceCheck.isFailure) {
-                val message = voiceCheck.exceptionOrNull()?.message
-                    ?: "voice setup failed"
-                failJob(job, bundleDir, "chapter $number: $message")
-                return ChapterStepV2.Stop
-            }
-            val chapterAudioMs = entry.durationMs?.takeIf { it > 0 }
-                ?: RenderEstimates.DEFAULT_CHAPTER_AUDIO_MS
-            val free = try {
-                AndroidRenderSignals(this, bundleDir).freeBytes()
-            } catch (_: Exception) {
-                Long.MAX_VALUE
-            }
-            val storageCheck = RerenderGuards.checkSwapStorage(free, chapterAudioMs)
-            if (storageCheck.isFailure) {
-                val message = storageCheck.exceptionOrNull()?.message
-                    ?: "Not enough storage for re-render swap"
-                failJob(job, bundleDir, "chapter $number: $message")
-                return ChapterStepV2.Stop
-            }
-        }
-        val oldAudioRel = entry.audio.takeIf { it.isNotBlank() }
-        val oldFingerprint = (entry.renderFingerprint as? kotlinx.serialization.json.JsonObject)
-            ?.let { RenderFingerprint.fromJsonObject(it) }
-        Log.i(TAG, "chapter start book=$bookId number=$number pos=$pos rerender=$isRerender")
-        chapterLabel = "Chapter $number"
-        chapterSentences = 0
-        chapterSentenceDone = 0
-        refreshNotification(progressText())
-        val rawChapter = try {
-            storage.readText(joinPath(bundleDir, textRel))
-        } catch (e: Exception) {
-            failJob(job, bundleDir, "chapter $number: cannot read text (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        val chapter = ChapterTextLoader.parse(textRel, rawChapter).getOrElse { e ->
-            failJob(job, bundleDir, "chapter $number: text unreadable (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        if (isRerender && chapter.durationMs == null) {
-            failJob(job, bundleDir, "chapter $number: manifest says rendered but text is untimed")
-            return ChapterStepV2.Stop
-        }
-        chapterSentences = chapter.sentencesInOrder().size
-        val usedRoles = try {
-            RenderStaleness.rolesUsedInChapter(chapter)
-        } catch (e: Exception) {
-            failJob(job, bundleDir, "chapter $number: roles unreadable (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        val narrowed = RenderVoices.resolveForRoles(
-            registry = graph.registry,
-            store = BookVoiceStore(bookVoices),
-            versionOf = ::engineVersion,
-            roles = usedRoles
-        ).getOrElse { e ->
-            failJob(job, bundleDir, "chapter $number: voice setup failed (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        val spooled = SpoolRenderer.renderChapterNarrowed(
-            chapterPos = pos,
-            chapterNumber = number,
-            chapter = chapter,
-            voices = narrowed,
-            spoolDir = spoolDir,
-            io = spoolIo,
-            shouldCancel = { pauseRequested || cancelRequested },
-            onReleasePass = { },
-            onSentenceDone = {
-                chapterSentenceDone++
-                refreshNotification(progressText())
-            }
-        )
-        when (spooled) {
-            is ChapterSpoolOutcome.Failed -> {
-                failJob(job, bundleDir, spooled.reason)
-                return ChapterStepV2.Stop
-            }
-            is ChapterSpoolOutcome.Cancelled -> {
-                if (cancelRequested) cancelJob(job, bundleDir) else pauseJob(job, bundleDir)
-                return ChapterStepV2.Stop
-            }
-            is ChapterSpoolOutcome.Completed -> {
-                val summary = spooled.summary
-                Log.i(
-                    TAG,
-                    "chapter $number spooled=${summary.spooled} skipped=${summary.skipped} " +
-                        "retried=${summary.retried.size} roles=${usedRoles.sorted()}"
-                )
-                if (!isRerender && bookGainsLinear.isEmpty()) {
-                    try {
-                        val peaks = LinkedHashMap<String, Float>()
-                        if (usedRoles.contains("narrator")) peaks["narrator"] = summary.peakNarrator
-                        if (usedRoles.contains("dialogue")) peaks["dialogue"] = summary.peakDialogue
-                        if (peaks.isNotEmpty()) {
-                            val derived = BookGains.derive(peaks)
-                            bookGainsLinear = derived.linear
-                            Log.i(TAG, "book gains derived: ${derived.db}")
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "book gain derive failed: ${e.message}")
-                    }
-                }
-                if (isRerender) {
-                    return renderRerenderSwap(
-                        bookId = bookId,
-                        bundleDir = bundleDir,
-                        spoolDir = spoolDir,
-                        job = job,
-                        pos = pos,
-                        number = number,
-                        oldChapter = chapter,
-                        oldAudioRel = oldAudioRel ?: RenderFinalize.deviceAudioRel(number),
-                        oldFingerprint = oldFingerprint,
-                        usedRoles = usedRoles,
-                        narrowed = narrowed,
-                        summary = summary,
-                        rerenderGainsDone = rerenderGainsDone,
-                        rerenderGainDb = rerenderGainDb
-                    )
-                }
-                val audioRel = RenderFinalize.deviceAudioRel(number)
-                val encoded = assembleAndEncode(bundleDir, spoolDir, number, chapter, audioRel)
-                    ?: run {
-                        failJob(job, bundleDir, "chapter $number: assembly or encode failed")
-                        return ChapterStepV2.Stop
-                    }
-                val gainDb = try {
-                    val peaks = LinkedHashMap<String, Float>()
-                    if (usedRoles.contains("narrator")) peaks["narrator"] = summary.peakNarrator
-                    if (usedRoles.contains("dialogue")) peaks["dialogue"] = summary.peakDialogue
-                    if (peaks.isEmpty()) emptyMap() else BookGains.derive(peaks).db
-                } catch (_: Exception) {
-                    emptyMap()
-                }
-                val finalized = RenderFinalize.finalizeChapter(
-                    bundleDir = bundleDir,
-                    chapterNumber = number,
-                    audioRel = audioRel,
-                    timings = encoded.first.timings,
-                    durationMs = encoded.first.durationMs,
-                    fingerprint = narrowed.fingerprint,
-                    gainDb = gainDb,
-                    encoderOffsetMs = 0,
-                    io = fileIo
-                ).getOrElse { e ->
-                    failJob(job, bundleDir, "chapter $number: finalize failed (${e.message})")
-                    return ChapterStepV2.Stop
-                }
-                convertProgress(bookId, bundleDir, pos, number)
-                sweepChapterSpool(spoolDir, number)
-                val advanced = try {
-                    RenderJobs.onChapterDone(job, pos)
-                } catch (e: Exception) {
-                    failJob(job, bundleDir, "chapter $number: job advance failed (${e.message})")
-                    return ChapterStepV2.Stop
-                }
-                persistJob(bundleDir, advanced)
-                planDone = advanced.completedChapters.size
-                Log.i(
-                    TAG,
-                    "chapter done book=$bookId number=$number " +
-                        "duration=${finalized.durationMs}ms done=$planDone/$planTotal"
-                )
-                refreshNotification(progressText())
-                return ChapterStepV2.Done(advanced, false)
-            }
-        }
-    }
-
-    /** VS3: swap-path finish for one already-rendered chapter (D-116, D-117, D-120). */
-    // Position converts after a successful swap via RerenderProgressAfterSwap;
-    // a swap failure returns before conversion so old audio keeps old position,
-    // and a cancelled job stops before conversion via shouldConvertAfterSwap.
-    private suspend fun renderRerenderSwap(
-        bookId: String,
-        bundleDir: String,
-        spoolDir: String,
-        job: RenderJob,
-        pos: Int,
-        number: Int,
-        oldChapter: app.auloud.player.bundle.ChapterText,
-        oldAudioRel: String,
-        oldFingerprint: RenderFingerprint?,
-        usedRoles: Set<String>,
-        narrowed: NarrowedResolvedVoices,
-        summary: ChapterSpoolSummary,
-        rerenderGainsDone: Boolean,
-        rerenderGainDb: Map<String, Double>?
-    ): ChapterStepV2 {
-        val newAudioRel = try {
-            RerenderSwap.versionedAudioRel(number, narrowed.fingerprint)
-        } catch (e: Exception) {
-            failJob(job, bundleDir, "chapter $number: versioned name failed (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        val encoded = assembleAndEncode(bundleDir, spoolDir, number, oldChapter, newAudioRel)
-            ?: run {
-                failJob(job, bundleDir, "chapter $number: assembly or encode failed")
-                return ChapterStepV2.Stop
-            }
-        var didGain = false
-        val gainForManifest: Map<String, Double>? = if (rerenderGainsDone) {
-            rerenderGainDb
-        } else {
-            try {
-                val peaks = LinkedHashMap<String, Float>()
-                if (usedRoles.contains("narrator")) peaks["narrator"] = summary.peakNarrator
-                if (usedRoles.contains("dialogue")) peaks["dialogue"] = summary.peakDialogue
-                val fresh = if (peaks.isEmpty()) emptyMap() else BookGains.derive(peaks).db
-                val changed = RerenderGains.changedRoles(oldFingerprint, narrowed.fingerprint, usedRoles)
-                val merged = RerenderGains.mergeGains(rerenderGainDb, fresh, changed)
-                if (changed.isNotEmpty()) {
-                    Log.i(TAG, "chapter $number gain re-derived for $changed: $merged")
-                }
-                didGain = changed.isNotEmpty()
-                merged.takeIf { it.isNotEmpty() }
-            } catch (e: Exception) {
-                Log.w(TAG, "chapter $number gain re-derive failed: ${e.message}")
-                rerenderGainDb
-            }
-        }
-        if (!rerenderGainsDone && gainForManifest != null) {
-            try {
-                val linear = LinkedHashMap<String, Double>()
-                for ((role, db) in gainForManifest) {
-                    linear[role] = AssemblyMath.gainForDb(db)
-                }
-                bookGainsLinear = linear
-            } catch (e: Exception) {
-                Log.w(TAG, "chapter $number gain apply failed: ${e.message}")
-            }
-        }
-        val swapped = RerenderSwap.finalizeRerender(
-            bundleDir = bundleDir,
-            chapterNumber = number,
-            oldAudioRel = oldAudioRel,
-            newAudioRel = newAudioRel,
-            timings = encoded.first.timings,
-            durationMs = encoded.first.durationMs,
-            fingerprint = narrowed.fingerprint,
-            gainDb = gainForManifest,
-            encoderOffsetMs = 0,
-            io = fileIo
-        ).getOrElse { e ->
-            failJob(job, bundleDir, "chapter $number: swap failed (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        if (!RerenderProgressAfterSwap.shouldConvertAfterSwap(
-                swapSucceeded = true,
-                cancelled = cancelRequested
-            )
-        ) {
-            cancelJob(job, bundleDir)
-            return ChapterStepV2.Stop
-        }
-        convertRerenderProgressAfterSwap(bookId, bundleDir, pos, number, oldChapter)
-        if (swapped.deferredOldAudio != null) {
-            Log.i(TAG, "chapter $number old audio deferred (open): ${swapped.deferredOldAudio}")
-        }
-        sweepChapterSpool(spoolDir, number)
-        val advanced = try {
-            RenderJobs.onChapterDone(job, pos)
-        } catch (e: Exception) {
-            failJob(job, bundleDir, "chapter $number: job advance failed (${e.message})")
-            return ChapterStepV2.Stop
-        }
-        persistJob(bundleDir, advanced)
-        planDone = advanced.completedChapters.size
-        Log.i(
-            TAG,
-            "chapter re-rendered book=$bookId number=$number " +
-                "duration=${swapped.durationMs}ms done=$planDone/$planTotal"
-        )
-        refreshNotification(progressText())
-        return ChapterStepV2.Done(advanced, didGain)
-    }
 
     private fun remainingOf(job: RenderJob): List<Int> {
         val done = job.completedChapters.toSet()
@@ -1585,7 +792,7 @@ class RenderService : Service() {
             ?: "Rendering paused"
         Log.i(TAG, "pause: $reason")
         releaseWakeLock("pause")
-        refreshNotification(reason)
+        notifications.refresh(reason)
     }
 
     private fun cancelJob(job: RenderJob, bundleDir: String) {
@@ -1602,7 +809,7 @@ class RenderService : Service() {
         }
         Log.i(TAG, "cancelled book=${job.bookId}")
         releaseWakeLock("cancel")
-        refreshNotification("Render cancelled")
+        notifications.refresh("Render cancelled")
         stopSelf()
     }
 
@@ -1652,74 +859,10 @@ class RenderService : Service() {
 
     private suspend fun resolveBundleDir(bookId: String): String? {
         return try {
-            libraryRepository.books().first().firstOrNull { it.id == bookId }?.bundlePath
+            libraryRepository.book(bookId)?.bundlePath
         } catch (e: Exception) {
             Log.w(TAG, "book lookup failed: ${e.message}")
             null
-        }
-    }
-
-    private fun readManifest(bundleDir: String): app.auloud.player.bundle.Manifest? {
-        return try {
-            BundleParser.parseText(storage.readText(joinPath(bundleDir, MANIFEST_FILE))).getOrNull()
-        } catch (e: Exception) {
-            Log.w(TAG, "manifest read failed: ${e.message}")
-            null
-        }
-    }
-
-    /** Manifest `gain_db` back to linear gains (empty when absent; RN7 first-wins on write). */
-    private fun readManifestGains(bundleDir: String): Map<String, Double> {
-        val manifest = readManifest(bundleDir) ?: return emptyMap()
-        val obj = manifest.gainDb as? JsonObject ?: return emptyMap()
-        val out = LinkedHashMap<String, Double>()
-        for ((role, value) in obj) {
-            if (role != "narrator" && role != "dialogue") continue
-            val db = (value as? JsonPrimitive)
-                ?.takeIf { !it.isString }?.doubleOrNull
-                ?.takeIf { it.isFinite() } ?: continue
-            out[role] = AssemblyMath.gainForDb(db)
-        }
-        return out
-    }
-
-    /**
-     * Provisional per-engine version strings (RN10 records the real Tab E
-     * strings). Non-blank by contract: a blank version fails the render
-     * instead of fingerprinting audio that later updates cannot invalidate.
-     */
-    private fun engineVersion(namespace: String): String? = when (namespace) {
-        SystemTtsAdapter.SYSTEM_NAMESPACE -> systemTtsVersion()
-        // VC1: piper pin lives per flavor (null in `core`, sherpa pin in `full`).
-        SherpaPiperEngine.PIPER_NAMESPACE -> piperEngineVersion()
-        // KT2: kitten pin lives per flavor the same way.
-        KITTEN_NAMESPACE -> kittenEngineVersion()
-        BeepTtsEngine.NAMESPACE -> BeepTtsEngine.VERSION
-        else -> null
-    }
-
-    private fun systemTtsVersion(): String {
-        return try {
-            val engine = android.provider.Settings.Secure.getString(
-                contentResolver,
-                android.provider.Settings.Secure.TTS_DEFAULT_SYNTH
-            )
-            val info = packageManager.getPackageInfo(engine, 0)
-            @Suppress("DEPRECATION")
-            info.versionName?.takeIf { !it.isNullOrBlank() } ?: "system"
-        } catch (_: Exception) {
-            "system"
-        }
-    }
-
-    private fun sweepChapterSpool(spoolDir: String, number: Int) {
-        try {
-            for (pcm in spoolIo.listFiles(spoolDir, SpoolFiles.chapterPrefix(number), ".pcm")) {
-                spoolIo.deleteIfExists(pcm)
-            }
-            spoolIo.deleteIfExists(SpoolFiles.indexPath(spoolDir, number))
-        } catch (e: Exception) {
-            Log.w(TAG, "spool sweep failed: ${e.message}")
         }
     }
 
@@ -1754,136 +897,26 @@ class RenderService : Service() {
         }
     }
 
-    private fun progressText(): String {
-        val sentence = if (chapterSentences > 0) {
-            ", sentence $chapterSentenceDone/$chapterSentences"
-        } else {
-            ""
-        }
-        return "$chapterLabel ($planDone/$planTotal chapters$sentence)"
+    private fun progressText(): String = RenderNotifications.progressText(
+        chapterLabel, planDone, planTotal, chapterSentenceDone, chapterSentences
+    )
+
+    private fun notifyError(title: String, text: String) {
+        releaseWakeLock("error")
+        notifications.error(title, text)
     }
 
-    private fun pausedText(reason: String): String = reason
-
-    /**
-     * Resume is a foreground start on API 26+ (a killed service must enter
-     * foreground, which userResume does). Pause and cancel stay plain starts:
-     * their handlers never enter foreground, so a foreground start there would
-     * time out.
-     */
-    private fun pendingAction(action: String, bookId: String?, requestCode: Int): PendingIntent {
-        val intent = Intent(this, RenderService::class.java).setAction(action)
-        if (bookId != null) intent.putExtra(EXTRA_BOOK_ID, bookId)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return if (action == ACTION_RESUME && Build.VERSION.SDK_INT >= 26) {
-            PendingIntent.getForegroundService(this, requestCode, intent, flags)
-        } else {
-            PendingIntent.getService(this, requestCode, intent, flags)
-        }
-    }
-
-    private fun buildNotification(title: String, text: String): Notification {
-        val paused = currentJob?.state == RenderJobState.PAUSED || autoPaused
-        val bookId = currentBookId
-        val builder = newBuilder()
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-        if (planTotal > 0) builder.setProgress(planTotal, planDone, false)
-        if (paused) {
-            builder.addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Resume",
-                    pendingAction(ACTION_RESUME, bookId, REQUEST_RESUME)
-                ).build()
-            )
-        } else {
-            builder.addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Pause",
-                    pendingAction(ACTION_PAUSE, bookId, REQUEST_PAUSE)
-                ).build()
-            )
-        }
-        builder.addAction(
-            Notification.Action.Builder(
-                null,
-                "Cancel",
-                pendingAction(ACTION_CANCEL, bookId, REQUEST_CANCEL)
-            ).build()
-        )
-        return builder.build()
-    }
-
-    /** Channel-bound on API 26+; the plain builder is the API 24 path (no channels). */
-    @Suppress("DEPRECATION")
-    private fun newBuilder(): Notification.Builder =
-        if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, RenderForeground.CHANNEL_ID)
-        else Notification.Builder(this)
+    private fun notifyDone(title: String, text: String) = notifications.done(title, text)
 
     /** Enters the foreground with [notification]; false when the start was refused (caller stops). */
     private fun enterForeground(notification: Notification): Boolean =
-        RenderForeground.tryStart({ startForeground(NOTIFICATION_ID, notification) }) { e ->
+        RenderForeground.tryStart({ startForeground(RenderNotifications.NOTIFICATION_ID, notification) }) { e ->
             Log.w(TAG, "foreground start refused: ${e.message}")
             notifyError(
                 "Render not started",
                 "Render could not start in the background. Open Auloud and try again."
             )
         }
-
-    /**
-     * Posts or updates the service notification.
-     *
-     * The `NotificationPermission` lint check wants POST_NOTIFICATIONS,
-     * which the plan forbids (an API 33+ runtime permission that does not
-     * exist on the API 24 target). This posts only the foreground
-     * service's own notification plus its progress updates, so the
-     * suppression lives at this single choke point, not at the callers.
-     */
-    @android.annotation.SuppressLint("NotificationPermission")
-    private fun postNotification(notification: Notification) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        manager.notify(NOTIFICATION_ID, notification)
-    }
-
-    private fun refreshNotification(text: String) {
-        try {
-            postNotification(buildNotification("Rendering audiobook", text))
-        } catch (e: Exception) {
-            Log.w(TAG, "notification refresh failed: ${e.message}")
-        }
-    }
-
-    private fun notifyError(title: String, text: String) {
-        releaseWakeLock("error")
-        try {
-            postNotification(buildNotification(title, text))
-        } catch (e: Exception) {
-            Log.w(TAG, "error notification failed: ${e.message}")
-        }
-    }
-
-    private fun notifyDone(title: String, text: String) {
-        try {
-            val done = newBuilder()
-                .setContentTitle(title)
-                .setContentText(text)
-                .setSmallIcon(R.drawable.ic_launcher)
-                .setOngoing(false)
-                .setOnlyAlertOnce(true)
-                .build()
-            postNotification(done)
-        } catch (e: Exception) {
-            Log.w(TAG, "done notification failed: ${e.message}")
-        }
-    }
-
-    private fun joinPath(dir: String, rel: String): String =
-        dir.trimEnd('/') + '/' + rel.trimStart('/')
 
     companion object {
         /** Start (or re-enter) a render. API 24: deliver with plain `startService`. */
@@ -1926,10 +959,6 @@ class RenderService : Service() {
         const val RERENDER_FROM_HERE = "FROM_HERE"
         const val RERENDER_ALL = "ALL"
 
-        private const val NOTIFICATION_ID = 1001
-        private const val REQUEST_PAUSE = 2001
-        private const val REQUEST_RESUME = 2002
-        private const val REQUEST_CANCEL = 2003
         private const val MANIFEST_FILE = "manifest.json"
         private const val WAKE_TAG = "Auloud:Render"
 

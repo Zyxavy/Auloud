@@ -1,6 +1,7 @@
 package app.auloud.player.render
 
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.ingest.StrayTempSweep
@@ -219,9 +220,11 @@ object RenderRecovery {
         val manifestRendered = entry.durationMs != null
         val audioRel = entry.audio.takeIf { it.isNotBlank() }
             ?: RenderFinalize.deviceAudioRel(chapterNumber)
-        val audioPresent = io.exists(join(bundleDir, audioRel))
+        // A tampered manifest must not steer deletes outside the book.
+        val audioPath = BundleValidator.safeJoin(bundleDir, audioRel) ?: return null
+        val audioPresent = io.exists(audioPath)
         val textRel = entry.text.takeIf { it.isNotBlank() } ?: return null
-        val textPath = join(bundleDir, textRel)
+        val textPath = BundleValidator.safeJoin(bundleDir, textRel) ?: return null
         val rawJson = try {
             io.readText(textPath)
         } catch (_: Exception) {
@@ -257,7 +260,7 @@ object RenderRecovery {
                 )
             }
             if (audioPresent) {
-                io.deleteIfExists(join(bundleDir, audioRel))
+                io.deleteIfExists(audioPath)
                 return ChapterRepair(
                     chapterNumber = chapterNumber,
                     kind = RepairKind.OrphanAudio,
@@ -266,7 +269,7 @@ object RenderRecovery {
             }
             return null
         }
-        val entryAudioPresent = entry.audio.isNotBlank() && io.exists(join(bundleDir, entry.audio))
+        val entryAudioPresent = entry.audio.isNotBlank() && io.exists(audioPath)
         if (!entryAudioPresent || !jsonTimed) {
             // Downgrading the entry while the JSON stays timed would fail
             // validation the other way (timed file, unrendered entry), so

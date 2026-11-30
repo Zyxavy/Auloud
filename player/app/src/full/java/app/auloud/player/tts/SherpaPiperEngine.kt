@@ -34,7 +34,6 @@ import java.io.File
  */
 class SherpaPiperEngine(
     packs: List<ModelPack>,
-    private val numThreads: Int = 2,
     private val openHandle: (packDir: File, modelFile: File) -> PiperHandle = ::SherpaPiperHandle,
 ) : TtsEngine {
 

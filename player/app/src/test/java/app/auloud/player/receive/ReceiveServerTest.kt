@@ -3,6 +3,7 @@ package app.auloud.player.receive
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.BookEntity
 import app.auloud.player.data.LibraryRepository
+import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
 import java.io.ByteArrayOutputStream
@@ -15,8 +16,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -510,7 +513,8 @@ class ReceiveServerTest {
     fun lowTempSpaceIs507() {
         val root = booksRoot()
         val body = zipBytes(validEntries())
-        val server = ReceiveServer(0, code, root, storage, library, tempFreeSpace = { 0L })
+        // 1.9x the zip passes a 1x rule but not the 2x NanoHTTPD needs (body temp plus part copy).
+        val server = ReceiveServer(0, code, root, storage, library, tempFreeSpace = { body.size * 19L / 10L })
         server.start()
         try {
             val (status, text) = post(server.listeningPort, code, sha256Hex(body), body)
@@ -565,7 +569,9 @@ class ReceiveServerTest {
         val root = booksRoot()
         // A zero brake lets the requests serialize (the race never shows), so
         // this test keeps them overlapping with a 200 ms brake.
-        val server = ReceiveServer(0, code, root, storage, library, badCodeDelayMs = 200L)
+        val server = ReceiveServer(
+            0, code, root, storage, library, badCodeDelayMs = 200L, maxConcurrent = 100
+        )
         server.start()
         val pool = Executors.newFixedThreadPool(50)
         try {
@@ -602,6 +608,67 @@ class ReceiveServerTest {
         } finally {
             server.stop()
         }
+    }
+
+    @Test
+    fun receiveWaitsForTheSameBookLockAsImport() {
+        val root = booksRoot()
+        val body = zipBytes(validEntries())
+        val zip = temp.newFile("held.zip").also { it.writeBytes(body) }
+        val held = CountDownLatch(1)
+        val release = CompletableDeferred<Unit>()
+        val holder = Thread {
+            runBlocking {
+                ImportLocks.withBookLock("wifi-book-1") {
+                    held.countDown()
+                    release.await()
+                }
+            }
+        }
+        holder.start()
+        held.await()
+        var outcome: ReceiveOutcome? = null
+        val receiver = Thread {
+            outcome = runBlocking {
+                ReceivePipeline.receive(zip, sha256Hex(body), root, storage, library)
+            }
+        }
+        receiver.start()
+        try {
+            receiver.join(500)
+            assertTrue("receive must wait for the book lock", receiver.isAlive)
+            assertTrue(library.imported.isEmpty())
+        } finally {
+            release.complete(Unit)
+        }
+        receiver.join(10_000)
+        holder.join(10_000)
+        assertTrue(outcome is ReceiveOutcome.Imported)
+    }
+
+    @Test
+    fun extraConnectionsBeyondTheCapAreClosed() {
+        val root = booksRoot()
+        val server = ReceiveServer(
+            0, code, root, storage, library, badCodeDelayMs = 1500L, maxConcurrent = 1
+        )
+        server.start()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0)).first })
+            Thread.sleep(300)
+            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0)).first }
+            assertTrue("second connection must be refused", second.isFailure)
+            assertEquals(403, first.get(10, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun uploadCapIsOneGiB() {
+        assertEquals(1L shl 30, ReceiveServer.MAX_UPLOAD_BYTES)
     }
 
     @Test

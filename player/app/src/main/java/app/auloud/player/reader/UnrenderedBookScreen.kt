@@ -35,7 +35,6 @@ import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
-import app.auloud.player.playback.StreamRoute
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.storage.BundleStorage
@@ -197,47 +196,40 @@ private fun UnrenderedContent(
     val appContext = remember(context) { context.applicationContext }
     val modeStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
     var speed by remember(book.id) { mutableStateOf(modeStore.playbackSpeed()) }
-    // ST5: live audio attachment (dormant until the ST0 gate passes).
-    val streamingAvailable = StreamRoute.GATE_PASSED
+    // ST5: live audio attachment.
     val scope = rememberCoroutineScope()
     val controller = remember(appContext, book.id) { PlaybackController(appContext, scope) }
-    LaunchedEffect(book.id, streamingAvailable) {
-        if (streamingAvailable) controller.connect()
-    }
-    val live = remember(book.id, streamingAvailable) {
-        if (!streamingAvailable) {
-            null
-        } else {
-            LiveStream(
-                // Another book's stream must not drive this reader, even for
-                // the moment before the service stops it.
-                sid = controller.state.map { state ->
-                    state.streamSid.takeIf { state.streamBookId == book.id }
-                }.stateIn(scope, SharingStarted.Eagerly, null),
-                chapterPos = controller.state.map { state ->
-                    state.streamChapterPos.takeIf { state.streamBookId == book.id }
-                }.stateIn(scope, SharingStarted.Eagerly, null),
-                restartAt = { index ->
-                    // The session can still hold another book's rendered
-                    // queue; only seek when this book's live stream is the
-                    // thing attached.
-                    val state = controller.state.value
-                    if (state.streamBookId == book.id && state.streamSid != null) {
-                        controller.seekToSentence(index)
-                        controller.play()
-                    }
-                },
-                seekToChapter = { pos ->
-                    appContext.startService(
-                        PlaybackIntents.serviceIntent(appContext)
-                            .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
-                            .putExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER, pos)
-                    )
-                },
-                nextChapter = controller::streamNextChapter,
-                previousChapter = controller::streamPreviousChapter
-            )
-        }
+    LaunchedEffect(book.id) { controller.connect() }
+    val live = remember(book.id) {
+        LiveStream(
+            // Another book's stream must not drive this reader, even for
+            // the moment before the service stops it.
+            sid = controller.state.map { state ->
+                state.streamSid.takeIf { state.streamBookId == book.id }
+            }.stateIn(scope, SharingStarted.Eagerly, null),
+            chapterPos = controller.state.map { state ->
+                state.streamChapterPos.takeIf { state.streamBookId == book.id }
+            }.stateIn(scope, SharingStarted.Eagerly, null),
+            restartAt = { index ->
+                // The session can still hold another book's rendered
+                // queue; only seek when this book's live stream is the
+                // thing attached.
+                val state = controller.state.value
+                if (state.streamBookId == book.id && state.streamSid != null) {
+                    controller.seekToSentence(index)
+                    controller.play()
+                }
+            },
+            seekToChapter = { pos ->
+                appContext.startService(
+                    PlaybackIntents.serviceIntent(appContext)
+                        .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
+                        .putExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER, pos)
+                )
+            },
+            nextChapter = controller::streamNextChapter,
+            previousChapter = controller::streamPreviousChapter
+        )
     }
     val viewModel = remember(book.id) {
         UnrenderedReaderViewModel(
@@ -287,8 +279,8 @@ private fun UnrenderedContent(
         controller.play()
     }
     // ST7-fix: "Listen now" opens already playing (hub autoplay target).
-    LaunchedEffect(book.id, autoPlayChapter, streamingAvailable) {
-        if (streamingAvailable && autoPlayChapter != null) {
+    LaunchedEffect(book.id, autoPlayChapter) {
+        if (autoPlayChapter != null) {
             appContext.startService(
                 PlaybackIntents.serviceIntent(appContext)
                     .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
@@ -326,24 +318,21 @@ private fun UnrenderedContent(
     }
     val liveHere = playerState.streamBookId == book.id
     Column(modifier = modifier.fillMaxSize()) {
-        // ST5: live voice bar (streaming only; the mode row below is
-        // untouched, so gate-closed builds render exactly as before).
-        if (streamingAvailable) {
-            val sentences = unrendered.chapter?.sentencesInOrder().orEmpty()
-            LiveListenBar(
-                isPlaying = liveHere && playerState.isPlaying,
-                preparing = liveHere && unrendered.liveSid == null,
-                fraction = liveFractionOf(unrendered.liveSid, sentences),
-                speed = speed,
-                onSpeed = {
-                    val next = nextSpeed(speed)
-                    controller.setSpeed(next)
-                    speed = next
-                },
-                onPlay = ::playLive,
-                onPause = controller::pause
-            )
-        }
+        // ST5: live voice bar.
+        val sentences = unrendered.chapter?.sentencesInOrder().orEmpty()
+        LiveListenBar(
+            isPlaying = liveHere && playerState.isPlaying,
+            preparing = liveHere && unrendered.liveSid == null,
+            fraction = liveFractionOf(unrendered.liveSid, sentences),
+            speed = speed,
+            onSpeed = {
+                val next = nextSpeed(speed)
+                controller.setSpeed(next)
+                speed = next
+            },
+            onPlay = ::playLive,
+            onPause = controller::pause
+        )
         ReaderScreen(
             state = ReaderState(
                 chapterIndex = unrendered.chapterIndex,
@@ -353,7 +342,7 @@ private fun UnrenderedContent(
                 // ST5: the highlight follows the voice when live.
                 currentSid = unrendered.liveSid ?: unrendered.currentSid,
                 positionMs = 0L,
-                isPlaying = streamingAvailable && liveHere && playerState.isPlaying,
+                isPlaying = liveHere && playerState.isPlaying,
                 isTextLoading = unrendered.isTextLoading,
                 textError = unrendered.textError,
                 pendingTapSid = unrendered.pendingTapSid,
@@ -369,7 +358,7 @@ private fun UnrenderedContent(
             onDismissTapJump = viewModel::dismissTapJump,
             onOpenChapters = onOpenChapters,
             onOpenRender = onOpenRender,
-            onSpeak = if (streamingAvailable) ::playLive else null,
+            onSpeak = ::playLive,
             onPreviousChapter = viewModel::previousChapter,
             onNextChapter = viewModel::nextChapter,
             canGoPrevious = unrendered.chapterIndex > 0,
@@ -384,14 +373,12 @@ private fun UnrenderedContent(
             // ST7-fix: the Listen buttons start the live voice (the reader
             // stays put: this screen IS read + listen for streams).
             onMode = { mode ->
-                if (streamingAvailable &&
-                    (mode == ReaderMode.Listen || mode == ReaderMode.ReadListen)
-                ) {
+                if (mode == ReaderMode.Listen || mode == ReaderMode.ReadListen) {
                     playLive()
                 }
             },
-            listenEnabled = streamingAvailable,
-            listenHint = if (streamingAvailable) "Live voice, not saved" else LISTEN_UNAVAILABLE_HINT
+            listenEnabled = true,
+            listenHint = "Live voice, not saved"
         )
     }
 }

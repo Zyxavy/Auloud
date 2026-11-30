@@ -9,7 +9,7 @@ import app.auloud.player.tts.SystemTtsAdapter
  * The unit of routing is the chapter (`PlaybackQueue.isRenderedChapter`
  * already exists per chapter): rendered chapters play, unrendered
  * chapters stream when available, else refuse exactly as before (IN9).
- * Streaming is off until the ST0 gate passes ([GATE_PASSED]); the
+ * The ST0 gate was passed by owner order (D-138); the
  * offline-voice half is proven at stream start by the driver (a chapter
  * that cannot stream refuses with the render-first message).
  *
@@ -18,55 +18,28 @@ import app.auloud.player.tts.SystemTtsAdapter
  */
 object StreamRoute {
 
-    /**
-     * ST0 gate verdict, flipped true by owner order 2026-10-10 (D-138):
-     * the measured medians (400-500 ms) and start latency (10+ s) are
-     * accepted as good enough for "listen now". Until ST7 proves it on
-     * the tablet, every device claim stays with the owner.
-     */
-    const val GATE_PASSED = true
-
     /** Where one chapter plays. */
     enum class Target {
         Rendered,
         Streamed,
-        Unavailable,
     }
 
-    fun targetFor(isRenderedChapter: Boolean, streamingAvailable: Boolean): Target =
-        when {
-            isRenderedChapter -> Target.Rendered
-            streamingAvailable -> Target.Streamed
-            else -> Target.Unavailable
-        }
+    fun targetFor(isRenderedChapter: Boolean): Target =
+        if (isRenderedChapter) Target.Rendered else Target.Streamed
 
     /** Chapter advance outcome: position plus where it plays. */
     data class Advance(val chapterPos: Int, val target: Target)
 
     /**
      * Adjacent chapter in [direction] (+1 next, -1 previous), or null
-     * past the book ends. With streaming, every adjacent chapter is a
-     * stop (rendered or streamed); without it, unrendered chapters are
-     * skipped exactly like the rendered playlist does today.
+     * past the book ends. Every adjacent chapter is a stop (rendered or
+     * streamed).
      */
-    fun advance(
-        pos: Int,
-        rendered: List<Boolean>,
-        streamingAvailable: Boolean,
-        direction: Int,
-    ): Advance? {
+    fun advance(pos: Int, rendered: List<Boolean>, direction: Int): Advance? {
         require(direction == 1 || direction == -1) { "direction must be +1 or -1." }
-        if (streamingAvailable) {
-            val next = pos + direction
-            if (next < 0 || next >= rendered.size) return null
-            return Advance(next, targetFor(rendered[next], true))
-        }
-        var next = pos + direction
-        while (next in rendered.indices) {
-            if (rendered[next]) return Advance(next, Target.Rendered)
-            next += direction
-        }
-        return null
+        val next = pos + direction
+        if (next < 0 || next >= rendered.size) return null
+        return Advance(next, targetFor(rendered[next]))
     }
 
     /** Validated stream save (chapter position + sentence sid, spec 8). */

@@ -75,15 +75,6 @@ fun formatMmSs(ms: Long): String {
     return "$minutes:${if (seconds < 10L) "0$seconds" else "$seconds"}"
 }
 
-fun sleepOptionLabel(option: SleepOption): String = when (option) {
-    SleepOption.Off -> "off"
-    SleepOption.Min15 -> "15 min"
-    SleepOption.Min30 -> "30 min"
-    SleepOption.Min45 -> "45 min"
-    SleepOption.Min60 -> "60 min"
-    SleepOption.EndOfChapter -> "end of chapter"
-}
-
 class SleepTimer {
 
     var option: SleepOption = SleepOption.Off

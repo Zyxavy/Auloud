@@ -1,6 +1,7 @@
 package app.auloud.player.render
 
 import app.auloud.player.bundle.BundleParser
+import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
@@ -66,11 +67,18 @@ object RenderAudioDelete {
             )
         val audioRel = entry.audio.takeIf { it.isNotBlank() }
             ?: RenderFinalize.deviceAudioRel(chapterNumber)
+        val audioPath = BundleValidator.safeJoin(bundleDir, audioRel)
+            ?: return Result.failure(
+                IOException("$manifestPath: chapter $chapterNumber audio path escapes the book")
+            )
         if (entry.durationMs == null) {
-            io.deleteIfExists(join(bundleDir, audioRel))
+            io.deleteIfExists(audioPath)
             return Result.success(Unit)
         }
-        val textPath = join(bundleDir, textRel)
+        val textPath = BundleValidator.safeJoin(bundleDir, textRel)
+            ?: return Result.failure(
+                IOException("$manifestPath: chapter $chapterNumber text path escapes the book")
+            )
         val rawChapter = try {
             io.readText(textPath)
         } catch (e: Exception) {
@@ -111,7 +119,7 @@ object RenderAudioDelete {
         RenderFinalize.atomicWriteText(manifestPath, updatedManifest, io, sleeper).getOrElse {
             return Result.failure(it)
         }
-        io.deleteIfExists(join(bundleDir, audioRel))
+        io.deleteIfExists(audioPath)
         io.deleteIfExists(RenderStateStore.statePath(bundleDir))
         return Result.success(Unit)
     }

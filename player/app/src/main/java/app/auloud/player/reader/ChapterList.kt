@@ -86,15 +86,6 @@ fun formatChapterSubtitle(durationMs: Long, pageRange: String?): String {
 }
 
 /**
- * CP7: attaches a printable page range to an entry (copy; the original is
- * untouched). Manifest mapping ([toChapterEntries]) leaves [pageRange]
- * null; a future pages-enrichment pass can apply this per chapter without
- * touching EPUB rows.
- */
-fun ChapterEntry.withPageRange(pages: List<PageMark>?): ChapterEntry =
-    copy(pageRange = formatPageRange(pages))
-
-/**
  * CP3: validates a chapter jump target against the playlist size.
  *
  * Returns the index unchanged when it is a valid playlist position,
