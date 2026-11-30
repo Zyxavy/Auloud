@@ -48,11 +48,14 @@ Run directly (NOT a ``scribe`` command)::
     uv run python dev/eval_speakers.py --predictor mv4 [--alias-aware]
     uv run python dev/eval_speakers.py --predictor mv4-real --script <script.json>
         [--book <book-id>] [--alias-aware]
+    uv run python dev/eval_speakers.py --predictor resolved --script <script.json>
+        --cast <cast.yaml> [--book <book-id>] [--json-out <file.json>]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -294,6 +297,8 @@ class EvalResult:
     accuracy: float | None = None
     by_level: dict[str, tuple[int, int]] = field(default_factory=dict)
     by_rule: dict[str, tuple[int, int]] = field(default_factory=dict)
+    by_book: dict[str, tuple[int, int]] = field(default_factory=dict)
+    misses: list[dict] = field(default_factory=list)
     uncertain_agree: int = 0
 
 
@@ -341,6 +346,19 @@ def evaluate(
         if rule_label:
             correct, total = result.by_rule.get(rule_label, (0, 0))
             result.by_rule[rule_label] = (correct + (1 if hit else 0), total + 1)
+        correct, total = result.by_book.get(entry.book, (0, 0))
+        result.by_book[entry.book] = (correct + (1 if hit else 0), total + 1)
+        if not hit:
+            result.misses.append(
+                {
+                    "key": list(entry.key),
+                    "excerpt": entry.excerpt,
+                    "gold": entry.speaker,
+                    "predicted": speaker,
+                    "rule": rule_label or None,
+                    "confidence": level,
+                }
+            )
         if hit:
             result.correct += 1
     if result.certain:
@@ -385,6 +403,49 @@ def format_result(result: EvalResult, *, predictor_name: str, file_count: int) -
     return "\n".join(lines)
 
 
+def resolved_predictions(
+    script_path: Path | str, book: str, cast_path: Path | str
+) -> dict[tuple[str, int, int, int], tuple[str, str, str]]:
+    """Rules over real contexts, each surface resolved to a canonical name.
+
+    Reuses :func:`dev.make_gold_prelabels.collect_labeled` (the pre-label path,
+    which resolves with :func:`text.cast.resolve_speaker` against ``cast.yaml``),
+    so the speaker scored here is the one the build renders.
+    Returns ``{(book, chapter, block, quote): (speaker, confidence, rule)}``.
+    """
+    from dev.make_gold_prelabels import collect_labeled
+    from text.cast import read_cast
+
+    by_key: dict[tuple[str, int, int, int], tuple[str, str, str]] = {}
+    for record in collect_labeled(script_path, book, read_cast(cast_path)):
+        key = (book, record["chapter"], record["block"], record["quote"])
+        by_key[key] = (record["speaker"], record["confidence"], record["rule"])
+    return by_key
+
+
+def result_to_json(result: EvalResult, *, predictor_name: str) -> dict[str, object]:
+    """JSON-ready scores: correct/total per overall, book, rule and confidence.
+
+    ``misses`` lists every wrong certain line (key, excerpt, gold, predicted,
+    rule, confidence); ``key`` is ``[book, chapter, block, quote]``.
+    """
+
+    def _counts(pairs: dict[str, tuple[int, int]]) -> dict[str, dict[str, int]]:
+        return {
+            name: {"correct": correct, "total": total}
+            for name, (correct, total) in sorted(pairs.items())
+        }
+
+    return {
+        "predictor": predictor_name,
+        "overall": {"correct": result.correct, "total": result.certain},
+        "by_book": _counts(result.by_book),
+        "by_rule": _counts(result.by_rule),
+        "by_confidence": _counts(result.by_level),
+        "misses": result.misses,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     """Load the gold set, run the chosen predictor, print the report."""
     parser = argparse.ArgumentParser(description="Score speaker attribution over the gold set.")
@@ -396,26 +457,39 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--predictor",
-        choices=("baseline", "mv4", "mv4-real"),
+        choices=("baseline", "mv4", "mv4-real", "resolved"),
         default="baseline",
         help="baseline always predicts ('unknown', low); mv4 runs the MV4 "
         "attribution rules over the gold contexts (empty texts, so this "
         "validates the wiring format, not accuracy); mv4-real rebuilds "
         "real contexts from --script and runs the MV4 rules over those "
         "(real accuracy; gold lines with no script quote fall back to "
-        "('unknown', low)).",
+        "('unknown', low)); resolved is mv4-real with each surface mapped "
+        "to its canonical speaker via --cast, scored strict.",
     )
     parser.add_argument(
         "--script",
         type=Path,
+        action="append",
         default=None,
-        help="draft script.json for --predictor mv4-real (required there).",
+        help="draft script.json for --predictor mv4-real or resolved (required there). "
+        "Repeatable: each --script pairs by position with a --book (and, for resolved, a --cast).",
+    )
+    parser.add_argument(
+        "--cast",
+        type=Path,
+        action="append",
+        default=None,
+        help="cast.yaml for --predictor resolved (required there). Repeatable, "
+        "paired with --script.",
     )
     parser.add_argument(
         "--book",
-        default="",
-        help="book label stamped on rebuilt contexts (must match the gold "
-        "'book' ids to join; default: empty).",
+        action="append",
+        default=None,
+        help="book label stamped on rebuilt contexts (must match the gold 'book' ids to join; "
+        "default: empty). Repeatable, paired with --script; gold lines whose book has no --book "
+        "are not scored.",
     )
     parser.add_argument(
         "--alias-aware",
@@ -423,12 +497,20 @@ def main(argv: list[str] | None = None) -> int:
         help="also accept each gold entry's surface form, not just the "
         "canonical speaker (for MV4 surface-emitting predictors).",
     )
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        default=None,
+        help="also write the scores as JSON (overall, by_book, by_rule, "
+        "by_confidence, misses) to this file.",
+    )
     args = parser.parse_args(argv)
     try:
         entries, file_count = load_gold_entries(args.gold_dir)
     except GoldError as exc:
         print(f"eval failed: {exc}", file=sys.stderr)
         return 1
+    note = ""
     if args.predictor == "mv4":
         from text.attribution import attribute_quotes
 
@@ -442,34 +524,64 @@ def main(argv: list[str] | None = None) -> int:
 
         result = evaluate(entries, _mv4_predict, alias_aware=args.alias_aware)
         predictor_name = "mv4 rules" + (" (alias-aware)" if args.alias_aware else " (strict)")
-    elif args.predictor == "mv4-real":
-        if args.script is None:
-            parser.error("--predictor mv4-real requires --script <script.json>")
+    elif args.predictor in ("mv4-real", "resolved"):
+        scripts = args.script or []
+        if not scripts:
+            parser.error(f"--predictor {args.predictor} requires --script <script.json>")
+        books = args.book if args.book is not None else [""]
+        if len(books) != len(scripts):
+            parser.error(
+                "--book and --script must be given the same number of times (paired by position)"
+            )
+        if len(set(books)) != len(books):
+            parser.error("--book given twice for the same book label")
+        if args.predictor == "resolved":
+            if not args.cast:
+                parser.error("--predictor resolved requires --cast <cast.yaml>")
+            if len(args.cast) != len(scripts):
+                parser.error("--cast and --script must be given the same number of times")
+            if args.alias_aware:
+                parser.error("--predictor resolved scores strict only; drop --alias-aware")
         try:
-            by_key = predictions_from_script(args.script, book=args.book)
-        except ValueError as exc:
+            by_key: dict[tuple[str, int, int, int], tuple[str, str, str]] = {}
+            for index, (book, script) in enumerate(zip(books, scripts)):
+                if args.predictor == "resolved":
+                    by_key.update(resolved_predictions(script, book, args.cast[index]))
+                else:
+                    by_key.update(predictions_from_script(script, book=book))
+        except (ValueError, OSError) as exc:
             print(f"eval failed: {exc}", file=sys.stderr)
             return 1
-        matched = sum(1 for entry in entries if entry.key in by_key)
+        scored = [entry for entry in entries if entry.book in books]
+        excluded = [entry for entry in entries if entry.book not in books]
+        matched = sum(1 for entry in scored if entry.key in by_key)
 
-        def _mv4_real_predict(context: QuoteContext) -> tuple[str, str, str]:
+        def _real_predict(context: QuoteContext) -> tuple[str, str, str]:
+            # A gold line with no matching script quote is an anchor miss, not a rule error.
             return by_key.get(
                 (context.book, context.chapter, context.block, context.quote),
-                ("unknown", "low", "unknown"),
+                ("unknown", "low", "no-anchor"),
             )
 
-        result = evaluate(entries, _mv4_real_predict, alias_aware=args.alias_aware)
-        predictor_name = (
-            f"mv4-real rules from {args.script.name}"
-            + (" (alias-aware)" if args.alias_aware else " (strict)")
+        result = evaluate(scored, _real_predict, alias_aware=args.alias_aware)
+        names = ", ".join(script.name for script in scripts)
+        if args.predictor == "resolved":
+            predictor_name = f"resolved rules from {names} (strict)"
+        else:
+            predictor_name = f"mv4-real rules from {names}" + (
+                " (alias-aware)" if args.alias_aware else " (strict)"
+            )
+        labels = ", ".join(repr(book) for book in books)
+        note = (
+            f"real contexts: {len(by_key)} script quote(s) (book={labels}), "
+            f"{matched}/{len(scored)} gold line(s) matched"
         )
-        report = format_result(result, predictor_name=predictor_name, file_count=file_count)
-        print(report)
-        print(
-            f"real contexts: {len(by_key)} script quote(s) (book={args.book!r}), "
-            f"{matched}/{len(entries)} gold line(s) matched"
-        )
-        return 0
+        if excluded:
+            unlisted = ", ".join(sorted({repr(e.book) for e in excluded}))
+            note += (
+                f"\nexcluded {len(excluded)} gold line(s) from book(s) with no --book: {unlisted}"
+            )
+
     else:
         result = evaluate(entries, alias_aware=args.alias_aware)
         predictor_name = "baseline (always 'unknown', low)"
@@ -477,6 +589,18 @@ def main(argv: list[str] | None = None) -> int:
             predictor_name += " (alias-aware)"
     report = format_result(result, predictor_name=predictor_name, file_count=file_count)
     print(report)
+    if note:
+        print(note)
+    if args.json_out is not None:
+        payload = result_to_json(result, predictor_name=predictor_name)
+        try:
+            args.json_out.parent.mkdir(parents=True, exist_ok=True)
+            args.json_out.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+        except OSError as exc:
+            print(f"eval failed: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 
