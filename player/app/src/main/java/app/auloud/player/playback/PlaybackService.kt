@@ -218,6 +218,24 @@ class PlaybackService : MediaSessionService() {
             sendRenderResume = { sendRenderAction(RenderService.ACTION_RESUME, it) },
         )
     }
+    private val recorder by lazy {
+        ProgressRecorder(
+            saver = saver,
+            currentPlayer = { session?.player },
+            saveStream = { player, reason -> stream.saveAttached(player, reason) },
+            loadedBookId = { loadedBookId },
+            currentMap = { currentMap },
+            chapterDurations = { chapterDurations },
+            advanceChapter = ::advanceChapter,
+        )
+    }
+    private val listener by lazy {
+        RenderedPlayerListener(
+            currentPlayer = { session?.player },
+            recorder = recorder,
+            advanceChapter = ::advanceChapter,
+        )
+    }
     private val saver by lazy {
         ProgressSaver(
             scope = serviceScope,
@@ -241,13 +259,6 @@ class PlaybackService : MediaSessionService() {
     private var pendingStreamChapter: Int? = null
     private var currentManifest: Manifest? = null
     private var currentBundlePath: String? = null
-    /**
-     * CP4: back-to-back onPlayerError count with no intervening
-     * STATE_READY (see PlaybackErrorPolicy). Reset on READY and after a
-     * storage-loss pause so the next user Play retries naturally.
-     */
-    private var consecutiveErrors = 0
-
     /** RA8: sleep countdown (service-owned, survives UI closes). */
     private val sleep by lazy {
         SleepController(
@@ -257,76 +268,9 @@ class PlaybackService : MediaSessionService() {
                 stream.attachedTo(p)?.let { StreamPosition(stream.streamChapterPos, stream.streamChapterSize) }
             },
             chapterDuration = { chapterDurations.getOrElse(it) { 0L } },
-            saveNow = ::saveProgressNow,
+            saveNow = { recorder.saveNow(it) },
             uptimeMs = SystemClock::uptimeMillis,
         )
-    }
-
-    private val listener = object : Player.Listener {
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            saveProgressNow("chapter-change")
-        }
-
-        override fun onPositionDiscontinuity(
-            oldPosition: Player.PositionInfo,
-            newPosition: Player.PositionInfo,
-            reason: Int
-        ) {
-            // RA7: a seek (tap-to-jump, slider, Read-mode settle) persists
-            // immediately — a paused seek has no other save trigger.
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                saveProgressNow("seek")
-            }
-        }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val player = session?.player ?: return
-            // Pause (not end-of-playlist): persist the spot immediately.
-            if (!isPlaying && player.playbackState != Player.STATE_ENDED) {
-                saveProgressNow("pause")
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            // ST4: a finished rendered chapter advances first (a streaming
-            // next chapter takes over); only a true book end saves finished.
-            if (playbackState == Player.STATE_ENDED && !advanceChapter(1)) {
-                saveFinishedNow()
-            }
-            // CP4: a chapter that reaches READY actually loads, so the
-            // back-to-back error streak is over.
-            if (playbackState == Player.STATE_READY) consecutiveErrors = 0
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            val player = session?.player ?: return
-            val index = player.currentMediaItemIndex
-            val label = player.currentMediaItem?.mediaMetadata?.title?.toString()
-                ?.takeIf { it.isNotBlank() } ?: "chapter ${index + 1}"
-            when (PlaybackErrorPolicy.decide(error.errorCode, consecutiveErrors)) {
-                PlayerErrorDecision.StorageLoss -> {
-                    consecutiveErrors = 0
-                    Log.w(TAG, "storage unavailable (${error.errorCodeName}); pausing")
-                    SkipNoticeMonitor.notifyStorageUnavailable()
-                    try {
-                        player.pause()
-                    } catch (e: Exception) {
-                        Log.w(TAG, "storage pause: ${e.message}")
-                    }
-                }
-                PlayerErrorDecision.Skip -> {
-                    consecutiveErrors += 1
-                    Log.w(TAG, "chapter $index unreadable (${error.errorCodeName}); skipping")
-                    SkipNoticeMonitor.notifySkipped(label)
-                    if (player.hasNextMediaItem()) {
-                        player.seekToNextMediaItem()
-                        player.prepare()
-                    } else {
-                        player.stop()
-                    }
-                }
-            }
-        }
     }
 
     override fun onCreate() {
@@ -359,7 +303,7 @@ class PlaybackService : MediaSessionService() {
                 val now = SystemClock.uptimeMillis()
                 val current = session?.player ?: continue
                 if (ProgressSavePolicy.shouldSavePeriodic(saver.lastSaveUptimeMs, now, current.isPlaying)) {
-                    saveProgressNow("periodic")
+                    recorder.saveNow("periodic")
                 }
             }
         }
@@ -436,7 +380,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         Log.i(TAG, "onTaskRemoved")
-        saveProgressNow("task-removed")
+        recorder.saveNow("task-removed")
         super.onTaskRemoved(rootIntent)
     }
 
@@ -514,7 +458,7 @@ class PlaybackService : MediaSessionService() {
         // saves key on loadedBookId (still the old book here), so this
         // writes the old spot under the old book, never the new one.
         if (loadedBookId != null && loadedBookId != bookId) {
-            saveProgressNow("book-switch")
+            recorder.saveNow("book-switch")
         }
         // The new load owns any pending chapter jump; until its prepare
         // succeeds the attached manifest is still the previous book's.
@@ -814,64 +758,6 @@ class PlaybackService : MediaSessionService() {
         }
         stream.stopStreamPath(resumeRender = false)
         stream.startStreamChapter(bookId, chapterPos, null, streamHost.nextLoadGeneration(), stopOnRefusal = false)
-    }
-
-    /** Persists the current spot; skipped when nothing playable is loaded. */
-    private fun saveProgressNow(reason: String) {
-        val player = session?.player ?: return
-        // ST4: the stream path saves its sentence sid, never milliseconds.
-        if (stream.saveAttached(player, reason)) return
-        // RN8 (media-to-chapter save conversion): the playlist index is a
-        // media index, but the store is keyed by manifest chapter position.
-        // Unmapped indexes save nothing instead of the wrong chapter.
-        val chapterPos = RenderServicePolicy.chapterPosForMedia(
-            player.currentMediaItemIndex,
-            currentMap
-        ) ?: run {
-            Log.w(TAG, "save skipped: media ${player.currentMediaItemIndex} has no chapter")
-            return
-        }
-        // Rendered saves key on the LOADED book (the one whose media the
-        // player holds), never currentBookId: a load-in-progress changes
-        // currentBookId before the new media is attached, and saving the old
-        // position under the new id is the bug this guards.
-        val bookId = loadedBookId ?: return
-        val point = ProgressSavePolicy.pointOrNull(
-            bookId,
-            chapterPos,
-            player.currentPosition.coerceAtLeast(0L)
-        ) ?: return
-        saver.launch(point, reason)
-    }
-
-    /** At the end of the final chapter: mark finished (last chapter, full duration). */
-    private fun saveFinishedNow() {
-        val player = session?.player ?: return
-        // The loaded book, never a book whose load is still in flight.
-        val bookId = loadedBookId ?: return
-        // RN8 (end-of-portion message): a partial book stopping at the end
-        // of its rendered portion is not finished, so it surfaces the stop
-        // message through the notice channel and never writes a finished
-        // save. Fully rendered books behave exactly as before.
-        if (!RenderServicePolicy.finishedSaveAllowed(currentMap)) {
-            val map = currentMap
-            if (map != null && isEndOfRenderedPortion(player.currentMediaItemIndex, map)) {
-                // ST4: the rendered portion ends but the book goes on
-                // streaming: switch instead of stopping with a message.
-                if (advanceChapter(1)) return
-                Log.i(TAG, "end of rendered portion: message surfaced")
-                SkipNoticeMonitor.publish(END_OF_RENDERED_MESSAGE)
-            }
-            return
-        }
-        val count = player.mediaItemCount
-        if (!ProgressSavePolicy.isEndOfBook(player.currentMediaItemIndex, count, playbackEnded = true)) {
-            return
-        }
-        val point = ProgressSavePolicy.finishedPoint(
-            bookId, count, chapterDurations.lastOrNull() ?: 0L
-        )
-        saver.launch(point, "end-of-book", finished = true)
     }
 
     /**
