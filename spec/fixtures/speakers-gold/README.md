@@ -104,3 +104,20 @@ drafting. Draft with `uv run scribe draft local-gold/sources/<file>
 |---|---|---|---|---|---|---|---|
 | crime-and-punishment | Crime and Punishment (Constance Garnett translation) | https://standardebooks.org/ebooks/fyodor-dostoevsky/crime-and-punishment/constance-garnett | https://standardebooks.org/ebooks/fyodor-dostoevsky/crime-and-punishment/constance-garnett/downloads/fyodor-dostoevsky_crime-and-punishment_constance-garnett.epub (fetched with `?source=download`) | `fyodor-dostoevsky_crime-and-punishment_constance-garnett.epub` | 1217870 | `7A0D381FA51C5BEB156B5ABFF0193C61DDCD040141E9F25ECE5C1482AFDBC7FE` | 2026-11-30 |
 | pride-and-prejudice | Pride and Prejudice | https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice | https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub (fetched with `?source=download`) | `jane-austen_pride-and-prejudice.epub` | 831931 | `BC41E616C102D33C4C37B91BAAA0C87AF9C73838F32D4C75C600939B1C7EA587` | 2026-11-30 |
+
+## Pride and Prejudice gold (V4 Casting CA7)
+
+`pride-and-prejudice-6ch.yaml`: all 174 dialogue quotes of chapters 1-6 of the
+Standard Ebooks edition (see Sources), 25 marked uncertain. Labelled blind by an
+LLM reviewer (Claude Haiku 5.5, medium effort) from `dev/make_review_packet.py`
+packets that show no rule output. 33 labels agreed with the attribution rules
+and were kept; the 141 disagreements got a blind second look choosing between
+both answers in seeded random order (`dev/compare_labels.py`). Speakers are
+canonical names from `names/pride-and-prejudice.yaml`; unnamed speakers use the
+generic voices (D-040). Score with `--names` so cast keys and gold names meet.
+Never match through the draft `cast.yaml` aliases: the draft merges Mr. Bennet
+into Mrs. Bennet and Mr. Bingley into Miss Bingley.
+
+Caveat: the reviewer calls were split into parallel batches, and uncertainty is
+calibrated unevenly between them (one second-look batch marked 23 of 47 uncertain,
+the others 1 and 0), so some tag-less lines are uncertain here only by batch.

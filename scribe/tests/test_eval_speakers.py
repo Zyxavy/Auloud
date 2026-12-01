@@ -84,13 +84,17 @@ def _write_gold(tmp_path: Path, name: str, entries: list[dict[str, object]]) -> 
 
 
 def test_real_gold_loads_with_verified_lines() -> None:
-    entries, file_count = load_gold_entries(GOLD_DIR)
-    assert file_count == 1
+    all_entries, file_count = load_gold_entries(GOLD_DIR)
+    assert file_count == 2
+    assert len({e.key for e in all_entries}) == len(all_entries)  # anchored, unique, never on sid
+    pp = [e for e in all_entries if e.book == "pride-and-prejudice"]
+    assert len(pp) == 174  # CA7: every quote of chapters 1-6
+    assert {e.chapter for e in pp} == set(range(1, 7))
+    entries = [e for e in all_entries if e.book == "crime-and-punishment"]
     assert len(entries) == 105  # CA3: 2 merged song halves dropped (README)
     assert [e.key for e in entries] == sorted(e.key for e in entries)
-    assert len({e.key for e in entries}) == 105  # anchored, unique, never on sid
     assert all(not e.uncertain for e in entries)
-    assert all(e.book == "crime-and-punishment" for e in entries)
+    assert len(entries) + len(pp) == len(all_entries)
     assert {e.chapter for e in entries} == {2, 3}  # Standard Ebooks numbering
     # D-040: unattributable lines keep the rendered generics.
     assert {"default_female", "default_male"} <= {e.speaker for e in entries}
@@ -1065,12 +1069,18 @@ def test_gold_fingerprint_covers_only_scored_books(tmp_path: Path) -> None:
     def _run(name: str) -> str:
         out = tmp_path / name
         argv = [
-            "--predictor", "resolved",
-            "--gold-dir", str(gold_dir),
-            "--book", "a",
-            "--script", str(script_a),
-            "--cast", str(cast_a),
-            "--json-out", str(out),
+            "--predictor",
+            "resolved",
+            "--gold-dir",
+            str(gold_dir),
+            "--book",
+            "a",
+            "--script",
+            str(script_a),
+            "--cast",
+            str(cast_a),
+            "--json-out",
+            str(out),
         ]
         assert eval_mod.main(argv) == 0
         return json.loads(out.read_text(encoding="utf-8"))["gold_fingerprint"]
@@ -1083,3 +1093,115 @@ def test_gold_fingerprint_covers_only_scored_books(tmp_path: Path) -> None:
         [{**rows_a, "speaker": "alice_liddell"}, {**rows_a, "book": "c", "speaker": "dave"}],
     )
     assert _run("two.json") == first  # an unscored book's line does not move it
+
+
+# ---------------------------------------------------------------------------
+# CA7: --names canonicalizes both sides before strict matching.
+
+
+def test_evaluate_names_canonicalize_gold_and_prediction() -> None:
+    from dev.eval_speakers import GoldEntry as Entry
+
+    lookup = {"lizzy": "Elizabeth Bennet", "elizabeth bennet": "Elizabeth Bennet"}
+    entries = [
+        Entry(chapter=1, block=1, quote=1, excerpt="a", speaker="Lizzy", book="b"),
+        Entry(chapter=1, block=1, quote=2, excerpt="b", speaker="Mary Bennet", book="b"),
+    ]
+
+    def _always_elizabeth(context: QuoteContext) -> tuple[str, str]:
+        return ("Elizabeth Bennet", "high")
+
+    plain = evaluate(entries, _always_elizabeth)
+    named = evaluate(entries, _always_elizabeth, names={"b": lookup})
+    assert (plain.correct, plain.certain) == (0, 2)
+    assert (named.correct, named.certain) == (1, 2)
+    assert [m["gold"] for m in named.misses] == ["Mary Bennet"]
+
+
+def _names_file(tmp_path: Path) -> Path:
+    path = tmp_path / "names.yaml"
+    path.write_text(
+        yaml.safe_dump({"book": "b", "names": {"Alice Liddell": ["alice_liddell"]}}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_names_pair_with_book_and_canonicalize_resolved_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "book": "b",
+                    "chapter": 1,
+                    "block": 5,
+                    "quote": 1,
+                    "excerpt": "Hello",
+                    "speaker": "Alice Liddell",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    common = [
+        "--gold-dir", str(gold_dir), "--script", str(script), "--book", "b",
+        "--cast", str(cast), "--predictor", "resolved",
+    ]  # fmt: skip
+    assert eval_mod.main(common) == 0
+    assert "overall (certain lines): 0/1 = 0.0%" in capsys.readouterr().out
+    assert eval_mod.main([*common, "--names", str(_names_file(tmp_path))]) == 0
+    assert "overall (certain lines): 1/1 = 100.0%" in capsys.readouterr().out
+
+
+def test_names_need_a_book_each(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import dev.eval_speakers as eval_mod
+
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [{"book": "b", "chapter": 1, "block": 5, "quote": 1, "excerpt": "x", "speaker": "A"}]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        eval_mod.main(["--gold-dir", str(gold_dir), "--names", str(_names_file(tmp_path))])
+    assert "paired by position" in capsys.readouterr().err
+
+
+def test_names_that_change_no_speaker_keep_the_gold_fingerprint(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = _resolved_gold(tmp_path)
+    common = [
+        "--gold-dir", str(gold_dir), "--script", str(script), "--book", "b",
+        "--cast", str(cast), "--predictor", "resolved",
+    ]  # fmt: skip
+    plain, unchanged, changed = tmp_path / "p.json", tmp_path / "u.json", tmp_path / "c.json"
+    identity = tmp_path / "identity.yaml"
+    identity.write_text(
+        yaml.safe_dump({"book": "b", "names": {"alice_liddell": []}}), encoding="utf-8"
+    )
+    renaming = tmp_path / "renaming.yaml"
+    renaming.write_text(
+        yaml.safe_dump({"book": "b", "names": {"Alice Liddell": ["alice_liddell"]}}),
+        encoding="utf-8",
+    )
+    assert eval_mod.main([*common, "--json-out", str(plain)]) == 0
+    assert eval_mod.main([*common, "--names", str(identity), "--json-out", str(unchanged)]) == 0
+    assert eval_mod.main([*common, "--names", str(renaming), "--json-out", str(changed)]) == 0
+    fp = lambda p: json.loads(p.read_text(encoding="utf-8"))["gold_fingerprint"]  # noqa: E731
+    assert fp(unchanged) == fp(plain)
+    assert fp(changed) != fp(plain)

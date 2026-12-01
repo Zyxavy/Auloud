@@ -44,6 +44,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 # Dev script: make the scribe/ tree importable so `text.*`/`dev.*` resolve
@@ -178,8 +179,13 @@ def _marked_paragraphs(contexts: list[QuoteContext]) -> dict[tuple[int, int, int
     return marked
 
 
-def _quote_section(ctx: QuoteContext, marked_text: str, paragraphs: list[tuple[int, str]]) -> str:
-    """One quote's section: id header, two paragraphs before, its paragraph, two after."""
+def _quote_section(
+    ctx: QuoteContext,
+    marked_text: str,
+    paragraphs: list[tuple[int, str]],
+    notes: tuple[str, ...] = (),
+) -> str:
+    """One quote's section: id, optional notes, two paragraphs before, the quote, two after."""
     index = next((i for i, (block_id, _) in enumerate(paragraphs) if block_id == ctx.block), None)
     if index is None:
         raise ValueError(
@@ -188,17 +194,43 @@ def _quote_section(ctx: QuoteContext, marked_text: str, paragraphs: list[tuple[i
     before = [text for _, text in paragraphs[max(0, index - CONTEXT_BLOCKS) : index]]
     after = [text for _, text in paragraphs[index + 1 : index + 1 + CONTEXT_BLOCKS]]
     lines = [f"### {make_id(ctx.chapter, ctx.block, ctx.quote)}", ""]
+    if notes:
+        lines += [*notes, ""]
     for text in [*before, marked_text, *after]:
         lines += [text, ""]
     return "\n".join(lines)
 
 
-def _packet(
-    book: str, index: int, total: int, names: list[str], review: str, sections: list[str]
-) -> str:
-    """One packet file: header, character names, REVIEW.md in full, then the quotes."""
+def quote_sections(
+    script_path: Path | str,
+    contexts: list[QuoteContext],
+    quotes: list[QuoteContext],
+    notes: Mapping[tuple[int, int, int], tuple[str, ...]] | None = None,
+) -> list[str]:
+    """Rendered sections for `quotes`, in reading order.
+
+    `contexts` is every quote of the book: each paragraph marks all of its quotes, so a
+    section chosen alone still shows its neighbours' brackets. `notes` adds lines under a
+    quote's id (the second look uses them for its candidate answers).
+    """
+    marked = _marked_paragraphs(contexts)
+    paragraphs = _paragraphs(script_path)
+    sections = []
+    for ctx in sorted(quotes, key=lambda c: (c.chapter, c.block, c.quote)):
+        chapter_paragraphs = paragraphs.get(ctx.chapter)
+        if chapter_paragraphs is None:
+            raise ValueError(f"chapter {ctx.chapter} has no paragraphs in the script")
+        anchor = (ctx.chapter, ctx.block, ctx.quote)
+        sections.append(
+            _quote_section(ctx, marked[anchor], chapter_paragraphs, (notes or {}).get(anchor, ()))
+        )
+    return sections
+
+
+def render_packet(title: str, book: str, names: list[str], review: str, sections: list[str]) -> str:
+    """One packet file: title, character names, the review text in full, then the quotes."""
     lines = [
-        f"# Blind review packet {index:02d} of {total:02d}",
+        f"# {title}",
         "",
         f"Book: {book}",
         f"Quotes in this packet: {len(sections)}",
@@ -232,18 +264,16 @@ def build_packets(
     names = cast_names(read_cast(cast_path))
     contexts = contexts_from_script(script_path, book=book)
     chosen = select_quotes(contexts, min_quotes)
-    marked = _marked_paragraphs(chosen)
-    paragraphs = _paragraphs(script_path)
-    sections = []
-    for ctx in chosen:
-        chapter_paragraphs = paragraphs.get(ctx.chapter)
-        if chapter_paragraphs is None:
-            raise ValueError(f"chapter {ctx.chapter} has no paragraphs in the script")
-        marked_text = marked[(ctx.chapter, ctx.block, ctx.quote)]
-        sections.append(_quote_section(ctx, marked_text, chapter_paragraphs))
+    sections = quote_sections(script_path, contexts, chosen)
     chunks = [sections[i : i + per_packet] for i in range(0, len(sections), per_packet)]
     return [
-        _packet(book, number, len(chunks), names, review, chunk)
+        render_packet(
+            f"Blind review packet {number:02d} of {len(chunks):02d}",
+            book,
+            names,
+            review,
+            chunk,
+        )
         for number, chunk in enumerate(chunks, start=1)
     ]
 

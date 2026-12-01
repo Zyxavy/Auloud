@@ -58,8 +58,8 @@ import argparse
 import hashlib
 import json
 import sys
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -68,6 +68,7 @@ import yaml
 # run as ``uv run python dev/eval_speakers.py`` (mirrors the cli.py bootstrap).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from dev.speaker_names import NamesError, canonicalize, load_names  # noqa: E402
 from text.speakers import QuoteContext  # noqa: E402  (re-exported for back-compat)
 
 #: Confidence levels MV4 rules produce, in display order. Unknown levels a
@@ -313,6 +314,7 @@ def evaluate(
     predictor: Predictor | None = None,
     *,
     alias_aware: bool = False,
+    names: Mapping[str, Mapping[str, str]] | None = None,
 ) -> EvalResult:
     """Score ``predictor`` over ``entries`` (certain lines count, see docstring).
 
@@ -325,6 +327,8 @@ def evaluate(
         predictor = predict
     result = EvalResult(total=len(entries))
     for entry in entries:
+        lookup = (names or {}).get(entry.book, {})
+        gold = canonicalize(entry.speaker, lookup)
         outcome = predictor(QuoteContext.from_gold(entry))
         if len(outcome) == 3:
             speaker, confidence, rule = outcome
@@ -332,14 +336,15 @@ def evaluate(
         else:
             speaker, confidence = outcome
             rule_label = ""
+        speaker = canonicalize(speaker, lookup)
         level = str(confidence).lower()
         if entry.uncertain:
             result.uncertain += 1
-            if _matches(speaker, entry.speaker):
+            if _matches(speaker, gold):
                 result.uncertain_agree += 1
             continue
         result.certain += 1
-        hit = _matches(speaker, entry.speaker)
+        hit = _matches(speaker, gold)
         if not hit and alias_aware and entry.surface:
             hit = _matches(speaker, entry.surface)
         correct, total = result.by_level.get(level, (0, 0))
@@ -354,7 +359,7 @@ def evaluate(
                 {
                     "key": list(entry.key),
                     "excerpt": entry.excerpt,
-                    "gold": entry.speaker,
+                    "gold": gold,
                     "predicted": speaker,
                     "rule": rule_label or None,
                     "confidence": level,
@@ -447,6 +452,16 @@ def result_to_json(result: EvalResult, *, predictor_name: str) -> dict[str, obje
     }
 
 
+def canonical_entries(
+    entries: list[GoldEntry], names: Mapping[str, Mapping[str, str]]
+) -> list[GoldEntry]:
+    """The entries with each gold speaker canonicalized (a book without a map is unchanged)."""
+    return [
+        replace(entry, speaker=canonicalize(entry.speaker, names.get(entry.book, {})))
+        for entry in entries
+    ]
+
+
 def gold_fingerprint(entries: list[GoldEntry]) -> str:
     """sha256 over the scored gold lines, so the D-226 gate can tell two runs scored the same gold.
 
@@ -510,6 +525,15 @@ def main(argv: list[str] | None = None) -> int:
         "canonical speaker (for MV4 surface-emitting predictors).",
     )
     parser.add_argument(
+        "--names",
+        type=Path,
+        action="append",
+        default=None,
+        help="names map YAML (spec/fixtures/speakers-gold/names/). Repeatable, paired with "
+        "--book by position; both predicted and gold speakers are canonicalized before strict "
+        "matching.",
+    )
+    parser.add_argument(
         "--json-out",
         type=Path,
         default=None,
@@ -517,6 +541,19 @@ def main(argv: list[str] | None = None) -> int:
         "by_confidence, misses, gold_fingerprint) to this file.",
     )
     args = parser.parse_args(argv)
+    lookups: dict[str, dict[str, str]] = {}
+    if args.names:
+        if args.book is None or len(args.book) != len(args.names):
+            parser.error(
+                "--names and --book must be given the same number of times (paired by position)"
+            )
+        try:
+            lookups = {
+                book: load_names(path, book=book) for book, path in zip(args.book, args.names)
+            }
+        except NamesError as exc:
+            print(f"eval failed: {exc}", file=sys.stderr)
+            return 1
     try:
         entries, file_count = load_gold_entries(args.gold_dir)
     except GoldError as exc:
@@ -535,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         def _mv4_predict(context: QuoteContext) -> tuple[str, str, str]:
             return by_key[(context.book, context.chapter, context.block, context.quote)]
 
-        result = evaluate(entries, _mv4_predict, alias_aware=args.alias_aware)
+        result = evaluate(entries, _mv4_predict, alias_aware=args.alias_aware, names=lookups)
         predictor_name = "mv4 rules" + (" (alias-aware)" if args.alias_aware else " (strict)")
     elif args.predictor in ("mv4-real", "resolved"):
         scripts = args.script or []
@@ -577,7 +614,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("unknown", "low", "no-anchor"),
             )
 
-        result = evaluate(scored, _real_predict, alias_aware=args.alias_aware)
+        result = evaluate(scored, _real_predict, alias_aware=args.alias_aware, names=lookups)
         names = ", ".join(script.name for script in scripts)
         if args.predictor == "resolved":
             predictor_name = f"resolved rules from {names} (strict)"
@@ -597,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     else:
-        result = evaluate(entries, alias_aware=args.alias_aware)
+        result = evaluate(entries, alias_aware=args.alias_aware, names=lookups)
         predictor_name = "baseline (always 'unknown', low)"
         if args.alias_aware:
             predictor_name += " (alias-aware)"
@@ -607,7 +644,8 @@ def main(argv: list[str] | None = None) -> int:
         print(note)
     if args.json_out is not None:
         payload = result_to_json(result, predictor_name=predictor_name)
-        payload["gold_fingerprint"] = gold_fingerprint(scored_lines)
+        fingerprinted = canonical_entries(scored_lines, lookups) if lookups else scored_lines
+        payload["gold_fingerprint"] = gold_fingerprint(fingerprinted)
         try:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)
             args.json_out.write_text(

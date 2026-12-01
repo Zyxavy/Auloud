@@ -1,0 +1,27 @@
+# Canonical speaker names for the Pride and Prejudice gold (V4 Casting CA7).
+# Maps every accepted spelling (reviewer labels, draft cast keys) to one
+# canonical name. Hand-written on purpose: the draft cast.yaml aliases merge
+# different people (Mr. Bennet into Mrs. Bennet, Mr. Bingley into Miss
+# Bingley), so they are never used for matching. Unnamed speakers map to the
+# generic voices the pipeline renders (D-040), as in the C&P gold.
+book: pride-and-prejudice
+names:
+  Elizabeth Bennet: [Elizabeth, Lizzy, Eliza, Miss Elizabeth Bennet, Miss Eliza Bennet]
+  Jane Bennet: [Jane, Miss Bennet]
+  Mary Bennet: [Mary]
+  Kitty Bennet: [Kitty, Catherine Bennet]
+  Lydia Bennet: [Lydia]
+  Mrs. Bennet: []
+  Mr. Bennet: []
+  Fitzwilliam Darcy: [Mr. Darcy, Darcy]
+  Charles Bingley: [Mr. Bingley, Bingley]
+  Caroline Bingley: [Miss Bingley]
+  Louisa Hurst: [Mrs. Hurst]
+  Mr. Hurst: []
+  Charlotte Lucas: [Charlotte, Miss Lucas]
+  Sir William Lucas: [Sir William]
+  Lady Lucas: []
+  Mrs. Gardiner: []
+  Mr. Gardiner: []
+  default_male: [a young Lucas]
+  default_female: [an unnamed woman at the ball]
