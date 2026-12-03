@@ -22,6 +22,15 @@ This plan is written for an implementer who has not seen the code before. Follow
 
 Paths below are relative to `player/app/src/main/java/app/auloud/player/` unless they start with `docs/`, `player/` or `DESIGN.md`.
 
+
+## Checking screens on the tablet without screenshots
+
+`tools/ui-check/ui_check.py` reads the current screen as text (`adb exec-out uiautomator dump /dev/tty`, nothing is written on the device). Run from the repo root:
+- `uv run --no-project python tools/ui-check/ui_check.py` lists every label, button, its position and size in dp, and flags buttons under 48 dp or without a label.
+- `uv run --no-project python tools/ui-check/ui_check.py library` also checks the screen against its entry in `tools/ui-check/screens.json` (words that must or must not appear). Exit code 1 means a check failed; 2 means the app is not on screen (for example the tablet is locked).
+
+Test agents use this first and take a screenshot (`adb exec-out screencap -p`) only for things it cannot see: colors, fonts, clipped or overlapping text, images and layout looks. Implementers: when a step changes a screen's words, update that screen's entry in `screens.json` (or add one) in the same commit.
+
 ---
 
 ## RD5: Book screen, listen first

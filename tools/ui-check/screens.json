@@ -1,0 +1,47 @@
+{
+  "_how": "One entry per screen. must: each string must appear in some on-screen text or content description (substring, case-sensitive). must_not: none may appear. Update the entry in the same commit that changes the screen's words.",
+  "library": {
+    "must": [
+      "Library",
+      "Now playing",
+      "Settings",
+      "Add book"
+    ],
+    "must_not": [
+      "RA4",
+      "RA7",
+      "bundle"
+    ]
+  },
+  "library_playing": {
+    "must": [
+      "Library",
+      "On air",
+      "Pause"
+    ]
+  },
+  "book": {
+    "must": [
+      "Now playing"
+    ],
+    "must_not": [
+      "bundle",
+      "sid"
+    ]
+  },
+  "settings": {
+    "must": [
+      "Settings",
+      "Book folders",
+      "Licenses"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "receive": {
+    "must": [
+      "Receive"
+    ]
+  }
+}
