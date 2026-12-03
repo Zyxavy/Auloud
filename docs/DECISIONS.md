@@ -1934,9 +1934,23 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Why: the Tauri decision (D-222) needs them; all are MIT or Apache-2.0 (to be confirmed per package).
 - Consequences / revisit when: `cargo deny check` must stay green; a frontend license check (npm license list) joins the release checklist.
 
+### D-228: Casting gate scores with the names maps
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: from CA9-2 on, every casting eval and gate run passes a names map per book (`--names spec/fixtures/speakers-gold/names/<book>.yaml`, paired with `--book`), so the predicted cast key and the gold label are canonicalized before strict matching. `crime-and-punishment.yaml` is an empty map that exists for the pairing. The baseline is re-measured with names maps (CA9-1 code) before CA9-2 is gated. CA4 and CA8 numbers stay as recorded (no names map).
+- Why: without the map, the right person under a different spelling ("Elizabeth" vs "Elizabeth Bennet", "Mr. Darcy" vs "Fitzwilliam Darcy") scores as wrong, so a rule fix that reads the right person can fail the gate. Measured on 2026-12-03: CA9-2 is 34/254 strict but 54/254 with names maps.
+- Consequences / revisit when: the names maps become part of the gold; editing one changes scores, so it needs its own commit and a re-baseline.
+
 ### D-229: Redesign direction On Air
 - Date: 2026-12-03
 - Status: Accepted (owner decision)
 - Decision: The Player and the Scribe app use direction A, On Air (`DESIGN.md`, `docs/design/RD0-directions.md`). Source Serif 4 (OFL-1.1) is bundled in the Player (about 0.5 MB accepted). Speaker names show by default in the reader. First launch follows the system theme. Scribe uses the same fonts as the Player. The app icon question is not answered: the A concept (open book with three sound bars) stays the brief for final art and the icon is still open.
 - Why: the cast is Auloud's difference, and a radio play is the tradition that already prints a cast beside the lines, so the read-along gets a job (who is speaking). The palette and type are cheap on the Tab E (no blur, static schemes, one small font family).
 - Consequences / revisit when: RD1 to RD11 follow `DESIGN.md`; RD1 adds the font and its OFL notice to `docs/08-Licenses.md`. Scribe styling follows in the Tauri plan. The final app icon needs an owner answer or an approved final art.
+
+### D-230: CA9-2 accepted with gate check (c) failing
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: CA9-2 (rules version 5) is accepted and promoted to `local-gold/baseline.json` although casting gate check (c) fails: high-confidence precision 21/59 = 35.6% (CA9-1, names maps) to 30/89 = 33.7%. Checks (a), (b) and (d) pass (overall 47/254 to 52/254).
+- Why: the voice quality gains (Mrs. Bennet over-predicted 29 to 2, no gendered tag falling through to a speaker of the other gender, one speaker per shared kin tag) outweigh the precision drop. Most new high-confidence misses are correct tags that name speakers absent from the cast or contradict the unreviewed C&P gold, and `dev/real_contexts.py` over-marks continuation, which copies high confidence onto the next speaker. The last two lost high lines (P&P 5.22) come from dropping the relative-clause gender rule, which was unsound.
+- Consequences / revisit when: a follow-up task (CA9-3) fixes continuation marking in `dev/real_contexts.py` and re-baselines; gate check (c) is unreliable until then.
