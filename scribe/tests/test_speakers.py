@@ -45,6 +45,7 @@ from text.speakers import (
     cluster_aliases,
     extract_candidates,
     gender_hint_for,
+    relation_gender,
     is_pronoun,
     normalize_name,
     pronoun_gender,
@@ -275,6 +276,31 @@ def test_gender_pronoun_adjacent_name() -> None:
     assert gender_hint_for("Darcy", "Mr. Darcy smiled. He said hello.") == "male"
     assert gender_hint_for("the Queen", "The Queen shouted loudly.") == "unknown"
     assert gender_hint_for("Raskolnikov", "Raskolnikov thought he knew it.") == "male"
+
+
+def test_gender_possessive_relation_ignores_the_possessive_and_context() -> None:
+    # "his lady" is the speaker's own gender, not the possessor's (CA9-1).
+    assert gender_hint_for("his lady", "said his lady. He was a man.") == "female"
+    assert gender_hint_for("her father", "said her father. She wept.") == "male"
+    assert gender_hint_for("her mother") == "female"
+    assert gender_hint_for("his wife") == "female"
+    assert gender_hint_for("his brother") == "male"
+
+
+def test_relation_gender_reads_only_possessive_kin_tags() -> None:
+    assert relation_gender("his lady") == "female"
+    assert relation_gender("her father") == "male"
+    assert relation_gender("the lady") == "unknown"
+    assert relation_gender("Miss Lucas") == "unknown"
+    assert relation_gender("my mother") == "unknown"
+    assert relation_gender("your father") == "unknown"
+    assert relation_gender("their mother") == "unknown"
+
+
+def test_gender_title_decides_before_context() -> None:
+    assert gender_hint_for("Miss Lucas", "said Miss Lucas. He bowed.") == "female"
+    assert gender_hint_for("Mrs. Long") == "female"
+    assert gender_hint_for("Mr. Lucas", "she smiled") == "male"
 
 
 # ---------------------------------------------------------------------------

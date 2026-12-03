@@ -175,6 +175,7 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 |---|---|---|---|---|---|
 | 2026-11-30 | 3 | C&P (105 lines) | 13/105 = 12.4% | 3/13 = 23.1% | CA4, `--predictor resolved`. Per rule: explicit 3/13, pronoun 4/28, continuation 0/20, fallback 6/44. All 92 misses are a default voice against a gold name absent from the cast; gold labels need blind review (see test-log). |
 | 2026-12-03 | 3 | C&P (105) + P&P (149), 25 uncertain excluded | 35/254 = 13.8% | 14/69 = 20.3% | CA8, `--predictor resolved`, no names map, `local-gold/baseline.json`. Per rule: explicit 12/56, pronoun 8/42, alternation 0/5, continuation 4/79, fallback 11/72. By book: C&P 13/105, P&P 22/149. 108 of 219 misses are a gold name absent from the cast (91 C&P, 17 P&P); 37 are an in-cast speaker given a default voice and 29 are Mrs. Bennet over-predicted (rule failures, see Failure groups). |
+| 2026-12-03 | 4 | C&P (105) + P&P (149), 25 uncertain excluded | 36/254 = 14.2% | 14/59 = 23.7% | CA9-1, `--predictor resolved`, no names map, `local-gold/baseline.json` (promoted from candidate). Per rule: explicit 12/48, pronoun 8/49, alternation 0/5, continuation 5/79, fallback 11/72, unknown 0/1. By book: C&P 13/105, P&P 23/149. In-cast default voice 37 to 35; the other changes move lines between groups (see test-log). |
 
 ## Failure groups (CA8)
 

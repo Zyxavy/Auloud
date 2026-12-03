@@ -83,6 +83,38 @@ def test_explicit_tag_before_quote_is_high() -> None:
     assert (att.speaker, att.confidence, att.rule) == ("Alice", "high", RULE_EXPLICIT)
 
 
+def test_relational_tag_never_takes_the_possessor_gender() -> None:
+    """CA9-1: 'said his lady' is female, so a gendered default voice is too."""
+    (lady,) = _run(_ctx(8, 1, '"My dear," said his lady. He nodded.'))
+    assert (lady.speaker, lady.rule) == ("unknown", RULE_UNKNOWN)
+    (father,) = _run(_ctx(9, 1, '"Come," said her father. She nodded.'))
+    assert (father.speaker, father.rule, father.gender) == ("unknown", RULE_UNKNOWN, "male")
+    (miss,) = _run(_ctx(10, 1, '"No," said Miss Lucas. He nodded.'))
+    assert miss.gender == "female"
+
+
+def test_unresolved_tag_gender_does_not_leak_to_later_lines() -> None:
+    """CA9-1: only the tagged line takes the tag's gender, not its followers."""
+    tagged, plain = _run(
+        _ctx(1, 1, '"A," said her father.'),
+        _ctx(2, 1, '"B."'),
+    )
+    assert tagged.gender == "male"
+    assert plain.gender == "unknown"
+
+
+def test_relational_tag_resolves_like_a_gendered_pronoun() -> None:
+    """CA9-1: 'said his lady' names nobody; take the latest female speaker."""
+    bob, alice, lady, father = _run(
+        _ctx(1, 1, '"A," Bob said.'),
+        _ctx(2, 1, '"B," Alice said.'),
+        _ctx(3, 1, '"C," said his lady.'),
+        _ctx(4, 1, '"D," said her father.'),
+    )
+    assert (lady.speaker, lady.rule, lady.confidence) == ("Alice", RULE_PRONOUN, "medium")
+    assert (father.speaker, father.rule, father.gender) == ("Bob", RULE_PRONOUN, "male")
+
+
 def test_two_quotes_take_their_own_following_tag() -> None:
     first, second = _run(
         _ctx(8, 1, '"A," Alice said. "B," Robert said.'),

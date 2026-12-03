@@ -806,3 +806,30 @@ Misses by cause (recomputed from baseline.json, P&P cast.yaml aliases and the na
 | Other named wrong person | 6 | 0 | 6 | explicit 2, alternation 2, continuation 1, fallback 1 |
 
 Reading: the cast/gold causes are absent from the cast (108 = 91 C&P + 17 P&P: Charlotte 10, Jane 4, Mary 2, Kitty 1 in P&P), the Mr. Bennet into Mrs. Bennet alias merge (29 = 19 default voice + 10 predicted Mrs. Bennet) and name form only (10, fixed by the names map). The rule-failure causes are an in-cast speaker given a default voice (37: Mrs. Bennet 27, Elizabeth Bennet 9, C&P default_female 1) and Mrs. Bennet over-predicted for another person (29: Elizabeth 7, Jane 6, Bingley 5, Darcy 4, Charlotte 4, Lydia 2, Sir William 1), plus 6 other named-wrong lines. The C&P gold labels flagged in CA4 are still unreviewed, so C&P rule conclusions are unsafe. The CA9 rule tasks are the first two rule-failure causes (66 misses, all P&P). Details in the plan's "Failure groups".
+
+## V4 Casting CA9-1: in-cast speaker given a default voice (agent, 2026-12-03)
+
+Rules version 3 to 4. Same eval command as CA8 (live re-attribution from the script text with the current rules; the stored `attribution_rules_version` in script.json is not read), `--json-out local-gold/candidate.json`, then promoted to `local-gold/baseline.json`.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 36/254 | 14.2% |
+| C&P | 13/105 | 12.4% |
+| P&P | 23/149 | 15.4% |
+| High confidence | 14/59 | 23.7% |
+| Medium confidence | 9/64 | 14.1% |
+| Low confidence | 13/131 | 9.9% |
+| Rule explicit | 12/48 | 25.0% |
+| Rule pronoun | 8/49 | 16.3% |
+| Rule alternation | 0/5 | 0.0% |
+| Rule continuation | 5/79 | 6.3% |
+| Rule fallback | 11/72 | 15.3% |
+| Rule unknown | 0/1 | 0.0% |
+
+Misses 218 (CA8: 219). Misses by cause, CA8 to CA9-1, with the 37 C&P lines in the known-bad "the old woman" gold span (ch2 blocks 35-54, ch3 blocks 5-17) left out of both columns' comparison: in-cast default voice 37 to 35; absent from cast 71 (108 minus the 37 span lines) to 70; Mrs. Bennet over-predicted 29 to 29; alias merge default voice 19 to 15 and alias merge predicted Mrs. Bennet 10 to 14 (pair total 29 to 29); name form only 10 to 11; other named wrong person 6 to 7. The 37 span lines now predict Raskolnikov instead of default_male (17 are really Raskolnikov, 20 are the sticky fallback and continuation problem, left for CA9-2).
+
+Gate: (a) 35/254 to 36/254 PASS, (b) C&P +0.0 pp and P&P +0.7 pp PASS, (c) high-confidence 14/69 to 14/59 (20.3% to 23.7%) PASS, (d) same gold PASS; casting gate: PASS.
+
+Arcana pipeline check (local only, 130-quote sample of 26109): explicit 2, fallback 128, high 2, low 128, identical to CA0.
+
+Voice-quality changes on gold lines, listed on purpose: P&P ch1 and 2.3, 14 Mr. Bennet lines moved from default_male to default_female (the old male came from the possessor "his" in "said his lady", no cue supports male now); P&P 5.22 default_male to default_female (inherits Miss Lucas, now correctly female); P&P 2.10 to 2.17, six lines moved from a wrong-gender default to Mrs. Bennet, because "her father" now resolves to the surface Mr. Bennet and the draft cast aliases Mr. Bennet to Mrs. Bennet (owner decision). The rules now read the right person there.

@@ -92,6 +92,7 @@ from text.speakers import (
     is_pronoun,
     normalize_name,
     pronoun_gender,
+    relation_gender,
 )
 
 #: Attribution rules version for MV6 draft staleness (stored in script.json).
@@ -108,7 +109,11 @@ from text.speakers import (
 #: Version 3: draft persists the per-quote ``emotion`` tag mined from the
 #: attribution cue. Older scripts lack the field, so ``--emotion`` would be
 #: inert on them until a manual re-draft; the bump re-drafts once.
-ATTRIBUTION_RULES_VERSION = 3
+#: Version 4 (CA9-1): gender hints read the noun and title of a surface
+#: ("his lady" is female, "Miss Lucas" is female) before nearby pronouns,
+#: and a possessive kin tag ("said his lady") resolves like a gendered
+#: pronoun instead of being taken as a name.
+ATTRIBUTION_RULES_VERSION = 4
 
 #: Confidence levels the rules produce (match the eval harness display order).
 CONFIDENCE_HIGH = "high"
@@ -319,7 +324,7 @@ def _explicit_tag(following: list[Candidate], preceding: list[Candidate]) -> Can
     """
     for candidates in (following, preceding):
         for cand in candidates:
-            if is_pronoun(cand.surface):
+            if is_pronoun(cand.surface) or relation_gender(cand.surface) != GENDER_UNKNOWN:
                 continue
             if cand.source == SOURCE_PERSON_ENTITY:
                 continue
@@ -334,6 +339,8 @@ def _pronoun_tag(
     for candidates in (following, preceding):
         for cand in candidates:
             gender = pronoun_gender(cand.surface)
+            if gender == GENDER_UNKNOWN:
+                gender = relation_gender(cand.surface)
             if gender == GENDER_UNKNOWN:
                 continue
             return (cand, gender)
@@ -454,6 +461,15 @@ def attribute_quotes(
                     previous.gender,
                 )
 
+        out_gender = gender
+        if rule == RULE_UNKNOWN:
+            # No speaker found, but a "he"/"she"/"his lady" tag still fixes
+            # this line's generic voice. History keeps the unknown gender so
+            # continuation and fallback lines do not inherit one tag's gender.
+            tagged = _pronoun_tag(following, preceding)
+            if tagged is not None:
+                out_gender = tagged[1]
+
         history.append(
             _HistoryEntry(speaker=speaker, gender=gender, confidence=confidence, rule=rule)
         )
@@ -466,7 +482,7 @@ def attribute_quotes(
                 speaker=speaker,
                 confidence=confidence,
                 rule=rule,
-                gender=gender,
+                gender=out_gender,
                 cue=cue,
             )
         )
