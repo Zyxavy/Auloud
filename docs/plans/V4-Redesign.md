@@ -89,16 +89,13 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 **Needs device test (owner):** screen-off playback after leaving the book for the Library, then returning through the bar; Back through book, Library and exit; rail in landscape and bar in portrait; that the bar does not start the service on a fresh launch.
 
 ### RD5: Book screen, listen first
-- The book opens to the player: cover, chapter title, a large play/pause, skip by sentence or 30 s, chapter previous and next, speed and sleep timer as chips. A "Read along" toggle swaps in the reader below or beside the controls (side by side on a landscape tablet).
-- Unrendered, partial and rendered books share one layout; the render hub becomes a "Make audiobook" action and sheet.
+- Step-by-step plan: `docs/plans/V4-Redesign-RD5-RD6.md` (RD5a to RD5e). Summary: a shared player pane (cover, chapter rail, time left, big play, 30 s skips, speed, sleep and Voices chips), a "Read along" switch that replaces the three reading modes and shows the reader beside (wide) or under (narrow) the player, and a listen-first landing for unrendered and partial books with "Make audiobook" in a sheet.
+- RD5a also fixes the two leftovers from the RD4 tablet run: On air replaces the status chip on a playing book's card, and the card menu opens over its own cover.
 - Tests: the existing `BookScreen` routing tests (RenderHubRoutingTest, ReaderModesTest) stay green.
 
 ### RD6: Reader
-- RD1 already added `CueTextStyle`, `ReaderTextStyle` (Source Serif 4, 18/29 sp) and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`; they are unused until this WP wires them.
-- A reading surface from DESIGN.md (measure, line height, margins), with a highlight style that stays legible in light, dark and sepia.
-- A text-options sheet for font size, line spacing and theme.
-- Keep "Back to now" and tap-to-jump. Restyle the Jump confirm as a compact snackbar-style prompt instead of a dialog.
-- Carry the open jank hypotheses from `logs/device-test-feedback-2026-11-30.md`: per-sentence `animateScrollToItem` restarts and per-recomposition `onTextLayout` lambdas. Fix them here, measured on the Tab E with a frame-time log.
+- Step-by-step plan: `docs/plans/V4-Redesign-RD5-RD6.md` (RD6a to RD6f). Summary: Source Serif 4 at 18/29 sp with a 34 em measure, light/dark/sepia reader colors, a text-options sheet (size, spacing, sepia, speaker names, dialogue color), a "Play from here?" bar instead of the Jump dialog, the two jank fixes measured with `dumpsys gfxinfo`, and speaker cues for multi-voice books.
+- RD1 already added `CueTextStyle`, `ReaderTextStyle` and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`.
 
 ### RD7: Import flow
 - Show the result summary first: title, chapters, words and Done. "Dropped during cleaning" and "Warnings" move into collapsed sections. This is the full version of the 2026-11-30 Done-button fix.
