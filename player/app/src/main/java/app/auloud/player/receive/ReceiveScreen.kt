@@ -53,7 +53,13 @@ fun ReceiveScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(24.dp))
-            if (!state.listening && state.error == null) {
+            if (state.stopped) {
+                Text("Receiver stopped.", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry) {
+                    Text("Start again")
+                }
+            } else if (!state.listening && state.error == null) {
                 Text("Starting…", style = MaterialTheme.typography.bodyLarge)
             } else if (state.error != null) {
                 Text(

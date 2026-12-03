@@ -189,8 +189,10 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = importLauncher::dismiss
                             )
                         } else if (showSpike && BuildConfig.DEBUG) {
+                            BackHandler { showSpike = false }
                             ReaderPreviewScreen(onBack = { showSpike = false })
                         } else if (showSettings) {
+                            BackHandler { showSettings = false }
                             SettingsScreen(
                                 onBack = { showSettings = false },
                                 folders = watchFolders,
@@ -204,16 +206,18 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         } else if (showReceive) {
+                            val closeReceive = {
+                                receiveViewModel.stop()
+                                showReceive = false
+                            }
+                            BackHandler(onBack = closeReceive)
                             val receiveState by receiveViewModel.state.collectAsState()
                             ReceiveScreen(
                                 state = receiveState,
                                 onOpen = receiveViewModel::start,
                                 onStop = receiveViewModel::stop,
                                 onRetry = receiveViewModel::start,
-                                onBack = {
-                                    receiveViewModel.stop()
-                                    showReceive = false
-                                }
+                                onBack = closeReceive
                             )
                         } else if (state.selectedBookId != null && selectedBook != null) {
                             // RA7: one book screen across all modes (Listen shows

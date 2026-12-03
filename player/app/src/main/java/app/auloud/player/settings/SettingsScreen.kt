@@ -1,6 +1,9 @@
 package app.auloud.player.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,6 +103,11 @@ fun SettingsScreen(
     var keepScreenOn by remember { mutableStateOf(readerStore.keepScreenOn()) }
     var dialogueMarking by remember { mutableStateOf(readerStore.dialogueMarking()) }
 
+    // System Back closes a nested screen first (registered after the host's handler, so it wins).
+    BackHandler(enabled = showLicenses || showVoices) {
+        showLicenses = false
+        showVoices = false
+    }
     if (showLicenses) {
         LicensesScreen(onBack = { showLicenses = false })
         return
@@ -110,6 +118,7 @@ fun SettingsScreen(
     }
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Settings", onBack = onBack)
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         WatchFoldersSection(
             folders = folders,
             onAddFolder = onAddFolder,
@@ -175,6 +184,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
+        }
     }
 
     if (showBatteryDialog) {
