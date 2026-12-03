@@ -25,7 +25,7 @@ If you host Scribe as a network service for other people, check the AGPL points 
 | JUnit (test only) | EPL-1.0 | [x] |
 | MockK, Turbine (test only) | Apache-2.0 | [x] |
 | jsoup 1.23.2 | MIT | [x] |
-| Source Serif 4 4.005 (Adobe; Latin subset of Regular, Italic, SemiBold in `res/font`, about 146 KB; license text in `assets/OFL-SourceSerif4.txt`; RD1, D-229) | OFL-1.1 | [x] |
+| Source Serif 4 4.005 (Adobe; unmodified static TTFs Regular, Italic, SemiBold from adobe-fonts/source-serif release 4.005R, `source-serif-4.005_Desktop.zip`, in `res/font`, about 0.7 MB (a subset would be a Modified Version and could not keep the Reserved Font Name "Source"); license text in `assets/OFL-SourceSerif4.txt`; RD1, D-229) | OFL-1.1 | [x] |
 | NanoHTTPD 2.3.1 (`org.nanohttpd:nanohttpd`, Wi-Fi bundle receiver, LAN only) | BSD-3-Clause | [x] |
 
 In-app: add a "Licenses" screen listing these (a Gradle license plugin can generate it), and ship a `NOTICE` file.

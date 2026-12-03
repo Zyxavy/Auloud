@@ -55,8 +55,8 @@ fun auloudTypography(): Typography {
         headlineLarge = display,
         headlineMedium = headline,
         headlineSmall = headline,
-        titleLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 28.sp),
-        bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-        labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 28.sp),
+        bodyLarge = base.bodyLarge.copy(fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
     )
 }

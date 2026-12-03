@@ -66,6 +66,7 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Tests: the existing `BookScreen` routing tests (RenderHubRoutingTest, ReaderModesTest) stay green.
 
 ### RD6: Reader
+- RD1 already added `CueTextStyle`, `ReaderTextStyle` (Source Serif 4, 18/29 sp) and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`; they are unused until this WP wires them.
 - A reading surface from DESIGN.md (measure, line height, margins), with a highlight style that stays legible in light, dark and sepia.
 - A text-options sheet for font size, line spacing and theme.
 - Keep "Back to now" and tap-to-jump. Restyle the Jump confirm as a compact snackbar-style prompt instead of a dialog.

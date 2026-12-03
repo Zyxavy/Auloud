@@ -236,7 +236,7 @@ Rules:
 - Five UI sizes only. Rank comes from weight and case before size.
 - All sizes in sp (Player) or rem (Scribe) so they follow the system font scale. Check at font scale 1.3.
 - Reader measure: at most 34 em (about 65 characters); line height 1.6; paragraph gap 6 dp. The cue column is 112 dp on tablets and moves above the sentence (one line, left aligned) under 600 dp width.
-- Bundled files (Player, `res/font`): Source Serif 4 Regular, Italic and SemiBold, static, Latin subset. The owner accepted the APK cost (about 0.5 MB, 2026-12-03).
+- Bundled files (Player, `res/font`): Source Serif 4 Regular, Italic and SemiBold, static, unmodified Adobe 4.005R files (the OFL reserves the name "Source", so no subsetting or renaming). About 0.7 MB; the owner accepted the APK cost (about 0.5 MB, 2026-12-03).
 - Licenses: Source Serif 4, SIL OFL-1.1 (Adobe). Roboto and Roboto Condensed are Android system fonts, not bundled in the Player (Apache-2.0 in AOSP); Scribe bundles Source Serif 4 and Roboto Condensed (OFL-1.1, Google Fonts) so it uses the same fonts as the Player (owner decision, 2026-12-03). Segoe UI Variable is a Windows system font referenced by name, never bundled.
 
 ## Layout

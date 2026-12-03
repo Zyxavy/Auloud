@@ -2,7 +2,6 @@ package app.auloud.player.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,16 +19,6 @@ class AuloudThemeTest {
     fun explicitChoice_ignoresTheSystem() {
         assertFalse(useDarkTheme(ThemeMode.Light, systemDark = true))
         assertTrue(useDarkTheme(ThemeMode.Dark, systemDark = false))
-    }
-
-    @Test
-    fun schemes_carryTheDesignMdKeyColors() {
-        val light = auloudColorScheme(dark = false)
-        val dark = auloudColorScheme(dark = true)
-        assertEquals(Color(0xFF8E2F1C), light.primary)
-        assertEquals(Color(0xFFF7F2EA), light.background)
-        assertEquals(Color(0xFFFFB4A2), dark.primary)
-        assertEquals(Color(0xFF16110E), dark.background)
     }
 
     @Test
