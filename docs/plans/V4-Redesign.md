@@ -98,23 +98,28 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - RD1 already added `CueTextStyle`, `ReaderTextStyle` and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`.
 
 ### RD7: Import flow
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Show the result summary first: title, chapters, words and Done. "Dropped during cleaning" and "Warnings" move into collapsed sections. This is the full version of the 2026-11-30 Done-button fix.
 - Show progress with chapter names, the silence line (OPEN4) and Cancel, restyled.
 
 ### RD8: Settings regrouped
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Sections: Playback (speed, sleep default, battery help), Reading (font, theme, dialogue marking), Voices (Choose voices plus the D-220 voice-app links), Library and storage (watch folders, Wi-Fi receive), About (licenses, version).
 - Developer-only items (beep check, spike screen) stay behind `BuildConfig.DEBUG` in their own section.
 - Remove developer wording the tablet run (2026-12-03) still showed in Settings: "Reader preview (RA4)" and "Temporary look-check of the real reader. Wired to playback in RA7." Use plain labels (for example "Reader preview" / "Check the reader look without playing a book"), and grep Settings for other WP or slice codes in user-visible strings.
 
 ### RD9: Voices and render screens
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Voice audition: voice cards with a preview button, the narrator and dialogue roles shown plainly, and the engine name in secondary text.
 - Render panel: plain-language progress ("Making audio: chapter 3 of 40, about 2 h left"), with pause, resume and cancel.
 
 ### RD10: First run and empty states
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - First launch: a short welcome screen, then pick or create the books folder, then the battery-optimization prompt (the existing P9 logic) with one sentence explaining why.
 - Each screen gets empty and error states in plain language (PRODUCT.md principle 5). No jargon such as bundle, sid or spool in user-facing copy.
 
 ### RD11: Accessibility pass
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - 48 dp targets, `contentDescription` on every icon button, a 1.3 font-scale check, a contrast check of every role pair in all three themes, and TalkBack reading order on the player and reader.
 - Device: screenshots at `font_scale 1.3`, then restore the setting.
 
@@ -131,6 +136,7 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - No logic moves into Rust: state comes from the helper API (`docs/api.md`).
 
 ### RD14: Verification and docs
+- Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Player: screenshots of every screen in light and dark at 1.0 and 1.3 font scale, from the Tab E (`adb exec-out screencap -p`). Run `/impeccable critique` and `/impeccable audit` against DESIGN.md.
 - Scribe UI: window screenshots in light and dark.
 - Update `06-PlayerDesign.md` section 6 (Screens), `05-ScribeDesign.md`, `ui-runbook.md` and `DECISIONS.md` (the world choice, plus any approved dependency).
