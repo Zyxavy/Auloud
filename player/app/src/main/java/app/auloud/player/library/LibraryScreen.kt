@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,10 +34,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -268,19 +271,15 @@ private fun BookCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
-        Column(Modifier.width(COVER_WIDTH_DP.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The overflow button sits at the end of the title line, inside the cover column.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    book.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                BookOverflowMenu(book) { onDeleteRequest(book) }
+        // The overflow button overlays the cover's top-end corner so the title keeps the full column width.
+        Box {
+            BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
+            BookOverflowMenu(book, Modifier.align(Alignment.TopEnd).padding(4.dp), onCover = true) {
+                onDeleteRequest(book)
             }
+        }
+        Column(Modifier.width(COVER_WIDTH_DP.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 book.author ?: "Unknown author",
                 style = MaterialTheme.typography.bodyMedium,
@@ -325,10 +324,24 @@ private fun BookRow(
 
 /** One 48 dp "More options" button; Delete is the only item, and it still asks to confirm. */
 @Composable
-private fun BookOverflowMenu(book: BookUiModel, onDelete: () -> Unit) {
+private fun BookOverflowMenu(
+    book: BookUiModel,
+    modifier: Modifier = Modifier,
+    onCover: Boolean = false,
+    onDelete: () -> Unit
+) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        AppBarAction(R.drawable.ic_more_vert, "More options for ${book.title}", { open = true })
+    Box(modifier) {
+        // On a cover the icon sits on an opaque round ground so it reads on any art (no transparency, no shadow).
+        val scheme = MaterialTheme.colorScheme
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+            AppBarAction(
+                R.drawable.ic_more_vert,
+                "More options for ${book.title}",
+                { open = true },
+                modifier = if (onCover) Modifier.background(scheme.surfaceContainerHigh, CircleShape) else Modifier
+            )
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
         }
