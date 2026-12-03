@@ -1,6 +1,6 @@
 # V4 Redesign: Player and Scribe UI (Tauri app)
 
-Status: draft, not approved. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
+Status: approved 2026-12-03 (owner); RD0 in progress. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
 
 ## Goal
 A first-time, non-technical user can import a book, start listening and find their way around the Player and Scribe UI without help. Both apps get a coherent visual world with first-class light and dark themes, clear icons, and settings and actions grouped by task. The work must not regress screen-off playback, resume or memory use on the Tab E.
