@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,6 +56,7 @@ import app.auloud.player.ui.AuloudIcon
 import app.auloud.player.ui.AuloudListRow
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
+import app.auloud.player.ui.OnAirChip
 import app.auloud.player.ui.StatusChip
 import app.auloud.player.ui.bookStatusOf
 import app.auloud.player.ui.renderJobLine
@@ -83,6 +86,8 @@ fun LibraryScreen(
     onImportEpub: () -> Unit = {},
     onReceiveWifi: () -> Unit = {},
     onDeleteBook: (String) -> Unit = {},
+    /** RD4: the book that is playing now (its card shows the On air chip), or null. */
+    onAirBookId: String? = null,
     modifier: Modifier = Modifier
 ) {
     if (!state.hasPermission) {
@@ -125,7 +130,8 @@ fun LibraryScreen(
                     state,
                     onBookSelected,
                     onDeleteRequest = { pendingDelete = it },
-                    Modifier.weight(1f)
+                    onAirBookId = onAirBookId,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -175,6 +181,7 @@ private fun LibraryBooks(
     state: LibraryUiState,
     onBookSelected: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
+    onAirBookId: String?,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -190,7 +197,7 @@ private fun LibraryBooks(
                 verticalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp)
             ) {
                 items(state.books, key = { it.id }) { book ->
-                    BookCard(book, onBookSelected, onDeleteRequest)
+                    BookCard(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
                 }
                 if (state.errors.isNotEmpty()) {
                     item(key = "skipped-header", span = { GridItemSpan(maxLineSpan) }) { SkippedHeader() }
@@ -202,7 +209,7 @@ private fun LibraryBooks(
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
                 items(state.books, key = { it.id }) { book ->
-                    BookRow(book, onBookSelected, onDeleteRequest)
+                    BookRow(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
                 }
                 if (state.errors.isNotEmpty()) {
                     item(key = "skipped-header") { SkippedHeader() }
@@ -228,7 +235,8 @@ private fun SkippedHeader() {
 
 /** Status chip, the job text ("Rendering 42%") and the stale text, as plain lines. */
 @Composable
-private fun BookMeta(book: BookUiModel) {
+private fun BookMeta(book: BookUiModel, onAir: Boolean) {
+    if (onAir) OnAirChip()
     bookStatusOf(book.renderState, book.renderJob, book.isMissing)?.let { StatusChip(it) }
     // RN9: only a live job or a failure adds text beyond the status word.
     // VS5: stale chip text ("N chapter(s) need re-render").
@@ -252,6 +260,7 @@ private fun BookCard(
     book: BookUiModel,
     onBookSelected: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
+    onAir: Boolean,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -261,7 +270,17 @@ private fun BookCard(
     ) {
         BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
         Column(Modifier.width(COVER_WIDTH_DP.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // The overflow button sits at the end of the title line, inside the cover column.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    book.title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                BookOverflowMenu(book) { onDeleteRequest(book) }
+            }
             Text(
                 book.author ?: "Unknown author",
                 style = MaterialTheme.typography.bodyMedium,
@@ -269,9 +288,8 @@ private fun BookCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            BookMeta(book)
+            BookMeta(book, onAir)
         }
-        AppBarAction(R.drawable.ic_delete, "Delete ${book.title}", { onDeleteRequest(book) })
     }
 }
 
@@ -280,6 +298,7 @@ private fun BookRow(
     book: BookUiModel,
     onBookSelected: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
+    onAir: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -298,9 +317,21 @@ private fun BookRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            BookMeta(book)
+            BookMeta(book, onAir)
         }
-        AppBarAction(R.drawable.ic_delete, "Delete ${book.title}", { onDeleteRequest(book) })
+        BookOverflowMenu(book) { onDeleteRequest(book) }
+    }
+}
+
+/** One 48 dp "More options" button; Delete is the only item, and it still asks to confirm. */
+@Composable
+private fun BookOverflowMenu(book: BookUiModel, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AppBarAction(R.drawable.ic_more_vert, "More options for ${book.title}", { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
+        }
     }
 }
 
@@ -326,7 +357,7 @@ private fun DeleteConfirmDialog(
 }
 
 @Composable
-private fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
+internal fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
     val shaped = modifier.clip(CoverShape).border(BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant), CoverShape)
     // CP4 cover policy: covers resolve at import through
     // `BundleStorage.coverUri` (file path or SAF content:// URI) and load

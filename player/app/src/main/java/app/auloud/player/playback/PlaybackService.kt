@@ -142,6 +142,11 @@ class PlaybackService : MediaSessionService() {
      * the new prepare succeeds, so a jump cannot read the old book's text.
      */
     private var loadedBookId: String? = null
+        // RD4: every set and clear (commit, failed load, abandon) reaches the UI.
+        set(value) {
+            field = value
+            LoadedBookMonitor.set(value)
+        }
     /**
      * RN8: chapter-to-media mapping for the loaded book (D-099 hook).
      * Identity for fully rendered books (saves pass through untouched);
@@ -437,6 +442,7 @@ class PlaybackService : MediaSessionService() {
         // Clear after the players stop: a sid callback in flight during
         // teardown must not republish the book this service just left.
         StreamSidMonitor.clear()
+        LoadedBookMonitor.clear()
         super.onDestroy()
     }
 

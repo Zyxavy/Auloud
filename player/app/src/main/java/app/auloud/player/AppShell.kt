@@ -1,0 +1,61 @@
+package app.auloud.player
+
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import app.auloud.player.library.NavChrome
+import app.auloud.player.ui.AuloudIcon
+
+/** RD4: plain string routes. */
+const val ROUTE_LIBRARY = "library"
+const val ROUTE_BOOK = "book/{bookId}"
+const val ROUTE_SETTINGS = "settings"
+const val ROUTE_RECEIVE = "receive"
+const val ROUTE_SPIKE = "spike"
+const val ARG_BOOK_ID = "bookId"
+
+fun bookRoute(bookId: String) = "book/$bookId"
+
+/** One of the three shell destinations. */
+class NavTab(
+    val label: String,
+    val icon: Int,
+    val selected: Boolean,
+    val enabled: Boolean,
+    val onClick: () -> Unit
+)
+
+/** The tabs as a bottom bar (compact) or a left rail (600 dp and up). Labels are always visible. */
+@Composable
+fun AppNavChrome(chrome: NavChrome, tabs: List<NavTab>) {
+    if (chrome == NavChrome.Rail) {
+        NavigationRail {
+            tabs.forEach { tab ->
+                NavigationRailItem(
+                    selected = tab.selected,
+                    onClick = tab.onClick,
+                    icon = { AuloudIcon(tab.icon, null) },
+                    label = { Text(tab.label) },
+                    enabled = tab.enabled,
+                    alwaysShowLabel = true
+                )
+            }
+        }
+    } else {
+        NavigationBar {
+            tabs.forEach { tab ->
+                NavigationBarItem(
+                    selected = tab.selected,
+                    onClick = tab.onClick,
+                    icon = { AuloudIcon(tab.icon, null) },
+                    label = { Text(tab.label) },
+                    enabled = tab.enabled,
+                    alwaysShowLabel = true
+                )
+            }
+        }
+    }
+}

@@ -3,6 +3,7 @@ package app.auloud.player.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -178,6 +179,26 @@ fun EmptyState(
         )
         Spacer(Modifier.height(24.dp))
         Button(onClick = onAction, modifier = Modifier.height(48.dp)) { Text(actionLabel) }
+    }
+}
+
+/** DESIGN.md "The lamp": primaryContainer chip with an 8 dp lamp dot. Shown only while audio plays; never animated. */
+@Composable
+fun OnAirChip(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(PaddingValues(horizontal = 8.dp, vertical = 4.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Text("On air", style = CueTextStyle)
+        }
     }
 }
 

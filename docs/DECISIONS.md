@@ -1954,3 +1954,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: CA9-2 (rules version 5) is accepted and promoted to `local-gold/baseline.json` although casting gate check (c) fails: high-confidence precision 21/59 = 35.6% (CA9-1, names maps) to 30/89 = 33.7%. Checks (a), (b) and (d) pass (overall 47/254 to 52/254).
 - Why: the voice quality gains (Mrs. Bennet over-predicted 29 to 2, no gendered tag falling through to a speaker of the other gender, one speaker per shared kin tag) outweigh the precision drop. Most new high-confidence misses are correct tags that name speakers absent from the cast or contradict the unreviewed C&P gold, and `dev/real_contexts.py` over-marks continuation, which copies high confidence onto the next speaker. The last two lost high lines (P&P 5.22) come from dropping the relative-clause gender rule, which was unsound.
 - Consequences / revisit when: a follow-up task (CA9-3) fixes continuation marking in `dev/real_contexts.py` and re-baselines; gate check (c) is unreliable until then.
+
+### D-231: Navigation Compose for the app shell
+- Date: 2026-12-03
+- Status: Accepted (owner approval 2026-11-30, AGENTS.md rule 4)
+- Decision: add `androidx.navigation:navigation-compose` 2.8.0 (RD4). One `NavHost` in `MainActivity` replaces the hand-built screen switch, and the back stack replaces `LibraryViewModel.selectedBookId`.
+- Why: a Library, Now playing and Settings shell needs a real back stack (Back from a book returns to the previous entry, tab switches pop to the Library). Checked against the published artifacts: the POM license block is Apache-2.0 and the AAR manifest declares minSdk 21 (floor is 24). 2.8.0 depends on Compose 1.7.0, the version Compose BOM 2024.09.00 resolves to, so AGP, Kotlin and Compose pins stay as they are (2.8.9 would raise Compose to 1.7.2; the 2.9 line needs a newer Compose).
+- Consequences / revisit when: bump together with the Compose BOM. No other navigation or icon dependency is added.

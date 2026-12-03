@@ -89,16 +89,12 @@ data class BookUiModel(
  */
 data class ImportError(val bundleDir: String, val reason: String)
 
-/**
- * WP5 library screen state. [selectedBookId] is the minimal WP7 hook: set on
- * row tap, cleared by the player screen when it takes over.
- */
+/** WP5 library screen state. */
 data class LibraryUiState(
     val hasPermission: Boolean = false,
     val isScanning: Boolean = false,
     val books: List<BookUiModel> = emptyList(),
-    val errors: List<ImportError> = emptyList(),
-    val selectedBookId: String? = null
+    val errors: List<ImportError> = emptyList()
 )
 
 /**
@@ -190,7 +186,6 @@ class LibraryViewModel(
      */
     private val scanMutex = Mutex()
     private val hasPermission = MutableStateFlow(false)
-    private val selectedBookId = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<LibraryUiState> by lazy {
         val errorsAll = combine(notices, scanErrors) { noticeList, scanList ->
@@ -209,13 +204,12 @@ class LibraryViewModel(
             val (states, jobs, stale) = render
             BooksPart(bookList, positions, errorList, states, jobs, stale)
         }
-        val flagsPart =
-            combine(isScanning, hasPermission, selectedBookId) { scanning, permission, selected ->
-                Triple(scanning, permission, selected)
-            }
+        val flagsPart = combine(isScanning, hasPermission) { scanning, permission ->
+            scanning to permission
+        }
         combine(booksPart, flagsPart) { left, right ->
             val (bookList, positions, errorList, states, jobs, stale) = left
-            val (scanning, permission, selected) = right
+            val (scanning, permission) = right
             LibraryUiState(
                 hasPermission = permission,
                 isScanning = scanning,
@@ -236,8 +230,7 @@ class LibraryViewModel(
                         staleChapters = stale[book.id] ?: 0
                     )
                 },
-                errors = errorList,
-                selectedBookId = selected
+                errors = errorList
             )
         }.stateIn(
             scope, SharingStarted.Eagerly,
@@ -559,16 +552,6 @@ class LibraryViewModel(
         throw e
     } catch (_: Exception) {
         null
-    }
-
-    /** Row tap hook that WP7 builds the player screen on. */
-    fun onBookSelected(bookId: String) {
-        selectedBookId.value = bookId
-    }
-
-    /** Called by the player screen (WP7) once it takes over the selection. */
-    fun clearSelection() {
-        selectedBookId.value = null
     }
 
     private suspend fun refreshProgress(list: List<BookEntity>) {

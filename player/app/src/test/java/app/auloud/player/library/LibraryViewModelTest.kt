@@ -254,7 +254,6 @@ class LibraryViewModelTest {
             assertFalse(state.isScanning)
             assertTrue(state.books.isEmpty())
             assertTrue(state.errors.isEmpty())
-            assertNull(state.selectedBookId)
         }
     }
 
@@ -341,25 +340,6 @@ class LibraryViewModelTest {
             val state = awaitItem()
             assertTrue(state.hasPermission)
             assertEquals(1, state.books.size)
-        }
-    }
-
-    @Test
-    fun selection_hook_setsAndClearsSelectedBook() = runBlocking {
-        storage.dirs = listOf(novelDir)
-        storage.texts = validTexts(manifestJson())
-        storage.existing = validExisting()
-
-        val vm = viewModel()
-        vm.onBookSelected("book-1")
-
-        vm.uiState.test {
-            assertEquals("book-1", awaitItem().selectedBookId)
-        }
-        vm.clearSelection()
-
-        vm.uiState.test {
-            assertNull(awaitItem().selectedBookId)
         }
     }
 

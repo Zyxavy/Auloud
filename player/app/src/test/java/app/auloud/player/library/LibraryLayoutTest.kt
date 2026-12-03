@@ -56,6 +56,11 @@ class LibraryLayoutTest {
         assertEquals(LibraryLayout.Grid, libraryLayoutFor(1280))
     }
 
+    @Test fun navChromeSwitchesAt600() {
+        assertEquals(NavChrome.Bar, navChromeFor(599))
+        assertEquals(NavChrome.Rail, navChromeFor(600))
+    }
+
     @Test fun gridColumnsAreWholeCoversWithGaps() {
         // 600 dp - 2 x 16 dp padding = 568; 4 x 120 + 3 x 16 = 528 fits, 5 does not.
         assertEquals(4, gridColumnsFor(600))

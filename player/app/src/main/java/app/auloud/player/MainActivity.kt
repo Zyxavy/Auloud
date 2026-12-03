@@ -5,19 +5,30 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.ViewModelProvider
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import androidx.room.withTransaction
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
@@ -26,6 +37,12 @@ import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
 import app.auloud.player.library.ImportScreen
 import app.auloud.player.library.ImportUiState
+import app.auloud.player.library.NavChrome
+import app.auloud.player.library.NowPlayingBar
+import app.auloud.player.library.navChromeFor
+import app.auloud.player.library.nowPlayingTarget
+import app.auloud.player.library.rememberBarController
+import app.auloud.player.playback.LoadedBookMonitor
 import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryFactory
@@ -118,9 +135,8 @@ class MainActivity : ComponentActivity() {
     }
     private val receiveViewModel: ReceiveViewModel by receiveVmDelegate
 
-    // WP5: single-activity graph built by hand (no navigation-compose in
-    // Slice 1). The ViewModel survives config changes via ViewModelProvider;
-    // row taps set `selectedBookId`, which WP7 builds the player screen on.
+    // WP5: the ViewModel survives config changes via ViewModelProvider; RD4
+    // row taps navigate to the book route.
     private lateinit var libraryViewModel: LibraryViewModel
     private val themeStore by lazy { PrefsThemeStore.fromContext(applicationContext) }
 
@@ -156,26 +172,161 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         val state by libraryViewModel.uiState.collectAsState()
                         val importState by importLauncher.state.collectAsState()
-                        // WP8: settings sits above the library/player switch and
-                        // returns via Back. WP3/WP5 refinement: Settings also
-                        // hosts the watch-folder list (add via picker, remove).
-                        var showSettings by remember { mutableStateOf(false) }
-                        // Slice 20 TR1: Receive screen above the library (below
-                        // settings/import); leaving it stops the receiver.
-                        var showReceive by remember { mutableStateOf(false) }
-                        // RA0 throwaway: spike screen above everything, deleted
-                        // with the spike once the RA0 decision is logged.
-                        var showSpike by remember { mutableStateOf(false) }
                         // Hoisted activity state (see folderState): narrow reads
                         // keep recompositions cheap on the Tab E.
                         val watchFolders by folderAccess.folderState
-                        // WP7: two-screen switch, no navigation library. A row tap
-                        // sets selectedBookId (WP5 hook); the player screen takes
-                        // over, back clears the selection. The service session
-                        // survives the switch, so return reconnects to the spot.
-                        val selectedBook = state.books.firstOrNull { it.id == state.selectedBookId }
-                        // CP8: the spike screen is debug-only; the second conjunct
-                        // is a constant false in release, so R8 drops the path.
+                        // RD4: one NavHost replaces the old screen switch. Library
+                        // taps navigate to book/{id}; the service session survives
+                        // leaving a book, so return reconnects to the spot.
+                        val navController = rememberNavController()
+                        val backEntry by navController.currentBackStackEntryAsState()
+                        val route = backEntry?.destination?.route
+                        val openBookId =
+                            if (route == ROUTE_BOOK) backEntry?.arguments?.getString(ARG_BOOK_ID) else null
+                        val loadedBookId by LoadedBookMonitor.bookId.collectAsState()
+                        val nowPlayingId = nowPlayingTarget(loadedBookId, openBookId)
+                        // Tab switches pop to the library; no state saving, the book
+                        // screen reconnects to the service at the saved spot.
+                        val goTab: (String) -> Unit = { target ->
+                            if (target == ROUTE_SETTINGS) folderAccess.refreshFolderState()
+                            navController.navigate(target) {
+                                popUpTo(ROUTE_LIBRARY)
+                                launchSingleTop = true
+                            }
+                        }
+                        val tabs = listOf(
+                            NavTab("Library", R.drawable.ic_menu_book, route == ROUTE_LIBRARY, true) {
+                                goTab(ROUTE_LIBRARY)
+                            },
+                            NavTab("Now playing", R.drawable.ic_headphones, route == ROUTE_BOOK, nowPlayingId != null) {
+                                if (openBookId == null && nowPlayingId != null) goTab(bookRoute(nowPlayingId))
+                            },
+                            NavTab("Settings", R.drawable.ic_settings, route == ROUTE_SETTINGS, true) {
+                                goTab(ROUTE_SETTINGS)
+                            }
+                        )
+                        // Hidden on receive, spike and while the import overlay is up.
+                        val showChrome = importState == ImportUiState.Idle &&
+                            (route == ROUTE_LIBRARY || route == ROUTE_BOOK || route == ROUTE_SETTINGS)
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val chrome = navChromeFor(maxWidth.value.toInt())
+                            // One fixed Row/Column shape so the NavHost keeps its place
+                            // when the chrome switches between rail and bar.
+                            Row(Modifier.fillMaxSize()) {
+                                if (showChrome && chrome == NavChrome.Rail) AppNavChrome(chrome, tabs)
+                                Column(Modifier.weight(1f)) {
+                                    NavHost(
+                                        navController = navController,
+                                        startDestination = ROUTE_LIBRARY,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        composable(ROUTE_LIBRARY) {
+                                            // The bar connects only while a book is loaded.
+                                            val barController = rememberBarController(loadedBookId)
+                                            val playback = barController?.state?.collectAsState()?.value
+                                            val loadedBook = state.books.firstOrNull { it.id == loadedBookId }
+                                            Column(Modifier.fillMaxSize()) {
+                                                LibraryScreen(
+                                                    state = state,
+                                                    onRescan = libraryViewModel::rescan,
+                                                    onRetryPermission = libraryViewModel::onRetryPermission,
+                                                    onBookSelected = {
+                                                        navController.navigate(bookRoute(it)) { launchSingleTop = true }
+                                                    },
+                                                    onOpenSettings = { goTab(ROUTE_SETTINGS) },
+                                                    onImportEpub = importLauncher::launchPicker,
+                                                    onReceiveWifi = {
+                                                        navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
+                                                    },
+                                                    onDeleteBook = libraryViewModel::deleteBook,
+                                                    onAirBookId = if (playback?.isPlaying == true) loadedBookId else null,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (barController != null && playback != null &&
+                                                    playback.isConnected && loadedBook != null
+                                                ) {
+                                                    NowPlayingBar(
+                                                        book = loadedBook,
+                                                        chapterTitle = playback.chapterTitle,
+                                                        isPlaying = playback.isPlaying,
+                                                        onOpen = { goTab(bookRoute(loadedBook.id)) },
+                                                        onToggle = { barController.playOrRestart(playback) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        composable(ROUTE_BOOK) { entry ->
+                                            val book = state.books.firstOrNull {
+                                                it.id == entry.arguments?.getString(ARG_BOOK_ID)
+                                            }
+                                            if (book == null) {
+                                                // Deleted or folder gone: back to the library
+                                                // (not while a scan may still be listing it).
+                                                LaunchedEffect(state.isScanning) {
+                                                    if (!state.isScanning) navController.popBackStack()
+                                                }
+                                            } else {
+                                                // RA7: one book screen across all modes (Listen shows
+                                                // the Slice 1 player, Read/ReadListen the reader).
+                                                // IN9: unrendered books show the read-only screen
+                                                // (progress repo supplies the sid position).
+                                                // RN9: partial books show the render hub (panel plus
+                                                // per-chapter reader/player routing); renders and
+                                                // deletes rescan so the library chips follow.
+                                                // System back leaves the book from the top screen; nested screens (chapter list,
+                                                // hub reader, voices) register their own BackHandler later, which wins.
+                                                BookScreen(
+                                                    book = book,
+                                                    storage = routingStorage,
+                                                    onBack = { navController.popBackStack() },
+                                                    progress = progressRepository,
+                                                    onBookChanged = libraryViewModel::rescan
+                                                )
+                                            }
+                                        }
+                                        composable(ROUTE_SETTINGS) {
+                                            // WP8: settings (battery-optimization entry, voices,
+                                            // themes). WP3/WP5 refinement: it also hosts the
+                                            // watch-folder list (add via picker, remove).
+                                            SettingsScreen(
+                                                onBack = { navController.popBackStack() },
+                                                folders = watchFolders,
+                                                onAddFolder = folderAccess::launchFolderPicker,
+                                                onRemoveFolder = folderAccess::removeWatchFolder,
+                                                onOpenSpike = { navController.navigate(ROUTE_SPIKE) },
+                                                themeMode = themeMode,
+                                                onThemeMode = {
+                                                    themeStore.setMode(it)
+                                                    themeMode = it
+                                                }
+                                            )
+                                        }
+                                        composable(ROUTE_RECEIVE) {
+                                            // Slice 20 TR1: leaving by any path (Back, app bar
+                                            // Back, tab switch) stops the receiver.
+                                            DisposableEffect(Unit) { onDispose { receiveViewModel.stop() } }
+                                            val receiveState by receiveViewModel.state.collectAsState()
+                                            ReceiveScreen(
+                                                state = receiveState,
+                                                onOpen = receiveViewModel::start,
+                                                onStop = receiveViewModel::stop,
+                                                onRetry = receiveViewModel::start,
+                                                onBack = { navController.popBackStack() }
+                                            )
+                                        }
+                                        // RA0 throwaway: spike screen, deleted with the spike once
+                                        // the RA0 decision is logged. CP8: debug-only; BuildConfig.DEBUG
+                                        // is a constant false in release, so R8 drops the route.
+                                        if (BuildConfig.DEBUG) {
+                                            composable(ROUTE_SPIKE) {
+                                                ReaderPreviewScreen(onBack = { navController.popBackStack() })
+                                            }
+                                        }
+                                    }
+                                    if (showChrome && chrome == NavChrome.Bar) AppNavChrome(chrome, tabs)
+                                }
+                            }
+                        }
                         // IN8: the import screen sits above everything while an
                         // import runs or its result is showing.
                         if (importState != ImportUiState.Idle) {
@@ -183,74 +334,14 @@ class MainActivity : ComponentActivity() {
                             // import runs (the Cancel button is the explicit way out)
                             // and dismisses a finished result.
                             BackHandler { if (!importState.isActive) importLauncher.dismiss() }
-                            ImportScreen(
-                                state = importState,
-                                onCancel = importLauncher::cancel,
-                                onDismiss = importLauncher::dismiss
-                            )
-                        } else if (showSpike && BuildConfig.DEBUG) {
-                            BackHandler { showSpike = false }
-                            ReaderPreviewScreen(onBack = { showSpike = false })
-                        } else if (showSettings) {
-                            BackHandler { showSettings = false }
-                            SettingsScreen(
-                                onBack = { showSettings = false },
-                                folders = watchFolders,
-                                onAddFolder = folderAccess::launchFolderPicker,
-                                onRemoveFolder = folderAccess::removeWatchFolder,
-                                onOpenSpike = { showSpike = true },
-                                themeMode = themeMode,
-                                onThemeMode = {
-                                    themeStore.setMode(it)
-                                    themeMode = it
-                                }
-                            )
-                        } else if (showReceive) {
-                            val closeReceive = {
-                                receiveViewModel.stop()
-                                showReceive = false
+                            // The pointerInput keeps touches from reaching the shell below.
+                            Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
+                                ImportScreen(
+                                    state = importState,
+                                    onCancel = importLauncher::cancel,
+                                    onDismiss = importLauncher::dismiss
+                                )
                             }
-                            BackHandler(onBack = closeReceive)
-                            val receiveState by receiveViewModel.state.collectAsState()
-                            ReceiveScreen(
-                                state = receiveState,
-                                onOpen = receiveViewModel::start,
-                                onStop = receiveViewModel::stop,
-                                onRetry = receiveViewModel::start,
-                                onBack = closeReceive
-                            )
-                        } else if (state.selectedBookId != null && selectedBook != null) {
-                            // RA7: one book screen across all modes (Listen shows
-                            // the Slice 1 player, Read/ReadListen the reader).
-                            // IN9: unrendered books show the read-only screen
-                            // (progress repo supplies the sid position).
-                            // RN9: partial books show the render hub (panel plus
-                            // per-chapter reader/player routing); renders and
-                            // deletes rescan so the library chips follow.
-                            // System back leaves the book from the top screen; nested screens (chapter list,
-                            // hub reader, voices) register their own BackHandler later, which wins.
-                            BackHandler { libraryViewModel.clearSelection() }
-                            BookScreen(
-                                book = selectedBook,
-                                storage = routingStorage,
-                                onBack = libraryViewModel::clearSelection,
-                                progress = progressRepository,
-                                onBookChanged = libraryViewModel::rescan
-                            )
-                        } else {
-                            LibraryScreen(
-                                state = state,
-                                onRescan = libraryViewModel::rescan,
-                                onRetryPermission = libraryViewModel::onRetryPermission,
-                                onBookSelected = libraryViewModel::onBookSelected,
-                                onOpenSettings = {
-                                    folderAccess.refreshFolderState()
-                                    showSettings = true
-                                },
-                                onImportEpub = importLauncher::launchPicker,
-                                onReceiveWifi = { showReceive = true },
-                                onDeleteBook = libraryViewModel::deleteBook
-                            )
                         }
                     }
                 }
