@@ -1,9 +1,14 @@
 package app.auloud.player.library
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,13 +18,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,19 +41,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
 import app.auloud.player.render.renderChipText
 import app.auloud.player.render.staleChipText
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudIcon
+import app.auloud.player.ui.AuloudListRow
+import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
+import app.auloud.player.ui.StatusChip
+import app.auloud.player.ui.bookStatusOf
+import app.auloud.player.ui.theme.CueTextStyle
 import coil.compose.AsyncImage
 
+private val CoverShape = RoundedCornerShape(4.dp)
+
 /**
- * WP5: library screen. Narrow recomposition scopes for the slow Tab E: rows
- * take a stable [BookUiModel] plus a callback, and Lazy items are keyed by
- * book id. Covers load through Coil [AsyncImage] with a placeholder/error
- * drawable -- never `SubcomposeAsyncImage` in the scrolling list.
+ * WP5 + RD3: library screen. Narrow recomposition scopes for the slow Tab E:
+ * rows take a stable [BookUiModel] plus a callback, and Lazy items are keyed
+ * by book id. Covers load through Coil [AsyncImage], which decodes at the
+ * laid-out size (never full size) -- never `SubcomposeAsyncImage` in a
+ * scrolling list. Cover grid from 600 dp, list below (DESIGN.md).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -61,63 +86,70 @@ fun LibraryScreen(
     // IN8: delete confirmation target (dialog state lives here; the
     // ViewModel only sees the confirmed id).
     var pendingDelete by remember { mutableStateOf<BookUiModel?>(null) }
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "Library", style = MaterialTheme.typography.headlineSmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // WP8: minimal settings affordance (battery-optimization entry
-                // only; a full settings screen is out of scope).
-                TextButton(onClick = onOpenSettings) {
-                    Text("Settings")
+    var showAddSheet by remember { mutableStateOf(false) }
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AuloudTopAppBar(
+                title = "Library",
+                actions = {
+                    AppBarAction(R.drawable.ic_refresh, "Rescan books", onRescan, enabled = !state.isScanning)
+                    // WP8: settings (battery-optimization entry, voices, themes).
+                    AppBarAction(R.drawable.ic_settings, "Settings", onOpenSettings)
                 }
-                // IN8: on-device EPUB import (system picker, no permission).
-                TextButton(onClick = onImportEpub) {
-                    Text("Import EPUB")
+            )
+            when {
+                state.isScanning && state.books.isEmpty() && state.errors.isEmpty() -> Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(8.dp))
+                    Text("Scanning books folder…")
                 }
-                // Slice 20 TR1: Wi-Fi bundle receive (tablet-hosts, same
-                // network; the receiver runs only while its screen is open).
-                TextButton(onClick = onReceiveWifi) {
-                    Text("Receive via Wi-Fi")
-                }
-                Button(onClick = onRescan, enabled = !state.isScanning) {
-                    Text(if (state.isScanning) "Scanning…" else "Rescan")
-                }
+                state.books.isEmpty() && state.errors.isEmpty() -> EmptyState(
+                    headline = "Add your first book",
+                    body = "Import an EPUB from this tablet, copy a book folder, or receive one from Scribe over Wi-Fi.",
+                    actionLabel = "Add book",
+                    onAction = { showAddSheet = true },
+                    icon = R.drawable.ic_menu_book
+                )
+                else -> LibraryBooks(
+                    state,
+                    onBookSelected,
+                    onDeleteRequest = { pendingDelete = it },
+                    Modifier.weight(1f)
+                )
             }
         }
-        if (state.isScanning && state.books.isEmpty() && state.errors.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CircularProgressIndicator()
-                Spacer(Modifier.height(8.dp))
-                Text("Scanning books folder…")
-            }
-            return
-        }
-        if (state.books.isEmpty() && state.errors.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text("No books yet.")
-                Spacer(Modifier.height(8.dp))
-                Text("Copy a bundle into the books folder, then rescan.")
-            }
-            return
-        }
-        LibraryList(
-            state,
-            onBookSelected,
-            onDeleteRequest = { pendingDelete = it },
-            Modifier.weight(1f)
+        ExtendedFloatingActionButton(
+            onClick = { showAddSheet = true },
+            icon = { AuloudIcon(R.drawable.ic_add, null) },
+            text = { Text("Add book") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
         )
+        if (showAddSheet) {
+            ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+                val pick = { action: () -> Unit -> showAddSheet = false; action() }
+                AuloudListRow(
+                    "Import EPUB",
+                    Modifier.clickable { pick(onImportEpub) },
+                    supporting = "Pick an EPUB on this tablet"
+                )
+                AuloudListRow(
+                    "Copy a bundle",
+                    Modifier.clickable { pick(onRescan) },
+                    supporting = "Copy a book folder into the books folder, then tap here to rescan"
+                )
+                // Slice 20 TR1: Wi-Fi bundle receive (tablet-hosts, same network).
+                AuloudListRow(
+                    "Receive over Wi-Fi",
+                    Modifier.clickable { pick(onReceiveWifi) },
+                    supporting = "Get a book from Scribe on the same network"
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
         pendingDelete?.let { book ->
             DeleteConfirmDialog(
                 title = book.title,
@@ -132,30 +164,107 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibraryList(
+private fun LibraryBooks(
     state: LibraryUiState,
     onBookSelected: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(modifier = modifier.fillMaxSize()) {
-        items(state.books, key = { it.id }) { book ->
-            BookRow(book, onBookSelected, onDeleteRequest)
-        }
-        if (state.errors.isNotEmpty()) {
-            item(key = "skipped-header") {
-                Text(
-                    text = "Skipped bundles",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
-                )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // Bottom padding keeps the last row clear of the FAB.
+        val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)
+        if (libraryLayoutFor(maxWidth.value.toInt()) == LibraryLayout.Grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumnsFor(maxWidth.value.toInt())),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp)
+            ) {
+                items(state.books, key = { it.id }) { book ->
+                    BookCard(book, onBookSelected, onDeleteRequest)
+                }
+                if (state.errors.isNotEmpty()) {
+                    item(key = "skipped-header", span = { GridItemSpan(maxLineSpan) }) { SkippedHeader() }
+                    items(state.errors.size, key = { "error:$it" }, span = { GridItemSpan(maxLineSpan) }) {
+                        ImportErrorRow(state.errors[it])
+                    }
+                }
             }
-            // Index keys: error labels are display names (two folders can
-            // share a tail like "Auloud"), so the dir alone is not unique.
-            items(state.errors.size, key = { index -> "error:$index" }) { index ->
-                ImportErrorRow(state.errors[index])
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                items(state.books, key = { it.id }) { book ->
+                    BookRow(book, onBookSelected, onDeleteRequest)
+                }
+                if (state.errors.isNotEmpty()) {
+                    item(key = "skipped-header") { SkippedHeader() }
+                    // Index keys: error labels are display names (two folders can
+                    // share a tail like "Auloud"), so the dir alone is not unique.
+                    items(state.errors.size, key = { index -> "error:$index" }) { index ->
+                        ImportErrorRow(state.errors[index])
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SkippedHeader() {
+    Text(
+        text = "Skipped bundles",
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 16.dp)
+    )
+}
+
+/** Status chip, the job text ("Rendering 42%") and the stale text, as plain lines. */
+@Composable
+private fun BookMeta(book: BookUiModel) {
+    StatusChip(bookStatusOf(book.renderState, book.renderJob))
+    // RN9: only a live job adds text beyond the status word.
+    val job = if (book.renderJob != null) renderChipText(book.renderState, book.renderJob) else null
+    // VS5: stale chip text ("N chapter(s) need re-render").
+    listOfNotNull(job, staleChipText(book.staleChapters)).forEach {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (book.isMissing) {
+        Text(
+            text = "Unavailable — folder not found",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    } else {
+        // Null for stream-only books (no ms to map): no bar, not 0%.
+        book.progressFraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+    }
+}
+
+@Composable
+private fun BookCard(
+    book: BookUiModel,
+    onBookSelected: (String) -> Unit,
+    onDeleteRequest: (BookUiModel) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().clickable { onBookSelected(book.id) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
+        Column(Modifier.width(COVER_WIDTH_DP.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                book.author ?: "Unknown author",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            BookMeta(book)
+        }
+        AppBarAction(R.drawable.ic_delete, "Delete ${book.title}", { onDeleteRequest(book) })
     }
 }
 
@@ -173,52 +282,18 @@ private fun BookRow(
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BookCover(coverPath = book.coverPath, title = book.title)
+        BookCover(book, Modifier.size(width = 56.dp, height = 84.dp))
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text = book.title, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                text = book.author ?: "Unknown author",
-                style = MaterialTheme.typography.bodyMedium
+                book.author ?: "Unknown author",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            // RN9: render chip ("Rendering 42%", "Paused at 42%",
-            // "Render failed", "Partially rendered", "Not rendered";
-            // rendered books show nothing).
-            renderChipText(book.renderState, book.renderJob)?.let { chip ->
-                Spacer(Modifier.height(4.dp))
-                AssistChip(
-                    onClick = { onBookSelected(book.id) },
-                    label = { Text(chip) }
-                )
-            }
-            // VS5: stale chip ("N chapter(s) need re-render"; nothing
-            // when no chapter is stale). A second chip next to the RN9
-            // one: both may show, and the tap opens the book like the
-            // render chip.
-            staleChipText(book.staleChapters)?.let { chip ->
-                Spacer(Modifier.height(4.dp))
-                AssistChip(
-                    onClick = { onBookSelected(book.id) },
-                    label = { Text(chip) }
-                )
-            }
-            if (book.isMissing) {
-                Text(
-                    text = "Unavailable — folder not found",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            } else {
-                // Null for stream-only books (no ms to map): no bar, not 0%.
-                book.progressFraction?.let { fraction ->
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { fraction })
-                }
-            }
+            BookMeta(book)
         }
-        TextButton(onClick = { onDeleteRequest(book) }) {
-            Text("Delete")
-        }
+        AppBarAction(R.drawable.ic_delete, "Delete ${book.title}", { onDeleteRequest(book) })
     }
 }
 
@@ -244,29 +319,39 @@ private fun DeleteConfirmDialog(
 }
 
 @Composable
-private fun BookCover(coverPath: String?, title: String, modifier: Modifier = Modifier) {
-    val coverModifier = modifier.size(56.dp)
-    val placeholder = painterResource(R.drawable.ic_book_placeholder)
+private fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
+    val shaped = modifier.clip(CoverShape).border(BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant), CoverShape)
     // CP4 cover policy: covers resolve at import through
-    // `BundleStorage.coverUri` — file books store the file path, SAF books
-    // store a `content://` document URI string — and both load through Coil
-    // here with placeholder/error fallback. Legacy `<tree>|<rel>` tokens from
-    // older builds cannot load, so they fall through Coil's error drawable
-    // (same placeholder), never a crash.
-    if (coverPath != null) {
+    // `BundleStorage.coverUri` (file path or SAF content:// URI) and load
+    // through Coil, which decodes at the laid-out size. Legacy tokens fall
+    // through Coil's error drawable, never a crash.
+    if (book.coverPath != null) {
+        val placeholder = androidx.compose.ui.res.painterResource(R.drawable.ic_book_placeholder)
         AsyncImage(
-            model = coverPath,
-            contentDescription = "Cover of $title",
-            modifier = coverModifier,
+            model = book.coverPath,
+            contentDescription = "Cover of ${book.title}",
+            modifier = shaped,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             placeholder = placeholder,
             error = placeholder
         )
     } else {
-        Image(
-            painter = placeholder,
-            contentDescription = "No cover for $title",
-            modifier = coverModifier
-        )
+        GeneratedCover(book, shaped)
+    }
+}
+
+/** DESIGN.md generated cover: container ground by title hash, serif title, author in cue type. */
+@Composable
+private fun GeneratedCover(book: BookUiModel, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val ground = if (book.title.hashCode() and 1 == 0) scheme.primaryContainer else scheme.secondaryContainer
+    val ink = if (ground == scheme.primaryContainer) scheme.onPrimaryContainer else scheme.onSecondaryContainer
+    Column(
+        modifier = modifier.background(ground).padding(8.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(book.title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(book.author ?: "", style = CueTextStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
