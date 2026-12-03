@@ -1933,3 +1933,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: approved to add: Tauri 2 (the `tauri` and `tauri-build` crates on the 2.13 line, `@tauri-apps/cli`, `@tauri-apps/api`, `tauri-plugin-dialog` crate and package), Svelte 5 (`svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`), Vite, TypeScript, Playwright (`@playwright/test`, dev only, for screenshot and flow tests with `invoke` mocked) and Node LTS as a build tool. Unit tests use Node's built-in `node --test`; Vitest is not approved. Each is checked against its current docs (Context7) for license and version when the task adds it, and gets a row in `docs/08-Licenses.md`. Anything else still needs a new approval.
 - Why: the Tauri decision (D-222) needs them; all are MIT or Apache-2.0 (to be confirmed per package).
 - Consequences / revisit when: `cargo deny check` must stay green; a frontend license check (npm license list) joins the release checklist.
+
+### D-229: Redesign direction On Air
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: The Player and the Scribe app use direction A, On Air (`DESIGN.md`, `docs/design/RD0-directions.md`). Source Serif 4 (OFL-1.1) is bundled in the Player (about 0.5 MB accepted). Speaker names show by default in the reader. First launch follows the system theme. Scribe uses the same fonts as the Player. The app icon question is not answered: the A concept (open book with three sound bars) stays the brief for final art and the icon is still open.
+- Why: the cast is Auloud's difference, and a radio play is the tradition that already prints a cast beside the lines, so the read-along gets a job (who is speaking). The palette and type are cheap on the Tab E (no blur, static schemes, one small font family).
+- Consequences / revisit when: RD1 to RD11 follow `DESIGN.md`; RD1 adds the font and its OFL notice to `docs/08-Licenses.md`. Scribe styling follows in the Tauri plan. The final app icon needs an owner answer or an approved final art.

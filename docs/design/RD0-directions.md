@@ -1,6 +1,6 @@
 # RD0: design directions for owner review
 
-Status: for owner decision. Written 2026-12-03 for `docs/plans/V4-Redesign.md` RD0. Nothing here is locked; `DESIGN.md` at the repo root is a draft written for direction A and changes if you pick B or C.
+Status: resolved 2026-12-03. The owner chose direction A, On Air (D-229); `DESIGN.md` at the repo root is approved. Answers: bundle Source Serif 4 (about 0.5 MB accepted); speaker names show by default; first launch follows the system theme; Scribe uses the same fonts as the Player; app icon not answered (the A concept stays the brief, still open). The rest of this page is kept as the record of the choice.
 
 How this was made: the `/impeccable` new-work flow (replacement world, Operate mode, current UI as the anti-reference). The flow normally opens an interactive decision page and waits for your click. You were not in this session, so this file replaces that page. No direction was locked by the agent.
 

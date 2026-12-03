@@ -1,7 +1,7 @@
 ---
 name: Auloud
 description: Multi-voice audiobooks of your own books, offline, on an old tablet. Direction A, On Air.
-status: "Draft, awaiting owner approval (RD0, 2026-12-03)"
+status: "Approved by owner 2026-12-03"
 colors:
   light-background: "#F7F2EA"
   light-surface: "#FFFCF7"
@@ -150,13 +150,13 @@ components:
 
 # DESIGN.md: Auloud (Player and Scribe)
 
-> **Draft, awaiting owner approval.** Written in RD0 (`docs/plans/V4-Redesign.md`) for direction A, On Air. The alternatives and the open questions are in `docs/design/RD0-directions.md`. No RD1+ work starts until the owner approves this file. Dark-theme tokens use the same names with the `dark-` prefix; components above show the light binding.
+> **Approved by owner 2026-12-03** (RD0, `docs/plans/V4-Redesign.md`): direction A, On Air. The alternatives are in `docs/design/RD0-directions.md`. Owner answers: bundle Source Serif 4 (about 0.5 MB accepted); speaker names show by default in the reader; first launch follows the system theme; Scribe uses the same fonts as the Player. Still open: the app icon (the concept below stays the brief for final art). Dark-theme tokens use the same names with the `dark-` prefix; components above show the light binding.
 
 ## Overview
 
 **World: On Air.** Auloud reads books aloud with a cast: a narrator and character voices. The visual world is the radio play: the script with the speaker's name in the margin, the cast list, the cabinet's cream dial and red-brown bakelite, and one lamp that says what is on air. The world lends type, palette, density and one signature move. It never supplies navigation or controls: those stay standard Material 3 on the Player and standard desktop controls in Scribe.
 
-**Signature move: speaker cues.** In the reader, every dialogue sentence carries its speaker's name in a cue column to its left, in condensed caps. The playing sentence gets the highlight and its cue turns to the cue color. Narration has no cue. When a book has no speaker data, the cue column collapses and the text uses the full measure.
+**Signature move: speaker cues.** In the reader, every dialogue sentence carries its speaker's name in a cue column to its left, in condensed caps. The playing sentence gets the highlight and its cue turns to the cue color. Narration has no cue. Speaker names show by default (owner decision, 2026-12-03); the reader setting can turn them off. When a book has no speaker data, the cue column collapses and the text uses the full measure.
 
 **The lamp.** One "On air" chip, with an 8 dp lamp dot, marks what is playing: on the book screen, on the Now playing bar, and on that book's library card. It never pulses. Only one thing is on air at a time.
 
@@ -236,8 +236,8 @@ Rules:
 - Five UI sizes only. Rank comes from weight and case before size.
 - All sizes in sp (Player) or rem (Scribe) so they follow the system font scale. Check at font scale 1.3.
 - Reader measure: at most 34 em (about 65 characters); line height 1.6; paragraph gap 6 dp. The cue column is 112 dp on tablets and moves above the sentence (one line, left aligned) under 600 dp width.
-- Bundled files (Player, `res/font`): Source Serif 4 Regular, Italic and SemiBold, static, Latin subset. If the owner declines the APK cost, the reader falls back to the system serif and only display and headline keep Source Serif 4.
-- Licenses: Source Serif 4, SIL OFL-1.1 (Adobe). Roboto and Roboto Condensed are Android system fonts, not bundled in the Player (Apache-2.0 in AOSP); Scribe bundles Roboto Condensed (OFL-1.1, Google Fonts) for cues only. Segoe UI Variable is a Windows system font referenced by name, never bundled.
+- Bundled files (Player, `res/font`): Source Serif 4 Regular, Italic and SemiBold, static, Latin subset. The owner accepted the APK cost (about 0.5 MB, 2026-12-03).
+- Licenses: Source Serif 4, SIL OFL-1.1 (Adobe). Roboto and Roboto Condensed are Android system fonts, not bundled in the Player (Apache-2.0 in AOSP); Scribe bundles Source Serif 4 and Roboto Condensed (OFL-1.1, Google Fonts) so it uses the same fonts as the Player (owner decision, 2026-12-03). Segoe UI Variable is a Windows system font referenced by name, never bundled.
 
 ## Layout
 
@@ -279,7 +279,7 @@ Flat. Separation comes from 1 dp hairlines (surfaceVariant) and Material tonal s
 - **Scribe Cast sheet**: a table, one row per character: cue-type name, voice, "Play sample", line count. The narrator row is first.
 - **Icons**: Material Symbols Outlined, weight 400, grade 0, optical size 24 (Apache-2.0). Vendored as vector drawables in the Player (only the 20 to 30 needed, no icon dependency) and as inline SVG in Scribe. Every icon-only button has a content description or aria-label.
 - **Motion**: Material standard easing, 150 ms for small state changes, 250 ms for sheets and screen changes (fade-through). No looping or decorative motion. When "Remove animations" is on (animator duration scale 0), every transition is an instant cut. Scribe honors `prefers-reduced-motion`.
-- **App icon**: adaptive icon, background primary #8E2F1C, foreground an open book in cream (#FFF4E6 and #FFDAD0) with three rounded sound bars of different heights rising from the gutter (narrator plus two voices), inside the 66 dp safe zone. A monochrome layer of the same glyph for themed icons. Concept in `docs/design/rd0-app-icons.svg`; final art is a separate task.
+- **App icon**: adaptive icon, background primary #8E2F1C, foreground an open book in cream (#FFF4E6 and #FFDAD0) with three rounded sound bars of different heights rising from the gutter (narrator plus two voices), inside the 66 dp safe zone. A monochrome layer of the same glyph for themed icons. Concept in `docs/design/rd0-app-icons.svg`; final art is a separate task. The owner has not answered the icon question (2026-12-03); this concept stays the brief and the icon is still open.
 
 ## Do's and Don'ts
 
