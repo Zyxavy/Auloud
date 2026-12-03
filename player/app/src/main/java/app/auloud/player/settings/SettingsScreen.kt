@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.auloud.player.tts.buildEngineRegistry
+import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,6 +78,8 @@ fun SettingsScreen(
     onAddFolder: () -> Unit = {},
     onRemoveFolder: (WatchFolder) -> Unit = {},
     onOpenSpike: () -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.System,
+    onThemeMode: (ThemeMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -121,6 +124,11 @@ fun SettingsScreen(
         )
         BatteryOptimizationEntry(
             onClick = { showBatteryDialog = true },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        )
+        AppearanceSection(
+            themeMode = themeMode,
+            onThemeMode = onThemeMode,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         )
         ReaderSettingsSection(
@@ -282,6 +290,31 @@ private fun SpikeEntry(
         )
         Spacer(Modifier.height(8.dp))
         Button(onClick = onClick) { Text("Open preview") }
+    }
+}
+
+/** RD1: theme choice. System follows the device's light or dark setting. */
+@Composable
+private fun AppearanceSection(
+    themeMode: ThemeMode,
+    onThemeMode: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.padding(vertical = 8.dp)) {
+        Text(text = "Appearance", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            for (mode in ThemeMode.values()) {
+                if (mode == themeMode) {
+                    Button(onClick = { onThemeMode(mode) }) { Text(mode.name) }
+                } else {
+                    TextButton(onClick = { onThemeMode(mode) }) { Text(mode.name) }
+                }
+            }
+        }
     }
 }
 

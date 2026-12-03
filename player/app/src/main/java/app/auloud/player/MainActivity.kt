@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,7 +34,9 @@ import app.auloud.player.reader.BookScreen
 import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
+import app.auloud.player.settings.PrefsThemeStore
 import app.auloud.player.settings.SettingsScreen
+import app.auloud.player.ui.theme.AuloudTheme
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
@@ -121,6 +122,7 @@ class MainActivity : ComponentActivity() {
     // Slice 1). The ViewModel survives config changes via ViewModelProvider;
     // row taps set `selectedBookId`, which WP7 builds the player screen on.
     private lateinit var libraryViewModel: LibraryViewModel
+    private val themeStore by lazy { PrefsThemeStore.fromContext(applicationContext) }
 
     /** Library notices channel (ViewModel may not exist yet at call time). */
     private fun notice(dir: String, reason: String) {
@@ -148,7 +150,8 @@ class MainActivity : ComponentActivity() {
         importLauncher.clearStaleScratch()
         folderAccess.onCreate()
         setContent {
-            MaterialTheme {
+            var themeMode by remember { mutableStateOf(themeStore.mode()) }
+            AuloudTheme(mode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         val state by libraryViewModel.uiState.collectAsState()
@@ -193,7 +196,12 @@ class MainActivity : ComponentActivity() {
                                 folders = watchFolders,
                                 onAddFolder = folderAccess::launchFolderPicker,
                                 onRemoveFolder = folderAccess::removeWatchFolder,
-                                onOpenSpike = { showSpike = true }
+                                onOpenSpike = { showSpike = true },
+                                themeMode = themeMode,
+                                onThemeMode = {
+                                    themeStore.setMode(it)
+                                    themeMode = it
+                                }
                             )
                         } else if (showReceive) {
                             val receiveState by receiveViewModel.state.collectAsState()

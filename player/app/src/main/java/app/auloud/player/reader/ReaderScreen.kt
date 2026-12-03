@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.auloud.player.ui.theme.LocalAuloudExtraColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -324,7 +325,7 @@ private fun ChapterContent(
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
     val followState: State<FollowState> = rememberUpdatedState(state.follow)
     val following = state.follow == FollowState.Following
-    val highlightColor = MaterialTheme.colorScheme.primaryContainer
+    val highlightColor = LocalAuloudExtraColors.current.highlight
     // IN9: dialogue sentences in the tertiary accent (off via the reading
     // setting). 1.x chapters carry no dialogue speakers, so they render
     // exactly as before.

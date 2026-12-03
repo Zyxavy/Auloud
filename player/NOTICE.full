@@ -31,3 +31,8 @@ static espeak-ng inside this flavor's speech runtime. Piper voice packs
 are files you copy yourself; each pack has its own license.
 
 This is not legal advice.
+
+Fonts: Source Serif 4 (Adobe, SIL OFL-1.1, Latin subset of Regular, Italic and
+SemiBold) is bundled in both flavors. Its license text ships in the APK as
+assets/OFL-SourceSerif4.txt. Roboto and Roboto Condensed are Android system
+fonts and are not bundled.

@@ -11,6 +11,12 @@ import org.junit.Test
 class FlavorLicensesTest {
 
     @Test
+    fun full_shipsSourceSerifUnderOfl() {
+        val font = flavorLicenses.first { it.name == "Source Serif 4" }
+        assertEquals("OFL-1.1", font.license)
+    }
+
+    @Test
     fun full_shipsJsoupInBothFlavors() {
         val jsoup = flavorLicenses.first { it.name == "jsoup" }
         assertEquals("1.23.2", jsoup.version)
