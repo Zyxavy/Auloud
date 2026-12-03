@@ -215,8 +215,8 @@ Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):
 
 Casting (D-226; plan: `docs/plans/V4-Casting.md`):
 
-- [ ] Re-anchor the Crime and Punishment gold to the Standard Ebooks edition
-- [ ] Pride and Prejudice gold (about 150 lines, blind-labelled)
+- [x] Re-anchor the Crime and Punishment gold to the Standard Ebooks edition
+- [x] Pride and Prejudice gold (about 150 lines, blind-labelled)
 - [ ] Baseline measurement of the five rules with `dev/eval_speakers.py --predictor mv4-real`
 - [ ] Rule fixes by largest failure group, each bumping `ATTRIBUTION_RULES_VERSION`
 - [ ] Attribution review screen in the Tauri app (quotes colored by speaker, click to reassign)

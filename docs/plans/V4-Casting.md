@@ -146,8 +146,45 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 | Date | Rules version | Books | Overall | High-confidence precision | Notes |
 |---|---|---|---|---|---|
 | 2026-11-30 | 3 | C&P (105 lines) | 13/105 = 12.4% | 3/13 = 23.1% | CA4, `--predictor resolved`. Per rule: explicit 3/13, pronoun 4/28, continuation 0/20, fallback 6/44. All 92 misses are a default voice against a gold name absent from the cast; gold labels need blind review (see test-log). |
+| 2026-12-03 | 3 | C&P (105) + P&P (149), 25 uncertain excluded | 35/254 = 13.8% | 14/69 = 20.3% | CA8, `--predictor resolved`, no names map, `local-gold/baseline.json`. Per rule: explicit 12/56, pronoun 8/42, alternation 0/5, continuation 4/79, fallback 11/72. By book: C&P 13/105, P&P 22/149. 108 of 219 misses are a gold name absent from the cast (91 C&P, 17 P&P); 37 are an in-cast speaker given a default voice and 29 are Mrs. Bennet over-predicted (rule failures, see Failure groups). |
 
-## Failure groups (CA8 fills this)
+## Failure groups (CA8)
 
-| Group | Rule fired | Error kind | Misses | Example excerpts |
+Combined run, 2026-12-03, rules version 3: 219 misses over 254 certain gold lines (25 uncertain lines excluded). Every miss is "wrong person": the predictor never returned `unknown` and the gold has no `unknown` line, so "should have been unknown" and "missed a speaker" are 0 in this data. Causes were recomputed from `local-gold/baseline.json`, the P&P draft `cast.yaml` (keys and aliases) and the names map. Largest cause first; counts sum to 219. Examples are public domain.
+
+| Cause | Misses | Books | Per rule | Example excerpts |
 |---|---|---|---|---|
+| Speaker absent from the cast (C&P) | 91 | C&P 91 | fallback 38, pronoun 23, continuation 20, explicit 10 | C&P 2.16 (explicit, gold the old woman, predicted default_female): “I remember, my good sir, I remember quite well your coming here,”<br>C&P 2.25 (fallback, gold the old woman, predicted default_male): “I’ve brought something to pawn here,” |
+| In-cast speaker given a default voice | 37 | C&P 1, P&P 36 | continuation 19, fallback 8, explicit 7, pronoun 3 | P&P 1.7 (explicit, gold Mrs. Bennet, predicted default_male): "My dear Mr. Bennet,"<br>P&P 1.9 (fallback, gold Mrs. Bennet, predicted default_male): "for Mrs. Long has just been here, and she told me all about it." |
+| Mrs. Bennet over-predicted for another person | 29 | P&P 29 | continuation 15, fallback 7, pronoun 6, alternation 1 | P&P 2.28 (fallback, gold Lydia Bennet, predicted Mrs. Bennet): "I am not afraid; for though I am the youngest, I'm the tallest."<br>P&P 3.9 (pronoun, gold Charles Bingley, predicted Mrs. Bennet): "I must have you dance. I hate to see you standing about by yourself in this ... |
+| Alias merge, default voice (Mr. Bennet) | 19 | P&P 19 | continuation 14, fallback 3, explicit 2 | P&P 1.12 (fallback, gold Mr. Bennet, predicted default_male): "You want to tell me, and I have no objection to hearing it."<br>P&P 1.17 (continuation, gold Mr. Bennet, predicted default_male): "Is he married or single?" |
+| Speaker absent from the cast (P&P) | 17 | P&P 17 | explicit 14, continuation 2, fallback 1 | P&P 2.11 (continuation, gold Kitty Bennet, predicted default_female): "I do not cough for my own amusement,"<br>P&P 5.10 (explicit, gold Charlotte Lucas, predicted default_female): "My overhearings were more to the purpose than yours, Eliza," |
+| Alias merge, predicted Mrs. Bennet (Mr. Bennet) | 10 | P&P 10 | explicit 3, fallback 3, continuation 2, pronoun 2 | P&P 2.7 (explicit, gold Mr. Bennet, predicted Mrs. Bennet): "and I am glad to find that you do not depend on her serving you."<br>P&P 2.19 (continuation, gold Mr. Bennet, predicted Mrs. Bennet): "What can be the meaning of that emphatic exclamation?" |
+| Name form only | 10 | P&P 10 | explicit 6, continuation 2, alternation 2 | P&P 2.5 (explicit, gold Elizabeth Bennet, predicted Elizabeth): "But you forget, mama,"<br>P&P 6.47 (alternation, gold Fitzwilliam Darcy, predicted Mr. Darcy): "I should imagine not." |
+| Other named wrong person | 6 | P&P 6 | explicit 2, alternation 2, continuation 1, fallback 1 | P&P 2.6 (continuation, gold Mrs. Bennet, predicted Elizabeth): "I do not believe Mrs. Long will do any such thing. She has two nieces of her...<br>P&P 6.23 (explicit, gold Elizabeth Bennet, predicted Mr. Darcy): "Very well; if it must be so, it must." |
+
+Cause notes:
+
+- Speaker absent from the cast (C&P) (91): Gold names the old woman 48, Marmeladov 17, the orator 16, the poor woman 10; none is a cast key, so a default voice is the best the predictor can do. Cast/gold vocabulary, not a rule failure. The C&P gold labels are also still unreviewed.
+- In-cast speaker given a default voice (37): Gold is a cast key (Mrs. Bennet 27, Elizabeth Bennet 9 via the names map, C&P default_female 1) but the rule produced a default voice, often of the wrong gender (e.g. P&P 1.7 "said his lady" gives default_male). Rule failures.
+- Mrs. Bennet over-predicted for another person (29): Predicted Mrs. Bennet where gold is Elizabeth 7, Jane 6, Charles Bingley 5, Darcy 4, Charlotte 4, Lydia 2, Sir William 1. The rule keeps or picks the last named speaker. The Jane examples (P&P 4.3 to 4.11) have no "Miss Bennet" in the nearby text, so the draft alias Miss Bennet to Mrs. Bennet does not obviously explain them. Mostly rule failures (continuation, fallback, pronoun).
+- Alias merge, default voice (Mr. Bennet) (19): Gold is Mr. Bennet, which the draft cast merges into Mrs. Bennet as an alias, and the rule gave a default voice. Draft-cast issue for the owner.
+- Speaker absent from the cast (P&P) (17): Gold names Charlotte Lucas 10, Jane Bennet 4, Mary Bennet 2, Kitty Bennet 1. None is a cast key (Jane and Kitty are not aliased either), so a default voice is the best the predictor can do. Cast vocabulary.
+- Alias merge, predicted Mrs. Bennet (Mr. Bennet) (10): Gold is Mr. Bennet and the prediction is Mrs. Bennet, which is the cast alias doing what it was told. Draft-cast issue for the owner.
+- Name form only (10): Right person, different surface: Elizabeth vs Elizabeth Bennet 3, Mr. Darcy vs Fitzwilliam Darcy 4, Miss Bingley vs Caroline Bingley 3. Rerun with the names map; not a rule or cast problem.
+- Other named wrong person (6): Mixed: Mr. Darcy for Elizabeth 2 and Sir William 1, Elizabeth for Mrs. Bennet 1, Caroline 1 and Darcy 1. Too few to group; likely rule errors, review per line.
+
+Same 219 misses by rule fired (secondary view):
+
+| Rule fired | Misses (all wrong person) |
+|---|---|
+| continuation | 75 |
+| fallback | 61 |
+| explicit | 44 |
+| pronoun | 34 |
+| alternation | 5 |
+
+Which causes become CA9 rule tasks:
+
+- Rule tasks: "In-cast speaker given a default voice" (37) and "Mrs. Bennet over-predicted for another person" (29). 66 misses, all in P&P, and "Other named wrong person" (6) can be folded in after a per-line look. Continuation is the biggest rule inside both (19 and 15).
+- Not rule tasks: speakers absent from the cast (91 C&P + 17 P&P = 108) and the unreviewed C&P gold are cast/gold work; "name form only" (10) needs a rerun with the names map; the alias merge of Mr. Bennet into Mrs. Bennet (19 + 10 = 29) is a draft-cast issue for the owner. Changing alias handling could touch the spec (bundle or cast format), so stop and ask before touching it.

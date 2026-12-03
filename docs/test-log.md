@@ -769,3 +769,40 @@ Command (in `scribe/`): `uv run python -m dev.eval_speakers --predictor resolved
 | Rule fallback | 6/44 | 13.6% |
 
 Read with care: every one of the 92 misses predicts a default voice (`default_male`/`default_female`) against a gold speaker that the draft cast does not contain ("the old woman" 48, "the orator" 16, Marmeladov 17, "the poor woman" 10, one generic mismatch). The number mostly measures the gold's speaker vocabulary against the cast keys, not the rules. Spot checks also show gold labels that look wrong (Raskolnikov's lines to Alyona Ivanovna labelled "the old woman"), so the labels need a blind review before this baseline drives a rule change.
+
+## V4 Casting CA8: combined baseline and failure groups (agent, 2026-12-03)
+
+Command (in `scribe/`): `uv run python -m dev.eval_speakers --predictor resolved --script local-gold/crime-and-punishment/work/1910ba73-d74e-53b9-811e-fac0571fa903/script.json --cast local-gold/crime-and-punishment/work/1910ba73-d74e-53b9-811e-fac0571fa903/cast.yaml --book crime-and-punishment --script local-gold/pride-and-prejudice/work/aa8924e2-be1e-51f7-8dbe-5a3d90275713/script.json --cast local-gold/pride-and-prejudice/work/aa8924e2-be1e-51f7-8dbe-5a3d90275713/cast.yaml --book pride-and-prejudice --json-out local-gold/baseline.json`. No names map (matches CA4). Rules version 3.
+
+Gold: 2 files, 279 lines, 254 certain, 25 uncertain (excluded from accuracy; the predictor agreed on 1). 279/279 gold lines matched a script quote.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 35/254 | 13.8% |
+| C&P | 13/105 | 12.4% |
+| P&P | 22/149 | 14.8% |
+| High confidence | 14/69 | 20.3% |
+| Medium confidence | 9/55 | 16.4% |
+| Low confidence | 12/130 | 9.2% |
+| Rule explicit | 12/56 | 21.4% |
+| Rule pronoun | 8/42 | 19.0% |
+| Rule alternation | 0/5 | 0.0% |
+| Rule continuation | 4/79 | 5.1% |
+| Rule fallback | 11/72 | 15.3% |
+
+Misses: 219, all "wrong person" (0 predicted `unknown`, 0 gold `unknown`). By rule fired: continuation 75, fallback 61, explicit 44, pronoun 34, alternation 5.
+
+Misses by cause (recomputed from baseline.json, P&P cast.yaml aliases and the names map; sums to 219):
+
+| Cause | Misses | C&P | P&P | Per rule |
+|---|---|---|---|---|
+| Speaker absent from the cast (C&P) | 91 | 91 | 0 | fallback 38, pronoun 23, continuation 20, explicit 10 |
+| In-cast speaker given a default voice | 37 | 1 | 36 | continuation 19, fallback 8, explicit 7, pronoun 3 |
+| Mrs. Bennet over-predicted for another person | 29 | 0 | 29 | continuation 15, fallback 7, pronoun 6, alternation 1 |
+| Alias merge, default voice (Mr. Bennet) | 19 | 0 | 19 | continuation 14, fallback 3, explicit 2 |
+| Speaker absent from the cast (P&P) | 17 | 0 | 17 | explicit 14, continuation 2, fallback 1 |
+| Alias merge, predicted Mrs. Bennet (Mr. Bennet) | 10 | 0 | 10 | explicit 3, fallback 3, continuation 2, pronoun 2 |
+| Name form only | 10 | 0 | 10 | explicit 6, continuation 2, alternation 2 |
+| Other named wrong person | 6 | 0 | 6 | explicit 2, alternation 2, continuation 1, fallback 1 |
+
+Reading: the cast/gold causes are absent from the cast (108 = 91 C&P + 17 P&P: Charlotte 10, Jane 4, Mary 2, Kitty 1 in P&P), the Mr. Bennet into Mrs. Bennet alias merge (29 = 19 default voice + 10 predicted Mrs. Bennet) and name form only (10, fixed by the names map). The rule-failure causes are an in-cast speaker given a default voice (37: Mrs. Bennet 27, Elizabeth Bennet 9, C&P default_female 1) and Mrs. Bennet over-predicted for another person (29: Elizabeth 7, Jane 6, Bingley 5, Darcy 4, Charlotte 4, Lydia 2, Sir William 1), plus 6 other named-wrong lines. The C&P gold labels flagged in CA4 are still unreviewed, so C&P rule conclusions are unsafe. The CA9 rule tasks are the first two rule-failure causes (66 misses, all P&P). Details in the plan's "Failure groups".
