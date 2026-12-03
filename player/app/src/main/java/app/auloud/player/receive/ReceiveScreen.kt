@@ -1,21 +1,16 @@
 package app.auloud.player.receive
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -51,52 +46,52 @@ fun ReceiveScreen(
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Receive via Wi-Fi", onBack = onBack)
         Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Same Wi-Fi network on both devices. On the PC, send the " +
-                "bundle to the address below with the code.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(24.dp))
-        if (!state.listening && state.error == null) {
-            Text("Starting…", style = MaterialTheme.typography.bodyLarge)
-        } else if (state.error != null) {
-            Text(
-                text = state.error,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.error
-            )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onRetry) {
-                Text("Retry")
-            }
-        } else {
             Text(
-                text = state.ip?.let { "$it:${state.port}" } ?: "No Wi-Fi address found",
-                style = MaterialTheme.typography.headlineMedium
+                text = "Same Wi-Fi network on both devices. On the PC, send the " +
+                    "bundle to the address below with the code.",
+                style = MaterialTheme.typography.bodyMedium
             )
-            Spacer(Modifier.height(16.dp))
-            Text(text = "Code", style = MaterialTheme.typography.labelLarge)
-            Text(text = state.code, style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(16.dp))
-            if (state.busy) {
-                Text("Receiving…", style = MaterialTheme.typography.bodyLarge)
-            } else if (state.lastResult != null) {
+            Spacer(Modifier.height(24.dp))
+            if (!state.listening && state.error == null) {
+                Text("Starting…", style = MaterialTheme.typography.bodyLarge)
+            } else if (state.error != null) {
                 Text(
-                    text = state.lastResult,
-                    style = MaterialTheme.typography.bodyLarge
+                    text = state.error,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error
                 )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry) {
+                    Text("Retry")
+                }
             } else {
                 Text(
-                    text = "Waiting for the PC…",
-                    style = MaterialTheme.typography.bodyLarge
+                    text = state.ip?.let { "$it:${state.port}" } ?: "No Wi-Fi address found",
+                    style = MaterialTheme.typography.headlineMedium
                 )
+                Spacer(Modifier.height(16.dp))
+                Text(text = "Code", style = MaterialTheme.typography.labelLarge)
+                Text(text = state.code, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(16.dp))
+                if (state.busy) {
+                    Text("Receiving…", style = MaterialTheme.typography.bodyLarge)
+                } else if (state.lastResult != null) {
+                    Text(
+                        text = state.lastResult,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                } else {
+                    Text(
+                        text = "Waiting for the PC…",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onStop) {
+                    Text("Stop")
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onStop) {
-                Text("Stop")
-            }
-        }
         }
     }
 }

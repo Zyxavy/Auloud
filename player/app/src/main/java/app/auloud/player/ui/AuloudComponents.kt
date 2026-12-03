@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
@@ -79,7 +80,7 @@ fun AuloudTopAppBar(
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         TopAppBar(
-            title = { Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
             modifier = Modifier.height(64.dp),
             navigationIcon = {
                 if (onBack != null) AppBarAction(R.drawable.ic_arrow_back, "Back", onBack)

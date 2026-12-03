@@ -418,62 +418,65 @@ fun PartialBookScreen(
         // open (reader-first) never pays for them, and every manifest
         // reload refires the effect for a fresh fill.
         LaunchedEffect(map) { panelVm.ensureWordCounts() }
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-        ) {
+        Column(modifier = modifier.fillMaxSize()) {
             AuloudTopAppBar(title = panelState.title.ifBlank { book.title }, onBack = onBack)
-            RenderPanel(
-                state = panelState,
-                onSelectOption = panelVm::selectOption,
-                onSetNextN = panelVm::setNextN,
-                onStart = panelVm::start,
-                onPause = panelVm::pause,
-                onResume = panelVm::resume,
-                onCancel = panelVm::cancel,
-                onDeleteAllAudio = panelVm::deleteAllAudio,
-                onOpenVoiceSettings = { showBookVoices = true },
-                onDismissError = panelVm::dismissError
-            )
-            // UX1: prominent Listen entry (saved-rendered chapter, else
-            // first rendered); hidden while nothing is rendered. ST5: with
-            // streaming it targets the reading chapter ("Listen now").
-            val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
-                map?.let {
-                    listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
-                }
-            }
-            val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
             ) {
-                Button(
-                    onClick = { listenTarget?.let { openChapter(it, autoplay = listenLive) } },
-                    enabled = listenTarget != null
-                ) { Text(if (listenLive) "Listen now" else "Listen") }
-                Button(
-                    onClick = {
-                        if (entries.isNotEmpty()) {
-                            readAutoPlay = false
-                            readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
-                        }
-                    }
-                ) { Text("Read") }
-                Button(onClick = { showChapters = true }) { Text("Chapters") }
-                OutlinedButton(onClick = { showBookVoices = true }) { Text("Voices") }
-            }
-            Spacer(Modifier.height(8.dp))
-            if (isRenderDebugAvailable(BuildConfig.DEBUG)) {
-                RenderDebugSection(
-                    bookId = book.id,
-                    panelVm = panelVm,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                RenderPanel(
+                    state = panelState,
+                    onSelectOption = panelVm::selectOption,
+                    onSetNextN = panelVm::setNextN,
+                    onStart = panelVm::start,
+                    onPause = panelVm::pause,
+                    onResume = panelVm::resume,
+                    onCancel = panelVm::cancel,
+                    onDeleteAllAudio = panelVm::deleteAllAudio,
+                    onOpenVoiceSettings = { showBookVoices = true },
+                    onDismissError = panelVm::dismissError
                 )
+                // UX1: prominent Listen entry (saved-rendered chapter, else
+                // first rendered); hidden while nothing is rendered. ST5: with
+                // streaming it targets the reading chapter ("Listen now").
+                val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
+                    map?.let {
+                        listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
+                    }
+                }
+                val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { listenTarget?.let { openChapter(it, autoplay = listenLive) } },
+                        enabled = listenTarget != null
+                    ) { Text(if (listenLive) "Listen now" else "Listen") }
+                    Button(
+                        onClick = {
+                            if (entries.isNotEmpty()) {
+                                readAutoPlay = false
+                                readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
+                            }
+                        }
+                    ) { Text("Read") }
+                    Button(onClick = { showChapters = true }) { Text("Chapters") }
+                    OutlinedButton(onClick = { showBookVoices = true }) { Text("Voices") }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (isRenderDebugAvailable(BuildConfig.DEBUG)) {
+                    RenderDebugSection(
+                        bookId = book.id,
+                        panelVm = panelVm,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
     pendingDelete?.let { pos ->
