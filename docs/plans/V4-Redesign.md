@@ -1,6 +1,6 @@
 # V4 Redesign: Player and Scribe UI (Tauri app)
 
-Status: approved 2026-12-03; RD0 done, RD1 in progress. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
+Status: approved 2026-12-03; RD0 to RD3 done, RD4 next. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
 
 ## Goal
 A first-time, non-technical user can import a book, start listening and find their way around the Player and Scribe UI without help. Both apps get a coherent visual world with first-class light and dark themes, clear icons, and settings and actions grouped by task. The work must not regress screen-off playback, resume or memory use on the Tab E.
@@ -56,9 +56,37 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Device: a library with 50+ books stays smooth on the Tab E.
 
 ### RD4: App shell and navigation
-- A navigation rail on expanded width (Library, Now playing, Settings) and a bottom bar on compact width. Decide open question 1 here.
-- A "Now playing" mini player on the Library when audio is playing, so the user can return to the book in one tap.
-- System Back stays correct. Keep or port the 2026-11-30 BackHandlers.
+Decision on open question 1: add `androidx.navigation:navigation-compose` (owner-approved 2026-11-30). Pin the 2.8.x line, which matches Compose BOM 2024.09.00 (Compose 1.7); 2.9 needs a newer Compose. Before adding it, check its current docs (Context7) for minSdk (21 expected) and license (Apache-2.0), then record it in the `libs.versions.toml` header comment, `docs/08-Licenses.md` and a `DECISIONS.md` entry.
+
+**Routes.** One `NavHost` in `MainActivity` replaces the `if/else` screen switch at `MainActivity.kt:181`. Plain string routes:
+- `library` (start destination), `book/{bookId}`, `settings`, `receive`, and `spike` (registered only when `BuildConfig.DEBUG`).
+- The import screen stays an overlay above the `NavHost` while `importState != Idle`, with its current BackHandler (Back is ignored while an import runs).
+- The back stack replaces `LibraryViewModel.selectedBookId`, `onBookSelected` and `clearSelection`: a library tap navigates to `book/{id}`. Delete the old selection state and update the tests that use it. If the book id is no longer in the library (deleted, folder gone), the book route pops back to `library`.
+- Leaving `receive` by any path (Back, app bar Back, tab switch) still calls `receiveViewModel.stop()`: use a `DisposableEffect` in the route, not only the BackHandler.
+
+**Rail and bar.** Three destinations: Library, Now playing, Settings.
+- Width under 600 dp: a Material 3 `NavigationBar` at the bottom. 600 dp and up: a `NavigationRail` on the left (DESIGN.md: compact gets the bar, the Tab E in landscape is expanded; medium follows Material and gets the rail). Put the rule in one pure function next to `libraryLayoutFor` (`navChromeFor(widthDp)`), reusing `GRID_BREAKPOINT_DP`.
+- Shown on `library`, `book/{id}` and `settings`. Hidden on `receive`, `spike` and while the import overlay is up.
+- Tab switches pop up to `library` with `launchSingleTop`. No `saveState`/`restoreState`: the book screen already reconnects to the service at the saved spot.
+- "Now playing" opens `book/{id}` for the book loaded in the playback service. It is selected while a book route is on top, and disabled (not hidden, so the bar does not jump) when no book is loaded and none is open.
+- Icons: vendor the Material Symbols Outlined drawables the bar needs (Library, Now playing, Settings; `ic_settings` and `ic_menu_book` exist) plus `ic_play_arrow`, `ic_pause` and `ic_more_vert`. Labels always visible.
+
+**Now playing bar (mini player).** On the Library, above the bottom bar (or at the bottom of the content on the rail layout), while the playback service has a book loaded:
+- Cover thumbnail, book title, chapter title, the On air chip only while audio plays (DESIGN.md "The lamp"), and a 48 dp play/pause button. Tapping the bar opens that book; the button toggles playback without leaving the Library.
+- Which book is loaded: the service already tracks `loadedBookId` (`PlaybackService.kt`). Publish it through a same-process monitor in the `StreamSidMonitor` / `SleepTimerMonitor` style, as a `StateFlow<String?>` so Compose can observe it, set when a load succeeds and cleared in `abandonLoadedBook` and on service destroy. No IPC and no new session commands.
+- The shell connects a `PlaybackController` for the bar only while that monitor holds a book id and the Library is showing, and releases it when either stops being true. It must never bind or start the service when nothing is loaded.
+- The library card or row of the loaded book also shows the On air chip while it plays.
+
+**Library delete button (tablet run, 2026-12-03).** The delete icon sits under each cover in the grid and at the end of each list row, as a loose button. Replace it with one `ic_more_vert` overflow button (48 dp target, content description "More options for <title>") that opens a `DropdownMenu` with "Delete". On the grid it sits at the end of the title line, inside the 120 dp column; on the list it replaces the trailing icon. The existing delete confirm dialog stays. Long-press is not added (DESIGN.md: never the only way to an action).
+
+**Back.** System Back on `book`, `settings` and `receive` returns to the previous entry (normally `library`); Back on `library` leaves the app as now. Nested BackHandlers inside `BookScreen` (chapter list, hub reader, voices) are registered later and still win; keep them. Settings and Receive keep their app bar Back (RD2).
+
+**Tests.**
+- Unit: `navChromeFor` at 599 and 600 dp; the Now playing enabled and target rule as a pure function of (loaded book id, open book id); the monitor sets and clears.
+- The existing tests stay green, with the `selectedBookId` ones moved or deleted along with that state (RenderHubRoutingTest, ReaderModesTest and the LibraryViewModel tests).
+- `:app:testCoreDebugUnitTest :app:testFullDebugUnitTest`, both lint tasks and both release assembles pass.
+
+**Needs device test (owner):** screen-off playback after leaving the book for the Library, then returning through the bar; Back through book, Library and exit; rail in landscape and bar in portrait; that the bar does not start the service on a fresh launch.
 
 ### RD5: Book screen, listen first
 - The book opens to the player: cover, chapter title, a large play/pause, skip by sentence or 30 s, chapter previous and next, speed and sleep timer as chips. A "Read along" toggle swaps in the reader below or beside the controls (side by side on a landscape tablet).
@@ -79,6 +107,7 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 ### RD8: Settings regrouped
 - Sections: Playback (speed, sleep default, battery help), Reading (font, theme, dialogue marking), Voices (Choose voices plus the D-220 voice-app links), Library and storage (watch folders, Wi-Fi receive), About (licenses, version).
 - Developer-only items (beep check, spike screen) stay behind `BuildConfig.DEBUG` in their own section.
+- Remove developer wording the tablet run (2026-12-03) still showed in Settings: "Reader preview (RA4)" and "Temporary look-check of the real reader. Wired to playback in RA7." Use plain labels (for example "Reader preview" / "Check the reader look without playing a book"), and grep Settings for other WP or slice codes in user-visible strings.
 
 ### RD9: Voices and render screens
 - Voice audition: voice cards with a preview button, the narrator and dialogue roles shown plainly, and the engine name in secondary text.
