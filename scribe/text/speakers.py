@@ -527,6 +527,7 @@ def _clean_surface(text: str) -> str:
 
 
 _SUBJECT_DEPS = frozenset({"nsubj", "nsubjpass"})
+_INVERTED_OBJECT_DEPS = frozenset({"dobj", "obj", "npadvmod"})
 
 
 def _verb_subjects(verb: Any) -> list[Any]:
@@ -540,6 +541,16 @@ def _verb_subjects(verb: Any) -> list[Any]:
     Alice said"``) yield every conjunct in token order.
     """
     subjects = [child for child in verb.children if child.dep_ in _SUBJECT_DEPS]
+    if not subjects:
+        # Inverted tag ("replied Elizabeth,", "cried a young Lucas"): the small
+        # model reads the bare name right after the verb as an object.
+        subjects = [
+            child
+            for child in verb.children
+            if child.dep_ in _INVERTED_OBJECT_DEPS
+            and child.pos_ in ("PROPN", "NOUN")
+            and child.left_edge.i == verb.i + 1
+        ]
     post_verbal = [tok for tok in subjects if tok.i > verb.i]
     if post_verbal:
         subjects = post_verbal

@@ -130,7 +130,7 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 1. Add failing unit tests built from the group's public-domain examples. Short invented sentences in the same pattern are fine.
 2. Change the rule. Keep the rule order and the confidence meanings unless the task says otherwise.
 3. Bump `ATTRIBUTION_RULES_VERSION`.
-4. Run the eval to `local-gold/candidate.json` and `uv run python -m dev.casting_gate --baseline local-gold/baseline.json --candidate local-gold/candidate.json`.
+4. Run the eval with a names map per book (`--names ../spec/fixtures/speakers-gold/names/<book>.yaml` after each `--book`, D-228) to `local-gold/candidate.json` and `uv run python -m dev.casting_gate --baseline local-gold/baseline.json --candidate local-gold/candidate.json`.
 5. Run the Arcana pipeline check from CA0 again and note any big change in rule counts (local only).
 
 **Done when:** unit tests pass, `uv run pytest -q` is green, and the gate exits 0. Then the candidate becomes the new baseline. Copy the json and record the numbers in `docs/test-log.md`.
@@ -163,6 +163,19 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 
 **Not rule tasks (owner, from CA8):** speakers absent from the cast (108) and the unreviewed C&P gold; the Mr. Bennet alias merge (29), which may touch the cast format and the spec; name form only (10), which needs a rerun with the names map; "Other named wrong person" (6), to be checked line by line after CA9-2.
 
+## CA9-3: Fix continuation marking in the eval harness (routine, Sonnet)
+
+**Why:** `dev/real_contexts.py` marks a paragraph as continued whenever the previous paragraph ended with dialogue, even when that quote closed. `text/dialogue.py` (the draft path) marks it only when the quote is still open. The eval therefore lets continuation copy a speaker, and its confidence, onto the next person, so gate check (c) is unreliable (D-230).
+
+**Files:** `scribe/dev/real_contexts.py`, `scribe/tests/test_real_contexts.py`.
+
+**Steps:**
+1. Add a failing test: a paragraph whose quote closes, followed by a paragraph that opens with a quote, is not continued; a paragraph whose quote is still open at its end is.
+2. Change the `continued` reconstruction to match `text/dialogue.py` (the quote is still open at the end of the previous paragraph).
+3. Re-measure the current baseline code with names maps and write the new numbers to `local-gold/baseline.json`; record old and new numbers in `docs/test-log.md` and a Baselines row.
+
+**Done when:** tests pass, `uv run pytest -q` is green, and the owner has reviewed the new baseline numbers.
+
 ## CA10: Spec for the attribution review screen (routine, Opus or Sonnet; docs only)
 
 **Why:** the Tauri plan's TS16 waits on this. The screen should make the biggest remaining failure groups fast to fix.
@@ -176,6 +189,7 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 | 2026-11-30 | 3 | C&P (105 lines) | 13/105 = 12.4% | 3/13 = 23.1% | CA4, `--predictor resolved`. Per rule: explicit 3/13, pronoun 4/28, continuation 0/20, fallback 6/44. All 92 misses are a default voice against a gold name absent from the cast; gold labels need blind review (see test-log). |
 | 2026-12-03 | 3 | C&P (105) + P&P (149), 25 uncertain excluded | 35/254 = 13.8% | 14/69 = 20.3% | CA8, `--predictor resolved`, no names map, `local-gold/baseline.json`. Per rule: explicit 12/56, pronoun 8/42, alternation 0/5, continuation 4/79, fallback 11/72. By book: C&P 13/105, P&P 22/149. 108 of 219 misses are a gold name absent from the cast (91 C&P, 17 P&P); 37 are an in-cast speaker given a default voice and 29 are Mrs. Bennet over-predicted (rule failures, see Failure groups). |
 | 2026-12-03 | 4 | C&P (105) + P&P (149), 25 uncertain excluded | 36/254 = 14.2% | 14/59 = 23.7% | CA9-1, `--predictor resolved`, no names map, `local-gold/baseline.json` (promoted from candidate). Per rule: explicit 12/48, pronoun 8/49, alternation 0/5, continuation 5/79, fallback 11/72, unknown 0/1. By book: C&P 13/105, P&P 23/149. In-cast default voice 37 to 35; the other changes move lines between groups (see test-log). |
+| 2026-12-03 | 5 | C&P (105) + P&P (149), 25 uncertain excluded | 52/254 = 20.5% | 30/89 = 33.7% | CA9-2, `--predictor resolved`, names maps, D-228 (CA9-1 re-measured with names maps: 47/254, high 21/59), `local-gold/baseline.json` (promoted from candidate). Gate (c) failed, accepted by owner, D-230. Per rule: explicit 24/70, pronoun 10/53, alternation 2/6, continuation 7/64, fallback 9/53, unknown 0/8. By book: C&P 12/105, P&P 40/149. Strict (no names map): 32/254, high 14/89. Mrs. Bennet over-predicted 29 to 2; other named wrong person 7 to 33 (see test-log). |
 
 ## Failure groups (CA8)
 

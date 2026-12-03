@@ -72,6 +72,7 @@ so crowded blocks stay review candidates via confidence.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -83,6 +84,7 @@ from text.dialogue import (
     split_paragraph_dialogue,
 )
 from text.speakers import (
+    GENDER_MALE,
     GENDER_UNKNOWN,
     SOURCE_PERSON_ENTITY,
     SPEECH_VERBS,
@@ -113,7 +115,13 @@ from text.speakers import (
 #: ("his lady" is female, "Miss Lucas" is female) before nearby pronouns,
 #: and a possessive kin tag ("said his lady") resolves like a gendered
 #: pronoun instead of being taken as a name.
-ATTRIBUTION_RULES_VERSION = 4
+#: Version 5 (CA9-2): an inverted tag ("replied Elizabeth,", "cried a young
+#: Lucas") names its speaker (the model reads the name as an object), and
+#: speaker history resets at a chapter boundary, so pronoun, alternation and
+#: fallback never keep a stale speaker from the previous chapter. A pronoun
+#: tag ends its sentence's explicit search (a titled name after it is a
+#: listener), and a pronoun prefers a speaker named earlier in its own block.
+ATTRIBUTION_RULES_VERSION = 5
 
 #: Confidence levels the rules produce (match the eval harness display order).
 CONFIDENCE_HIGH = "high"
@@ -320,12 +328,15 @@ def _explicit_tag(following: list[Candidate], preceding: list[Candidate]) -> Can
 
     ``person-entity`` mentions are listeners or bystanders (``"Bob"`` in
     ``"whispered to Bob"``), not speaker claims, so they can never win a
-    tag; MV3 keeps emitting them for character discovery.
+    tag; MV3 keeps emitting them for character discovery. A pronoun or kin
+    tag ends its sentence's search (CA9-2): only speech-verb subjects can be
+    pronouns and subjects come first, so the titled names after one are
+    mentions (``"she said to Mr. Darcy"``).
     """
     for candidates in (following, preceding):
         for cand in candidates:
             if is_pronoun(cand.surface) or relation_gender(cand.surface) != GENDER_UNKNOWN:
-                continue
+                break
             if cand.source == SOURCE_PERSON_ENTITY:
                 continue
             return cand
@@ -347,17 +358,54 @@ def _pronoun_tag(
     return None
 
 
-def _resolve_pronoun(gender: str, history: list[_HistoryEntry]) -> _HistoryEntry | None:
+def _resolve_pronoun(
+    gender: str,
+    history: list[_HistoryEntry],
+    *,
+    skip_latest: bool = False,
+    block_start: int | None = None,
+) -> _HistoryEntry | None:
     """Most recent history speaker whose gender hint agrees with ``gender``.
 
-    A known hint that disagrees rejects the match; an ``unknown`` hint
-    accepts it (agreement is vacuous when nothing is known).
+    A known hint that disagrees rejects the match. A known agreeing speaker
+    beats an ``unknown`` one (CA9-2); an ``unknown`` hint is accepted only
+    when no known speaker agrees (agreement is vacuous when nothing is
+    known). ``skip_latest`` drops the most recent agreeing speaker (and
+    every line of theirs): a kin tag like "her mother" is not the possessor.
+    ``block_start`` (CA9-2) is where the quote's own block begins in
+    ``history``: a speaker named earlier in that paragraph wins first, even
+    with an unknown gender (``the orator began ... he added``).
     """
-    for entry in reversed(history):
-        if entry.gender != GENDER_UNKNOWN and entry.gender != gender:
-            continue
-        return entry
-    return None
+    if block_start is not None and skip_latest:
+        # A kin tag reads only the history before its paragraph, so every quote
+        # sharing that tag gets the same speaker (CA9-2 review).
+        history = history[:block_start]
+    elif block_start is not None:
+        for entry in reversed(history[block_start:]):
+            if entry.speaker != UNKNOWN_SPEAKER and entry.gender in (gender, GENDER_UNKNOWN):
+                return entry
+    pool = [entry for entry in reversed(history) if entry.gender in (gender, GENDER_UNKNOWN)]
+    if skip_latest and pool:
+        possessor = normalize_name(pool[0].speaker)
+        pool = [e for e in pool if normalize_name(e.speaker) != possessor]
+    for entry in pool:
+        if entry.gender == gender:
+            return entry
+    return pool[0] if pool else None
+
+
+_BEAT_PRONOUN_RE = re.compile(r"^\W*(?:(?:as|and|when|while|then)\s+)?(he|she)\b", re.IGNORECASE)
+
+
+def _beat_gender(parsed: ParagraphDialogue, span: tuple[int, int]) -> str:
+    """Gender of a he/she subject opening an adjacent narration sentence, else unknown."""
+    first, last = span
+    for idx in (last + 1, first - 1):
+        if 0 <= idx < len(parsed.sentences) and parsed.sentences[idx].kind == NARRATION:
+            match = _BEAT_PRONOUN_RE.match(parsed.sentences[idx].text)
+            if match is not None:
+                return pronoun_gender(match.group(1))
+    return GENDER_UNKNOWN
 
 
 def attribute_quotes(
@@ -377,9 +425,21 @@ def attribute_quotes(
     parsed_by_block: dict[tuple[str, int, int], ParagraphDialogue] = {}
     prev_context: QuoteContext | None = None
     prev_parsed: ParagraphDialogue | None = None
+    block_start = 0
 
     for context in contexts:
+        if prev_context is not None and (prev_context.book, prev_context.chapter) != (
+            context.book,
+            context.chapter,
+        ):
+            history = []  # a new chapter is a new scene: never keep a stale speaker
         block_key = (context.book, context.chapter, context.block)
+        if prev_context is None or block_key != (
+            prev_context.book,
+            prev_context.chapter,
+            prev_context.block,
+        ):
+            block_start = len(history)
         parsed = parsed_by_block.get(block_key)
         if parsed is None:
             parsed = split_paragraph_dialogue(
@@ -408,14 +468,32 @@ def attribute_quotes(
             )
         else:
             pronoun = _pronoun_tag(following, preceding)
-            resolved = _resolve_pronoun(pronoun[1], history) if pronoun is not None else None
+            kin = pronoun is not None and relation_gender(pronoun[0].surface) != GENDER_UNKNOWN
+            resolved = (
+                _resolve_pronoun(
+                    pronoun[1],
+                    history,
+                    skip_latest=kin
+                    and pronoun[0].surface.split()[0].casefold()
+                    == ("his" if pronoun[1] == GENDER_MALE else "her"),
+                    block_start=block_start,
+                )
+                if pronoun is not None
+                else None
+            )
             if resolved is not None:
                 speaker, confidence, rule, gender = (
                     resolved.speaker,
-                    CONFIDENCE_MEDIUM,
+                    # History holds no kinship: a kin match is only a guess.
+                    CONFIDENCE_LOW if kin else CONFIDENCE_MEDIUM,
                     RULE_PRONOUN,
                     pronoun[1] if pronoun is not None else GENDER_UNKNOWN,
                 )
+            elif pronoun is not None:
+                # A gendered tag that resolves to nobody never falls through to
+                # a speaker of the other gender: unknown, voiced by the tag's
+                # gender below (CA9-2 review).
+                pass
             elif (
                 len(history) >= 2
                 and _is_dialogue_only(parsed)
@@ -454,6 +532,18 @@ def attribute_quotes(
                 )
             elif history:
                 previous = history[-1]
+                beat = _beat_gender(parsed, span) if span is not None else GENDER_UNKNOWN
+                if beat != GENDER_UNKNOWN and previous.gender != beat:
+                    # A he/she beat contradicts (or cannot confirm) the stale
+                    # speaker: take the latest speaker of that gender, else a
+                    # default voice of that gender.
+                    match = _resolve_pronoun(beat, history)
+                    if match is not None:
+                        previous = match
+                    elif previous.gender != GENDER_UNKNOWN:
+                        previous = _HistoryEntry(
+                            UNKNOWN_SPEAKER, beat, CONFIDENCE_LOW, RULE_UNKNOWN
+                        )
                 speaker, confidence, rule, gender = (
                     previous.speaker,
                     CONFIDENCE_LOW,

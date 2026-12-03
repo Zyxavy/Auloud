@@ -1,0 +1,5 @@
+# Canonical speaker names for the Crime and Punishment gold (V4 Casting, D-228).
+# Empty on purpose: the C&P gold already uses one spelling per speaker. It exists
+# so the eval can pair a names map with every book (--names pairs by position).
+book: crime-and-punishment
+names: {}

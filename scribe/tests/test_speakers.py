@@ -207,6 +207,45 @@ def test_person_entity_covers_non_subject_mention() -> None:
     assert by["Bob"].source == "person-entity"
 
 
+def test_inverted_tag_name_is_the_speaker() -> None:
+    """CA9-2: the model reads the name after the verb as an object, not a subject."""
+    for text, surface in (
+        ("replied Elizabeth,", "Elizabeth"),
+        ("cried Bingley,", "Bingley"),
+        ("replied Kitty fretfully.", "Kitty"),
+    ):
+        by = _by_surface(extract_candidates(text))
+        assert by[surface].source == "tag-subject", text
+
+
+def test_inverted_tag_with_descriptive_name_is_the_speaker() -> None:
+    cands = extract_candidates("cried a young Lucas, who came with his sisters,")
+    assert _surfaces(cands) == ["a young Lucas"]
+    assert cands[0].source != "person-entity"
+
+
+def test_inverted_kin_tag_is_a_candidate() -> None:
+    assert _surfaces(extract_candidates("cried her mother,")) == ["her mother"]
+
+
+def test_a_possessive_in_a_relative_clause_never_sets_the_subject_gender() -> None:
+    """CA9-2 review: 'her' in a relative clause is usually someone else."""
+    mixed = "he she"
+    for text, name in (
+        ("said Raskolnikov to the woman who held her purse,", "Raskolnikov"),
+        ("said Razumihin, who had seen her face,", "Razumihin"),
+    ):
+        by = _by_surface(extract_candidates(text, gender_context=mixed))
+        assert by[name].gender != "female"
+    by = _by_surface(extract_candidates("said Bob, turning to her,", gender_context=mixed))
+    assert by["Bob"].gender == "unknown"
+
+
+def test_object_after_a_subject_stays_a_listener() -> None:
+    by = _by_surface(extract_candidates("she told Bob."))
+    assert by["Bob"].source == "person-entity"
+
+
 def test_conjoined_subjects_yield_both() -> None:
     surfaces = _surfaces(extract_candidates("Mr. Darcy and Miss Bennet said hello."))
     assert "Mr. Darcy" in surfaces
