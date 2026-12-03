@@ -42,10 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
-import app.auloud.player.render.renderChipText
 import app.auloud.player.render.staleChipText
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudIcon
@@ -54,10 +56,14 @@ import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
 import app.auloud.player.ui.StatusChip
 import app.auloud.player.ui.bookStatusOf
+import app.auloud.player.ui.renderJobLine
 import app.auloud.player.ui.theme.CueTextStyle
 import coil.compose.AsyncImage
 
 private val CoverShape = RoundedCornerShape(4.dp)
+private val SCREEN_PADDING = 16.dp
+/** Bottom padding that keeps the last row clear of the FAB. */
+private val FAB_CLEARANCE = 88.dp
 
 /**
  * WP5 + RD3: library screen. Narrow recomposition scopes for the slow Tab E:
@@ -97,6 +103,7 @@ fun LibraryScreen(
                     AppBarAction(R.drawable.ic_settings, "Settings", onOpenSettings)
                 }
             )
+            if (state.isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 state.isScanning && state.books.isEmpty() && state.errors.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize(),
@@ -133,18 +140,18 @@ fun LibraryScreen(
                 val pick = { action: () -> Unit -> showAddSheet = false; action() }
                 AuloudListRow(
                     "Import EPUB",
-                    Modifier.clickable { pick(onImportEpub) },
+                    Modifier.clickable(role = Role.Button) { pick(onImportEpub) },
                     supporting = "Pick an EPUB on this tablet"
                 )
                 AuloudListRow(
                     "Copy a bundle",
-                    Modifier.clickable { pick(onRescan) },
+                    Modifier.clickable(role = Role.Button) { pick(onRescan) },
                     supporting = "Copy a book folder into the books folder, then tap here to rescan"
                 )
                 // Slice 20 TR1: Wi-Fi bundle receive (tablet-hosts, same network).
                 AuloudListRow(
                     "Receive over Wi-Fi",
-                    Modifier.clickable { pick(onReceiveWifi) },
+                    Modifier.clickable(role = Role.Button) { pick(onReceiveWifi) },
                     supporting = "Get a book from Scribe on the same network"
                 )
                 Spacer(Modifier.height(24.dp))
@@ -171,8 +178,9 @@ private fun LibraryBooks(
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // Bottom padding keeps the last row clear of the FAB.
-        val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp)
+        val contentPadding = PaddingValues(
+            start = SCREEN_PADDING, end = SCREEN_PADDING, top = SCREEN_PADDING, bottom = FAB_CLEARANCE
+        )
         if (libraryLayoutFor(maxWidth.value.toInt()) == LibraryLayout.Grid) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(gridColumnsFor(maxWidth.value.toInt())),
@@ -192,7 +200,7 @@ private fun LibraryBooks(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
                 items(state.books, key = { it.id }) { book ->
                     BookRow(book, onBookSelected, onDeleteRequest)
                 }
@@ -221,11 +229,10 @@ private fun SkippedHeader() {
 /** Status chip, the job text ("Rendering 42%") and the stale text, as plain lines. */
 @Composable
 private fun BookMeta(book: BookUiModel) {
-    StatusChip(bookStatusOf(book.renderState, book.renderJob))
-    // RN9: only a live job adds text beyond the status word.
-    val job = if (book.renderJob != null) renderChipText(book.renderState, book.renderJob) else null
+    bookStatusOf(book.renderState, book.renderJob, book.isMissing)?.let { StatusChip(it) }
+    // RN9: only a live job or a failure adds text beyond the status word.
     // VS5: stale chip text ("N chapter(s) need re-render").
-    listOfNotNull(job, staleChipText(book.staleChapters)).forEach {
+    listOfNotNull(renderJobLine(book.renderJob), staleChipText(book.staleChapters)).forEach {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (book.isMissing) {
@@ -279,7 +286,7 @@ private fun BookRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onBookSelected(book.id) }
-            .padding(16.dp),
+            .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BookCover(book, Modifier.size(width = 56.dp, height = 84.dp))
@@ -326,12 +333,12 @@ private fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
     // through Coil, which decodes at the laid-out size. Legacy tokens fall
     // through Coil's error drawable, never a crash.
     if (book.coverPath != null) {
-        val placeholder = androidx.compose.ui.res.painterResource(R.drawable.ic_book_placeholder)
+        val placeholder = painterResource(R.drawable.ic_book_placeholder)
         AsyncImage(
             model = book.coverPath,
-            contentDescription = "Cover of ${book.title}",
+            contentDescription = null,
             modifier = shaped,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            contentScale = ContentScale.Crop,
             placeholder = placeholder,
             error = placeholder
         )
@@ -357,7 +364,7 @@ private fun GeneratedCover(book: BookUiModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ImportErrorRow(error: ImportError, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             text = error.bundleDir,
             style = MaterialTheme.typography.bodyMedium

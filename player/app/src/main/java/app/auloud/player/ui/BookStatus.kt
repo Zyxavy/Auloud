@@ -2,6 +2,7 @@ package app.auloud.player.ui
 
 import app.auloud.player.render.RenderJobProgress
 import app.auloud.player.render.RenderJobState
+import app.auloud.player.render.renderChipText
 
 /** RD2: the four book states DESIGN.md names, always shown as words (never color alone). */
 enum class BookStatus(val label: String) {
@@ -12,19 +13,29 @@ enum class BookStatus(val label: String) {
 }
 
 /**
- * RD3: library status from the manifest render_state plus the render job.
- * An unrendered book streams with an on-device voice; a job in flight on it
- * makes it partly made. NotMade is kept for screens that need it (RD5).
+ * RD3: library status from the manifest render_state plus the render job, or
+ * null (no chip) when the state is unknown: unscanned or legacy books, and
+ * missing folders. An unrendered book streams with an on-device voice; an
+ * active job on it makes it partly made. NotMade is kept for RD5.
  */
-fun bookStatusOf(renderState: String?, job: RenderJobProgress?): BookStatus {
-    val jobActive = job != null && job.total > 0 && job.state in ACTIVE_JOB
+fun bookStatusOf(renderState: String?, job: RenderJobProgress?, isMissing: Boolean = false): BookStatus? {
+    if (isMissing) return null
     return when (renderState) {
+        "complete" -> BookStatus.Ready
         "partial" -> BookStatus.PartlyMade
-        "none" -> if (jobActive) BookStatus.PartlyMade else BookStatus.LiveVoice
-        else -> BookStatus.Ready
+        "none" -> if (isActive(job)) BookStatus.PartlyMade else BookStatus.LiveVoice
+        else -> null
     }
 }
 
 private val ACTIVE_JOB = setOf(
     RenderJobState.RUNNING, RenderJobState.PAUSED, RenderJobState.INTERRUPTED, RenderJobState.QUEUED
 )
+
+private fun isActive(job: RenderJobProgress?) = job != null && job.total > 0 && job.state in ACTIVE_JOB
+
+/** Extra line next to the status chip: only a live job ("Rendering 42%") or a failure. */
+fun renderJobLine(job: RenderJobProgress?): String? =
+    if (job != null && (isActive(job) || (job.total > 0 && job.state == RenderJobState.FAILED))) {
+        renderChipText(null, job)
+    } else null

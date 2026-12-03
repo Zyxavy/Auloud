@@ -25,7 +25,7 @@ val flavorLicenses: List<LicenseEntry> = listOf(
     LicenseEntry("NanoHTTPD", "2.3.1", "BSD-3-Clause", "Wi-Fi bundle receiver (LAN only)"),
     LicenseEntry("PdfBox-Android", "2.0.27.0", "Apache-2.0", "On-device PDF text extraction"),
     LicenseEntry("Source Serif 4", "4.005", "OFL-1.1", "Bundled unmodified Regular, Italic and SemiBold for titles and reading; license text in assets/OFL-SourceSerif4.txt"),
-    LicenseEntry("Material Symbols (Outlined)", "vendored 2026-12-03", "Apache-2.0", "Six icons copied as vector drawables from google/material-design-icons; no icon library is linked"),
+    LicenseEntry("Material Symbols (Outlined)", "vendored 2026-12-03", "Apache-2.0", "Nine icons copied as vector drawables from google/material-design-icons; no icon library is linked"),
     LicenseEntry("JUnit", "4.13.2", "EPL-1.0", "Unit tests only, not shipped in the app"),
     LicenseEntry("MockK", "1.13.12", "Apache-2.0", "Unit tests only, not shipped in the app"),
     LicenseEntry("Turbine", "1.2.1", "Apache-2.0", "Unit tests only, not shipped in the app"),

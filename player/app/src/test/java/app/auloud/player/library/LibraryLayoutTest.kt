@@ -4,33 +4,46 @@ import app.auloud.player.render.RenderJobProgress
 import app.auloud.player.render.RenderJobState
 import app.auloud.player.ui.BookStatus
 import app.auloud.player.ui.bookStatusOf
+import app.auloud.player.ui.renderJobLine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** RD3: status mapping and layout choice (DESIGN.md: list under 600 dp, grid from 600 dp). */
 class LibraryLayoutTest {
 
-    @Test fun legacyAndCompleteBooksAreReady() {
-        assertEquals(BookStatus.Ready, bookStatusOf(null, null))
-        assertEquals(BookStatus.Ready, bookStatusOf("complete", null))
-    }
+    private fun job(state: RenderJobState, total: Int = 10) = RenderJobProgress(3, total, state)
 
-    @Test fun partialBookIsPartlyMade() {
-        assertEquals(BookStatus.PartlyMade, bookStatusOf("partial", null))
-    }
+    private data class Row(
+        val renderState: String?,
+        val job: RenderJobProgress?,
+        val missing: Boolean,
+        val status: BookStatus?,
+        val line: String?
+    )
 
-    @Test fun unrenderedBookStreamsWithLiveVoice() {
-        assertEquals(BookStatus.LiveVoice, bookStatusOf("none", null))
-    }
-
-    @Test fun activeJobOnUnrenderedBookIsPartlyMade() {
-        val job = RenderJobProgress(done = 3, total = 10, state = RenderJobState.RUNNING)
-        assertEquals(BookStatus.PartlyMade, bookStatusOf("none", job))
-    }
-
-    @Test fun finishedJobDoesNotOverrideManifest() {
-        val job = RenderJobProgress(done = 10, total = 10, state = RenderJobState.DONE)
-        assertEquals(BookStatus.LiveVoice, bookStatusOf("none", job))
+    @Test fun statusAndJobLineTable() {
+        val running = job(RenderJobState.RUNNING)
+        val rows = listOf(
+            Row(null, null, false, null, null),
+            Row("none", null, false, BookStatus.LiveVoice, null),
+            Row("partial", null, false, BookStatus.PartlyMade, null),
+            Row("complete", null, false, BookStatus.Ready, null),
+            Row("complete", null, true, null, null),
+            Row("none", running, true, null, "Rendering 30%"),
+            Row("none", running, false, BookStatus.PartlyMade, "Rendering 30%"),
+            Row("none", job(RenderJobState.QUEUED), false, BookStatus.PartlyMade, "Paused at 30%"),
+            Row("none", job(RenderJobState.PAUSED), false, BookStatus.PartlyMade, "Paused at 30%"),
+            Row("none", job(RenderJobState.INTERRUPTED), false, BookStatus.PartlyMade, "Paused at 30%"),
+            Row("none", job(RenderJobState.FAILED), false, BookStatus.LiveVoice, "Render failed"),
+            Row("none", job(RenderJobState.DONE), false, BookStatus.LiveVoice, null),
+            Row("none", job(RenderJobState.CANCELLED), false, BookStatus.LiveVoice, null),
+            Row("none", job(RenderJobState.RUNNING, total = 0), false, BookStatus.LiveVoice, null),
+            Row("complete", job(RenderJobState.DONE), false, BookStatus.Ready, null)
+        )
+        for (r in rows) {
+            assertEquals("status for $r", r.status, bookStatusOf(r.renderState, r.job, r.missing))
+            assertEquals("line for $r", r.line, renderJobLine(r.job))
+        }
     }
 
     @Test fun compactWidthIsList() {
