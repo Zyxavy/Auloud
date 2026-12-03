@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.auloud.player.ui.AuloudTopAppBar
 
 /**
  * CP8: in-app licenses screen (Settings entry). VC1: the entry list and
@@ -36,13 +37,7 @@ fun LicensesScreen(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(text = "Licenses", style = MaterialTheme.typography.headlineSmall)
-        }
+        AuloudTopAppBar(title = "Licenses", onBack = onBack)
         Column(
             modifier = Modifier
                 .fillMaxSize()

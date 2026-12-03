@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import app.auloud.player.ui.AuloudTopAppBar
 
 /**
  * Slice 20 TR1: Receive-from-PC screen. Shows the address plus pairing
@@ -47,17 +48,9 @@ fun ReceiveScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }
     }
-    Column(modifier = modifier.fillMaxSize().padding(24.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "Receive via Wi-Fi", style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = onBack) {
-                Text("Back")
-            }
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        AuloudTopAppBar(title = "Receive via Wi-Fi", onBack = onBack)
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
         Spacer(Modifier.height(8.dp))
         Text(
             text = "Same Wi-Fi network on both devices. On the PC, send the " +
@@ -103,6 +96,7 @@ fun ReceiveScreen(
             Button(onClick = onStop) {
                 Text("Stop")
             }
+        }
         }
     }
 }

@@ -28,3 +28,6 @@ Fonts: Source Serif 4 (Adobe, SIL OFL-1.1, unmodified Regular, Italic and
 SemiBold static TTFs from release 4.005R) is bundled in both flavors. Its license text ships in the APK as
 assets/OFL-SourceSerif4.txt. Roboto and Roboto Condensed are Android system
 fonts and are not bundled.
+
+Icons: Material Symbols Outlined (Google, Apache-2.0), six glyphs vendored as
+vector drawables in res/drawable (no icon library is linked).

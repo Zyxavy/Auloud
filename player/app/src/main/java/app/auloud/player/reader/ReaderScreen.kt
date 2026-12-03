@@ -55,6 +55,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.auloud.player.R
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.theme.LocalAuloudExtraColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -139,35 +142,28 @@ fun ReaderScreen(
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            if (!showMenu) {
-                TextButton(onClick = onOpenChapters) { Text("Chapters") }
+        AuloudTopAppBar(
+            title = state.chapter?.title ?: "",
+            onBack = onBack,
+            actions = {
+                if (!showMenu) {
+                    AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
+                }
+                if (onPreviousChapter != null) {
+                    AppBarAction(R.drawable.ic_skip_previous, "Previous chapter", onPreviousChapter, enabled = canGoPrevious)
+                }
+                if (onNextChapter != null) {
+                    AppBarAction(R.drawable.ic_skip_next, "Next chapter", onNextChapter, enabled = canGoNext)
+                }
+                if (showMenu) {
+                    ReaderMenu(
+                        onOpenChapters = onOpenChapters,
+                        onOpenRender = onOpenRender,
+                        onSpeak = onSpeak
+                    )
+                }
             }
-            if (onPreviousChapter != null) {
-                TextButton(onClick = onPreviousChapter, enabled = canGoPrevious) { Text("Previous") }
-            }
-            if (onNextChapter != null) {
-                TextButton(onClick = onNextChapter, enabled = canGoNext) { Text("Next") }
-            }
-            Text(
-                text = state.chapter?.title ?: "",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (showMenu) {
-                ReaderMenu(
-                    onOpenChapters = onOpenChapters,
-                    onOpenRender = onOpenRender,
-                    onSpeak = onSpeak
-                )
-            }
-        }
+        )
         when {
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
                 Column(

@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.auloud.player.tts.buildEngineRegistry
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -108,14 +109,7 @@ fun SettingsScreen(
         return
     }
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(text = "Settings", style = MaterialTheme.typography.headlineSmall)
-        }
+        AuloudTopAppBar(title = "Settings", onBack = onBack)
         WatchFoldersSection(
             folders = folders,
             onAddFolder = onAddFolder,

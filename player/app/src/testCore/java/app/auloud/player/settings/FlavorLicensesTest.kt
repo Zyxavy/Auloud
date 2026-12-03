@@ -58,4 +58,10 @@ class FlavorLicensesTest {
         assertTrue(flavorLicenseHeader.contains("Apache-2.0"))
         assertTrue(flavorLicenseHeader.contains("no GPL"))
     }
+
+    @Test
+    fun core_shipsMaterialSymbolsUnderApache() {
+        val icons = flavorLicenses.first { it.name == "Material Symbols (Outlined)" }
+        assertEquals("Apache-2.0", icons.license)
+    }
 }

@@ -41,6 +41,7 @@ import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlayerScreen
 import app.auloud.player.render.ChapterOpenTarget
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.render.JavaFileRenderIo
@@ -422,16 +423,7 @@ fun PartialBookScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("Back") }
-                Text(
-                    text = panelState.title.ifBlank { book.title },
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
+            AuloudTopAppBar(title = panelState.title.ifBlank { book.title }, onBack = onBack)
             RenderPanel(
                 state = panelState,
                 onSelectOption = panelVm::selectOption,

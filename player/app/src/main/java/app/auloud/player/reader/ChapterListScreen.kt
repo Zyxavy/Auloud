@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.auloud.player.render.ChapterRenderState
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.render.chapterStatusText
 import app.auloud.player.render.showRowPlayButton
@@ -127,9 +128,7 @@ private fun ChapterListContent(
     // System Back closes the list like the on-screen button (the host screens are not nested handlers).
     BackHandler(onBack = onBack)
     Column(modifier = modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            TextButton(onClick = onBack) { Text("Back") }
-        }
+        AuloudTopAppBar(title = "Chapters", onBack = onBack)
         // VS5: stale header (banner, bulk actions, voices entry). One
         // block for every book kind; nulls hide each piece.
         StaleListHeader(

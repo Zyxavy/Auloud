@@ -1,0 +1,225 @@
+package app.auloud.player.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import app.auloud.player.R
+import app.auloud.player.ui.theme.AuloudTheme
+import app.auloud.player.ui.theme.CueTextStyle
+import app.auloud.player.ui.theme.ThemeMode
+
+// RD2 building blocks (DESIGN.md "Components"). Colors, shapes and type come
+// from the theme; the only literals here are DESIGN.md's spacing steps.
+
+/** A vendored Material Symbol (Outlined) tinted with the current content color. */
+@Composable
+fun AuloudIcon(
+    @DrawableRes id: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier
+) {
+    Icon(painterResource(id), contentDescription, modifier)
+}
+
+/** A 48 dp icon-only action. The description is required, never null. */
+@Composable
+fun AppBarAction(
+    @DrawableRes icon: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+        AuloudIcon(icon, contentDescription)
+    }
+}
+
+/**
+ * Top app bar: optional back arrow, title, actions. 64 dp, background color,
+ * no scroll shadow, a 1 dp hairline underneath. Insets stay with the host
+ * (MainActivity already applies safeDrawing).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuloudTopAppBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        TopAppBar(
+            title = { Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+            modifier = Modifier.height(64.dp),
+            navigationIcon = {
+                if (onBack != null) AppBarAction(R.drawable.ic_arrow_back, "Back", onBack)
+            },
+            actions = actions,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                scrolledContainerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                actionIconContentColor = MaterialTheme.colorScheme.onSurface
+            )
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+@Composable
+fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+/** 56 dp row (72 dp with supporting text): leading icon, label, supporting text. */
+@Composable
+fun AuloudListRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    supporting: String? = null,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = if (supporting == null) 56.dp else 72.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        if (icon != null) {
+            AuloudIcon(icon, null, Modifier.size(24.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (supporting != null) {
+                Text(
+                    supporting,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Headline, one plain sentence, one primary action. */
+@Composable
+fun EmptyState(
+    headline: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (icon != null) {
+            AuloudIcon(icon, null, Modifier.size(48.dp))
+            Spacer(Modifier.height(16.dp))
+        }
+        Text(headline, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onAction, modifier = Modifier.height(48.dp)) { Text(actionLabel) }
+    }
+}
+
+/** Status chip: secondaryContainer with the word, so state never rides on color alone. */
+@Composable
+fun StatusChip(status: BookStatus, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Text(
+            text = status.label,
+            style = CueTextStyle,
+            modifier = Modifier.padding(PaddingValues(horizontal = 8.dp, vertical = 4.dp))
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun BlocksPreviewLight() = BlocksPreview(ThemeMode.Light)
+
+@Preview(showBackground = true)
+@Composable
+private fun BlocksPreviewDark() = BlocksPreview(ThemeMode.Dark)
+
+@Composable
+private fun BlocksPreview(mode: ThemeMode) {
+    AuloudTheme(mode) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Column {
+                AuloudTopAppBar(
+                    title = "Chapters",
+                    onBack = {},
+                    actions = { AppBarAction(R.drawable.ic_settings, "Settings", {}) }
+                )
+                SectionHeader("Playback")
+                AuloudListRow("Speed", icon = R.drawable.ic_settings, supporting = "1.0x")
+                StatusChip(BookStatus.PartlyMade, Modifier.padding(16.dp))
+                EmptyState(
+                    headline = "Add your first book",
+                    body = "Import an EPUB from this tablet, copy a book folder, or receive one from Scribe over Wi-Fi.",
+                    actionLabel = "Add book",
+                    onAction = {},
+                    icon = R.drawable.ic_menu_book
+                )
+            }
+        }
+    }
+}
