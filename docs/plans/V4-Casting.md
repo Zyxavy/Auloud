@@ -135,6 +135,34 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 
 **Done when:** unit tests pass, `uv run pytest -q` is green, and the gate exits 0. Then the candidate becomes the new baseline. Copy the json and record the numbers in `docs/test-log.md`.
 
+## CA9-1: In-cast speaker given a default voice (routine, Haiku; Sonnet after two failed gate runs)
+
+**Group:** "In-cast speaker given a default voice", 37 misses at CA8 (P&P 36, C&P 1). Per rule: continuation 19, fallback 8, explicit 7, pronoun 3. The gold speaker is a cast key (Mrs. Bennet 27, Elizabeth Bennet 9 through the names map, C&P `default_female` 1), but the rule returns a default voice, often of the wrong gender.
+
+**Examples:** P&P 1.7 (explicit, "My dear Mr. Bennet," ... "said his lady", predicted `default_male`); P&P 1.9 (fallback, "for Mrs. Long has just been here, and she told me all about it.", predicted `default_male`).
+
+**Steps:** the CA9-n template, with these points:
+1. Start with the explicit misses: find why a tag like "said his lady" or a named tag does not resolve to the cast key (tag parsing, the name lookup, or the alias table). Then check whether continuation and fallback inherit the default voice from that first miss, since a fixed explicit line may fix the following lines for free. Re-measure before touching continuation.
+2. A default voice must never take the opposite gender of a gender cue in the tag ("his lady", "she", "her mother"). Add a unit test for that.
+3. Do not change the draft cast or the gold. The Mr. Bennet alias merge is out of scope (owner decision, see Failure groups).
+
+**Done when:** the template's gate passes and the group count in a fresh grouping of `candidate.json` is lower than 37, with no other group growing by more than 2.
+
+## CA9-2: Mrs. Bennet over-predicted for another person (routine, Haiku; Sonnet after two failed gate runs)
+
+**Group:** "Mrs. Bennet over-predicted for another person", 29 misses at CA8, all P&P. Per rule: continuation 15, fallback 7, pronoun 6, alternation 1. Gold is Elizabeth 7, Jane 6, Charles Bingley 5, Darcy 4, Charlotte 4, Lydia 2, Sir William 1.
+
+**Examples:** P&P 2.28 (fallback, gold Lydia Bennet): "I am not afraid; for though I am the youngest, I'm the tallest."; P&P 3.9 (pronoun, gold Charles Bingley): "I must have you dance. I hate to see you standing about by yourself in this ...".
+
+**Steps:** the CA9-n template, run after CA9-1 lands (CA9-1 may change these counts; regroup first and use the new numbers). Points:
+1. Trace the six Jane lines (P&P 4.3 to 4.11) first. Find out whether the draft alias "Miss Bennet" to Mrs. Bennet feeds them. If it does, those lines are a cast issue: move them to the owner list and leave them out of this task.
+2. For the rest, find where continuation, fallback and pronoun keep the last named speaker across a scene or paragraph change, a new named addressee, or a pronoun of the other gender ("he" for Mr. Bingley). Prefer lowering confidence or returning a default voice over keeping a stale speaker when the evidence conflicts.
+3. Keep the rule order and the confidence meanings.
+
+**Done when:** the template's gate passes and the group count is lower than its post-CA9-1 value, with no other group growing by more than 2.
+
+**Not rule tasks (owner, from CA8):** speakers absent from the cast (108) and the unreviewed C&P gold; the Mr. Bennet alias merge (29), which may touch the cast format and the spec; name form only (10), which needs a rerun with the names map; "Other named wrong person" (6), to be checked line by line after CA9-2.
+
 ## CA10: Spec for the attribution review screen (routine, Opus or Sonnet; docs only)
 
 **Why:** the Tauri plan's TS16 waits on this. The screen should make the biggest remaining failure groups fast to fix.
