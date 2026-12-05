@@ -90,7 +90,10 @@ app/
 - Auto-scroll: keep the current block roughly in the upper third of the screen.
 - **Follow state machine:** `Following` (default in read + listen) becomes `Detached` on manual scroll; a "back to now" button returns to `Following` and scrolls to the current sentence.
 - Tap a sentence: seek to its `start_ms`, set `Following`. Use `pointerInput` with text layout offset hit testing to find the tapped sentence.
-- Font size, line spacing and theme (light, dark, sepia) from settings.
+- Font size, line spacing and theme (light, dark, sepia) from settings, also reachable from a text-options sheet in the reader (size, spacing, sepia, speaker names).
+- Sepia is a reader-only palette; the highlight is a rounded background that reads in light, dark and sepia.
+- Tap a sentence: a small "Play from here?" bar at the bottom (Jump or Cancel; Back dismisses it) replaces the old dialog. It stacks above "Back to now".
+- Speaker cues: in multi-voice books, each dialogue block shows the speaker name (uppercase) beside it on wide screens and above it under 600 dp. Narrator and plain dialogue get no cue, and the setting can turn cues off.
 
 **PDF books (v1):** blocks-form PDF chapters read through the same text path as EPUB (Text view; `page`/`pages` ignored for layout). Pure page-sync chapters without `blocks` show "Page-only chapter - listening still works". The rendered Page view (`PdfRenderer`, one page at a time, Text/Page toggle) is a v1.1 option (D-046), not built. Chapter rows can show an optional page range once populated; list loading stays one-chapter-at-a-time.
 
