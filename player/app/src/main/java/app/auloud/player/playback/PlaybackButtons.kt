@@ -39,16 +39,7 @@ fun SpeedButton(
 /** Shared by [SpeedButton] and the player chips. */
 fun speedLabel(speed: Float): String = formatSpeed(speed)
 
-@Composable
-fun SleepTimerButton(
-    remainingMs: Long?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    TextButton(onClick = onClick, modifier = modifier) { Text(sleepLabel(remainingMs)) }
-}
-
-/** Shared by [SleepTimerButton] and the player chips. */
+/** Label for the sleep timer chip. */
 fun sleepLabel(remainingMs: Long?): String =
     if (remainingMs == null) "Sleep: off" else "Sleep ${formatMmSs(remainingMs)}"
 

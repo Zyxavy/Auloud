@@ -20,6 +20,13 @@ class ReaderModesTest {
     }
 
     @Test
+    fun shownMode_mapsSavedReadToReadListen() {
+        assertEquals(ReaderMode.ReadListen, shownMode(ReaderMode.Read))
+        assertEquals(ReaderMode.Listen, shownMode(ReaderMode.Listen))
+        assertEquals(ReaderMode.ReadListen, shownMode(ReaderMode.ReadListen))
+    }
+
+    @Test
     fun keepScreenOn_neverInListen() {
         ReaderMode.entries.forEach { mode ->
             assertEquals(mode != ReaderMode.Listen, shouldKeepScreenOn(mode, true))

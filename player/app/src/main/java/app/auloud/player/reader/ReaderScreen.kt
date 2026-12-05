@@ -95,6 +95,8 @@ fun ReaderScreen(
     state: ReaderState,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** RD5c: false when the host screen already draws the app bar (book screen, Read along). */
+    showTopBar: Boolean = true,
     fontSize: ReaderFontSize = ReaderFontSize.Medium,
     onUserScroll: () -> Unit = {},
     onBackToNow: () -> Unit = {},
@@ -141,7 +143,7 @@ fun ReaderScreen(
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
-        AuloudTopAppBar(
+        if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
             onBack = onBack,
             actions = {

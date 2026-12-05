@@ -22,7 +22,8 @@
   },
   "book": {
     "must": [
-      "Now playing"
+      "Now playing",
+      "Read along"
     ],
     "must_not": [
       "bundle",

@@ -1961,3 +1961,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: add `androidx.navigation:navigation-compose` 2.8.0 (RD4). One `NavHost` in `MainActivity` replaces the hand-built screen switch, and the back stack replaces `LibraryViewModel.selectedBookId`.
 - Why: a Library, Now playing and Settings shell needs a real back stack (Back from a book returns to the previous entry, tab switches pop to the Library). Checked against the published artifacts: the POM license block is Apache-2.0 and the AAR manifest declares minSdk 21 (floor is 24). 2.8.0 depends on Compose 1.7.0, the version Compose BOM 2024.09.00 resolves to, so AGP, Kotlin and Compose pins stay as they are (2.8.9 would raise Compose to 1.7.2; the 2.9 line needs a newer Compose).
 - Consequences / revisit when: bump together with the Compose BOM. No other navigation or icon dependency is added.
+
+### D-232: Book screen, Read along switch
+- Date: 2026-12-05
+- Status: Accepted (RD5c, follows D-229)
+- Decision: Book screen: Read along switch replaces the three reading modes; silent reading is Read along plus pause. The switch maps to the saved modes Listen (off) and Read + listen (on); a saved Read opens as Read + listen without pausing or playing.
+- Why: one listen-first screen with one controller, so flipping the switch never reconnects or stops audio.
+- Consequences / revisit when: `ReaderMode.Read` and `shouldPauseForMode` stay in code for now; remove them when nothing needs the old value.
