@@ -214,7 +214,7 @@ fun ListenPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                PlayerCover(coverPath = book.coverPath, title = book.title)
+                PlayerCover(book)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(book.title, style = MaterialTheme.typography.headlineSmall)
                     Text(book.author ?: "Unknown author", style = MaterialTheme.typography.bodyMedium)

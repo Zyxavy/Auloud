@@ -1,7 +1,6 @@
 package app.auloud.player.playback
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +29,7 @@ import app.auloud.player.battery.BatteryPromptDialog
 import app.auloud.player.battery.BatteryPromptLogic
 import app.auloud.player.battery.BatterySettingsIntents
 import app.auloud.player.battery.PrefsBatteryPromptStore
+import app.auloud.player.library.BookCover
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.reader.ChapterEntry
 import app.auloud.player.reader.ChapterListScreen
@@ -291,22 +291,18 @@ internal fun skipTarget(state: PlaybackState, deltaMs: Long): Long {
 }
 
 @Composable
-internal fun PlayerCover(coverPath: String?, title: String, modifier: Modifier = Modifier) {
-    val coverModifier = modifier.size(200.dp)
+internal fun PlayerCover(book: BookUiModel, modifier: Modifier = Modifier) {
     val placeholder = painterResource(R.drawable.ic_book_placeholder)
-    if (coverPath != null) {
+    if (book.coverPath != null) {
         AsyncImage(
-            model = coverPath,
-            contentDescription = "Cover of $title",
-            modifier = coverModifier,
+            model = book.coverPath,
+            contentDescription = "Cover of ${book.title}",
+            modifier = modifier.size(200.dp),
             placeholder = placeholder,
             error = placeholder
         )
     } else {
-        Image(
-            painter = placeholder,
-            contentDescription = "No cover for $title",
-            modifier = coverModifier
-        )
+        // DESIGN.md: a book without a cover gets the generated cover, never a stock icon.
+        BookCover(book, modifier.size(width = 150.dp, height = 225.dp))
     }
 }

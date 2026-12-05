@@ -414,8 +414,27 @@ private fun GeneratedCover(book: BookUiModel, modifier: Modifier = Modifier, tit
     val scheme = MaterialTheme.colorScheme
     val ground = if (book.title.hashCode() and 1 == 0) scheme.primaryContainer else scheme.secondaryContainer
     val ink = if (ground == scheme.primaryContainer) scheme.onPrimaryContainer else scheme.onSecondaryContainer
+    BoxWithConstraints(modifier = modifier.background(ground)) {
+        // Thumbnails (Now playing bar, compact list) cannot fit a title: draw the first letter only.
+        if (maxWidth < THUMBNAIL_COVER_MAX_WIDTH) {
+            Text(
+                book.title.trim().take(1).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                color = ink,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            return@BoxWithConstraints
+        }
+        GeneratedCoverText(book, ink, titleTopInset)
+    }
+}
+
+private val THUMBNAIL_COVER_MAX_WIDTH = 72.dp
+
+@Composable
+private fun GeneratedCoverText(book: BookUiModel, ink: androidx.compose.ui.graphics.Color, titleTopInset: Dp) {
     Column(
-        modifier = modifier.background(ground).padding(start = 8.dp, top = 8.dp + titleTopInset, end = 8.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxSize().padding(start = 8.dp, top = 8.dp + titleTopInset, end = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Text(book.title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = if (titleTopInset > 0.dp) 3 else 4, overflow = TextOverflow.Ellipsis)
