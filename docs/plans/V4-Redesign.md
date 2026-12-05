@@ -1,6 +1,6 @@
 # V4 Redesign: Player and Scribe UI (Tauri app)
 
-Status: approved 2026-12-03; RD0 to RD11 and RD14b done (RD12 and RD13 superseded), RD14a screenshots and the device checks open. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
+Status: approved 2026-12-03; RD0 to RD11 and RD14 done (RD12 and RD13 superseded); TalkBack order, landscape, phone width and screen-off playback still need the owner. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
 
 ## Goal
 A first-time, non-technical user can import a book, start listening and find their way around the Player and Scribe UI without help. Both apps get a coherent visual world with first-class light and dark themes, clear icons, and settings and actions grouped by task. The work must not regress screen-off playback, resume or memory use on the Tab E.
@@ -130,7 +130,7 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - Each screen gets empty and error states in plain language (PRODUCT.md principle 5). No jargon such as bundle, sid or spool in user-facing copy.
 
 ### RD11: Accessibility pass
-- Status: code done (RD11a 2562ed3, 43afdff). Font scale 1.3 screenshots and TalkBack order are device checks, still open.
+- Status: done (RD11a 2562ed3, fixes 43afdff). Font scale 1.3 checked on the tablet 2026-12-05 (no clipping after 43afdff; cover title fix confirmed on Library). TalkBack order needs the owner.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - 48 dp targets, `contentDescription` on every icon button, a 1.3 font-scale check, a contrast check of every role pair in all three themes, and TalkBack reading order on the player and reader.
 - Device: screenshots at `font_scale 1.3`, then restore the setting.
@@ -148,7 +148,7 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - No logic moves into Rust: state comes from the helper API (`docs/api.md`).
 
 ### RD14: Verification and docs
-- Status: RD14b design review fixes done (642d893), RD14c docs done (this commit). RD14a screenshot set needs the tablet and is open.
+- Status: done. RD14a screenshot set taken 2026-12-05 (light and dark, portrait, font scale 1.3; kept out of the repo, import summary skipped). RD14b review fixes 642d893 with owner taste calls in `docs/design/RD14-review.md`. RD14c docs cd5bbb6.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Player: screenshots of every screen in light and dark at 1.0 and 1.3 font scale, from the Tab E (`adb exec-out screencap -p`). Run `/impeccable critique` and `/impeccable audit` against DESIGN.md.
 - Scribe UI: window screenshots in light and dark.
