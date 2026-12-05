@@ -216,7 +216,8 @@ class MainActivity : ComponentActivity() {
                             // leaving a book, so return reconnects to the spot.
                             val navController = rememberNavController()
                             val backEntry by navController.currentBackStackEntryAsState()
-                            val route = backEntry?.destination?.route
+                            // Null until the NavHost publishes its first entry; that is the library, so the rail shows from frame one.
+                            val route = backEntry?.destination?.route ?: ROUTE_LIBRARY
                             val openBookId =
                                 if (route == ROUTE_BOOK) backEntry?.arguments?.getString(ARG_BOOK_ID) else null
                             val loadedBookId by LoadedBookMonitor.bookId.collectAsState()

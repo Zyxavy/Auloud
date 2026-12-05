@@ -892,6 +892,26 @@ class LibraryViewModelTest {
         }
     }
 
+    @Test
+    fun initialState_isLoading_untilBooksEmit_thenEmptyOnlyAfterScan() = runBlocking {
+        val gate = kotlinx.coroutines.flow.MutableSharedFlow<List<BookEntity>>()
+        val slowRepo = object : LibraryRepository by libraryRepo {
+            override fun books(): Flow<List<BookEntity>> = gate
+        }
+        val vm = LibraryViewModel(
+            storage = storage, watchFolderStore = folderStore, libraryRepository = slowRepo,
+            progressRepository = progressRepo, isPermissionGranted = { permissionGranted },
+            ioDispatcher = Dispatchers.Unconfined, externalScope = scope
+        )
+        // Scan finished but Room has not emitted: still loading, not empty.
+        assertTrue(vm.uiState.value.isLoading)
+        assertTrue(vm.uiState.value.books.isEmpty())
+        gate.emit(emptyList())
+        val done = vm.uiState.value
+        assertFalse(done.isLoading)
+        assertTrue(done.books.isEmpty())
+    }
+
     private fun viewModel(
         storage: BundleStorage = this.storage,
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,

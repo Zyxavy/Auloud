@@ -93,6 +93,8 @@ data class ImportError(val bundleDir: String, val reason: String)
 data class LibraryUiState(
     val hasPermission: Boolean = false,
     val isScanning: Boolean = false,
+    /** True until the first books emission and the first scan have settled; the empty state waits for it. */
+    val isLoading: Boolean = false,
     val books: List<BookUiModel> = emptyList(),
     val errors: List<ImportError> = emptyList()
 )
@@ -156,9 +158,12 @@ class LibraryViewModel(
     // plain-JVM unit tests never need `Dispatchers.Main`.
     private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
-    private val books: StateFlow<List<BookEntity>> by lazy {
-        libraryRepository.books().stateIn(scope, SharingStarted.Eagerly, emptyList())
+    // Null until Room's first emission, so "not loaded" differs from "no books".
+    private val books: StateFlow<List<BookEntity>?> by lazy {
+        libraryRepository.books().stateIn(scope, SharingStarted.Eagerly, null)
     }
+    // Set once the first scan finished (or was skipped for lack of permission).
+    private val scanSettled = MutableStateFlow(false)
     private val progressPositions = MutableStateFlow<Map<String, ProgressEntity>>(emptyMap())
     // Scan failures (rewritten by every rescan) plus host notices (folder
     // grants lost, /Auloud creation failed, picker problems) that must
@@ -204,16 +209,18 @@ class LibraryViewModel(
             val (states, jobs, stale) = render
             BooksPart(bookList, positions, errorList, states, jobs, stale)
         }
-        val flagsPart = combine(isScanning, hasPermission) { scanning, permission ->
-            scanning to permission
+        val flagsPart = combine(isScanning, hasPermission, scanSettled) { scanning, permission, settled ->
+            Triple(scanning, permission, settled)
         }
         combine(booksPart, flagsPart) { left, right ->
             val (bookList, positions, errorList, states, jobs, stale) = left
-            val (scanning, permission) = right
+            val (scanning, permission, settled) = right
+            val loaded = bookList != null
             LibraryUiState(
                 hasPermission = permission,
                 isScanning = scanning,
-                books = bookList.map { book ->
+                isLoading = !loaded || (bookList.isNullOrEmpty() && !settled),
+                books = bookList.orEmpty().map { book ->
                     BookUiModel(
                         id = book.id,
                         title = book.title,
@@ -234,7 +241,7 @@ class LibraryViewModel(
             )
         }.stateIn(
             scope, SharingStarted.Eagerly,
-            LibraryUiState(hasPermission = hasPermission.value)
+            LibraryUiState(hasPermission = hasPermission.value, isLoading = true)
         )
     }
 
@@ -245,10 +252,12 @@ class LibraryViewModel(
         @Suppress("UNUSED_EXPRESSION")
         uiState
         scope.launch {
-            books.collect { refreshProgress(it) }
+            books.collect { it?.let { list -> refreshProgress(list) } }
         }
         if (hasPermission.value) {
             rescan(sweepStaleImports = true)
+        } else {
+            scanSettled.value = true
         }
     }
 
@@ -257,6 +266,7 @@ class LibraryViewModel(
         if (isScanning.value) return
         if (!isPermissionGranted()) {
             hasPermission.value = false
+            scanSettled.value = true
             return
         }
         hasPermission.value = true
@@ -476,6 +486,7 @@ class LibraryViewModel(
                 staleCounts.value = stale
             } finally {
                 isScanning.value = false
+                scanSettled.value = true
                 scanMutex.unlock()
             }
         }
@@ -604,7 +615,7 @@ class LibraryViewModel(
  * combine readable.
  */
 private data class BooksPart(
-    val books: List<BookEntity>,
+    val books: List<BookEntity>?,
     val positions: Map<String, ProgressEntity>,
     val errors: List<ImportError>,
     val renderStates: Map<String, String?>,

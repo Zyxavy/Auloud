@@ -113,14 +113,14 @@ fun LibraryScreen(
             )
             if (state.isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
-                state.isScanning && state.books.isEmpty() && state.errors.isEmpty() -> Column(
+                (state.isLoading || state.isScanning) && state.books.isEmpty() && state.errors.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(8.dp))
-                    Text("Scanning books folder…")
+                    Text(if (state.isScanning) "Scanning books folder…" else "Loading books…")
                 }
                 state.books.isEmpty() && state.errors.isEmpty() -> EmptyState(
                     headline = "Add your first book",
