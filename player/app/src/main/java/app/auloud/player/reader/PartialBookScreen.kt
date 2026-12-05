@@ -531,7 +531,7 @@ fun PartialBookScreen(
                 OutlinedButton(onClick = { pendingDelete = null }) { Text("Keep") }
             },
             title = { Text("Delete this chapter's audio?") },
-            text = { Text("The chapter returns to unrendered. This cannot be undone.") }
+            text = { Text("The chapter goes back to having no audio. This cannot be undone.") }
         )
     }
     // VS5: bulk delete-stale-audio confirm. Stale audio is the current
@@ -554,7 +554,7 @@ fun PartialBookScreen(
             title = { Text("Delete stale audio?") },
             text = {
                 Text(
-                    "Stale chapters lose their audio and return to unrendered. " +
+                    "Stale chapters lose their audio and go back to having no audio. " +
                         "Making them again uses the current voices. " +
                         "This cannot be undone."
                 )

@@ -30,7 +30,9 @@
     "must_not": [
       "RA4",
       "RA7",
-      "bundle"
+      "bundle",
+      "render",
+      "Render"
     ]
   },
   "library_playing": {
@@ -89,6 +91,10 @@
     "must_not": [
       "bundle"
     ]
+  },
+  "chapters": {
+    "must": ["Chapters"],
+    "must_not": ["render", "Render"]
   },
   "chapters_empty": {
     "must": [

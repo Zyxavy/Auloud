@@ -389,12 +389,15 @@ private fun UnrenderedContent(
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
         ModeSwitcherRow(
-            mode = ReaderMode.Read,
+            // The row shows what is happening: live voice running means read + listen.
+            mode = if (liveHere && playerState.isPlaying) ReaderMode.ReadListen else ReaderMode.Read,
             // ST7-fix: the Listen buttons start the live voice (the reader
             // stays put: this screen IS read + listen for streams).
             onMode = { mode ->
                 if (mode == ReaderMode.Listen || mode == ReaderMode.ReadListen) {
                     playLive()
+                } else if (liveHere && playerState.isPlaying) {
+                    controller.pause()
                 }
             },
             listenEnabled = true,

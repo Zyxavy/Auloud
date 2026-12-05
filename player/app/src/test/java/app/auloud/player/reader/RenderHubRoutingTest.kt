@@ -91,7 +91,7 @@ class RenderHubRoutingTest {
             assertEquals(ChapterOpenTarget.READ, partialChapterTarget(pos, map))
             assertEquals(ChapterRenderState.UNRENDERED, chapterStateFor(pos, false, null))
         }
-        assertEquals("Not rendered yet", chapterStatusText(ChapterRenderState.UNRENDERED))
+        assertEquals("No audio yet", chapterStatusText(ChapterRenderState.UNRENDERED))
         // Empty maps never report the end of a rendered portion.
         assertFalse(isEndOfRenderedPortion(0, map))
         // The panel can still plan the whole book from chapter 0.
@@ -104,7 +104,7 @@ class RenderHubRoutingTest {
             isRendered = { false }
         )
         assertEquals(listOf(0, 1, 2), plan.orderedChapters)
-        assertEquals("Not rendered", renderChipText("none", null))
+        assertEquals("No audio yet", renderChipText("none", null))
     }
 
     @Test

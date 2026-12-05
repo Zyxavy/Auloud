@@ -54,6 +54,36 @@ class AuloudThemeTest {
         }
     }
 
+    @Test
+    fun containerText_meetsAa_inBothSchemes() {
+        for (dark in listOf(false, true)) {
+            val s = auloudColorScheme(dark)
+            for (bg in listOf(s.surface, s.surfaceContainer, s.surfaceContainerHigh)) {
+                assertTrue("dark=$dark onSurface $bg", contrast(s.onSurface, bg) >= 4.5)
+                assertTrue("dark=$dark onSurfaceVariant $bg", contrast(s.onSurfaceVariant, bg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun readerTextPairs_meetAa_inLightDarkAndSepia() {
+        val modes = mapOf("light" to (false to false), "dark" to (true to false), "sepia" to (false to true))
+        for ((name, m) in modes) {
+            val c = readerColors(dark = m.first, sepia = m.second)
+            val pairs = mapOf(
+                "onSurface/background" to (c.onSurface to c.background),
+                "onSurfaceVariant/background" to (c.onSurfaceVariant to c.background),
+                "cue/background" to (c.cue to c.background),
+                "onSurface/highlight" to (c.onSurface to c.highlight),
+                "cue/highlight" to (c.cue to c.highlight)
+            )
+            for ((pair, p) in pairs) {
+                val ratio = contrast(p.first, p.second)
+                assertTrue("$name $pair $ratio", ratio >= 4.5)
+            }
+        }
+    }
+
     private fun contrast(a: Color, b: Color): Double {
         val (hi, lo) = listOf(a.luminance(), b.luminance()).sortedDescending()
         return (hi + 0.05) / (lo + 0.05)

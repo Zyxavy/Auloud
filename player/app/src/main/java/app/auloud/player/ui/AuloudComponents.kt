@@ -227,6 +227,18 @@ private fun BlocksPreviewLight() = BlocksPreview(ThemeMode.Light)
 @Composable
 private fun BlocksPreviewDark() = BlocksPreview(ThemeMode.Dark)
 
+@Preview(showBackground = true, fontScale = 1.3f)
+@Composable
+private fun SettingsRowLargeText() = AuloudTheme(ThemeMode.Light) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        AuloudListRow(
+            "Keep playing with the screen off",
+            icon = R.drawable.ic_settings,
+            supporting = "Stops the tablet from pausing Auloud to save battery"
+        )
+    }
+}
+
 @Composable
 private fun BlocksPreview(mode: ThemeMode) {
     AuloudTheme(mode) {

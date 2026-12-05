@@ -504,7 +504,7 @@ private fun ImpactDialog(
                 } else {
                     Text(
                         text = "${impact.staleChapters} chapter(s) with " +
-                            "${formatAudioLength(impact.staleAudioMs)} need re-rendering."
+                            "${formatAudioLength(impact.staleAudioMs)} need new audio."
                     )
                     Text(
                         text = formatWallRange(impact.wallFastMs, impact.wallSlowMs) + "."

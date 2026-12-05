@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -666,6 +670,11 @@ internal fun ModeSwitcherRow(
     }
 }
 
+/**
+ * One option of the mode row. A single selectable node: the label sits in the
+ * clickable (TalkBack reads "Read, selected, radio button"), at least 48 dp
+ * tall, and the filled look follows [selected].
+ */
 @Composable
 private fun ModeButton(
     label: String,
@@ -673,9 +682,20 @@ private fun ModeButton(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    if (selected) {
-        Button(onClick = onClick, enabled = enabled) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick, enabled = enabled) { Text(label) }
+    val scheme = MaterialTheme.colorScheme
+    val content = (if (selected) scheme.onPrimary else scheme.primary)
+        .copy(alpha = if (enabled) 1f else 0.38f)
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = ButtonDefaults.shape,
+        color = if (selected) scheme.primary.copy(alpha = if (enabled) 1f else 0.12f) else Color.Transparent,
+        contentColor = content,
+        border = if (selected) null else BorderStroke(1.dp, scheme.outline.copy(alpha = if (enabled) 1f else 0.12f))
+    ) {
+        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

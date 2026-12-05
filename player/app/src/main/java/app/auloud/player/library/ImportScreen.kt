@@ -332,6 +332,12 @@ private fun ImportSucceededLight() = AuloudTheme(ThemeMode.Light) {
     Surface(Modifier.fillMaxSize()) { ImportScreen(previewState, {}, {}) }
 }
 
+@Preview(widthDp = 800, heightDp = 600, fontScale = 1.3f)
+@Composable
+private fun ImportSucceededLargeText() = AuloudTheme(ThemeMode.Light) {
+    Surface(Modifier.fillMaxSize()) { ImportScreen(previewState, {}, {}) }
+}
+
 @Preview(widthDp = 800, heightDp = 600)
 @Composable
 private fun ImportSucceededDark() = AuloudTheme(ThemeMode.Dark) {

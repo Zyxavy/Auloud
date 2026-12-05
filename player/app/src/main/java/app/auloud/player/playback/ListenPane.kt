@@ -208,17 +208,28 @@ fun ListenPane(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (!compact) {
-            PlayerCover(coverPath = book.coverPath, title = book.title)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(book.title, style = MaterialTheme.typography.headlineSmall)
-                Text(book.author ?: "Unknown author", style = MaterialTheme.typography.bodyMedium)
+            // One TalkBack stop: cover, title, author.
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                PlayerCover(coverPath = book.coverPath, title = book.title)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(book.title, style = MaterialTheme.typography.headlineSmall)
+                    Text(book.author ?: "Unknown author", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         Text(chapterText, style = MaterialTheme.typography.titleMedium)
         if (!compact && state.isPlaying) OnAirChip()
         TransientNotice(message = state.skipNotice, onDismiss = onDismissNotice)
         ChapterRail(durationsMs, state.chapterIndex, state.positionMs)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // One TalkBack stop: position, length and time left.
+        Row(
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
                 "${formatMmSs(state.positionMs)} / ${formatMmSs(state.durationMs)}",
                 style = MaterialTheme.typography.bodyMedium
@@ -252,6 +263,10 @@ private fun ListenPaneFullLight() = ListenPanePreview(ThemeMode.Light, compact =
 @Preview(showBackground = true)
 @Composable
 private fun ListenPaneFullDark() = ListenPanePreview(ThemeMode.Dark, compact = false)
+
+@Preview(showBackground = true, fontScale = 1.3f)
+@Composable
+private fun ListenPaneFullLargeText() = ListenPanePreview(ThemeMode.Light, compact = false)
 
 @Preview(showBackground = true)
 @Composable

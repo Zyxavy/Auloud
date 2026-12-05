@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -173,10 +174,13 @@ private fun ChapterListContent(
 
 /**
  * VS5: chapter-list stale header. The mixed-voice banner (with
- * "Finish re-rendering") wins when present; otherwise the bulk
+ * "Finish making audio") wins when present; otherwise the bulk
  * "Re-render stale (N)" button shows while chapters are stale. Delete
  * and Voices buttons ride alongside when their callbacks are set.
  */
+/** Row and header buttons: the M3 default is 40 dp, below the 48 dp touch target. */
+private val ActionButton = Modifier.heightIn(min = 48.dp)
+
 @Composable
 private fun StaleListHeader(
     bannerText: String?,
@@ -194,28 +198,28 @@ private fun StaleListHeader(
         if (bannerText != null) {
             Text(text = bannerText, style = MaterialTheme.typography.bodyMedium)
             if (onRerenderStale != null) {
-                OutlinedButton(onClick = { onRerenderStale(currentIndex) }) {
+                OutlinedButton(onClick = { onRerenderStale(currentIndex) }, modifier = ActionButton) {
                     Text("Finish re-rendering")
                 }
             }
         } else if (showBulk) {
             val label = if (staleCount == 1) {
-                "Re-render stale (1 chapter)"
+                "Make new audio (1 chapter)"
             } else {
-                "Re-render stale ($staleCount chapters)"
+                "Make new audio ($staleCount chapters)"
             }
             // showBulk implies a non-null callback (see above).
-            OutlinedButton(onClick = { onRerenderStale?.invoke(currentIndex) }) { Text(label) }
+            OutlinedButton(onClick = { onRerenderStale?.invoke(currentIndex) }, modifier = ActionButton) { Text(label) }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
             if (showDelete) {
                 // showDelete implies a non-null callback (see above).
-                OutlinedButton(onClick = { onDeleteStaleAudio?.invoke() }) {
+                OutlinedButton(onClick = { onDeleteStaleAudio?.invoke() }, modifier = ActionButton) {
                     Text("Delete stale audio")
                 }
             }
             if (onOpenVoices != null) {
-                OutlinedButton(onClick = onOpenVoices) { Text("Voices") }
+                OutlinedButton(onClick = onOpenVoices, modifier = ActionButton) { Text("Voices") }
             }
         }
     }
@@ -303,23 +307,23 @@ private fun ChapterRowActions(
         // UX1: rendered rows listen, so they get an explicit Play button
         // on the same jump path; unrendered rows keep tap-to-read only.
         if (showRowPlayButton(renderState) && onPlayChapter != null) {
-            OutlinedButton(onClick = { onPlayChapter(index) }) { Text("Play") }
+            OutlinedButton(onClick = { onPlayChapter(index) }, modifier = ActionButton) { Text("Play") }
         }
         if (renderState != null) {
             if (renderState != ChapterRenderState.RENDERED &&
                 renderState != ChapterRenderState.RENDERING &&
                 onRenderChapter != null
             ) {
-                OutlinedButton(onClick = { onRenderChapter(index) }) { Text("Make audio") }
+                OutlinedButton(onClick = { onRenderChapter(index) }, modifier = ActionButton) { Text("Make audio") }
             }
             if (renderState == ChapterRenderState.RENDERED && onDeleteChapterAudio != null) {
-                OutlinedButton(onClick = { onDeleteChapterAudio(index) }) { Text("Delete audio") }
+                OutlinedButton(onClick = { onDeleteChapterAudio(index) }, modifier = ActionButton) { Text("Delete audio") }
             }
         }
         // VS5: stale rows offer re-render (STALE only; OUTDATED never
         // auto re-renders, CURRENT and NOT_RENDERED have nothing stale).
         if (staleState == ChapterStaleState.STALE && onRerenderChapter != null) {
-            OutlinedButton(onClick = { onRerenderChapter(index) }) { Text("Make audio again") }
+            OutlinedButton(onClick = { onRerenderChapter(index) }, modifier = ActionButton) { Text("Make audio again") }
         }
     }
 }

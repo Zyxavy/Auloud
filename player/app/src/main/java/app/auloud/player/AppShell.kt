@@ -1,11 +1,16 @@
 package app.auloud.player
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import app.auloud.player.library.NavChrome
 import app.auloud.player.ui.AuloudIcon
 
@@ -38,7 +43,16 @@ fun AppNavChrome(chrome: NavChrome, tabs: List<NavTab>) {
                     selected = tab.selected,
                     onClick = tab.onClick,
                     icon = { AuloudIcon(tab.icon, null) },
-                    label = { Text(tab.label) },
+                    label = {
+                        // 80 dp rail: a long label wraps to two lines inside a margin instead of touching the edge.
+                        Text(
+                            tab.label,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2
+                        )
+                    },
                     enabled = tab.enabled,
                     alwaysShowLabel = true
                 )

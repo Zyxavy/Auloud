@@ -111,7 +111,7 @@ class LibraryRenderJobsTest {
         val book = vm.uiState.value.books.single()
 
         assertNull(book.renderJob)
-        assertEquals("Partially rendered", renderChipText(book.renderState, book.renderJob))
+        assertEquals("Some audio made", renderChipText(book.renderState, book.renderJob))
     }
 
     @Test
@@ -135,7 +135,7 @@ class LibraryRenderJobsTest {
         vm.rescan()
         assertNull(vm.uiState.value.books.single().renderJob)
         assertEquals(
-            "Partially rendered",
+            "Some audio made",
             renderChipText("partial", vm.uiState.value.books.single().renderJob)
         )
     }

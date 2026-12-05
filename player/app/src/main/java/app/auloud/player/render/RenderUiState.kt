@@ -260,10 +260,10 @@ fun chapterStateFor(pos: Int, isRendered: Boolean, job: RenderJob?): ChapterRend
 /** RN9: one-line chapter row status (plain words, no codes). */
 fun chapterStatusText(state: ChapterRenderState): String = when (state) {
     ChapterRenderState.RENDERED -> "Ready to listen"
-    ChapterRenderState.UNRENDERED -> "Not rendered yet"
-    ChapterRenderState.RENDERING -> "Rendering now"
+    ChapterRenderState.UNRENDERED -> "No audio yet"
+    ChapterRenderState.RENDERING -> "Making audio now"
     ChapterRenderState.PAUSED -> "Paused"
-    ChapterRenderState.FAILED -> "Render failed"
+    ChapterRenderState.FAILED -> "Making audio failed"
 }
 
 /**
@@ -299,8 +299,8 @@ fun renderChipText(renderState: String?, job: RenderJobProgress?): String? {
         }
     }
     return when (renderState) {
-        "partial" -> "Partially rendered"
-        "none" -> "Not rendered"
+        "partial" -> "Some audio made"
+        "none" -> "No audio yet"
         else -> null
     }
 }

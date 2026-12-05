@@ -451,3 +451,14 @@ private fun NoPermissionState(onRetryPermission: () -> Unit, modifier: Modifier 
         }
     }
 }
+
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true, fontScale = 1.3f)
+@Composable
+private fun BookCardLargeText() = app.auloud.player.ui.theme.AuloudTheme(app.auloud.player.ui.theme.ThemeMode.Light) {
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background) {
+        BookCard(
+            BookUiModel("b", "A Rather Long Book Title For Large Text", "A. Writer", null, 3_000_000L, 0.3f, false, "dir"),
+            {}, {}, onAir = false, modifier = Modifier.padding(16.dp)
+        )
+    }
+}

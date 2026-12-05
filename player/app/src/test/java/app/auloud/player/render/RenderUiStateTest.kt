@@ -296,11 +296,11 @@ class RenderUiStateTest {
     @Test
     fun renderChipText_terminal_fallsBackToRenderState() {
         assertEquals(
-            "Partially rendered",
+            "Some audio made",
             renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.DONE))
         )
         assertEquals(
-            "Partially rendered",
+            "Some audio made",
             renderChipText("partial", RenderJobProgress(0, 2, RenderJobState.CANCELLED))
         )
         assertNull(renderChipText("complete", RenderJobProgress(2, 2, RenderJobState.DONE)))
@@ -309,8 +309,8 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_noJob_readsRenderState() {
-        assertEquals("Partially rendered", renderChipText("partial", null))
-        assertEquals("Not rendered", renderChipText("none", null))
+        assertEquals("Some audio made", renderChipText("partial", null))
+        assertEquals("No audio yet", renderChipText("none", null))
         assertNull(renderChipText("complete", null))
         assertNull(renderChipText(null, null))
         assertNull(renderChipText("half", null))
@@ -318,7 +318,7 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_zeroTotal_fallsBack() {
-        assertEquals("Partially rendered", renderChipText("partial", RenderJobProgress(0, 0, RenderJobState.RUNNING)))
+        assertEquals("Some audio made", renderChipText("partial", RenderJobProgress(0, 0, RenderJobState.RUNNING)))
     }
 
     // Chapter states.
@@ -394,10 +394,10 @@ class RenderUiStateTest {
     @Test
     fun chapterStatusText_allStatesHaveWords() {
         assertEquals("Ready to listen", chapterStatusText(ChapterRenderState.RENDERED))
-        assertEquals("Not rendered yet", chapterStatusText(ChapterRenderState.UNRENDERED))
-        assertEquals("Rendering now", chapterStatusText(ChapterRenderState.RENDERING))
+        assertEquals("No audio yet", chapterStatusText(ChapterRenderState.UNRENDERED))
+        assertEquals("Making audio now", chapterStatusText(ChapterRenderState.RENDERING))
         assertEquals("Paused", chapterStatusText(ChapterRenderState.PAUSED))
-        assertEquals("Render failed", chapterStatusText(ChapterRenderState.FAILED))
+        assertEquals("Making audio failed", chapterStatusText(ChapterRenderState.FAILED))
     }
 
     // Voices, words, debug.
