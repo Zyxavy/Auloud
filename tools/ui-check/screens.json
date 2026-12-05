@@ -1,5 +1,25 @@
 {
   "_how": "One entry per screen. must: each string must appear in some on-screen text or content description (substring, case-sensitive). must_not: none may appear. Update the entry in the same commit that changes the screen's words.",
+  "first_run_welcome": {
+    "must": [
+      "Get started"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "first_run_books": {
+    "must": [
+      "Use Auloud's folder",
+      "Add a folder"
+    ]
+  },
+  "first_run_battery": {
+    "must": [
+      "Open battery settings",
+      "Not now"
+    ]
+  },
   "library": {
     "must": [
       "Library",
