@@ -92,7 +92,7 @@ class LibraryRenderJobsTest {
 
         assertEquals("partial", book.renderState)
         assertEquals(RenderJobProgress(1, 2, RenderJobState.RUNNING), book.renderJob)
-        assertEquals("Rendering 50%", renderChipText(book.renderState, book.renderJob))
+        assertEquals("Making audio 50%", renderChipText(book.renderState, book.renderJob))
     }
 
     @Test
@@ -129,7 +129,7 @@ class LibraryRenderJobsTest {
     fun rescan_replacesJobMapWholesale() = runBlocking {
         jobs[bookDir] = RenderJobProgress(done = 1, total = 2, state = RenderJobState.RUNNING)
         val vm = viewModel()
-        assertEquals("Rendering 50%", renderChipText("partial", vm.uiState.value.books.single().renderJob))
+        assertEquals("Making audio 50%", renderChipText("partial", vm.uiState.value.books.single().renderJob))
 
         jobs.remove(bookDir)
         vm.rescan()

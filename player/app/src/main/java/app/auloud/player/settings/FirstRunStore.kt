@@ -9,6 +9,10 @@ interface FirstRunStore {
     fun markDone()
 }
 
+/** RD10: first run shows only on a fresh install; an update (install time differs from update time) skips it. */
+fun shouldShowFirstRun(done: Boolean, firstInstallTime: Long, lastUpdateTime: Long): Boolean =
+    !done && firstInstallTime == lastUpdateTime
+
 /** [FirstRunStore] on framework `SharedPreferences`, sharing the `auloud_settings` file. API 24 safe. */
 class PrefsFirstRunStore(private val prefs: SharedPreferences) : FirstRunStore {
 

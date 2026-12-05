@@ -390,9 +390,9 @@ private fun ModelPacksSection(
         }
         if (packs.isEmpty() && problems.isEmpty()) {
             Text(
-                text = "No voice models found. Copy a pack folder " +
-                    "(.onnx files) into /Auloud/models/ here or " +
-                    "Auloud/models/ on the SD card with a file manager.",
+                text = "No extra voices installed. To add one, copy a voice pack " +
+                    "folder into Auloud/models (on this tablet or on the SD card) " +
+                    "with a file manager.",
                 style = MaterialTheme.typography.bodyMedium
             )
         } else {

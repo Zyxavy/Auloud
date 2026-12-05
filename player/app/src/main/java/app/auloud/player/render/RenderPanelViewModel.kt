@@ -84,6 +84,8 @@ class RenderPanelViewModel(
     private val stallTimeoutMs: Long = STALL_TIMEOUT_MS,
     /** OPEN3/OPEN5: where the guarded load runs (tests pin it). */
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** How often a pending start looks for the job file (tests shorten it). */
+    private val startPollMs: Long = 1_000L,
     dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
 
@@ -172,17 +174,23 @@ class RenderPanelViewModel(
             return
         }
         _state.value = current.copy(error = null, startRequested = true)
+        val before = loadJob()?.updatedAt
         onStartRender(current.readingChapter, scopeName(current.option), current.nextN)
         reloadJobOnly()
-        watchStart()
+        watchStart(before)
     }
 
     /** The job file appears only after the service plans (can take minutes): poll until it does. */
-    private fun watchStart() {
+    private fun watchStart(oldUpdatedAt: Long?) {
         scope.launch {
             repeat(START_WATCH_POLLS) {
-                delay(1_000L)
-                if (loadJob()?.state in ACTIVE_JOB_STATES) {
+                delay(startPollMs)
+                val job = loadJob()
+                // A job that already failed or was cancelled this start ends the wait too
+                // (an older failed job file, unchanged, does not).
+                val ended = job != null && job.updatedAt != oldUpdatedAt &&
+                    (job.state == RenderJobState.FAILED || job.state == RenderJobState.CANCELLED)
+                if (job?.state in ACTIVE_JOB_STATES || ended) {
                     reloadJobOnly()
                     _state.value = _state.value.copy(startRequested = false)
                     return@launch

@@ -200,21 +200,7 @@ fun PartialBookScreen(
     }
     var listenAt by remember(book.id) { mutableStateOf<Int?>(null) }
     var readAt by remember(book.id) { mutableStateOf<Int?>(null) }
-    // Reader-first: unrendered books land in chapter text (saved spot,
-    // else chapter 1), not the render panel. Back dismisses back to the
-    // panel; the panel's Read button returns.
-    var readerDismissed by remember(book.id) { mutableStateOf(false) }
-    LaunchedEffect(book.id, chapters) {
-        val list = chapters
-        if (!readerDismissed && readAt == null && !list.isNullOrEmpty()) {
-            val saved = try {
-                withContext(Dispatchers.IO) { progress.load(book.id).getOrNull()?.chapterIndex }
-            } catch (_: Exception) {
-                null
-            }
-            readAt = (saved ?: 0).coerceIn(0, list.size - 1)
-        }
-    }
+    // RD5d: unrendered books open the landing page; the reader opens from Read or Listen now.
     // ST7-fix: "Listen now" opens the reader already playing the stream.
     var readAutoPlay by remember(book.id) { mutableStateOf(false) }
     var showChapters by remember(book.id) { mutableStateOf(false) }
@@ -262,7 +248,6 @@ fun PartialBookScreen(
         val closeReader = {
             readAt = null
             readAutoPlay = false
-            readerDismissed = true
             panelVm.refresh()
         }
         // System Back runs the on-screen Back lambda (the chapter list inside registers deeper and wins).
@@ -570,7 +555,7 @@ fun PartialBookScreen(
             text = {
                 Text(
                     "Stale chapters lose their audio and return to unrendered. " +
-                        "Rendering them again uses the current voices. " +
+                        "Making them again uses the current voices. " +
                         "This cannot be undone."
                 )
             }

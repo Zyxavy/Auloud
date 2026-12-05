@@ -53,6 +53,7 @@ import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
 import app.auloud.player.settings.FirstRunStore
 import app.auloud.player.settings.PrefsFirstRunStore
+import app.auloud.player.settings.shouldShowFirstRun
 import app.auloud.player.settings.PrefsThemeStore
 import app.auloud.player.settings.SettingsScreen
 import app.auloud.player.ui.theme.AuloudTheme
@@ -168,6 +169,15 @@ class MainActivity : ComponentActivity() {
         )[LibraryViewModel::class.java]
         importLauncher.clearStaleScratch()
         folderAccess.onCreate()
+        // RD10: decide before the first frame so an updating user never sees Welcome.
+        try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            if (!shouldShowFirstRun(firstRunStore.isDone(), info.firstInstallTime, info.lastUpdateTime)) {
+                firstRunStore.markDone()
+            }
+        } catch (_: Exception) {
+            // Fall back to the scan-based rule below.
+        }
         setContent {
             var themeMode by remember { mutableStateOf(themeStore.mode()) }
             AuloudTheme(mode = themeMode) {

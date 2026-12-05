@@ -197,7 +197,7 @@ class RenderService : Service() {
         super.onCreate()
         Log.i(TAG, "onCreate")
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(RenderForeground.CHANNEL_ID, "Rendering", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(RenderForeground.CHANNEL_ID, "Making audio", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
         try {
@@ -278,7 +278,7 @@ class RenderService : Service() {
                 Log.w(TAG, "task-removed persist failed: ${e.message}")
             }
             releaseWakeLock("task-removed")
-            notifications.refresh("Swiped away - rendering paused")
+            notifications.refresh("Swiped away - making audio paused")
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -735,7 +735,7 @@ class RenderService : Service() {
             Log.w(TAG, "mid-render persist failed: ${e.message}")
         }
         releaseWakeLock("voices-changed")
-        val message = "Voices changed - rendering paused " +
+        val message = "Voices changed - making audio paused " +
             "(added ${replan.added.size}, removed ${replan.removed.size}; choose what to do)"
         Log.i(TAG, "mid-render $message new=${replan.newOrdered} old-remaining=${replan.remainingOld}")
         notifications.refresh(message)
@@ -789,7 +789,7 @@ class RenderService : Service() {
             Log.w(TAG, "pause persist failed: ${e.message}")
         }
         val reason = pauseReason?.let(RenderServicePolicy::pauseMessage)
-            ?: "Rendering paused"
+            ?: "Making audio paused"
         Log.i(TAG, "pause: $reason")
         releaseWakeLock("pause")
         notifications.refresh(reason)

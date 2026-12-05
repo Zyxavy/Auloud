@@ -34,7 +34,7 @@ private val ACTIVE_JOB = setOf(
 
 private fun isActive(job: RenderJobProgress?) = job != null && job.total > 0 && job.state in ACTIVE_JOB
 
-/** Extra line next to the status chip: only a live job ("Rendering 42%") or a failure. */
+/** Extra line next to the status chip: only a live job ("Making audio 42%") or a failure. */
 fun renderJobLine(job: RenderJobProgress?): String? =
     if (job != null && (isActive(job) || (job.total > 0 && job.state == RenderJobState.FAILED))) {
         renderChipText(null, job)

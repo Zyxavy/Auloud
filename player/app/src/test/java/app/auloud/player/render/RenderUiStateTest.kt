@@ -203,7 +203,7 @@ class RenderUiStateTest {
 
     @Test
     fun renderErrorText_lowStorage_isPlain() {
-        val text = renderErrorText("Paused - low storage (free space to keep rendering)")
+        val text = renderErrorText("Paused - low storage (free space to keep making audio)")
         assertTrue("was: $text", "free space" in text)
     }
 
@@ -270,9 +270,9 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_running_showsPercent() {
-        assertEquals("Rendering 50%", renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.RUNNING)))
-        assertEquals("Rendering 0%", renderChipText("none", RenderJobProgress(0, 3, RenderJobState.RUNNING)))
-        assertEquals("Rendering 100%", renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.RUNNING)))
+        assertEquals("Making audio 50%", renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.RUNNING)))
+        assertEquals("Making audio 0%", renderChipText("none", RenderJobProgress(0, 3, RenderJobState.RUNNING)))
+        assertEquals("Making audio 100%", renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.RUNNING)))
     }
 
     @Test
@@ -288,7 +288,7 @@ class RenderUiStateTest {
     @Test
     fun renderChipText_failed_showsFailed() {
         assertEquals(
-            "Render failed",
+            "Making audio failed",
             renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.FAILED))
         )
     }

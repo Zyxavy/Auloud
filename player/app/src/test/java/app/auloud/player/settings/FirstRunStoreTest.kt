@@ -20,6 +20,13 @@ class FirstRunStoreTest {
     }
 
     @Test
+    fun shouldShowFirstRun_freshInstallOnly() {
+        assertTrue(shouldShowFirstRun(done = false, firstInstallTime = 5L, lastUpdateTime = 5L))
+        assertFalse(shouldShowFirstRun(done = false, firstInstallTime = 5L, lastUpdateTime = 9L))
+        assertFalse(shouldShowFirstRun(done = true, firstInstallTime = 5L, lastUpdateTime = 5L))
+    }
+
+    @Test
     fun pages_includeBatteryOnlyWhenNotExempt() {
         assertEquals(
             listOf(FirstRunPage.Welcome, FirstRunPage.Books, FirstRunPage.Battery),

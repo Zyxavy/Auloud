@@ -279,7 +279,7 @@ data class RenderJobProgress(
 /**
  * RN9: library chip text, or null for no chip.
  *
- * An active job wins (`Rendering 42%`, `Paused at 42%`, `Render
+ * An active job wins (`Making audio 42%`, `Paused at 42%`, `Render
  * failed`); otherwise the manifest `render_state` decides
  * (`Partially rendered`, `Not rendered`, rendered books show nothing).
  */
@@ -287,11 +287,11 @@ fun renderChipText(renderState: String?, job: RenderJobProgress?): String? {
     if (job != null && job.total > 0) {
         val percent = (job.done.coerceAtLeast(0) * 100 / job.total).coerceIn(0, 100)
         when (job.state) {
-            RenderJobState.RUNNING -> return "Rendering $percent%"
+            RenderJobState.RUNNING -> return "Making audio $percent%"
             RenderJobState.PAUSED,
             RenderJobState.INTERRUPTED,
             RenderJobState.QUEUED -> return "Paused at $percent%"
-            RenderJobState.FAILED -> return "Render failed"
+            RenderJobState.FAILED -> return "Making audio failed"
             RenderJobState.CANCELLED,
             RenderJobState.DONE -> {
                 // Terminal: fall through to the render_state chip below.
