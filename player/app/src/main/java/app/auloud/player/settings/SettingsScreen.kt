@@ -2,6 +2,8 @@ package app.auloud.player.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -309,8 +311,8 @@ private fun SwitchRow(
     AuloudListRow(
         label = label,
         supporting = supporting,
-        modifier = Modifier.clickable { onChecked(!checked) },
-        trailing = { Switch(checked = checked, onCheckedChange = onChecked) }
+        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChecked),
+        trailing = { Switch(checked = checked, onCheckedChange = null) }
     )
 }
 

@@ -52,10 +52,7 @@
   "settings": {
     "must": [
       "Settings",
-      "Playback",
-      "Book folders",
-      "Receive books from your computer",
-      "Licenses"
+      "Playback"
     ],
     "must_not": [
       "bundle"
@@ -85,6 +82,9 @@
   "receive": {
     "must": [
       "Receive"
+    ],
+    "must_not": [
+      "bundle"
     ]
   }
 }

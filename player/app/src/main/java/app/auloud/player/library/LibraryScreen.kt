@@ -156,7 +156,7 @@ fun LibraryScreen(
                     supporting = "Pick an EPUB on this tablet"
                 )
                 AuloudListRow(
-                    "Copy a bundle",
+                    "Copy a book",
                     Modifier.clickable(role = Role.Button) { pick(onRescan) },
                     supporting = "Copy a book folder into the books folder, then tap here to rescan"
                 )
@@ -233,7 +233,7 @@ private fun LibraryBooks(
 @Composable
 private fun SkippedHeader() {
     Text(
-        text = "Skipped bundles",
+        text = "Skipped books",
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 16.dp)
     )

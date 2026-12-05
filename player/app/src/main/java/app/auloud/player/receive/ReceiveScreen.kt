@@ -49,7 +49,7 @@ fun ReceiveScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Same Wi-Fi network on both devices. On the PC, send the " +
-                    "bundle to the address below with the code.",
+                    "book to the address below with the code.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(24.dp))
