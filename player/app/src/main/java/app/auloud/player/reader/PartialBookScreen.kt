@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,15 +41,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.auloud.player.BuildConfig
+import app.auloud.player.R
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
+import app.auloud.player.playback.PlayerCover
 import app.auloud.player.playback.PlayerScreen
 import app.auloud.player.render.ChapterOpenTarget
+import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderDebugOverlay
+import app.auloud.player.render.RenderJobState
 import app.auloud.player.render.RenderPanel
 import app.auloud.player.render.RenderPanelViewModel
 import app.auloud.player.render.RenderService
@@ -94,6 +102,7 @@ import kotlinx.coroutines.withContext
  * `startService`, the API 24 entry the render service documents).
  */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun PartialBookScreen(
     book: BookUiModel,
     storage: BundleStorage,
@@ -414,68 +423,111 @@ fun PartialBookScreen(
             }
         )
     } else {
-        // Estimate word counts fill only while the panel shows: book
-        // open (reader-first) never pays for them, and every manifest
-        // reload refires the effect for a fresh fill.
-        LaunchedEffect(map) { panelVm.ensureWordCounts() }
+        var showMakeAudio by remember(book.id) { mutableStateOf(false) }
+        // UX1: prominent Listen entry (saved-rendered chapter, else
+        // first rendered); disabled while nothing is rendered. ST5: with
+        // streaming it targets the reading chapter ("Listen now").
+        val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
+            map?.let {
+                listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
+            }
+        }
+        val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
         Column(modifier = modifier.fillMaxSize()) {
-            AuloudTopAppBar(title = panelState.title.ifBlank { book.title }, onBack = onBack)
+            AuloudTopAppBar(
+                title = panelState.title.ifBlank { book.title },
+                onBack = onBack,
+                actions = {
+                    AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", { showChapters = true })
+                }
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                RenderPanel(
-                    state = panelState,
-                    onSelectOption = panelVm::selectOption,
-                    onSetNextN = panelVm::setNextN,
-                    onStart = panelVm::start,
-                    onPause = panelVm::pause,
-                    onResume = panelVm::resume,
-                    onCancel = panelVm::cancel,
-                    onDeleteAllAudio = panelVm::deleteAllAudio,
-                    onOpenVoiceSettings = { showBookVoices = true },
-                    onDismissError = panelVm::dismissError
-                )
-                // UX1: prominent Listen entry (saved-rendered chapter, else
-                // first rendered); hidden while nothing is rendered. ST5: with
-                // streaming it targets the reading chapter ("Listen now").
-                val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
-                    map?.let {
-                        listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
-                    }
-                }
-                val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    PlayerCover(coverPath = book.coverPath, title = book.title)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(book.title, style = MaterialTheme.typography.headlineSmall)
+                        Text(book.author ?: "Unknown author", style = MaterialTheme.typography.bodyMedium)
+                    }
                     Button(
                         onClick = { listenTarget?.let { openChapter(it, autoplay = listenLive) } },
-                        enabled = listenTarget != null
+                        enabled = listenTarget != null,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) { Text(if (listenLive) "Listen now" else "Listen") }
-                    Button(
+                    OutlinedButton(
                         onClick = {
                             if (entries.isNotEmpty()) {
                                 readAutoPlay = false
                                 readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
                             }
-                        }
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) { Text("Read") }
-                    Button(onClick = { showChapters = true }) { Text("Chapters") }
-                    OutlinedButton(onClick = { showBookVoices = true }) { Text("Voices") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showMakeAudio = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Make audiobook") }
+                        OutlinedButton(
+                            onClick = { showBookVoices = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Voices") }
+                    }
+                    // Progress without opening the sheet (the panel state has no ready-made text).
+                    when (panelState.jobState) {
+                        RenderJobState.RUNNING, RenderJobState.QUEUED ->
+                            Text("Making audio...", style = MaterialTheme.typography.bodyMedium)
+                        else -> Unit
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
                 if (isRenderDebugAvailable(BuildConfig.DEBUG)) {
+                    Spacer(Modifier.height(8.dp))
                     RenderDebugSection(
                         bookId = book.id,
                         panelVm = panelVm,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-            
+            }
+        }
+        if (showMakeAudio) {
+            ModalBottomSheet(
+                onDismissRequest = { showMakeAudio = false },
+                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+            ) {
+                // Estimate word counts fill only while the panel shows: book
+                // open (reader-first) never pays for them, and every manifest
+                // reload refires the effect for a fresh fill.
+                LaunchedEffect(map) { panelVm.ensureWordCounts() }
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    RenderPanel(
+                        state = panelState,
+                        onSelectOption = panelVm::selectOption,
+                        onSetNextN = panelVm::setNextN,
+                        onStart = panelVm::start,
+                        onPause = panelVm::pause,
+                        onResume = panelVm::resume,
+                        onCancel = panelVm::cancel,
+                        onDeleteAllAudio = panelVm::deleteAllAudio,
+                        onOpenVoiceSettings = { showMakeAudio = false; showBookVoices = true },
+                        onDismissError = panelVm::dismissError
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
             }
         }
     }

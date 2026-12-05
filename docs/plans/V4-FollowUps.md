@@ -139,3 +139,8 @@ Ruling: notice only, no file moves (the app cannot read the old shared folder on
 **Files:** scribe/build.py (~L1640-1665 and its restore ~L2241), scribe/README (dev section).
 - [ ] Replace runtime patching of assemble_chapter, encode_assembled_chapter and tts.cache._read_cached/_store_cached with a small timing context manager at the call sites (thread-safe accumulation with a lock). Existing timing output/log keys unchanged; test that two run_build calls in one process report independent timings and module globals are unchanged after a build.
 - [ ] README: document that .venv/Lib/site-packages/scribe can be a stale non-editable copy and how to refresh it (`uv sync --reinstall-package auloud-scribe`, verify with the command you actually tested), or that `python cli.py` runs the source tree. Do not change packaging config.
+
+
+## Redesign follow-ups
+
+- Live voice transport: reuse ListenPane with previous and next sentence instead of 30 s skips.

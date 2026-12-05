@@ -30,6 +30,17 @@
       "sid"
     ]
   },
+  "book_landing": {
+    "must": [
+      "Make audiobook",
+      "Voices",
+      "Read"
+    ],
+    "must_not": [
+      "bundle",
+      "render"
+    ]
+  },
   "settings": {
     "must": [
       "Settings",
