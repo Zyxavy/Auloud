@@ -106,6 +106,7 @@ def self_test():
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows console codepage chokes on some labels
     if "--self-test" in sys.argv:
         self_test()
         return 0

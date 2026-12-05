@@ -1,5 +1,7 @@
 package app.auloud.player.library
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -142,7 +144,8 @@ fun LibraryScreen(
             onClick = { showAddSheet = true },
             icon = { AuloudIcon(R.drawable.ic_add, null) },
             text = { Text("Add book") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+            // The FAB's label text does not reach the accessibility tree on the device, so name it here.
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Add book" }
         )
         if (showAddSheet) {
             ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
