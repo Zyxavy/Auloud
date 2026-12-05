@@ -342,7 +342,7 @@ class RenderPanelViewModelTest {
             vm.start()
             assertTrue(harness.starts.isEmpty())
             assertEquals(
-                "There is nothing to render. Every planned chapter already has audio.",
+                "There is nothing to make. Every planned chapter already has audio.",
                 vm.state.value.error
             )
         } finally {
@@ -418,7 +418,7 @@ class RenderPanelViewModelTest {
             vm.deleteChapterByPos(0)
             assertEquals(0, harness.changed)
             val error = vm.state.value.error
-            assertTrue("was: $error", error?.startsWith("Rendering stopped") == true)
+            assertTrue("was: $error", error?.startsWith("Making audio stopped") == true)
         } finally {
             vm.clear()
         }

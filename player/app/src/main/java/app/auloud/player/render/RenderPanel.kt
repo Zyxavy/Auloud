@@ -51,7 +51,7 @@ fun RenderPanel(
 ) {
     var confirmDelete by remember(state.title) { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(text = "Render audio", style = MaterialTheme.typography.titleMedium)
+        Text(text = "Make audiobook", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         if (state.isLoading) {
             CircularProgressIndicator()
@@ -139,8 +139,8 @@ fun RenderPanel(
             dismissButton = {
                 OutlinedButton(onClick = { confirmDelete = false }) { Text("Keep") }
             },
-            title = { Text("Delete rendered audio?") },
-            text = { Text("Every rendered chapter returns to unrendered. This cannot be undone.") }
+            title = { Text("Delete this book's audio?") },
+            text = { Text("The text stays. You can make the audio again later.") }
         )
     }
 }
@@ -151,7 +151,7 @@ private fun renderSummaryLine(state: RenderPanelState): String {
     return if (state.unrenderedPositions.isEmpty()) {
         "$base."
     } else {
-        "$base. This renders ${state.planSize} chapter(s)."
+        "$base. This makes audio for ${state.planSize} chapter(s)."
     }
 }
 
@@ -284,19 +284,23 @@ private fun JobBlock(
             RenderJobState.DONE,
             null -> {
                 if (state.unrenderedPositions.isNotEmpty()) {
-                    Button(onClick = onStart) { Text("Start rendering") }
+                    Button(onClick = onStart) { Text("Make audio") }
                 }
             }
         }
     }
 }
 
-/** RN9: `Rendering 2 of 5 chapters` (percent lives on the library chip). */
-private fun jobProgressLine(state: RenderPanelState): String {
-    val verb = when (state.jobState) {
-        RenderJobState.RUNNING -> "Rendering"
-        else -> "Paused"
+/** RD9b: `Making audio: chapter 2 of 5` (percent lives on the library chip). */
+internal fun jobProgressLine(state: RenderPanelState): String {
+    if (state.jobState == RenderJobState.RUNNING) {
+        return if (state.jobTotal > 0) {
+            "Making audio: chapter ${minOf(state.jobDone + 1, state.jobTotal)} of ${state.jobTotal}"
+        } else {
+            "Making audio"
+        }
     }
+    val verb = "Paused"
     return if (state.jobTotal > 0) {
         "$verb ${state.jobDone} of ${state.jobTotal} chapters"
     } else {

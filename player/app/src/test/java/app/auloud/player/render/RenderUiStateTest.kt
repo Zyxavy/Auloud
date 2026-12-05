@@ -141,10 +141,21 @@ class RenderUiStateTest {
     }
 
     @Test
+    fun jobProgressLine_runningShowsCurrentChapter() {
+        val running = RenderPanelState(jobState = RenderJobState.RUNNING, jobDone = 1, jobTotal = 5)
+        assertEquals("Making audio: chapter 2 of 5", jobProgressLine(running))
+        assertEquals("Making audio", jobProgressLine(RenderPanelState(jobState = RenderJobState.RUNNING)))
+        assertEquals(
+            "Paused 1 of 5 chapters",
+            jobProgressLine(running.copy(jobState = RenderJobState.PAUSED))
+        )
+    }
+
+    @Test
     fun formatWallRange_alwaysARange() {
         val range = formatWallRange(1_200_000L, 3_600_000L)
         assertTrue("range needs two endpoints, was: $range", " to " in range)
-        assertEquals("less than a minute of rendering", formatWallRange(0L, 0L))
+        assertEquals("less than a minute to make", formatWallRange(0L, 0L))
         val degenerate = formatWallRange(60_000L, 60_000L)
         assertTrue("even equal ends read as a range, was: $degenerate", " to " in degenerate)
     }
@@ -159,15 +170,15 @@ class RenderUiStateTest {
 
     @Test
     fun renderErrorText_blank_isPlain() {
-        assertTrue(renderErrorText(null).startsWith("Rendering stopped"))
-        assertTrue(renderErrorText("  ").startsWith("Rendering stopped"))
+        assertTrue(renderErrorText(null).startsWith("Making audio stopped"))
+        assertTrue(renderErrorText("  ").startsWith("Making audio stopped"))
     }
 
     @Test
     fun renderErrorText_nothingToRender_isPlain() {
         val text = renderErrorText("Nothing to render: every planned chapter already has audio")
         assertEquals(
-            "There is nothing to render. Every planned chapter already has audio.",
+            "There is nothing to make. Every planned chapter already has audio.",
             text
         )
     }
@@ -216,13 +227,13 @@ class RenderUiStateTest {
 
     @Test
     fun renderErrorText_cancelled_isPlain() {
-        assertEquals("Rendering cancelled.", renderErrorText("rendering cancelled by user"))
+        assertEquals("Making audio cancelled.", renderErrorText("rendering cancelled by user"))
     }
 
     @Test
     fun renderErrorText_unknown_keepsDetail() {
         val text = renderErrorText("chapter 2: spool index unreadable")
-        assertTrue("was: $text", text.startsWith("Rendering stopped: "))
+        assertTrue("was: $text", text.startsWith("Making audio stopped: "))
         assertTrue("was: $text", "spool index unreadable" in text)
     }
 

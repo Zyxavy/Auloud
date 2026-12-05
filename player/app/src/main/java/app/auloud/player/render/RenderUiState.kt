@@ -150,13 +150,13 @@ fun formatSizeBytes(bytes: Long): String {
 
 /**
  * RN9: wall-time RANGE line, never a single number
- * (`about 20 min to 1 h of rendering`).
+ * (`about 20 min to 1 h to make`).
  */
 fun formatWallRange(fastMs: Long, slowMs: Long): String {
     val fast = fastMs.coerceAtLeast(0L)
     val slow = slowMs.coerceAtLeast(fast)
-    if (slow < 60_000L) return "less than a minute of rendering"
-    return "about ${formatShortDuration(fast)} to ${formatShortDuration(slow)} of rendering"
+    if (slow < 60_000L) return "less than a minute to make"
+    return "about ${formatShortDuration(fast)} to ${formatShortDuration(slow)} to make"
 }
 
 /** RN9: honesty note under the estimate (rough while chapters are unmeasured). */
@@ -177,11 +177,11 @@ fun estimateNote(unknownChapters: Int): String {
  */
 fun renderErrorText(raw: String?): String {
     if (raw.isNullOrBlank()) {
-        return "Rendering stopped for an unknown reason. Try again."
+        return "Making audio stopped for an unknown reason. Try again."
     }
     val lower = raw.lowercase()
     if ("nothing to render" in lower || "nothing pending" in lower || "already has audio" in lower) {
-        return "There is nothing to render. Every planned chapter already has audio."
+        return "There is nothing to make. Every planned chapter already has audio."
     }
     if ("voice is not set" in lower || "choose one in voice settings" in lower ||
         "has no engine namespace" in lower
@@ -201,24 +201,24 @@ fun renderErrorText(raw: String?): String {
         return "Not enough free space. Free some storage and try again. ($raw)"
     }
     if ("letting the battery cool" in lower || "too warm" in lower || "temperature" in lower) {
-        return "The tablet is too warm. Rendering continues when it cools down. ($raw)"
+        return "The tablet is too warm. Making audio continues when it cools down. ($raw)"
     }
     if ("app-storage output" in lower || "picked folder" in lower || "saf" in lower) {
-        return "This book lives in a picked folder, which rendering cannot write to yet. " +
-            "Move it into the Auloud folder to render it. ($raw)"
+        return "This book lives in a picked folder, which cannot be written to yet. " +
+            "Move it into the Auloud folder to make audio for it. ($raw)"
     }
     if ("manifest unreadable" in lower || "cannot read manifest" in lower) {
         return "The book file is unreadable. Re-import the book and try again. ($raw)"
     }
     if ("cancelled" in lower) {
-        return "Rendering cancelled."
+        return "Making audio cancelled."
     }
     if ("no aac encoder" in lower || "no audio encoder" in lower || "encoder" in lower &&
         ("missing" in lower || "unavailable" in lower)
     ) {
-        return "This tablet has no audio encoder for rendering. ($raw)"
+        return "This tablet has no audio encoder for making audio. ($raw)"
     }
-    return "Rendering stopped: $raw"
+    return "Making audio stopped: $raw"
 }
 
 /** RN9: per-chapter render state for chapter rows. */
