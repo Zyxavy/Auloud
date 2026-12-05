@@ -52,12 +52,21 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.auloud.player.R
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
-import app.auloud.player.ui.theme.LocalAuloudExtraColors
+import app.auloud.player.ui.theme.ReaderColors
+import app.auloud.player.ui.theme.ReaderTextStyle
+import app.auloud.player.ui.theme.auloudColorScheme
+import app.auloud.player.ui.theme.readerColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -88,6 +97,13 @@ enum class ReaderFontSize {
     Medium,
     Large,
     ExtraLarge
+}
+
+/** RD6a: reader line height as a multiple of the font size (DESIGN.md: 1.6 default). */
+enum class ReaderLineSpacing(val multiplier: Float) {
+    Compact(1.4f),
+    Normal(1.6f),
+    Relaxed(1.8f)
 }
 
 @Composable
@@ -139,7 +155,10 @@ fun ReaderScreen(
      * Defaults to on; 1.x books carry no `dialogue` speakers so they render
      * exactly as before either way.
      */
-    dialogueMarking: Boolean = true
+    dialogueMarking: Boolean = true,
+    /** RD6a: line spacing and the sepia page (reader area only). */
+    lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
+    sepia: Boolean = false
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
@@ -213,6 +232,8 @@ fun ReaderScreen(
                     ChapterContent(
                         state = state,
                         fontSize = fontSize,
+                        lineSpacing = lineSpacing,
+                        sepia = sepia,
                         onUserScroll = onUserScroll,
                         onBackToNow = onBackToNow,
                         onSentenceTap = onSentenceTap,
@@ -303,6 +324,8 @@ private fun ReaderMenu(
 private fun ChapterContent(
     state: ReaderState,
     fontSize: ReaderFontSize,
+    lineSpacing: ReaderLineSpacing,
+    sepia: Boolean,
     onUserScroll: () -> Unit,
     onBackToNow: () -> Unit,
     onSentenceTap: (Int) -> Unit,
@@ -322,11 +345,13 @@ private fun ChapterContent(
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
     val followState: State<FollowState> = rememberUpdatedState(state.follow)
     val following = state.follow == FollowState.Following
-    val highlightColor = LocalAuloudExtraColors.current.highlight
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val colors = remember(dark, sepia) { readerColors(dark, sepia) }
     // IN9: dialogue sentences in the tertiary accent (off via the reading
     // setting). 1.x chapters carry no dialogue speakers, so they render
     // exactly as before.
-    val dialogueColor = MaterialTheme.colorScheme.tertiary
+    // Sepia is a light page even in the dark app theme, so it takes the light accent.
+    val dialogueColor = if (sepia) auloudColorScheme(false).tertiary else MaterialTheme.colorScheme.tertiary
     // Latest text-layout result per block id. Written from onTextLayout
     // (layout phase, never composition), read by the auto-scroll only.
     val layoutResults = remember(chapter) { mutableMapOf<Int, TextLayoutResult>() }
@@ -422,11 +447,16 @@ private fun ChapterContent(
             shouldShowBackToNow(followState.value, block, visibleBlocks)
         }
     }
-    Box(modifier = modifier) {
+    // RD6a: text column at most 34 em wide, centered, 24 dp side margins.
+    val maxColumn = (34 * fontSize.bodySp).dp + 48.dp
+    Box(modifier = modifier.background(colors.background)) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize()
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .widthIn(max = maxColumn)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
                 .nestedScroll(dragDetector)
         ) {
             items(
@@ -435,12 +465,13 @@ private fun ChapterContent(
             ) { itemIndex ->
                 val block = chapter.blocks[itemIndex]
                 when (block.type) {
-                    "heading" -> HeadingBlock(block = block, fontSize = fontSize)
+                    "heading" -> HeadingBlock(block = block, fontSize = fontSize, color = colors.onSurface)
                     "para", "quote" -> ParagraphBlock(
                         block = block,
                         layout = layouts[itemIndex],
                         highlightSid = highlightSid,
-                        highlightColor = highlightColor,
+                        colors = colors,
+                        lineSpacing = lineSpacing,
                         dialogueColor = dialogueColor,
                         dialogueMarking = dialogueMarking,
                         indented = block.type == "quote",
@@ -464,7 +495,12 @@ private fun ChapterContent(
 }
 
 @Composable
-private fun HeadingBlock(block: Block, fontSize: ReaderFontSize, modifier: Modifier = Modifier) {
+private fun HeadingBlock(
+    block: Block,
+    fontSize: ReaderFontSize,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
     val text = block.sentences.joinToString(separator = "") { it.text }.trim()
     if (text.isEmpty()) return
     Text(
@@ -474,7 +510,9 @@ private fun HeadingBlock(block: Block, fontSize: ReaderFontSize, modifier: Modif
         } else {
             MaterialTheme.typography.titleLarge
         },
-        fontSize = (fontSize.bodySp * 1.4f).sp,
+        color = color,
+        fontSize = (fontSize.bodySp * 1.3f).sp,
+        lineHeight = (fontSize.bodySp * 1.3f * 1.3f).sp,
         modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
     )
 }
@@ -484,7 +522,8 @@ private fun ParagraphBlock(
     block: Block,
     layout: ParagraphLayout,
     highlightSid: State<Int?>,
-    highlightColor: androidx.compose.ui.graphics.Color,
+    colors: ReaderColors,
+    lineSpacing: ReaderLineSpacing,
     dialogueColor: androidx.compose.ui.graphics.Color,
     dialogueMarking: Boolean,
     indented: Boolean,
@@ -524,7 +563,11 @@ private fun ParagraphBlock(
     }
     Text(
         text = annotated,
-        fontSize = fontSize.bodySp.sp,
+        style = ReaderTextStyle.copy(
+            color = colors.onSurface,
+            fontSize = fontSize.bodySp.sp,
+            lineHeight = (fontSize.bodySp * lineSpacing.multiplier).sp
+        ),
         onTextLayout = {
             hitLayout[0] = it
             onTextLayout(block.id, it)
@@ -534,21 +577,28 @@ private fun ParagraphBlock(
             .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
-                top = 2.dp,
                 bottom = 6.dp
             )
             // Highlight is drawn, not a text span: moving it never re-lays out
             // the paragraph, and only this draw layer invalidates.
             .drawWithCache {
-                // Path rebuilt only when the range or the layout changes.
+                // Rects rebuilt only when the range or the layout changes:
+                // one per line, 8 dp x 4 dp padding, 4 dp corners (DESIGN.md).
                 val range = highlightRange
                 val result = hitLayout[0]
-                val path = if (range != null && result != null) {
-                    result.getPathForRange(range.start, range.end)
+                val padX = 8.dp.toPx()
+                val padY = 4.dp.toPx()
+                val rects = if (range != null && result != null) {
+                    highlightLineRects(result, range.start, range.end, padX, padY)
                 } else {
-                    null
+                    emptyList()
                 }
-                onDrawBehind { path?.let { drawPath(it, highlightColor) } }
+                val corner = CornerRadius(4.dp.toPx())
+                onDrawBehind {
+                    rects.forEach {
+                        drawRoundRect(colors.highlight, it.topLeft, it.size, corner)
+                    }
+                }
             }
     )
 }
@@ -581,7 +631,33 @@ private fun Modifier.tapToSentence(
 private val ReaderFontSize.bodySp: Float
     get() = when (this) {
         ReaderFontSize.Small -> 14f
-        ReaderFontSize.Medium -> 16f
-        ReaderFontSize.Large -> 19f
-        ReaderFontSize.ExtraLarge -> 22f
+        ReaderFontSize.Medium -> 18f
+        ReaderFontSize.Large -> 22f
+        ReaderFontSize.ExtraLarge -> 28f
     }
+
+private class LineRect(val topLeft: Offset, val size: Size)
+
+/** One padded rect per text line the range covers, clipped to the range ends. */
+private fun highlightLineRects(
+    result: TextLayoutResult,
+    start: Int,
+    end: Int,
+    padX: Float,
+    padY: Float
+): List<LineRect> {
+    if (end <= start) return emptyList()
+    return try {
+        val firstLine = result.getLineForOffset(start)
+        val lastLine = result.getLineForOffset(end - 1)
+        (firstLine..lastLine).map { line ->
+            val a = if (line == firstLine) result.getHorizontalPosition(start, true) else result.getLineLeft(line)
+            val b = if (line == lastLine) result.getHorizontalPosition(end, true) else result.getLineRight(line)
+            val left = minOf(a, b) - padX
+            val top = result.getLineTop(line) - padY
+            LineRect(Offset(left, top), Size(maxOf(a, b) + padX - left, result.getLineBottom(line) + padY - top))
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}

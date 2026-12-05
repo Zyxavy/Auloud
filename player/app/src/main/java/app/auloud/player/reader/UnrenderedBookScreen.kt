@@ -307,6 +307,8 @@ private fun UnrenderedContent(
     // the session remounts when returning from Settings).
     val fontSize = remember(book.id) { modeStore.fontSize() }
     val marking = remember(book.id) { modeStore.dialogueMarking() }
+    val lineSpacing = remember(book.id) { modeStore.lineSpacing() }
+    val sepia = remember(book.id) { modeStore.readerSepia() }
     val keepOn = shouldKeepScreenOn(ReaderMode.Read, remember { modeStore.keepScreenOn() })
     val view = LocalView.current
     DisposableEffect(keepOn) {
@@ -380,6 +382,8 @@ private fun UnrenderedContent(
             onRetryChapter = { viewModel.jumpToChapter(unrendered.chapterIndex) },
             loadingText = "Loading chapter ${unrendered.chapterIndex + 1}…",
             dialogueMarking = marking,
+            lineSpacing = lineSpacing,
+            sepia = sepia,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         ModeSwitcherRow(

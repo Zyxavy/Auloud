@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 // DESIGN.md "On Air" palette. Static schemes only: Dynamic Color needs API 31
 // and the Player supports API 24. Tertiary and the inverse and container
 // steps not listed in DESIGN.md are derived from the same hues and checked
-// for contrast in AuloudThemeTest. Sepia (reader only) belongs to RD6.
+// for contrast in AuloudThemeTest. The reader palette (with sepia) is below.
 
 private val LightScheme = lightColorScheme(
     primary = Color(0xFF8E2F1C),
@@ -101,3 +101,28 @@ fun auloudExtraColors(dark: Boolean): AuloudExtraColors =
     else AuloudExtraColors(Color(0xFFF6D9A8), Color(0xFF8E2F1C))
 
 val LocalAuloudExtraColors = staticCompositionLocalOf { auloudExtraColors(dark = false) }
+
+/** RD6a: the reader surface palette. Sepia (DESIGN.md) is light even in the dark app theme. */
+@Immutable
+data class ReaderColors(
+    val background: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val highlight: Color,
+    val cue: Color
+)
+
+fun readerColors(dark: Boolean, sepia: Boolean): ReaderColors {
+    if (sepia) {
+        return ReaderColors(
+            background = Color(0xFFF1E4CC),
+            onSurface = Color(0xFF3B2E22),
+            onSurfaceVariant = Color(0xFF6A5642),
+            highlight = Color(0xFFE3C48C),
+            cue = Color(0xFF86301E)
+        )
+    }
+    val scheme = auloudColorScheme(dark)
+    val extra = auloudExtraColors(dark)
+    return ReaderColors(scheme.background, scheme.onSurface, scheme.onSurfaceVariant, extra.highlight, extra.cue)
+}

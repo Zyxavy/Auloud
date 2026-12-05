@@ -1,6 +1,7 @@
 package app.auloud.player.settings
 
 import app.auloud.player.reader.ReaderFontSize
+import app.auloud.player.reader.ReaderLineSpacing
 import app.auloud.player.reader.ReaderMode
 import app.auloud.player.storage.FakeSharedPreferences
 import org.junit.Assert.assertEquals
@@ -73,6 +74,25 @@ class PrefsReaderModeStoreTest {
         val prefs = FakeSharedPreferences()
         prefs.edit().putString(PrefsReaderModeStore.KEY_FONT_SIZE, "Huge").apply()
         assertEquals(ReaderFontSize.Medium, PrefsReaderModeStore(prefs).fontSize())
+    }
+
+    @Test
+    fun sepiaSpacingAndSpeakerNames_defaultAndRoundTrip() {
+        val store = PrefsReaderModeStore(FakeSharedPreferences())
+        assertFalse(store.readerSepia())
+        assertEquals(ReaderLineSpacing.Normal, store.lineSpacing())
+        assertTrue(store.speakerNames())
+        store.setReaderSepia(true)
+        store.setSpeakerNames(false)
+        ReaderLineSpacing.entries.forEach {
+            store.setLineSpacing(it)
+            assertEquals(it, store.lineSpacing())
+        }
+        assertTrue(store.readerSepia())
+        assertFalse(store.speakerNames())
+        val prefs = FakeSharedPreferences()
+        prefs.edit().putString(PrefsReaderModeStore.KEY_LINE_SPACING, "Tight").apply()
+        assertEquals(ReaderLineSpacing.Normal, PrefsReaderModeStore(prefs).lineSpacing())
     }
 
     @Test

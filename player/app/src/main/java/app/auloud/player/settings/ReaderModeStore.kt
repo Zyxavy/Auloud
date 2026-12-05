@@ -1,6 +1,7 @@
 package app.auloud.player.settings
 
 import app.auloud.player.reader.ReaderFontSize
+import app.auloud.player.reader.ReaderLineSpacing
 import app.auloud.player.reader.ReaderMode
 
 /**
@@ -32,4 +33,16 @@ interface ReaderModeStore {
      */
     fun dialogueMarking(): Boolean
     fun setDialogueMarking(marked: Boolean)
+
+    /** RD6a: sepia reader page (default off). */
+    fun readerSepia(): Boolean
+    fun setReaderSepia(sepia: Boolean)
+
+    /** RD6a: reader line spacing (default Normal). */
+    fun lineSpacing(): ReaderLineSpacing
+    fun setLineSpacing(spacing: ReaderLineSpacing)
+
+    /** RD6a: speaker names beside dialogue (default on). */
+    fun speakerNames(): Boolean
+    fun setSpeakerNames(show: Boolean)
 }

@@ -553,6 +553,8 @@ private fun ReaderPane(
     // IN9: dialogue marking follows the same rule (1.x books have no
     // dialogue speakers, so the default-on setting changes nothing there).
     val dialogueMarking = remember(book.id) { modeStore.dialogueMarking() }
+    val lineSpacing = remember(book.id) { modeStore.lineSpacing() }
+    val sepia = remember(book.id) { modeStore.readerSepia() }
     DisposableEffect(viewModel) {
         onDispose { viewModel.clear() }
     }
@@ -588,6 +590,8 @@ private fun ReaderPane(
             onConfirmTapJump = viewModel::confirmTapJump,
             onDismissTapJump = viewModel::dismissTapJump,
             dialogueMarking = dialogueMarking,
+            lineSpacing = lineSpacing,
+            sepia = sepia,
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).
