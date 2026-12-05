@@ -18,8 +18,8 @@
 
 Kept from UI2/UI3: ``GET /api/health``, ``GET /`` (Books UI with the
 ``{{AULOUD_TOKEN}}`` slot filled per run) and ``POST /api/echo`` (the tested
-token example). No CORS middleware anywhere; the Host/token middleware
-answers 421/403 with generic bodies that never echo the offending Host or
+token example). CORS only when `allowed_origins` is passed (helper mode); the
+Host/token middleware answers 421/403 with generic bodies that never echo the offending Host or
 the expected token.
 
 UI7 adds (thin operators over :mod:`ui.cast` versioned cache plus the UI4
@@ -75,8 +75,8 @@ UI6 adds (thin operators over :mod:`ui.cast` and :mod:`text.cast`; the
 
 Kept from UI2/UI3: ``GET /api/health``, ``GET /`` (Books UI with the
 ``{{AULOUD_TOKEN}}`` slot filled per run) and ``POST /api/echo`` (the tested
-token example). No CORS middleware anywhere; the Host/token middleware
-answers 421/403 with generic bodies that never echo the offending Host or
+token example). CORS only when `allowed_origins` is passed (helper mode); the
+Host/token middleware answers 421/403 with generic bodies that never echo the offending Host or
 the expected token.
 
 UI5 adds (thin operators over :mod:`build`; no render-semantics change):
@@ -134,6 +134,7 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
+    Response,
     StreamingResponse,
 )
 from starlette.exceptions import HTTPException as _HTTPException
@@ -149,6 +150,7 @@ from .security import (
     TOKEN_HEADER,
     generate_token,
     is_allowed_host,
+    cors_headers,
     is_valid_token,
     safe_join,
     sanitize_filename,
@@ -327,6 +329,7 @@ def create_app(
     validate_probe: Any | None = None,
     drives_fn: Any | None = None,
     open_fn: Any | None = None,
+    allowed_origins: frozenset[str] = frozenset(),
 ) -> FastAPI:
     """Build the UI8 app bound to ``workspace`` (confined root).
 
@@ -354,6 +357,8 @@ def create_app(
     :param open_fn: folder opener for the open-folder route (tests inject
         a recorder; production passes None and ``os.startfile`` runs on
         Windows only).
+    :param allowed_origins: exact CORS origins (helper mode only; empty means
+        no CORS headers, as in the legacy `scribe ui` which serves the token).
     """
     root = Path(workspace).resolve()
     run_token = token or generate_token()
@@ -441,6 +446,7 @@ def create_app(
         return JSONResponse(
             _error_shape("server", "internal", f"server: internal: {kind}: {msg}"),
             status_code=500,
+            headers=cors_headers(request.headers.get("origin"), allowed_origins),
         )
 
     @app.middleware("http")
@@ -448,12 +454,35 @@ def create_app(
         host = request.headers.get("host")
         if not is_allowed_host(host):
             return JSONResponse({"detail": "misdirected host"}, status_code=421)
+        origin = request.headers.get("origin")
+        cors = cors_headers(origin, allowed_origins)
+        if (
+            request.method == "OPTIONS"
+            and origin
+            and "access-control-request-method" in request.headers
+        ):
+            # Preflight: browsers never send the token here, so it is exempt.
+            if not cors or not request.url.path.startswith("/api/"):
+                return JSONResponse({"detail": "forbidden"}, status_code=403)
+            return Response(
+                status_code=204,
+                headers={
+                    "Access-Control-Allow-Origin": origin,
+                    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
+                    "Access-Control-Allow-Headers": "X-Auloud-Token, Content-Type, Last-Event-ID",
+                    "Access-Control-Max-Age": "600",
+                    "Vary": "Origin",
+                },
+            )
         if request.method in guarded_methods and not is_valid_token(
             request.headers.get(TOKEN_HEADER),
             run_token,
         ):
-            return JSONResponse({"detail": "forbidden"}, status_code=403)
-        response = await call_next(request)
+            response = JSONResponse({"detail": "forbidden"}, status_code=403)
+        else:
+            response = await call_next(request)
+        for key, value in cors.items():
+            response.headers.append(key, value)
         return response
 
     @app.get("/api/health")

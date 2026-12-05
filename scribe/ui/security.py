@@ -17,13 +17,16 @@
 """UI2 local-server security helpers (stdlib only, no framework import).
 
 Slice 6 plan D8: bind to 127.0.0.1 is not enough (other pages in the browser
-can reach localhost), so the server also checks the Host header, sends no
-CORS headers, and requires a per-run token on state-changing requests. This
+can reach localhost), so the server also checks the Host header, sends CORS
+headers only in helper mode for the fixed Tauri origins (plus one dev
+origin), and requires a per-run token on state-changing requests. This
 module holds the pure helpers so they are unit-testable without the ``ui``
 extra installed:
 
 - :func:`generate_token` (``secrets`` module, per-run random)
 - :func:`is_allowed_host` (blocks DNS-rebinding style hosts)
+- :func:`cors_headers` (exact-match origin allow-list, helper mode only)
+- :func:`parse_dev_origin` (validates the `--dev-origin` flag)
 - :func:`is_valid_token` (constant-time comparison, no leak)
 - :func:`sanitize_filename` (uploads land in UI3; the sanitizer lands now)
 - :func:`safe_join` (all file access stays inside the workspace root)
@@ -43,6 +46,29 @@ FALLBACK_FILENAME = "upload.bin"
 #: Hostnames the local server answers to (bind is 127.0.0.1-only; ``localhost``
 #: resolves there, so browsers may send either, with any port).
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+#: Origins of the packaged Tauri app (Windows / Linux+macOS). Never `*`.
+ALLOWED_ORIGINS = frozenset({"http://tauri.localhost", "tauri://localhost"})
+
+_DEV_ORIGIN_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1):([1-9][0-9]{0,4})")
+
+
+def cors_headers(origin: str | None, allowed: frozenset[str]) -> dict[str, str]:
+    """Response CORS headers for an exact-match allowed origin, else none."""
+    if not origin or origin not in allowed:
+        return {}
+    return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+
+
+def parse_dev_origin(value: str) -> str:
+    """Validate a `--dev-origin` value (loopback http with a port only)."""
+    match = _DEV_ORIGIN_RE.fullmatch(value)
+    if not match or not 1 <= int(match.group(1)) <= 65535:
+        raise ValueError(
+            f"bad dev origin {value!r}: use http://localhost:<port> or http://127.0.0.1:<port>"
+        )
+    return value
+
 
 #: Header carrying the per-run token on state-changing requests.
 TOKEN_HEADER = "X-Auloud-Token"

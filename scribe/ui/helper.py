@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from lock import _pid_alive
+from ui.security import ALLOWED_ORIGINS, parse_dev_origin
 from ui.server import BIND_HOST, MAX_PORT_OFFSET, acquire_ui_lock
 
 #: Environment variable carrying the per-run token (never argv: visible).
@@ -105,13 +106,18 @@ def parent_gone(
     return not alive
 
 
-def build_helper_app(workspace: Path | str, token: str) -> Any:
+def build_helper_app(
+    workspace: Path | str, token: str, dev_origin: str | None = None
+) -> Any:
     """The UI app with token required on every request (helper mode)."""
     from ui.app import create_app
 
     if not token or not token.strip():
         raise HelperError("missing token: set AULOUD_HELPER_TOKEN (never empty)")
-    return create_app(workspace, token=token, token_methods=ALL_METHODS)
+    origins = ALLOWED_ORIGINS | ({parse_dev_origin(dev_origin)} if dev_origin else set())
+    return create_app(
+        workspace, token=token, token_methods=ALL_METHODS, allowed_origins=frozenset(origins)
+    )
 
 
 def watchdog_once(
@@ -153,6 +159,7 @@ def run_helper(
     port: int,
     parent_pid: int | None,
     token: str | None,
+    dev_origin: str | None = None,
     serve_fn: Callable[..., None] | None = None,
     watchdog_poll_s: float = WATCHDOG_POLL_S,
 ) -> None:
@@ -173,7 +180,7 @@ def run_helper(
     logging.getLogger().addHandler(handler)
     sock: socket.socket | None = None
     try:
-        app = build_helper_app(folder, token or "")
+        app = build_helper_app(folder, token or "", dev_origin)
         sock = listen_socket(port)
         picked = int(sock.getsockname()[1])
         print(format_ready(picked, helper_versions()), flush=True)
