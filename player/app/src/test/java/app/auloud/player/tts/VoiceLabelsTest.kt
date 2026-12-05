@@ -39,4 +39,22 @@ class VoiceLabelsTest {
     fun idWithoutDashesShowsLanguageOnly() {
         assertEquals("English (United States)", voiceLabel("alba", "en-US"))
     }
+
+    @Test
+    fun displayLabel_addsCodeOnlyWhenLocaleClashes() {
+        val iom = TtsVoice("system:en-us-x-iom-local", "system", "en-US")
+        val iol = TtsVoice("system:en-us-x-iol-local", "system", "en-US")
+        val fr = TtsVoice("system:fr-fr-x-vlf-local", "system", "fr-FR")
+        val all = listOf(iom, iol, fr)
+        assertEquals("English (United States) IOM", voiceDisplayLabel(iom.id, iom.localeTag, all))
+        assertEquals("French (France)", voiceDisplayLabel(fr.id, fr.localeTag, all))
+        assertEquals("English (United States)", voiceDisplayLabel(iom.id, iom.localeTag, listOf(iom, fr)))
+    }
+
+    @Test
+    fun engines_plainNamesAndBeepOnlyInDebug() {
+        assertEquals("Android voices", engineDisplayName("system"))
+        assertEquals(listOf("system", "piper"), visibleEngines(listOf("beep", "system", "piper"), debug = false))
+        assertEquals(3, visibleEngines(listOf("beep", "system", "piper"), debug = true).size)
+    }
 }

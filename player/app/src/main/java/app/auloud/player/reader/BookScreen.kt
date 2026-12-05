@@ -12,7 +12,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
@@ -689,7 +688,7 @@ private fun ModeButton(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        shape = ButtonDefaults.shape,
+        shape = MaterialTheme.shapes.medium,
         color = if (selected) scheme.primary.copy(alpha = if (enabled) 1f else 0.12f) else Color.Transparent,
         contentColor = content,
         border = if (selected) null else BorderStroke(1.dp, scheme.outline.copy(alpha = if (enabled) 1f else 0.12f))

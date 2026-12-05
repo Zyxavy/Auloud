@@ -37,11 +37,11 @@ class StuckWaitTest {
     fun signals_distinguishNeverStartedFromNeverFinished() {
         assertEquals("the loader never started", loadSignalText(LoadSignals()))
         assertEquals(
-            "the loader started 2 time(s), never finished",
+            "the loader started 2 times, never finished",
             loadSignalText(LoadSignals(started = 2, finished = 0))
         )
         assertEquals(
-            "the loader started 2 time(s), finished 1",
+            "the loader started 2 times, finished 1",
             loadSignalText(LoadSignals(started = 2, finished = 1))
         )
     }

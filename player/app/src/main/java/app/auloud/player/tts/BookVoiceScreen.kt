@@ -12,17 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.auloud.player.BuildConfig
+import app.auloud.player.render.chapterCountText
 import app.auloud.player.render.formatAudioLength
 import app.auloud.player.render.formatSizeBytes
 import app.auloud.player.render.formatWallRange
@@ -229,7 +231,7 @@ private fun EngineSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            state.engines.forEach { namespace ->
+            visibleEngines(state.engines, BuildConfig.DEBUG).forEach { namespace ->
                 val label = engineLabel(namespace, state.selectedEngine == namespace)
                 if (namespace == state.selectedEngine) {
                     Button(onClick = { onSelectEngine(namespace) }) { Text(label) }
@@ -274,11 +276,12 @@ private fun EngineSection(
 
 /** Engine button label with the benchmark category for slow engines. */
 private fun engineLabel(namespace: String, selected: Boolean): String {
-    if (selected) return namespace
+    val name = engineDisplayName(namespace)
+    if (selected) return name
     return when (EngineBenchmark.categoryFor(namespace)) {
-        EngineSpeedCategory.TOO_SLOW -> "$namespace (Too slow)"
-        EngineSpeedCategory.BACKGROUND -> "$namespace (Background)"
-        EngineSpeedCategory.STANDARD -> namespace
+        EngineSpeedCategory.TOO_SLOW -> "$name (Too slow)"
+        EngineSpeedCategory.BACKGROUND -> "$name (Background)"
+        EngineSpeedCategory.STANDARD -> name
     }
 }
 
@@ -342,7 +345,7 @@ private fun BookRoleCard(
             OutlinedTextField(
                 value = if (voicesEmpty && voiceId.isEmpty()) emptyReason
                 else if (voiceId.isEmpty()) "No voice chosen"
-                else voiceLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag),
+                else voiceDisplayLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag, voices),
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -363,7 +366,7 @@ private fun BookRoleCard(
                 } else {
                     voices.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
+                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
                             onClick = {
                                 onSelectVoice(role, voice.id)
                                 expanded = false
@@ -438,7 +441,7 @@ private fun BookRoleCard(
             onExpandedChange = { altExpanded = it && editingEnabled }
         ) {
             OutlinedTextField(
-                value = alternateVoiceId?.let { alt -> voiceLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag) } ?: "No compare voice",
+                value = alternateVoiceId?.let { alt -> voiceDisplayLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag, voices) } ?: "No compare voice",
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -459,7 +462,7 @@ private fun BookRoleCard(
                 } else {
                     voices.filter { it.id != voiceId }.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
+                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
                             onClick = {
                                 onSetAlternateVoice(role, voice.id)
                                 altExpanded = false
@@ -503,7 +506,7 @@ private fun ImpactDialog(
                     Text(text = "Every chapter already matches these voices.")
                 } else {
                     Text(
-                        text = "${impact.staleChapters} chapter(s) with " +
+                        text = "${chapterCountText(impact.staleChapters)} with " +
                             "${formatAudioLength(impact.staleAudioMs)} need new audio."
                     )
                     Text(

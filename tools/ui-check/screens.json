@@ -73,12 +73,14 @@
     "must": [
       "Voices",
       "Speech engine",
+      "Android voices",
       "Narrator",
       "Dialogue"
     ],
     "must_not": [
       "bundle",
-      "Preview"
+      "Preview",
+      "beep"
     ]
   },
   "settings": {
@@ -92,7 +94,7 @@
   },
   "chapters": {
     "must": ["Chapters"],
-    "must_not": ["render", "Render"]
+    "must_not": ["render", "Render", "(s)"]
   },
   "chapters_empty": {
     "must": [

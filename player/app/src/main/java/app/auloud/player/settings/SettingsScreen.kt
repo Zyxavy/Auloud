@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -407,9 +407,9 @@ private fun ModelPacksSection(
                 )
                 Text(
                     text = if (kitten != null) {
-                        "${kitten.speakerCount} Kitten voice(s), "
+                        "${kitten.speakerCount} Kitten ${if (kitten.speakerCount == 1) "voice" else "voices"}, "
                     } else {
-                        "${pack.voices.size} voice(s), "
+                        "${pack.voices.size} ${if (pack.voices.size == 1) "voice" else "voices"}, "
                     } + "%.1f MB".format(pack.bytesTotal / 1048576.0),
                     style = MaterialTheme.typography.bodySmall
                 )

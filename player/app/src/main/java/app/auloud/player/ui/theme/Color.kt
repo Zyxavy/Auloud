@@ -109,7 +109,9 @@ data class ReaderColors(
     val onSurface: Color,
     val onSurfaceVariant: Color,
     val highlight: Color,
-    val cue: Color
+    val cue: Color,
+    // Dialogue sentences: the secondary (brass) accent; DESIGN.md names no dialogue color and primary is reserved for the lamp.
+    val dialogue: Color
 )
 
 fun readerColors(dark: Boolean, sepia: Boolean): ReaderColors {
@@ -119,10 +121,11 @@ fun readerColors(dark: Boolean, sepia: Boolean): ReaderColors {
             onSurface = Color(0xFF3B2E22),
             onSurfaceVariant = Color(0xFF6A5642),
             highlight = Color(0xFFE3C48C),
-            cue = Color(0xFF86301E)
+            cue = Color(0xFF86301E),
+            dialogue = Color(0xFF5A4A28) // darker brass: secondary is 3.9:1 on the sepia highlight
         )
     }
     val scheme = auloudColorScheme(dark)
     val extra = auloudExtraColors(dark)
-    return ReaderColors(scheme.background, scheme.onSurface, scheme.onSurfaceVariant, extra.highlight, extra.cue)
+    return ReaderColors(scheme.background, scheme.onSurface, scheme.onSurfaceVariant, extra.highlight, extra.cue, scheme.secondary)
 }

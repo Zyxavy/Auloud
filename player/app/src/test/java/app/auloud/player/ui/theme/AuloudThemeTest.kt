@@ -75,7 +75,9 @@ class AuloudThemeTest {
                 "onSurfaceVariant/background" to (c.onSurfaceVariant to c.background),
                 "cue/background" to (c.cue to c.background),
                 "onSurface/highlight" to (c.onSurface to c.highlight),
-                "cue/highlight" to (c.cue to c.highlight)
+                "cue/highlight" to (c.cue to c.highlight),
+                "dialogue/background" to (c.dialogue to c.background),
+                "dialogue/highlight" to (c.dialogue to c.highlight)
             )
             for ((pair, p) in pairs) {
                 val ratio = contrast(p.first, p.second)

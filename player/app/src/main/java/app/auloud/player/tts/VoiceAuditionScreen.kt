@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilledTonalButton
+import app.auloud.player.ui.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.auloud.player.BuildConfig
 import app.auloud.player.R
 import app.auloud.player.tts.VoiceAuditionViewModel.UiState
 import app.auloud.player.ui.AuloudIcon
@@ -82,10 +83,10 @@ fun VoiceAuditionScreen(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             } else {
-                state.engines.forEach { namespace ->
+                visibleEngines(state.engines, BuildConfig.DEBUG).forEach { namespace ->
                     val recommended = namespace == state.recommendation?.namespace
                     AuloudListRow(
-                        label = if (recommended) "$namespace (recommended)" else namespace,
+                        label = if (recommended) "${engineDisplayName(namespace)} (recommended)" else engineDisplayName(namespace),
                         modifier = Modifier.selectable(
                             selected = namespace == state.selectedEngine,
                             role = Role.RadioButton,
@@ -249,7 +250,7 @@ private fun RoleCard(
                 onExpandedChange = { expanded = it && voices.isNotEmpty() }
             ) {
                 OutlinedTextField(
-                    value = if (voiceId.isEmpty()) "No voice chosen" else voiceLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag),
+                    value = if (voiceId.isEmpty()) "No voice chosen" else voiceDisplayLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag, voices),
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Voice") },
@@ -262,7 +263,7 @@ private fun RoleCard(
                 ) {
                     voices.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
+                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
                             onClick = {
                                 onSelectVoice(role, voice.id)
                                 expanded = false
@@ -310,7 +311,7 @@ private fun RoleCard(
             if (engineName.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = engineName,
+                    text = engineDisplayName(engineName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

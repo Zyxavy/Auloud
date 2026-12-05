@@ -138,6 +138,8 @@ class RenderUiStateTest {
         assertEquals("about 0 KB", formatSizeBytes(0L))
         assertEquals("about 900 KB", formatSizeBytes(921_600L))
         assertEquals("about 104 MB", formatSizeBytes(109_051_904L))
+        assertEquals("about 12.2 GB", formatSizeBytes(13_111_000_000L))
+        assertEquals("about 2 GB", formatSizeBytes(2_147_483_648L))
     }
 
     @Test
@@ -163,7 +165,10 @@ class RenderUiStateTest {
     @Test
     fun estimateNote_namesUnknownChapters() {
         assertEquals("Estimate from chapter lengths.", estimateNote(0))
-        assertTrue("was: ${estimateNote(2)}", "2 chapter" in estimateNote(2))
+        assertTrue("was: ${estimateNote(2)}", "2 chapters have" in estimateNote(2))
+        assertEquals("Rough estimate: 1 chapter has no measured length yet.", estimateNote(1))
+        assertEquals("1 chapter", chapterCountText(1))
+        assertEquals("366 chapters", chapterCountText(366))
     }
 
     // Error mapping.
@@ -407,9 +412,9 @@ class RenderUiStateTest {
         val text = voicesSummary("", "", 1.0f, 1.0f)
         assertTrue("was: $text", "not chosen" in text)
         val full = voicesSummary("system:a", "system:b", 1.0f, 0.75f)
-        assertEquals("Narrator a at 1.00x. Dialogue b at 0.75x.", full)
+        assertEquals("Narrator: a. Dialogue: b, 0.75x.", full)
         assertEquals(
-            "Narrator English (United States) IOM at 1.00x. Dialogue English (United States) IOL at 1.00x.",
+            "Narrator: English (United States) IOM. Dialogue: English (United States) IOL.",
             voicesSummary("system:en-us-x-iom-local", "system:en-us-x-iol-local", 1.0f, 1.0f)
         )
     }

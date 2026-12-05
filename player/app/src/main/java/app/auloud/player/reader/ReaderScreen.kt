@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,7 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -94,7 +94,7 @@ import app.auloud.player.bundle.Block
  * mode chrome arrive in RA5-RA7; this screen only renders [state].
  *
  * IN9: `para` and `quote` sentences with the reserved `dialogue` speaker
- * draw in `MaterialTheme.colorScheme.tertiary` when [dialogueMarking] is on
+ * draw in the reader palette `dialogue` color when [dialogueMarking] is on
  * (headings keep the headline style); 1.x books have no dialogue speakers.
  *
  * [fontSize] defaults to medium; RA10 wires it to the settings screen.
@@ -158,7 +158,7 @@ fun ReaderScreen(
      */
     onRetryChapter: (() -> Unit)? = null,
     /**
-     * IN9: dialogue marking (dialogue sentences in the tertiary accent).
+     * IN9: dialogue marking (dialogue sentences in the brass accent).
      * Defaults to on; 1.x books carry no `dialogue` speakers so they render
      * exactly as before either way.
      */
@@ -359,11 +359,11 @@ private fun ChapterContent(
     val following = state.follow == FollowState.Following
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colors = remember(dark, sepia) { readerColors(dark, sepia) }
-    // IN9: dialogue sentences in the tertiary accent (off via the reading
+    // IN9: dialogue sentences in the brass (secondary) accent (off via the reading
     // setting). 1.x chapters carry no dialogue speakers, so they render
     // exactly as before.
     // Sepia is a light page even in the dark app theme, so it takes the light accent.
-    val dialogueColor = if (sepia) auloudColorScheme(false).tertiary else MaterialTheme.colorScheme.tertiary
+    val dialogueColor = colors.dialogue
     // Latest text-layout result per block id. Written from onTextLayout
     // (layout phase, never composition), read by the auto-scroll only.
     val layoutResults = remember(chapter) { mutableMapOf<Int, TextLayoutResult>() }

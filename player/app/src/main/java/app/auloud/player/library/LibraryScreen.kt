@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,7 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -247,7 +247,7 @@ private fun BookMeta(book: BookUiModel, onAir: Boolean) {
     if (onAir) OnAirChip()
     else bookStatusOf(book.renderState, book.renderJob, book.isMissing)?.let { StatusChip(it) }
     // RN9: only a live job or a failure adds text beyond the status word.
-    // VS5: stale chip text ("N chapter(s) need re-render").
+    // VS5: stale chip text ("N chapters need new audio").
     listOfNotNull(renderJobLine(book.renderJob), staleChipText(book.staleChapters)).forEach {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

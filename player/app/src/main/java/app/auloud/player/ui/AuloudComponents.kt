@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -184,7 +183,7 @@ fun EmptyState(
 
 /** DESIGN.md "The lamp": primaryContainer chip with an 8 dp lamp dot. Shown only while audio plays; never animated. */
 @Composable
-fun OnAirChip(modifier: Modifier = Modifier) {
+fun OnAirChip(modifier: Modifier = Modifier, label: String = "On air") {
     Surface(
         modifier = modifier,
         shape = CircleShape,
@@ -197,14 +196,18 @@ fun OnAirChip(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            Text("On air", style = CueTextStyle)
+            Text(label, style = CueTextStyle)
         }
     }
 }
 
 /** Status chip: secondaryContainer with the word, so state never rides on color alone. */
 @Composable
-fun StatusChip(status: BookStatus, modifier: Modifier = Modifier) {
+fun StatusChip(status: BookStatus, modifier: Modifier = Modifier) = TextChip(status.label, modifier)
+
+/** The status chip for any short word (chapter rows). */
+@Composable
+fun TextChip(text: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = CircleShape,
@@ -212,7 +215,7 @@ fun StatusChip(status: BookStatus, modifier: Modifier = Modifier) {
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
     ) {
         Text(
-            text = status.label,
+            text = text,
             style = CueTextStyle,
             modifier = Modifier.padding(PaddingValues(horizontal = 8.dp, vertical = 4.dp))
         )

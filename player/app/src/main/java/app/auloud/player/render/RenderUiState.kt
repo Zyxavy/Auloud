@@ -139,14 +139,15 @@ fun formatAudioLength(audioMs: Long): String {
 fun formatSizeBytes(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     if (safe < 1_048_576L) return "about ${safe / 1_024L} KB"
-    val mb = safe / 1_048_576.0
-    val rounded = (mb * 10.0 + 0.5).toLong() / 10.0
-    return if (rounded == rounded.toLong().toDouble()) {
-        "about ${rounded.toLong()} MB"
-    } else {
-        "about $rounded MB"
+    if (safe >= 1_073_741_824L) {
+        val tenths = (safe / 1_073_741_824.0 * 10.0 + 0.5).toLong()
+        return if (tenths % 10L == 0L) "about ${tenths / 10L} GB" else "about ${tenths / 10L}.${tenths % 10L} GB"
     }
+    return "about ${(safe / 1_048_576.0 + 0.5).toLong()} MB"
 }
+
+/** RD14: "1 chapter", "366 chapters". */
+fun chapterCountText(n: Int): String = if (n == 1) "1 chapter" else "$n chapters"
 
 /**
  * RN9: wall-time RANGE line, never a single number
@@ -162,7 +163,7 @@ fun formatWallRange(fastMs: Long, slowMs: Long): String {
 /** RN9: honesty note under the estimate (rough while chapters are unmeasured). */
 fun estimateNote(unknownChapters: Int): String {
     return if (unknownChapters > 0) {
-        "Rough estimate: $unknownChapters chapter(s) have no measured length yet."
+        "Rough estimate: ${chapterCountText(unknownChapters)} ${if (unknownChapters == 1) "has" else "have"} no measured length yet."
     } else {
         "Estimate from chapter lengths."
     }
@@ -356,9 +357,11 @@ fun voicesSummary(
 ): String {
     val narrator = narratorId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
     val dialogue = dialogueId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
-    return "Narrator $narrator at ${"%.2f".format(narratorSpeed)}x. " +
-        "Dialogue $dialogue at ${"%.2f".format(dialogueSpeed)}x."
+    return "Narrator: $narrator${speedSuffix(narratorSpeed)}. Dialogue: $dialogue${speedSuffix(dialogueSpeed)}."
 }
+
+/** RD14: the speed is only worth a word when it is not normal. */
+private fun speedSuffix(speed: Float): String = if (speed == 1.0f) "" else ", ${"%.2f".format(speed)}x"
 
 /** RN9: whitespace word count for estimate sizing (blank text counts 0). */
 fun countWords(text: String): Int {

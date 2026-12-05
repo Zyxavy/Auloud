@@ -21,7 +21,18 @@ Method: the impeccable skill is not run here, so the critique and audit were don
 - Receive: plain words, flat. No rail on this screen by design.
 - Dark theme: same structure, colors come from the dark roles, contrast looks right. No separate deviations found.
 
-## Taste calls for the owner (not changed)
+## Owner decisions applied (commit "RD14: apply owner decisions")
+
+1. Buttons: done. Material3 1.3 hard-codes the pill shape in ButtonDefaults, so it cannot be set through MaterialTheme.shapes. New `ui/AuloudButtons.kt` wraps Button, OutlinedButton, TextButton and FilledTonalButton with `MaterialTheme.shapes.medium` (8 dp); all call sites only changed their import. The mode row in BookScreen uses the same shape. Shape.kt is unchanged, so cards, dialogs, sheets, chips, FAB and the Now playing bar look as before.
+2. Chapter rows: done. Fixed columns: number (40 dp), title, length, status cell (120 dp). Status cell holds the marker chip, a "Heard" chip and the render-status chip. Actions (Play, Make audio, Delete audio, Make audio again) sit under the title, all still 48 dp tall. "Heard" rule: chapters before the saved position (index < current chapter), since no per-chapter listened state is stored; no database change.
+3. Dialogue color: done. DESIGN.md names none, and primary is reserved for the lamp, so dialogue uses secondary (brass) in light and dark, and a darker brass (#5A4A28) in sepia because secondary is 3.9:1 on the sepia highlight. `ReaderColors.dialogue` added; AuloudThemeTest checks dialogue on background and on highlight in light, dark and sepia (>= 4.5:1).
+4. Voices: done. Engines read "Android voices", "Piper voices", "Kitten voices" (`engineDisplayName`); the "beep" engine is hidden unless BuildConfig.DEBUG (`visibleEngines`), on both the Voices and the book voices screens. Voice lists show the plain locale name; the short code (IOM) is added only when another voice has the same locale (`voiceDisplayLabel`).
+5. Copy: done. "366 chapters" / "1 chapter", sizes round to whole MB and show GB from 1 GB ("about 12.2 GB"), voices line "Narrator: English (United States) IOM. Dialogue: ..." with the speed only when it is not 1.00x. "(s)" removed from user-visible strings: render panel, estimate note, Settings voice packs, book voices dialog, loader stuck card.
+6. Now playing marker: done. It is the On air chip (lamp dot, cue type) in the row's status cell, reading "Now playing" or "Reading".
+7. Scope choice: done. Whole book, Next N, From here are a SingleChoiceSegmentedButtonRow (48 dp tall) above the Make audio button; behavior unchanged.
+8. Receive screen: done. Same column as the Import screens (560 dp max, 24 dp margins, centered, scrolls). Note: the code already used 24 dp padding, so the "12 dp" in the review was likely the screenshot scale; the change is the shared width cap and centering.
+
+## Taste calls raised by the review (all answered above)
 
 1. Buttons are Material pills (fully round). DESIGN.md says buttons are 8 dp radius (play button and chips excepted). Changing it means restyling every Button, so left for a decision.
 2. Chapter list rows are stacked (title, time, status, button) instead of DESIGN.md's fixed columns (number, title, length, status) with a status chip and a "Heard" mark. A layout change, not a one-line fix.

@@ -11,10 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import app.auloud.player.ui.OnAirChip
+import app.auloud.player.ui.TextChip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -157,6 +162,7 @@ private fun ChapterListContent(
                         durationMs = entry.durationMs,
                         pageRange = entry.pageRange,
                         isCurrent = isCurrentChapter(entry.index, currentIndex),
+                        currentIndex = currentIndex,
                         isListening = markerListeningOf?.invoke(entry.index) ?: isListening,
                         renderState = renderStateOf?.invoke(entry.index),
                         onJump = onJump,
@@ -180,6 +186,9 @@ private fun ChapterListContent(
  */
 /** Row and header buttons: the M3 default is 40 dp, below the 48 dp touch target. */
 private val ActionButton = Modifier.heightIn(min = 48.dp)
+private val NumberColumn = 40.dp
+private val LengthColumn = 56.dp
+private val StatusColumn = 120.dp
 
 @Composable
 private fun StaleListHeader(
@@ -231,6 +240,7 @@ private fun ChapterRow(
     title: String,
     durationMs: Long,
     isCurrent: Boolean,
+    currentIndex: Int,
     onJump: (Int) -> Unit,
     modifier: Modifier = Modifier,
     pageRange: String? = null,
@@ -242,52 +252,62 @@ private fun ChapterRow(
     onRerenderChapter: ((Int) -> Unit)? = null,
     onPlayChapter: ((Int) -> Unit)? = null
 ) {
-    Row(
+    // DESIGN.md fixed columns: number, title, length, status. A state change restyles the status cell only.
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(enabled = !isCurrent) { onJump(index) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = "${index + 1}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(NumberColumn)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                // VS5: second axis (never merged with the status chip).
+                if (staleState != null) {
+                    Text(
+                        text = staleBadgeText(staleState),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
             Text(
                 text = formatChapterSubtitle(durationMs, pageRange),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.End,
+                modifier = Modifier.padding(horizontal = 8.dp).widthIn(min = LengthColumn)
             )
-            if (renderState != null) {
-                Text(
-                    text = chapterStatusText(renderState),
-                    style = MaterialTheme.typography.bodySmall
-                )
+            Column(
+                modifier = Modifier.width(StatusColumn),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // RN7: the marker reads "Now playing" for a listening session and "Reading" for a read-only one.
+                val marker = rowMarkerText(isCurrent, isListening)
+                if (marker != null) {
+                    OnAirChip(label = marker)
+                } else if (index < currentIndex) {
+                    // No per-chapter listened state is stored: chapters before the saved position count as heard.
+                    TextChip("Heard")
+                }
+                if (renderState != null) TextChip(chapterStatusText(renderState))
             }
-            // VS5: second axis (never merged with the job line above).
-            if (staleState != null) {
-                Text(
-                    text = staleBadgeText(staleState),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            ChapterRowActions(
-                index = index,
-                renderState = renderState,
-                onRenderChapter = onRenderChapter,
-                onDeleteChapterAudio = onDeleteChapterAudio,
-                staleState = staleState,
-                onRerenderChapter = onRerenderChapter,
-                onPlayChapter = onPlayChapter
-            )
         }
-        // RN7 deferred wiring: the marker reads "Now playing" for a
-        // listening session and "Reading" for a read-only one.
-        rowMarkerText(isCurrent, isListening)?.let { marker ->
-            Text(
-                text = marker,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 8.dp)
-            )
-        }
+        ChapterRowActions(
+            index = index,
+            renderState = renderState,
+            onRenderChapter = onRenderChapter,
+            onDeleteChapterAudio = onDeleteChapterAudio,
+            staleState = staleState,
+            onRerenderChapter = onRerenderChapter,
+            onPlayChapter = onPlayChapter,
+            modifier = Modifier.padding(start = NumberColumn)
+        )
     }
 }
 

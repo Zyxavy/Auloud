@@ -8,10 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -151,7 +156,7 @@ private fun renderSummaryLine(state: RenderPanelState): String {
     return if (state.unrenderedPositions.isEmpty()) {
         "$base."
     } else {
-        "$base. This makes audio for ${state.planSize} chapter(s)."
+        "$base. This makes audio for ${chapterCountText(state.planSize)}."
     }
 }
 
@@ -178,35 +183,28 @@ private fun EstimateBlock(state: RenderPanelState, modifier: Modifier = Modifier
     }
 }
 
+// RD14: one single-choice group; TalkBack reads each as a radio button.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionRow(
     option: RenderOption,
     onSelectOption: (RenderOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OptionButton("Whole book", option == RenderOption.WHOLE_BOOK) {
-            onSelectOption(RenderOption.WHOLE_BOOK)
+    val choices = listOf(
+        RenderOption.WHOLE_BOOK to "Whole book",
+        RenderOption.NEXT_N to "Next N",
+        RenderOption.FROM_HERE to "From here"
+    )
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+        choices.forEachIndexed { i, (value, label) ->
+            SegmentedButton(
+                selected = option == value,
+                onClick = { onSelectOption(value) },
+                shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text(label) }
         }
-        OptionButton("Next N", option == RenderOption.NEXT_N) {
-            onSelectOption(RenderOption.NEXT_N)
-        }
-        OptionButton("From here", option == RenderOption.FROM_HERE) {
-            onSelectOption(RenderOption.FROM_HERE)
-        }
-    }
-}
-
-@Composable
-private fun OptionButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) {
-        Button(onClick = onClick) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick) { Text(label) }
     }
 }
 

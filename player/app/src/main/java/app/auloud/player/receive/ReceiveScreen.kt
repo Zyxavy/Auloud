@@ -1,11 +1,17 @@
 package app.auloud.player.receive
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +51,15 @@ fun ReceiveScreen(
     }
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Receive via Wi-Fi", onBack = onBack)
-        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+        // Same column as the Import screens: 560 dp max, 24 dp margins, centered.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp)
+        ) {
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Same Wi-Fi network on both devices. On the PC, send the " +
@@ -98,6 +112,7 @@ fun ReceiveScreen(
                     Text("Stop")
                 }
             }
+        }
         }
     }
 }
