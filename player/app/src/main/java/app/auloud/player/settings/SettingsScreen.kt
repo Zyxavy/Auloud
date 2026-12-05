@@ -209,9 +209,9 @@ fun SettingsScreen(
         if (isReaderPreviewAvailable(BuildConfig.DEBUG)) {
             SectionHeader("Developer")
             AuloudListRow(
-                label = "Reader preview (RA4)",
+                label = "Reader preview",
                 icon = R.drawable.ic_code,
-                supporting = "Temporary look-check of the real reader. Wired to playback in RA7.",
+                supporting = "Check the reader look without playing a book.",
                 modifier = Modifier.clickable(onClick = onOpenSpike)
             )
         }
