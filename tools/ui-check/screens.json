@@ -70,6 +70,16 @@
       "Warnings"
     ]
   },
+  "import_progress": {
+    "must": [
+      "Adding book",
+      "Cancel"
+    ],
+    "must_not": [
+      "Importing",
+      "Copying"
+    ]
+  },
   "receive": {
     "must": [
       "Receive"

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import app.auloud.player.ingest.ImportPhase
 import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ui.AuloudIcon
 import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
 import app.auloud.player.ui.theme.AuloudTheme
 import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
@@ -63,40 +65,71 @@ fun ImportScreen(
         SucceededContent(state, onDismiss, modifier)
         return
     }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        when (state) {
-            ImportUiState.Idle -> Unit
-            is ImportUiState.Copying -> CopyingContent(state.displayName, onCancel)
-            is ImportUiState.Importing -> ImportingContent(state, onCancel)
-            is ImportUiState.Succeeded -> Unit
-            is ImportUiState.AlreadyInLibrary -> AlreadyInLibraryContent(onDismiss)
-            is ImportUiState.Failed -> FailedContent(state, onDismiss)
-            ImportUiState.Cancelled -> CancelledContent(onDismiss)
+    when (state) {
+        ImportUiState.Idle, is ImportUiState.Succeeded -> Unit
+        is ImportUiState.Copying -> CopyingContent(state.displayName, onCancel, modifier)
+        is ImportUiState.Importing -> ImportingContent(state, onCancel, modifier)
+        is ImportUiState.AlreadyInLibrary -> EmptyState(
+            headline = "Already in your library",
+            body = "This book was added before, so nothing changed.",
+            actionLabel = "Done",
+            onAction = onDismiss,
+            modifier = modifier
+        )
+        is ImportUiState.Failed -> FailedContent(state, onDismiss, modifier)
+        ImportUiState.Cancelled -> EmptyState(
+            headline = "Adding cancelled",
+            body = "Nothing was added to your library.",
+            actionLabel = "Close",
+            onAction = onDismiss,
+            modifier = modifier
+        )
+    }
+}
+
+/** RD7b: app bar plus a centered, width-capped column shared by the two progress states. */
+@Composable
+private fun ProgressFrame(
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier.fillMaxSize()) {
+        AuloudTopAppBar(title = "Adding book")
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content
+            )
         }
     }
 }
 
 @Composable
-private fun CopyingContent(displayName: String, onCancel: () -> Unit) {
-    Text(text = "Copying $displayName…", style = MaterialTheme.typography.titleMedium)
+private fun CopyingContent(displayName: String, onCancel: () -> Unit, modifier: Modifier) = ProgressFrame(modifier) {
+    Text(text = displayName, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(8.dp))
+    Text(text = "Copying…", style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(16.dp))
-    Button(onClick = onCancel) { Text("Cancel") }
+    OutlinedButton(onClick = onCancel) { Text("Cancel") }
 }
 
 @Composable
-private fun ImportingContent(state: ImportUiState.Importing, onCancel: () -> Unit) {
+private fun ImportingContent(
+    state: ImportUiState.Importing,
+    onCancel: () -> Unit,
+    modifier: Modifier
+) = ProgressFrame(modifier) {
     Text(
-        text = "Importing ${state.displayName}…",
-        style = MaterialTheme.typography.titleMedium
+        text = state.displayName,
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center
     )
     Spacer(Modifier.height(16.dp))
     if (state.totalChapters > 0) {
@@ -128,7 +161,7 @@ private fun ImportingContent(state: ImportUiState.Importing, onCancel: () -> Uni
     }
     ImportSilenceLine(state)
     Spacer(Modifier.height(16.dp))
-    Button(onClick = onCancel) { Text("Cancel") }
+    OutlinedButton(onClick = onCancel) { Text("Cancel") }
 }
 
 /**
@@ -149,7 +182,7 @@ private fun ImportSilenceLine(state: ImportUiState.Importing) {
     if (secs < 10) return
     val last = state.chapterTitle.ifBlank { state.phase?.label() ?: "starting up" }
     Text(
-        text = "No progress for ${secs}s (last: $last)",
+        text = "No progress for ${secs} s. Still working on: $last",
         style = MaterialTheme.typography.bodySmall
     )
 }
@@ -257,47 +290,31 @@ private fun CappedList(
 }
 
 @Composable
-private fun AlreadyInLibraryContent(onDismiss: () -> Unit) {
-    Text(
-        text = "Already in your library.",
-        style = MaterialTheme.typography.titleMedium
-    )
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = "This book was imported before; nothing was added.",
-        style = MaterialTheme.typography.bodyMedium
-    )
-    Spacer(Modifier.height(16.dp))
-    Button(onClick = onDismiss) { Text("Done") }
-}
-
-@Composable
-private fun FailedContent(state: ImportUiState.Failed, onDismiss: () -> Unit) {
-    Text(
-        text = "Import failed",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.error
-    )
-    Spacer(Modifier.height(8.dp))
-    Text(text = state.headline, style = MaterialTheme.typography.bodyMedium)
-    if (state.details.isNotEmpty()) {
+private fun FailedContent(state: ImportUiState.Failed, onDismiss: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "Could not add this book",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center
+        )
         Spacer(Modifier.height(8.dp))
-        CappedList(state.details, MaterialTheme.colorScheme.error)
+        Text(text = state.headline, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        if (state.details.isNotEmpty()) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                ExpandableList("Details (${state.details.size})", state.details)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onDismiss) { Text("Close") }
     }
-    Spacer(Modifier.height(16.dp))
-    TextButton(onClick = onDismiss) { Text("Close") }
-}
-
-@Composable
-private fun CancelledContent(onDismiss: () -> Unit) {
-    Text(text = "Import cancelled", style = MaterialTheme.typography.titleMedium)
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = "Nothing was added to your library.",
-        style = MaterialTheme.typography.bodyMedium
-    )
-    Spacer(Modifier.height(16.dp))
-    TextButton(onClick = onDismiss) { Text("Close") }
 }
 
 private val previewState = ImportUiState.Succeeded(
