@@ -62,7 +62,7 @@ fun recommendEngine(namespaces: List<String>): EngineRecommendation? {
     if ("system" in namespaces) {
         return EngineRecommendation(
             namespace = "system",
-            reason = "System voices need no download."
+            reason = "Android voices need no download."
         )
     }
     val first = namespaces.sorted().first()
