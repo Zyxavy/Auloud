@@ -239,8 +239,9 @@ private fun SkippedHeader() {
 /** Status chip, the job text ("Rendering 42%") and the stale text, as plain lines. */
 @Composable
 private fun BookMeta(book: BookUiModel, onAir: Boolean) {
+    // On air replaces the status chip: both together wrap and make the card taller than its neighbours.
     if (onAir) OnAirChip()
-    bookStatusOf(book.renderState, book.renderJob, book.isMissing)?.let { StatusChip(it) }
+    else bookStatusOf(book.renderState, book.renderJob, book.isMissing)?.let { StatusChip(it) }
     // RN9: only a live job or a failure adds text beyond the status word.
     // VS5: stale chip text ("N chapter(s) need re-render").
     listOfNotNull(renderJobLine(book.renderJob), staleChipText(book.staleChapters)).forEach {
@@ -272,9 +273,14 @@ private fun BookCard(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // The overflow button overlays the cover's top-end corner so the title keeps the full column width.
+        var menuOpen by remember { mutableStateOf(false) }
         Box {
             BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
-            BookOverflowMenu(book, Modifier.align(Alignment.TopEnd).padding(4.dp), onCover = true) {
+            // The menu anchors to the whole cover so it opens from the cover's left edge, not over the next book.
+            Box(Modifier.matchParentSize().align(Alignment.TopStart)) {
+                BookDeleteMenu(menuOpen, { menuOpen = false }) { onDeleteRequest(book) }
+            }
+            BookOverflowMenu(book, Modifier.align(Alignment.TopEnd).padding(4.dp), onCover = true, onOpen = { menuOpen = true }) {
                 onDeleteRequest(book)
             }
         }
@@ -328,6 +334,7 @@ private fun BookOverflowMenu(
     book: BookUiModel,
     modifier: Modifier = Modifier,
     onCover: Boolean = false,
+    onOpen: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
@@ -338,13 +345,19 @@ private fun BookOverflowMenu(
             AppBarAction(
                 R.drawable.ic_more_vert,
                 "More options for ${book.title}",
-                { open = true },
+                { if (onCover) onOpen() else open = true },
                 modifier = if (onCover) Modifier.background(scheme.surfaceContainerHigh, CircleShape) else Modifier
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
-        }
+        // On a cover the card owns the menu (BookDeleteMenu) so it can anchor to the whole cover.
+        if (!onCover) BookDeleteMenu(open, { open = false }, onDelete)
+    }
+}
+
+@Composable
+private fun BookDeleteMenu(open: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Delete") }, onClick = { onDismiss(); onDelete() })
     }
 }
 
