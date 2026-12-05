@@ -586,6 +586,13 @@ private fun ParagraphBlock(
             }
         }
     }
+    // Stable lambda: a new one per recomposition made Text re-register its layout callback.
+    val layoutCallback = remember(block.id, onTextLayout) {
+        { r: TextLayoutResult ->
+            hitLayout[0] = r
+            onTextLayout(block.id, r)
+        }
+    }
     Text(
         text = annotated,
         style = ReaderTextStyle.copy(
@@ -593,10 +600,7 @@ private fun ParagraphBlock(
             fontSize = fontSize.bodySp.sp,
             lineHeight = (fontSize.bodySp * lineSpacing.multiplier).sp
         ),
-        onTextLayout = {
-            hitLayout[0] = it
-            onTextLayout(block.id, it)
-        },
+        onTextLayout = layoutCallback,
         modifier = modifier
             .fillMaxWidth()
             .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
