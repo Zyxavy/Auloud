@@ -49,6 +49,18 @@
       "render"
     ]
   },
+  "voices": {
+    "must": [
+      "Voices",
+      "Speech engine",
+      "Narrator",
+      "Dialogue"
+    ],
+    "must_not": [
+      "bundle",
+      "Preview"
+    ]
+  },
   "settings": {
     "must": [
       "Settings",

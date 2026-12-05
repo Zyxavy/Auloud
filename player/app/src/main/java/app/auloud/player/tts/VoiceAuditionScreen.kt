@@ -1,5 +1,6 @@
 package app.auloud.player.tts
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,13 +32,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.auloud.player.R
 import app.auloud.player.tts.VoiceAuditionViewModel.UiState
+import app.auloud.player.ui.AuloudIcon
+import app.auloud.player.ui.AuloudListRow
+import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.SectionHeader
 
 /**
  * PW8: voice settings + audition screen (settings entry pushes here).
  *
- * Engine row (recommended marked), one card per role (voice dropdown
- * of the selected engine, speed stepper, preview/stop), error line.
+ * Engine rows (recommended marked), one card per role (voice dropdown
+ * of the selected engine, speed stepper, play sample/stop), error line.
  * Pure content: state in, callbacks out — previewable, nothing to mock.
  * Keep scrolling simple (one scroll column; the Tab E is slow).
  *
@@ -57,51 +67,48 @@ fun VoiceAuditionScreen(
     onCalibrateLevels: () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(text = "Voices", style = MaterialTheme.typography.headlineSmall)
-        }
+        AuloudTopAppBar(title = "Voices", onBack = onBack)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
         ) {
-            Text(text = "Engine", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
+            SectionHeader("Speech engine")
             if (state.engines.isEmpty()) {
                 Text(
-                    text = "No speech engine is ready yet. System voices appear after the TTS service starts.",
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "No voices are ready yet. Android voices appear a few seconds after the app starts.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.engines.forEach { namespace ->
-                        val recommended = namespace == state.recommendation?.namespace
-                        val label = if (recommended) "$namespace (recommended)" else namespace
-                        if (namespace == state.selectedEngine) {
-                            Button(onClick = { onSelectEngine(namespace) }) { Text(label) }
-                        } else {
-                            TextButton(onClick = { onSelectEngine(namespace) }) { Text(label) }
+                state.engines.forEach { namespace ->
+                    val recommended = namespace == state.recommendation?.namespace
+                    AuloudListRow(
+                        label = if (recommended) "$namespace (recommended)" else namespace,
+                        modifier = Modifier.clickable { onSelectEngine(namespace) },
+                        trailing = {
+                            RadioButton(
+                                selected = namespace == state.selectedEngine,
+                                onClick = { onSelectEngine(namespace) }
+                            )
                         }
-                    }
+                    )
                 }
                 state.recommendation?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(text = it.reason, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = it.reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))
             RoleCard(
                 role = TtsRole.Narrator,
                 title = "Narrator",
+                supporting = "Reads the story",
+                engineName = state.selectedEngine,
                 voiceId = state.narratorVoiceId,
                 speed = state.narratorSpeed,
                 voices = state.engineVoices,
@@ -109,12 +116,15 @@ fun VoiceAuditionScreen(
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
                 onPreview = onPreview,
-                onStop = onStop
+                onStop = onStop,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
             Spacer(Modifier.height(16.dp))
             RoleCard(
                 role = TtsRole.Dialogue,
                 title = "Dialogue",
+                supporting = "Reads what characters say",
+                engineName = state.selectedEngine,
                 voiceId = state.dialogueVoiceId,
                 speed = state.dialogueSpeed,
                 voices = state.engineVoices,
@@ -122,32 +132,49 @@ fun VoiceAuditionScreen(
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
                 onPreview = onPreview,
-                onStop = onStop
+                onStop = onStop,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
             state.error?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(text = it, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
             // ST6: level match for live streaming (system pair only; the
             // stream plays full volume until the pair matches).
-            Spacer(Modifier.height(8.dp))
-            Button(
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(
                 onClick = onCalibrateLevels,
-                enabled = state.canCalibrateLevels && !state.calibrating
+                enabled = state.canCalibrateLevels && !state.calibrating,
+                modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 Text(if (state.calibrating) "Matching..." else "Match voice levels")
             }
+            Text(
+                text = "Makes narrator and dialogue equally loud",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
             state.levelNote?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(text = it, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
             // RN10: debug-only beep self-check (release builds never see
             // this card: the host passes false there).
             if (beepCheckAvailable && onRunBeepCheck != null) {
                 Spacer(Modifier.height(16.dp))
+                SectionHeader("Developer")
                 BeepSelfCheckCard(
                     status = beepStatus,
-                    onRun = onRunBeepCheck
+                    onRun = onRunBeepCheck,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -165,9 +192,10 @@ fun VoiceAuditionScreen(
 @Composable
 private fun BeepSelfCheckCard(
     status: String?,
-    onRun: () -> Unit
+    onRun: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(text = "Beep self-check (debug)", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
@@ -189,6 +217,8 @@ private fun BeepSelfCheckCard(
 private fun RoleCard(
     role: TtsRole,
     title: String,
+    supporting: String,
+    engineName: String,
     voiceId: String,
     speed: Float,
     voices: List<TtsVoice>,
@@ -196,67 +226,90 @@ private fun RoleCard(
     onSelectVoice: (TtsRole, String) -> Unit,
     onSetSpeed: (TtsRole, Float) -> Unit,
     onPreview: (TtsRole) -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var expanded by remember(role, voices) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it && voices.isNotEmpty() }
-        ) {
-            OutlinedTextField(
-                value = voiceId.ifEmpty { "No voice chosen" },
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Voice") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier.menuAnchor().fillMaxWidth()
+    // TtsVoice carries no locale, so labels fall back to the raw id.
+    OutlinedCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = supporting,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            ExposedDropdownMenu(
+            Spacer(Modifier.height(8.dp))
+            ExposedDropdownMenuBox(
                 expanded = expanded,
-                onDismissRequest = { expanded = false }
+                onExpandedChange = { expanded = it && voices.isNotEmpty() }
             ) {
-                voices.forEach { voice ->
-                    DropdownMenuItem(
-                        text = { Text(voice.id) },
-                        onClick = {
-                            onSelectVoice(role, voice.id)
-                            expanded = false
-                        }
-                    )
+                OutlinedTextField(
+                    value = if (voiceId.isEmpty()) "No voice chosen" else voiceLabel(voiceId, null),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Voice") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    voices.forEach { voice ->
+                        DropdownMenuItem(
+                            text = { Text(voiceLabel(voice.id, null)) },
+                            onClick = {
+                                onSelectVoice(role, voice.id)
+                                expanded = false
+                            }
+                        )
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "Speed", style = MaterialTheme.typography.bodyMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = { onSetSpeed(role, speed - 0.25f) },
-                    enabled = speed > MIN_TTS_SPEED + 0.001f
-                ) { Text("-") }
-                Text(
-                    text = "%.2fx".format(speed),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                TextButton(
-                    onClick = { onSetSpeed(role, speed + 0.25f) },
-                    enabled = speed < MAX_TTS_SPEED - 0.001f
-                ) { Text("+") }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "Speed", style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onSetSpeed(role, speed - 0.25f) },
+                        enabled = speed > MIN_TTS_SPEED + 0.001f
+                    ) { AuloudIcon(R.drawable.ic_remove, "Slower") }
+                    Text(
+                        text = "%.2fx".format(speed),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    IconButton(
+                        onClick = { onSetSpeed(role, speed + 0.25f) },
+                        enabled = speed < MAX_TTS_SPEED - 0.001f
+                    ) { AuloudIcon(R.drawable.ic_add, "Faster") }
+                }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (previewing) {
-            Button(onClick = onStop) { Text("Stop") }
-        } else {
-            Button(onClick = { onPreview(role) }, enabled = voiceId.isNotEmpty()) {
-                Text("Preview $title")
+            Spacer(Modifier.height(8.dp))
+            if (previewing) {
+                FilledTonalButton(onClick = onStop) {
+                    AuloudIcon(R.drawable.ic_stop, null)
+                    Spacer(Modifier.padding(horizontal = 4.dp))
+                    Text("Stop")
+                }
+            } else {
+                FilledTonalButton(onClick = { onPreview(role) }, enabled = voiceId.isNotEmpty()) {
+                    AuloudIcon(R.drawable.ic_play_arrow, null)
+                    Spacer(Modifier.padding(horizontal = 4.dp))
+                    Text("Play sample")
+                }
+            }
+            if (engineName.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = engineName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

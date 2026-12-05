@@ -36,6 +36,7 @@ import app.auloud.player.render.formatWallRange
 import app.auloud.player.tts.BookVoiceViewModel.ApplyChoice
 import app.auloud.player.tts.BookVoiceViewModel.ImpactView
 import app.auloud.player.tts.BookVoiceViewModel.UiState
+import app.auloud.player.ui.AuloudTopAppBar
 
 /**
  * VS4: book-scoped voice screen (D-113, D-121, D-122).
@@ -77,17 +78,10 @@ fun BookVoiceScreen(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(
-                text = if (state.title.isBlank()) "Voices" else "Voices for ${state.title}",
-                style = MaterialTheme.typography.headlineSmall
-            )
-        }
+        AuloudTopAppBar(
+            title = if (state.title.isBlank()) "Voices" else "Voices for ${state.title}",
+            onBack = onBack
+        )
         if (state.isLoading) {
             CircularProgressIndicator(modifier = Modifier.padding(16.dp))
             return
@@ -210,7 +204,11 @@ private fun EngineSection(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(text = "Engine", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Speech engine",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
         Spacer(Modifier.height(4.dp))
         if (state.engines.isEmpty()) {
             Text(
@@ -481,7 +479,7 @@ private fun ImpactDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            Button(onClick = { onChoice(ApplyChoice.NOW) }) { Text("Re-render now") }
+            Button(onClick = { onChoice(ApplyChoice.NOW) }) { Text("Make audio again now") }
         },
         dismissButton = {
             OutlinedButton(onClick = { onChoice(ApplyChoice.LATER) }) { Text("Later") }
@@ -505,7 +503,7 @@ private fun ImpactDialog(
                 }
                 if (impact.jobWasPaused) {
                     Spacer(Modifier.height(4.dp))
-                    Text(text = "The running render was paused.")
+                    Text(text = "The audio being made was paused.")
                 }
                 if (impact.added.isNotEmpty() || impact.removed.isNotEmpty()) {
                     Text(
