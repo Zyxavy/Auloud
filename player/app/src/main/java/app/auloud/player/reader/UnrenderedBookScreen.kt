@@ -383,6 +383,7 @@ private fun UnrenderedContent(
             loadingText = "Loading chapter ${unrendered.chapterIndex + 1}…",
             dialogueMarking = textOptions.dialogueMarking,
             lineSpacing = textOptions.lineSpacing,
+            speakerNames = textOptions.speakerNames,
             sepia = textOptions.sepia,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )

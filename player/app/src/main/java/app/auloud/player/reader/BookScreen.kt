@@ -594,6 +594,7 @@ private fun ReaderPane(
             onDismissTapJump = viewModel::dismissTapJump,
             dialogueMarking = textOptions.dialogueMarking,
             lineSpacing = textOptions.lineSpacing,
+            speakerNames = textOptions.speakerNames,
             sepia = textOptions.sepia,
             modifier = Modifier.weight(1f)
         )

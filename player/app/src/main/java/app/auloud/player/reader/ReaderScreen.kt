@@ -57,7 +57,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import app.auloud.player.ui.theme.CueTextStyle
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.luminance
@@ -163,7 +166,9 @@ fun ReaderScreen(
     lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
     sepia: Boolean = false,
     /** RD6b: shows the "Text options" app bar action when set. */
-    onOpenTextOptions: (() -> Unit)? = null
+    onOpenTextOptions: (() -> Unit)? = null,
+    /** RD6e: show speaker names next to dialogue (only chapters with named speakers have any). */
+    speakerNames: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
@@ -252,6 +257,7 @@ fun ReaderScreen(
                             onSentenceTap = onSentenceTap,
                             onTopVisibleSentence = onTopVisibleSentence,
                             dialogueMarking = dialogueMarking,
+                            speakerNames = speakerNames,
                             backToNowBottomPadding = if (tapJumpArmed) 88.dp else 16.dp,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -329,6 +335,7 @@ private fun ChapterContent(
     onSentenceTap: (Int) -> Unit,
     onTopVisibleSentence: (Int) -> Unit,
     dialogueMarking: Boolean = true,
+    speakerNames: Boolean = true,
     backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
@@ -446,6 +453,9 @@ private fun ChapterContent(
             shouldShowBackToNow(followState.value, block, visibleBlocks)
         }
     }
+    // RD6e: cues only when the setting is on and the chapter names speakers; wide window = side column.
+    val showCues = speakerNames && remember(chapter) { chapterHasCues(chapter.blocks) }
+    val wideCues = LocalConfiguration.current.screenWidthDp >= 600
     // RD6a: text column at most 34 em wide, centered, 24 dp side margins.
     val maxColumn = (34 * fontSize.bodySp).dp + 48.dp
     Box(modifier = modifier.background(colors.background)) {
@@ -473,6 +483,8 @@ private fun ChapterContent(
                         lineSpacing = lineSpacing,
                         dialogueColor = dialogueColor,
                         dialogueMarking = dialogueMarking,
+                        showCues = showCues,
+                        wideCues = wideCues,
                         indented = block.type == "quote",
                         fontSize = fontSize,
                         onTextLayout = onTextLayout,
@@ -551,6 +563,8 @@ private fun ParagraphBlock(
     lineSpacing: ReaderLineSpacing,
     dialogueColor: androidx.compose.ui.graphics.Color,
     dialogueMarking: Boolean,
+    showCues: Boolean,
+    wideCues: Boolean,
     indented: Boolean,
     fontSize: ReaderFontSize,
     onTextLayout: (Int, TextLayoutResult) -> Unit,
@@ -593,7 +607,8 @@ private fun ParagraphBlock(
             onTextLayout(block.id, r)
         }
     }
-    Text(
+    val cue = if (showCues) blockCue(block) else null
+    val paragraph: @Composable (Modifier) -> Unit = { textModifier -> Text(
         text = annotated,
         style = ReaderTextStyle.copy(
             color = colors.onSurface,
@@ -601,8 +616,7 @@ private fun ParagraphBlock(
             lineHeight = (fontSize.bodySp * lineSpacing.multiplier).sp
         ),
         onTextLayout = layoutCallback,
-        modifier = modifier
-            .fillMaxWidth()
+        modifier = textModifier
             .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
@@ -629,7 +643,29 @@ private fun ParagraphBlock(
                     }
                 }
             }
-    )
+    ) }
+    if (!showCues) {
+        paragraph(modifier.fillMaxWidth())
+        return
+    }
+    // Read like highlightRange so only this block recomposes when the highlight enters or leaves it.
+    val cueActive by remember(block) { derivedStateOf { highlightRange != null } }
+    val cueColor = if (cueActive) colors.cue else colors.onSurfaceVariant
+    if (wideCues) {
+        // Top padding centers the 16 sp cue line on the paragraph's first line.
+        val topPad = ((fontSize.bodySp * lineSpacing.multiplier - 16f) / 2f).coerceAtLeast(0f).dp
+        Row(modifier = modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.width(112.dp).padding(top = topPad, end = 8.dp)) {
+                if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
+            }
+            paragraph(Modifier.weight(1f))
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
+            paragraph(Modifier.fillMaxWidth())
+        }
+    }
 }
 
 @Composable
