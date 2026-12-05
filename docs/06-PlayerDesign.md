@@ -99,15 +99,29 @@ app/
 
 ## 6. Screens
 
-| Screen | Contents |
-| --- | --- |
-| Library | Grid or list of books, cover, title, progress bar; import button |
-| Book | Listen-first: cover, chapter rail, time left, big play, 30 s skips, speed, sleep and Voices chips. A "Read along" switch shows the reader beside (wide) or under (narrow) the player. Unrendered and partial books land here too, with "Make audiobook" in a sheet |
-| Reader | Text, mini controls, speed, sleep timer (shown inside the Book screen when Read along is on) |
-| Chapters | List with titles, durations, current chapter marked (optional page range when present); tap to jump, keeps shared position rules |
-| Settings | Font size, theme, default speed, battery-optimization help, storage location (watch folders), about/licenses (static list mirroring `player/THIRD_PARTY_LICENSES.md`) |
+The look follows `DESIGN.md` (On Air, D-229): Source Serif 4 for titles and reading, light, dark and sepia reader colors, first launch follows the system theme.
 
-Navigation: Compose Navigation, a single back stack (Library, Reader, Chapters, Settings).
+**First run.** Three pages, shown once: Welcome ("Get started"), Books (use Auloud's folder or add a folder), and Battery (one sentence on why, then "Open battery settings" or "Not now"; skipped when the exemption is already granted). An update never shows Welcome again.
+
+**Shell.** A navigation rail (wide) or bar (narrow) with Library, Now playing and Settings, and a Now playing bar over the Library while a book plays. One back stack (Compose Navigation, D-231): Back from a book returns to the previous entry, Back on the Library leaves the app.
+
+**Library.** A cover grid with title, author and a status chip per book ("On air" while it plays), an Add book button, an overflow menu on each cover and a plain empty state with the same Add book action. Receive from your computer opens from the Library menu and from Settings.
+
+**Book.** Listen first: cover, chapter rail, time left, a big play button, 30 s skips, speed, sleep and Voices chips. The "Read along" switch shows the reader beside (wide) or under (narrow) the player and never stops audio. Unrendered and partial books land here too, with "Make audiobook" in a sheet that shows plain progress ("Making audio: chapter 3 of 40") with pause, resume and cancel.
+
+**Reader.** Source Serif 4 at 18/29 sp on a 34 em measure, light, dark and sepia, a text-options sheet (size, spacing, sepia, speaker names, dialogue color), a rounded sentence highlight, speaker cues on multi-voice books, and a "Play from here?" bar (Jump, Cancel) when you tap away from the playing sentence.
+
+**Chapters.** A list with titles, durations and the current chapter marked; tap to jump. Plain empty and error states.
+
+**Voices.** Role cards for narrator and dialogue, friendly voice names from the voice locale, a preview button per voice and the engine name in secondary text.
+
+**Import.** "Adding book" shows the chapter name, a phase line, a silence line when nothing moves, and Cancel. "Book added" shows title, chapters, words and Done first; "Removed while cleaning" and "Notes" are collapsed lists. Already in library, cancelled and failed each have their own plain screen.
+
+**Settings.** Sections: Playback (default speed, keep playing with the screen off), Reading (font, theme, dialogue marking), Voices (choose voices, voice app links), Library and storage (watch folders, receive books from your computer), About (licenses, version). A Developer section (reader preview, spike screen) exists only in debug builds.
+
+**Receive.** Shows the address and code to type on the PC, with Stop, Start again and Retry states.
+
+Navigation: Compose Navigation, a single back stack (Library, Book, Settings, Receive).
 
 ## 7. Edge cases
 

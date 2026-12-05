@@ -1,6 +1,6 @@
 # V4 Redesign: Player and Scribe UI (Tauri app)
 
-Status: approved 2026-12-03; RD0 to RD3 done, RD4 next. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
+Status: approved 2026-12-03; RD0 to RD11 and RD14b done (RD12 and RD13 superseded), RD14a screenshots and the device checks open. Source: device feedback 2026-11-30 (`logs/device-test-feedback-2026-11-30.md`, "Redesign"). Product record: `PRODUCT.md` (written 2026-11-30 through `/impeccable` init).
 
 ## Goal
 A first-time, non-technical user can import a book, start listening and find their way around the Player and Scribe UI without help. Both apps get a coherent visual world with first-class light and dark themes, clear icons, and settings and actions grouped by task. The work must not regress screen-off playback, resume or memory use on the Tab E.
@@ -38,6 +38,7 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Gate: the owner approves DESIGN.md. No RD1+ work before that.
 
 ### RD1: Player theme foundation
+- Status: done (cd9a793, b99825e).
 - Add an `AuloudTheme` composable (light and dark `ColorScheme`, `Typography`, `Shapes` from DESIGN.md). It replaces the bare `MaterialTheme {}` at `MainActivity.kt:151`.
 - Theme preference with System, Light and Dark choices (in `PrefsTtsStore`-style SharedPreferences, or the existing settings store), set in Settings.
 - Replace hard-coded colors and sizes with roles. Grep for `Color(0x`, raw `.sp` and `.dp` text sizes.
@@ -45,17 +46,20 @@ Each WP is one commit (`RDn: summary`), tested before it is ticked. The device c
 - Device: `adb shell cmd uimode night yes/no` screenshots of every screen.
 
 ### RD2: Shared building blocks
+- Status: done (94b9a1f, 2da3223, 2fce01a).
 - A top app bar with a back arrow, title and actions, a section header, a list row with icon, label and supporting text, an empty state and a status chip, built from Material 3 components in one `ui/` package.
 - An icon set per open question 2.
 - Swap the text-only top rows (`ReaderScreen`, `ChapterListScreen`, `SettingsScreen`, `ReceiveScreen`, `LicensesScreen`, `PartialBookScreen`) to the shared app bar. Behavior is unchanged.
 - Tests: the existing UI-logic tests stay green. Add one Compose preview per block.
 
 ### RD3: Library
+- Status: done (cc126d3, 713e651).
 - A cover grid on tablet and a list on phone, with title, author, a progress bar and a status chip (rendered, partial, live). A clear empty state: "Add your first book" with Import EPUB, Copy a bundle and Receive over Wi-Fi.
 - One FAB, "Add book", that opens a sheet with those three sources. Today they are separate buttons.
 - Device: a library with 50+ books stays smooth on the Tab E.
 
 ### RD4: App shell and navigation
+- Status: done (a51b79f, 3c58afe).
 Decision on open question 1: add `androidx.navigation:navigation-compose` (owner-approved 2026-11-30). Pin the 2.8.x line, which matches Compose BOM 2024.09.00 (Compose 1.7); 2.9 needs a newer Compose. Before adding it, check its current docs (Context7) for minSdk (21 expected) and license (Apache-2.0), then record it in the `libs.versions.toml` header comment, `docs/08-Licenses.md` and a `DECISIONS.md` entry.
 
 **Routes.** One `NavHost` in `MainActivity` replaces the `if/else` screen switch at `MainActivity.kt:181`. Plain string routes:
@@ -101,27 +105,32 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - RD1 already added `CueTextStyle`, `ReaderTextStyle` and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`.
 
 ### RD7: Import flow
+- Status: done (RD7a 3198c3a, RD7b dd84e94).
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Show the result summary first: title, chapters, words and Done. "Dropped during cleaning" and "Warnings" move into collapsed sections. This is the full version of the 2026-11-30 Done-button fix.
 - Show progress with chapter names, the silence line (OPEN4) and Cancel, restyled.
 
 ### RD8: Settings regrouped
+- Status: done (RD8a 0e52f17, RD8b 782b2fa, label fix 7997001).
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Sections: Playback (speed, sleep default, battery help), Reading (font, theme, dialogue marking), Voices (Choose voices plus the D-220 voice-app links), Library and storage (watch folders, Wi-Fi receive), About (licenses, version).
 - Developer-only items (beep check, spike screen) stay behind `BuildConfig.DEBUG` in their own section.
 - Remove developer wording the tablet run (2026-12-03) still showed in Settings: "Reader preview (RA4)" and "Temporary look-check of the real reader. Wired to playback in RA7." Use plain labels (for example "Reader preview" / "Check the reader look without playing a book"), and grep Settings for other WP or slice codes in user-visible strings.
 
 ### RD9: Voices and render screens
+- Status: done (RD9a 5ddb85c, RD9b 280b571, dde5985, ff6c2fa).
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Voice audition: voice cards with a preview button, the narrator and dialogue roles shown plainly, and the engine name in secondary text.
 - Render panel: plain-language progress ("Making audio: chapter 3 of 40, about 2 h left"), with pause, resume and cancel.
 
 ### RD10: First run and empty states
+- Status: done (RD10a 616207f, RD10b 4b16411, ea64370).
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - First launch: a short welcome screen, then pick or create the books folder, then the battery-optimization prompt (the existing P9 logic) with one sentence explaining why.
 - Each screen gets empty and error states in plain language (PRODUCT.md principle 5). No jargon such as bundle, sid or spool in user-facing copy.
 
 ### RD11: Accessibility pass
+- Status: code done (RD11a 2562ed3, 43afdff). Font scale 1.3 screenshots and TalkBack order are device checks, still open.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - 48 dp targets, `contentDescription` on every icon button, a 1.3 font-scale check, a contrast check of every role pair in all three themes, and TalkBack reading order on the player and reader.
 - Device: screenshots at `font_scale 1.3`, then restore the setting.
@@ -139,6 +148,7 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - No logic moves into Rust: state comes from the helper API (`docs/api.md`).
 
 ### RD14: Verification and docs
+- Status: RD14b design review fixes done (642d893), RD14c docs done (this commit). RD14a screenshot set needs the tablet and is open.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD7-RD14.md`.
 - Player: screenshots of every screen in light and dark at 1.0 and 1.3 font scale, from the Tab E (`adb exec-out screencap -p`). Run `/impeccable critique` and `/impeccable audit` against DESIGN.md.
 - Scribe UI: window screenshots in light and dark.
