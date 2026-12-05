@@ -230,7 +230,6 @@ private fun RoleCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember(role, voices) { mutableStateOf(false) }
-    // TtsVoice carries no locale, so labels fall back to the raw id.
     OutlinedCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = title, style = MaterialTheme.typography.titleMedium)
@@ -245,7 +244,7 @@ private fun RoleCard(
                 onExpandedChange = { expanded = it && voices.isNotEmpty() }
             ) {
                 OutlinedTextField(
-                    value = if (voiceId.isEmpty()) "No voice chosen" else voiceLabel(voiceId, null),
+                    value = if (voiceId.isEmpty()) "No voice chosen" else voiceLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag),
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Voice") },
@@ -258,7 +257,7 @@ private fun RoleCard(
                 ) {
                     voices.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voiceLabel(voice.id, null)) },
+                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
                             onClick = {
                                 onSelectVoice(role, voice.id)
                                 expanded = false
