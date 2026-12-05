@@ -1,0 +1,292 @@
+// Response shapes of docs/api.md sections 3 to 7. Field names match the recorded fixtures.
+
+/** Shaped helper error body (api.md section 2). */
+export interface ErrorBody {
+  file: string;
+  rule: string;
+  message: string;
+}
+
+export interface Versions {
+  scribe: string;
+  spec: string[];
+  api: number;
+}
+
+export interface Health {
+  ok: boolean;
+}
+
+export type DraftStatus = "drafting" | "done" | "failed" | "cancelled" | "none";
+
+export interface BookSummary {
+  id: string;
+  title: string;
+  author: string | null;
+  source_file: string | null;
+  source_type: "epub" | "pdf" | null;
+  chapters: number;
+  sentences: number;
+  drafted: boolean;
+  cast_edited: boolean;
+  rendering: boolean;
+  rendering_percent: number | null;
+  draft_status: DraftStatus;
+  bundles: number;
+  valid: boolean;
+  on_tablet: boolean;
+  transfer: unknown;
+}
+
+export interface BooksResponse {
+  books: BookSummary[];
+}
+
+export interface ChapterEntry {
+  index: number;
+  title: string;
+  sentences: number;
+  est_seconds: number;
+}
+
+export interface BundleEntry {
+  id: string;
+  path: string;
+  chapters: number;
+  duration_ms: number;
+  valid: boolean;
+  errors: ErrorBody[];
+}
+
+export interface CastSummary {
+  characters: number;
+  aliases: number;
+  overrides: number;
+  character_names: string[];
+  has_narrator: boolean;
+}
+
+export interface BookDetail {
+  id: string;
+  title: string;
+  author: string | null;
+  source_file: string | null;
+  source_sha256: string | null;
+  drafted: boolean;
+  draft_status: DraftStatus;
+  draft_error: ErrorBody | null;
+  cast_edited: boolean;
+  rendering: boolean;
+  rendering_percent: number | null;
+  chapters: ChapterEntry[];
+  total_sentences: number;
+  cast: CastSummary;
+  bundles: BundleEntry[];
+  bundles_dir: string | null;
+  valid: boolean;
+  validation: ErrorBody[];
+  on_tablet: boolean;
+  transfer: unknown;
+}
+
+export interface UploadResult {
+  book_id: string;
+  filename: string;
+  status: "drafting";
+  job_id: string;
+}
+
+export interface DeleteResult {
+  book_id: string;
+  removed: string[];
+}
+
+export interface BuildRequest {
+  chapters?: string;
+  pages?: string;
+  device?: string;
+  render_speed?: "slow" | "balanced" | "fast";
+}
+
+export interface BuildResult {
+  job_id: string;
+  book_id: string;
+  state: JobState;
+}
+
+export interface PlanResult {
+  book_id: string;
+  title: string;
+  source_chapters_total: number;
+  selected_chapters: number[];
+  cached_chapters: number;
+  to_render_chapters: number;
+  cached_sentences: number;
+  to_render_sentences: number;
+  estimated_seconds: number | null;
+  rtf_used: number | null;
+  page_resolution: string;
+  is_range: boolean;
+  message: string;
+}
+
+export type JobState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled" | "interrupted";
+export type JobKind = "build" | "draft" | "voices-sample" | "transfer";
+
+export interface JobSummary {
+  cached: number;
+  rendered: number;
+  audio_ms: number;
+  wall_s: number;
+}
+
+export interface Job {
+  id: string;
+  book_id: string;
+  kind: JobKind;
+  state: JobState;
+  created: string;
+  updated: string;
+  pid: number | null;
+  exit: number | null;
+  summary: JobSummary;
+  error: ErrorBody | null;
+  chapters: string | null;
+  pages: string | null;
+  device: string | null;
+  source_file: string | null;
+  voices: string[] | null;
+  engine: string | null;
+  engine_version: string | null;
+  text_hash: string | null;
+  bundle: string | null;
+  destination: string | null;
+  dest_bundle: string | null;
+  bundle_id: string | null;
+  bytes_total: number | null;
+  bytes_copied: number | null;
+  verification: unknown;
+}
+
+export interface JobsResponse {
+  jobs: Job[];
+}
+
+/** One SSE event body (api.md section 4); phase markers add more keys. */
+export interface JobEventData {
+  event: string;
+  chapter?: number;
+  sid?: number | null;
+  cached?: number;
+  rendered?: number;
+  audio_ms?: number;
+  wall_s?: number;
+  [key: string]: unknown;
+}
+
+export interface Settings {
+  keep_awake: boolean;
+  device: "auto" | "cpu" | "cuda";
+}
+
+export interface CastStat {
+  character: string;
+  kind: "narrator" | "character" | "generic";
+  voice: string;
+  speed: number;
+  lines: number;
+  minutes: number;
+  low: number;
+}
+
+export interface MinorEntry {
+  speaker: string;
+  lines: number;
+  resolved: string;
+  example: unknown;
+}
+
+export interface CastPayload {
+  book_id: string;
+  mtime: number;
+  has_comments: boolean;
+  /** The cast document itself stays opaque; Python owns its shape. */
+  cast: Record<string, unknown>;
+  first_person: string;
+  stats: CastStat[];
+  minor: MinorEntry[];
+  quotes_total: number;
+  low_confidence_total: number;
+  has_audio: boolean;
+  validation: ErrorBody[];
+  comment_warning?: string;
+  affected?: { quotes: number };
+  saved_comments?: unknown;
+}
+
+export interface PatchResult extends CastPayload {
+  applied: number;
+}
+
+export interface QuoteEntry {
+  chapter: number;
+  block: number;
+  quote: number;
+  text: string;
+  speaker: string;
+  confidence: "high" | "low";
+  rule?: string;
+  resolved?: string | null;
+}
+
+export interface QuotesPage {
+  book_id: string;
+  total: number;
+  page: number;
+  per_page: number;
+  confidence: "all" | "low";
+  quotes: QuoteEntry[];
+}
+
+export interface CastReport {
+  book_id: string;
+  mtime: number;
+  markdown: string;
+  html: string;
+  low_confidence: QuoteEntry[];
+}
+
+export interface VoiceDetail {
+  name: string;
+  locale: string;
+  gender: string;
+}
+
+export interface VoicesResponse {
+  voices: string[];
+  source: "engine" | "palette";
+  engine: string;
+  engine_version: string;
+  sample_text: string;
+  text_hash: string;
+  details: VoiceDetail[];
+  note?: string;
+}
+
+export interface SampleResult {
+  cached?: boolean;
+  job_id?: string;
+  state?: JobState;
+  voices: string[];
+  engine: string;
+  engine_version: string;
+  text_hash: string;
+  coalesced?: boolean;
+}
+
+export interface ValidateResult {
+  book_id: string;
+  valid: boolean;
+  validation: ErrorBody[];
+  bundles: BundleEntry[];
+}
