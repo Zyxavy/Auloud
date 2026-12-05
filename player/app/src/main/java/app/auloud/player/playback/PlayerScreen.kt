@@ -326,7 +326,7 @@ private fun PlayerContent(
 }
 
 @Composable
-private fun PlayerCover(coverPath: String?, title: String, modifier: Modifier = Modifier) {
+internal fun PlayerCover(coverPath: String?, title: String, modifier: Modifier = Modifier) {
     val coverModifier = modifier.size(200.dp)
     val placeholder = painterResource(R.drawable.ic_book_placeholder)
     if (coverPath != null) {

@@ -33,8 +33,11 @@ fun SpeedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    TextButton(onClick = onClick, modifier = modifier) { Text(formatSpeed(speed)) }
+    TextButton(onClick = onClick, modifier = modifier) { Text(speedLabel(speed)) }
 }
+
+/** Shared by [SpeedButton] and the player chips. */
+fun speedLabel(speed: Float): String = formatSpeed(speed)
 
 @Composable
 fun SleepTimerButton(
@@ -42,12 +45,11 @@ fun SleepTimerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val label = if (remainingMs == null) {
-        "Sleep: off"
-    } else {
-        "Sleep ${formatMmSs(remainingMs)}"
-    }
-    TextButton(onClick = onClick, modifier = modifier) { Text(label) }
+    TextButton(onClick = onClick, modifier = modifier) { Text(sleepLabel(remainingMs)) }
 }
+
+/** Shared by [SleepTimerButton] and the player chips. */
+fun sleepLabel(remainingMs: Long?): String =
+    if (remainingMs == null) "Sleep: off" else "Sleep ${formatMmSs(remainingMs)}"
 
 private const val TAG = "AuloudPlayer"
