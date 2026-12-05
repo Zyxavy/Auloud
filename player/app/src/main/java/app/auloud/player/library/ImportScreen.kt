@@ -1,31 +1,48 @@
 package app.auloud.player.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.auloud.player.R
 import app.auloud.player.ingest.ImportPhase
+import app.auloud.player.ingest.ImportReport
+import app.auloud.player.ui.AuloudIcon
+import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.theme.AuloudTheme
+import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
  * IN8: EPUB import progress + result screen (Slice 9).
@@ -42,6 +59,10 @@ fun ImportScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (state is ImportUiState.Succeeded) {
+        SucceededContent(state, onDismiss, modifier)
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -54,7 +75,7 @@ fun ImportScreen(
             ImportUiState.Idle -> Unit
             is ImportUiState.Copying -> CopyingContent(state.displayName, onCancel)
             is ImportUiState.Importing -> ImportingContent(state, onCancel)
-            is ImportUiState.Succeeded -> SucceededContent(state, onDismiss)
+            is ImportUiState.Succeeded -> Unit
             is ImportUiState.AlreadyInLibrary -> AlreadyInLibraryContent(onDismiss)
             is ImportUiState.Failed -> FailedContent(state, onDismiss)
             ImportUiState.Cancelled -> CancelledContent(onDismiss)
@@ -133,37 +154,77 @@ private fun ImportSilenceLine(state: ImportUiState.Importing) {
     )
 }
 
+/** RD7a: thousands separators, fixed to Locale.US so the output does not vary by device language. */
+fun formatWordCount(words: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(words)
+
 @Composable
-private fun SucceededContent(state: ImportUiState.Succeeded, onDismiss: () -> Unit) {
+private fun SucceededContent(
+    state: ImportUiState.Succeeded,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val report = state.report
-    Text(
-        text = "Imported ${report.title}",
-        style = MaterialTheme.typography.titleMedium
-    )
+    Column(modifier.fillMaxSize()) {
+        AuloudTopAppBar(title = "Book added")
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = report.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center
+                )
+                report.author?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "${report.chapters} chapters, ${formatWordCount(report.words)} words",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                // Device feedback: Done sits above the (often long) lists so no scroll is needed.
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text("Done")
+                }
+                if (report.drops.isNotEmpty()) {
+                    ExpandableList("Removed while cleaning (${report.drops.size})", report.drops)
+                }
+                if (report.warnings.isNotEmpty()) {
+                    ExpandableList("Notes (${report.warnings.size})", report.warnings)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableList(label: String, items: List<String>) {
+    var open by remember { mutableStateOf(false) }
     Spacer(Modifier.height(8.dp))
-    Text(
-        text = "${report.chapters} chapters, ${report.words} words",
-        style = MaterialTheme.typography.bodyMedium
-    )
-    // Device feedback: Done sits above the (often long) lists so no scroll is needed.
-    Spacer(Modifier.height(16.dp))
-    Button(onClick = onDismiss) { Text("Done") }
-    if (report.drops.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Dropped during cleaning (${report.drops.size}):",
-            style = MaterialTheme.typography.titleSmall
-        )
-        CappedList(report.drops)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable { open = !open },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        AuloudIcon(if (open) R.drawable.ic_expand_less else R.drawable.ic_expand_more, null)
     }
-    if (report.warnings.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Warnings (${report.warnings.size}):",
-            style = MaterialTheme.typography.titleSmall
-        )
-        CappedList(report.warnings)
-    }
+    if (open) CappedList(items)
 }
 
 // The result column is eager (one scroll column); 800+ warnings composed at once froze Main for ~10 s.
@@ -237,4 +298,25 @@ private fun CancelledContent(onDismiss: () -> Unit) {
     )
     Spacer(Modifier.height(16.dp))
     TextButton(onClick = onDismiss) { Text("Close") }
+}
+
+private val previewState = ImportUiState.Succeeded(
+    ImportReport(
+        bookId = "b", bundleDir = "d", title = "Pride and Prejudice", author = "Jane Austen",
+        chapters = 61, words = 122_189,
+        drops = listOf("toc.xhtml: contents page"), warnings = listOf("Chapter 3: no dialogue found"),
+        elapsedMs = 1000
+    )
+)
+
+@Preview(widthDp = 800, heightDp = 600)
+@Composable
+private fun ImportSucceededLight() = AuloudTheme(ThemeMode.Light) {
+    Surface(Modifier.fillMaxSize()) { ImportScreen(previewState, {}, {}) }
+}
+
+@Preview(widthDp = 800, heightDp = 600)
+@Composable
+private fun ImportSucceededDark() = AuloudTheme(ThemeMode.Dark) {
+    Surface(Modifier.fillMaxSize()) { ImportScreen(previewState, {}, {}) }
 }

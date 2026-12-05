@@ -59,6 +59,17 @@
       "bundle"
     ]
   },
+  "import_done": {
+    "must": [
+      "Book added",
+      "Done"
+    ],
+    "must_not": [
+      "Imported",
+      "Dropped during cleaning",
+      "Warnings"
+    ]
+  },
   "receive": {
     "must": [
       "Receive"
