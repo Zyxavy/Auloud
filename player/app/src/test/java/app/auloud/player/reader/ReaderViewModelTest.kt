@@ -44,6 +44,7 @@ class ReaderViewModelTest {
         files: Map<String, String>,
         pathFor: (Int) -> String? = { "text/ch001.json" },
         onSeekTo: (Long) -> Unit = {},
+        onPlay: () -> Unit = {},
         debounceMs: Long = 25L
     ): ReaderViewModel {
         return ReaderViewModel(
@@ -53,6 +54,7 @@ class ReaderViewModelTest {
             dispatcher = Dispatchers.Unconfined,
             tickerMs = 25L,
             onSeekTo = onSeekTo,
+            onPlay = onPlay,
             debounceMs = debounceMs
         )
     }
@@ -322,6 +324,29 @@ class ReaderViewModelTest {
             state = awaitItem()
             assertNull(state.pendingTapSid)
             assertEquals(FollowState.Following, state.follow)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun confirmTapJump_closesPromptBeforeSeekAndStartsPlayback() = runBlocking {
+        lateinit var vm: ReaderViewModel
+        var armedDuringSeek: Int? = -1
+        var played = false
+        vm = viewModel(
+            playback(positionMs = 100L),
+            mapOf("text/ch001.json" to chapterPayload("Ch 1")),
+            onSeekTo = { armedDuringSeek = vm.state.value.pendingTapSid },
+            onPlay = { played = true }
+        )
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.onSentenceTap(2)
+            assertEquals(2, awaitItem().pendingTapSid)
+            vm.confirmTapJump()
+            assertNull(armedDuringSeek)
+            assertTrue(played)
             cancelAndIgnoreRemainingEvents()
         }
     }

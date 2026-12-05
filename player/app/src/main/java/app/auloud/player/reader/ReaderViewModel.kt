@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -53,6 +54,7 @@ class ReaderViewModel(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val tickerMs: Long = READER_TICK_MS,
     private val onSeekTo: (Long) -> Unit = {},
+    private val onPlay: () -> Unit = {},
     private val debounceMs: Long = READ_SETTLE_MS
 ) {
 
@@ -109,13 +111,16 @@ class ReaderViewModel(
             _state.value = _state.value.copy(pendingTapSid = null)
             return
         }
-        onSeekTo(startMs)
-        _state.value = _state.value.let {
+        // Clear the prompt before seeking: the seek emits a playback snapshot at once,
+        // and the collector must not copy the state with the prompt still armed.
+        _state.update {
             it.copy(
                 pendingTapSid = null,
                 follow = reduceFollow(it.follow, FollowEvent.TextJump)
             )
         }
+        onSeekTo(startMs)
+        onPlay()
     }
 
     /** Prompt dismissed: close it, playback untouched. */
@@ -160,22 +165,20 @@ class ReaderViewModel(
     }
 
     private fun onPlayback(snapshot: PlaybackState) {
-        val current = _state.value
         if (snapshot.chapterIndex != loadStartedFor) {
             startLoad(snapshot.chapterIndex, snapshot.positionMs)
         }
         val chapterIndex = index
-        val sid = if (chapterIndex != null && snapshot.chapterIndex == loadStartedFor) {
-            chapterIndex.currentSid(snapshot.positionMs)
-        } else {
-            current.currentSid
+        val indexed = chapterIndex != null && snapshot.chapterIndex == loadStartedFor
+        // Atomic: this runs on the collector thread while the UI thread edits the state.
+        _state.update { current ->
+            val sid = if (indexed) chapterIndex!!.currentSid(snapshot.positionMs) else current.currentSid
+            val base = current.copy(
+                positionMs = snapshot.positionMs,
+                isPlaying = snapshot.isPlaying
+            )
+            applySid(base, sid, snapshot.positionMs)
         }
-        val base = current.copy(
-            positionMs = snapshot.positionMs,
-            isPlaying = snapshot.isPlaying
-        )
-        val next = applySid(base, sid, snapshot.positionMs)
-        if (next != current) _state.value = next
     }
 
     /**
@@ -204,12 +207,12 @@ class ReaderViewModel(
      * actually moves.
      */
     private fun onTick() {
-        val current = _state.value
         val chapterIndex = index ?: return
-        if (!current.isPlaying || current.chapter == null) return
         val position = playback.value.positionMs
-        val next = applySid(current, chapterIndex.currentSid(position), position)
-        if (next != current) _state.value = next
+        _state.update { current ->
+            if (!current.isPlaying || current.chapter == null) current
+            else applySid(current, chapterIndex.currentSid(position), position)
+        }
     }
 
     /**

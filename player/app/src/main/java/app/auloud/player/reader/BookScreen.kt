@@ -551,7 +551,8 @@ private fun ReaderPane(
             playback = controller.state,
             storage = storage,
             textPathForChapter = { index -> textPaths?.getOrNull(index) },
-            onSeekTo = controller::seekTo
+            onSeekTo = controller::seekTo,
+            onPlay = controller::play
         )
     }
     val readerState by viewModel.state.collectAsState()
