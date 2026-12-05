@@ -95,7 +95,8 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 - Tests: the existing `BookScreen` routing tests (RenderHubRoutingTest, ReaderModesTest) stay green.
 
 ### RD6: Reader
-- Status: done in code (RD6a 381f8ba, RD6b 7f07436, RD6c b74a969, RD6d 0b619d3, RD6e 7742e0d, RD6f docs). Device checks are still open. RD6d frame numbers (`dumpsys gfxinfo` "Janky frames" and 90th percentile, before and after) are not recorded yet: they need the tablet, so the test agent fills them in here: before RD6d: not measured; after RD6d: not measured.
+- Status: done (RD6a 381f8ba, RD6b 7f07436, RD6c b74a969, RD6d 0b619d3, RD6e 7742e0d, RD6f docs; fix 8115ab6: Jump on the Play from here bar did not play, text-option switches had no label). Tablet checks passed 2026-12-05 in portrait: text options apply at once and persist, sepia, Play from here (Jump, Cancel, Back) on rendered and live-voice books, speaker cues on the multi-voice fixture. Not checked: landscape, TalkBack, phone width.
+- RD6d frame numbers: before RD6d not measured. After, debug build, War and Peace live voice at 1.5x, about 94 s: 62 frames, 34 janky (55%), p50 25 ms, p90 61 ms. Only 62 frames in 94 s, so most of the window was idle and the percentage is noisy; remeasure on a release build with a rendered book before treating it as a regression.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD5-RD6.md` (RD6a to RD6f). Summary: Source Serif 4 at 18/29 sp with a 34 em measure, light/dark/sepia reader colors, a text-options sheet (size, spacing, sepia, speaker names, dialogue color), a "Play from here?" bar instead of the Jump dialog, the two jank fixes measured with `dumpsys gfxinfo`, and speaker cues for multi-voice books.
 - RD1 already added `CueTextStyle`, `ReaderTextStyle` and the cue and highlight colors (`LocalAuloudExtraColors`) in `ui/theme`.
 
