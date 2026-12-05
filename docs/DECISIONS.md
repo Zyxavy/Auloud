@@ -1930,7 +1930,7 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 ### D-227: Dependencies approved for the Tauri app
 - Date: 2026-11-30
 - Status: Accepted (owner approval, AGENTS.md rule 4)
-- Decision: approved to add: Tauri 2 (the `tauri` and `tauri-build` crates on the 2.13 line, `@tauri-apps/cli`, `@tauri-apps/api`, `tauri-plugin-dialog` crate and package), Svelte 5 (`svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`), Vite, TypeScript, Playwright (`@playwright/test`, dev only, for screenshot and flow tests with `invoke` mocked) and Node LTS as a build tool. Unit tests use Node's built-in `node --test`; Vitest is not approved. Each is checked against its current docs (Context7) for license and version when the task adds it, and gets a row in `docs/08-Licenses.md`. Anything else still needs a new approval.
+- Decision: approved to add: Tauri 2 (the `tauri` and `tauri-build` crates on the 2.13 line, `@tauri-apps/cli`, `@tauri-apps/api`, `tauri-plugin-dialog` crate and `@tauri-apps/plugin-dialog` npm package), Svelte 5 (`svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`), Vite, TypeScript, Playwright (`@playwright/test`, dev only, for screenshot and flow tests with `invoke` mocked) and Node LTS as a build tool. Unit tests use Node's built-in `node --test`; Vitest is not approved. Each is checked against its current docs (Context7) for license and version when the task adds it, and gets a row in `docs/08-Licenses.md`. Anything else still needs a new approval.
 - Why: the Tauri decision (D-222) needs them; all are MIT or Apache-2.0 (to be confirmed per package).
 - Consequences / revisit when: `cargo deny check` must stay green; a frontend license check (npm license list) joins the release checklist.
 

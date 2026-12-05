@@ -1,6 +1,6 @@
 # V4 Tauri Shell: Scribe desktop app on Tauri 2 and Svelte 5
 
-Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 2 + Svelte 5), D-223 (egui retired at parity), D-227 (dependencies). Contract: `docs/api.md` section 9.1. Run with `/tiered-build docs/plans/V4-TauriShell.md`.
+Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 2 + Svelte 5), D-223 (egui retired at parity), D-227 (dependencies). Contract: `docs/api.md` section 1 (CORS bullet). Run with `/tiered-build docs/plans/V4-TauriShell.md`.
 
 **Goal:** replace the egui Scribe app (`scribe-rs/scribe-ui`) with a Tauri 2 app whose screens are Svelte 5 components, without moving any product logic out of the Python helper, and keep the egui app working until the new one reaches parity.
 
@@ -9,7 +9,7 @@ Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 
 **Architecture:**
 - `scribe-rs/scribe-host/` (new library crate): the shell jobs moved out of `scribe-ui` unchanged, with their tests: `helper.rs` (spawn, ready line, token, watch), `machine.rs` (lifecycle states), `models.rs` (pinned Kokoro downloads), `send.rs` (Wi-Fi push to the tablet), `settings.rs` (settings file). `scribe-ui` depends on it, so egui keeps building.
 - `scribe-rs/scribe-app/` (new): the standard Tauri layout. The frontend project (Svelte 5, TypeScript, Vite) is the folder root. The Rust crate is `scribe-rs/scribe-app/src-tauri/`, with the crate name `scribe-app`. It is a workspace member but NOT in `default-members`, so `cargo test` at the workspace root never needs Node.
-- Data path: the frontend calls the helper's HTTP API directly (`fetch` with the `X-Auloud-Token` header). The helper allows only the Tauri origin through CORS (api.md 9.1).
+- Data path: the frontend calls the helper's HTTP API directly (`fetch` with the `X-Auloud-Token` header). The helper allows only the Tauri origin through CORS (api.md section 1).
 - Shell path: everything that is not the helper API is a Tauri command in `src-tauri/src/commands.rs` that calls `scribe-host`: helper connection and restart, settings, model manager, tablet send, licenses folder, open-file dialog (`tauri-plugin-dialog`).
 - The token lives in Rust. `scribe-host` generates it and passes it to the helper through the environment. The frontend gets it from the `helper_connection` command and keeps it only in a module variable, never in `localStorage`, URLs, logs or error messages.
 - View logic that is pure today (`scribe-ui/src/books.rs`, `cast.rs`, `progress.rs`, `render.rs`, `validate.rs`) moves to TypeScript under `src/lib/logic/`. The implementer translates its Rust unit tests one for one. The Rust tests are the specification.
@@ -52,7 +52,7 @@ Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 
 
 **Steps:**
 1. With Context7 or the official docs, record with a URL each: the latest stable `tauri` crate and `@tauri-apps/cli` versions; the exact origin a Tauri 2 window uses on Windows and on Linux for bundled assets (expected `http://tauri.localhost` and `tauri://localhost`); how to set a CSP in `tauri.conf.json`; `tauri-plugin-dialog` version and its capability permission name; `svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`, `vite`, `typescript`, `@playwright/test` versions and licenses; the Node LTS version and whether `node --test` runs `.ts` files with type stripping without flags on it.
-2. If the origin strings differ from api.md 9.1, stop and report, because the contract needs a fix first.
+2. If the origin strings differ from api.md section 1, stop and report, because the contract needs a fix first.
 
 **Done when:** every item has a value and a URL in "Pinned facts".
 
@@ -81,12 +81,12 @@ Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 
 **Files:**
 - Modify: `scribe/ui/security.py` (`ALLOWED_ORIGINS`, an `is_allowed_origin` function), `scribe/ui/app.py` (the `_local_only` middleware and `create_app`), `scribe/cli.py` (`helper` command: `--dev-origin` option)
 - Create: `scribe/tests/test_ui_cors.py`
-- Modify: `docs/api.md` (move 9.1 into section 1, delete it from 9)
+- Modify: `docs/api.md` (move 9.1 into section 1, delete it from 9; done)
 
 **Must not change:** the Host check order (the Host check always runs first), the token rule for non-preflight requests, the error shapes, existing tests in `tests/test_ui_server.py` and `tests/test_ui10_hardening.py`.
 
 **Steps (test-first):**
-1. Write `test_ui_cors.py` with one test per bullet of api.md 9.1: preflight from each allowed origin (204 and exact headers, no token needed), preflight from `http://evil.example` (403), preflight with a bad Host (421 before anything else), a real GET and an error response from an allowed origin (both carry `Access-Control-Allow-Origin` and `Vary: Origin`), a request with no Origin (no CORS headers, unchanged behavior), no `Access-Control-Allow-Credentials` anywhere, `--dev-origin` accepted for `http://localhost:5173` and rejected for `http://example.com` and `https://localhost:5173`.
+1. Write `test_ui_cors.py` with one test per bullet of the api.md CORS contract: preflight from each allowed origin (204 and exact headers, no token needed), preflight from `http://evil.example` (403), preflight with a bad Host (421 before anything else), a real GET and an error response from an allowed origin (both carry `Access-Control-Allow-Origin` and `Vary: Origin`), a request with no Origin (no CORS headers, unchanged behavior), no `Access-Control-Allow-Credentials` anywhere, `--dev-origin` accepted for `http://localhost:5173` and rejected for `http://example.com` and `https://localhost:5173`.
 2. Run them and confirm they fail.
 3. Implement the rule in the existing middleware. Do not use a CORS library, because the rule is a few lines and must stay inside the Host/token middleware.
 4. Run the new and existing UI tests.
@@ -187,13 +187,32 @@ Each parity task follows the same pattern: read the named egui function in `scri
 
 ## Pinned facts (TS0 fills this)
 
+Checked 2026-12-05 against the crates.io and npm registries, Node release index, and Context7 (Tauri, Node.js docs). Re-check before a task pins these again.
+
 | Fact | Value | Source URL |
 |---|---|---|
-| tauri crate / @tauri-apps/cli | | |
-| Tauri origin on Windows | | |
-| Tauri origin on Linux | | |
-| CSP config key | | |
-| tauri-plugin-dialog and permission | | |
-| svelte / @sveltejs/vite-plugin-svelte / svelte-check | | |
-| vite / typescript / @playwright/test | | |
-| Node LTS, and `node --test` on `.ts` | | |
+| tauri crate / @tauri-apps/cli | `tauri` 2.13.0 is the crates.io max stable (2.13 line confirmed, no flag needed). `@tauri-apps/cli` 2.13.0. | https://crates.io/crates/tauri ; https://www.npmjs.com/package/@tauri-apps/cli |
+| tauri-build crate (not on the 2.13 line) | 2.8.0 is the max stable. tauri 2.13.0 depends on `tauri-build = "^2.8.0"`, so the scaffold uses `tauri-build = "2.8"`. This differs from D-227 wording. | https://crates.io/crates/tauri-build ; https://crates.io/api/v1/crates/tauri/2.13.0/dependencies |
+| Tauri origin on Windows | `http://tauri.localhost` (bundled assets). Default; `app > windows > useHttpsScheme` is `false` unless set. Matches the api.md CORS contract. | https://tauri.app/reference/config/ |
+| Tauri origin on Linux | `tauri://localhost` (the same scheme on macOS). Matches the api.md CORS contract. | https://tauri.app/reference/config/ |
+| CSP config key | `app.security.csp` in `tauri.conf.json` (a directive string, e.g. `"default-src 'self'; connect-src ipc: http://ipc.localhost"`; the CSP page also shows an object form of directives). Tauri adds nonces and hashes to bundled assets at build time. | https://tauri.app/security/csp/ ; https://tauri.app/reference/config/ |
+| tauri-plugin-dialog and permission | Crate `tauri-plugin-dialog` 2.9.0. npm package is `@tauri-apps/plugin-dialog` 2.9.0 (`tauri-plugin-dialog` on npm returns 404). Permission to add in `capabilities/default.json`: `dialog:allow-open` (`dialog:default` also includes it). | https://tauri.app/plugin/dialog/ ; https://crates.io/crates/tauri-plugin-dialog ; https://www.npmjs.com/package/@tauri-apps/plugin-dialog |
+| svelte / @sveltejs/vite-plugin-svelte / svelte-check | `svelte` 5.60.2; `@sveltejs/vite-plugin-svelte` 7.3.3 (peers `vite ^8`, `svelte ^5.46.4`; engines `^20.19 \|\| ^22.12 \|\| >=24`); `svelte-check` 4.7.9 (peers `svelte ^4 \|\| ^5`, `typescript ^5 \|\| ^6`). | https://www.npmjs.com/package/svelte ; https://www.npmjs.com/package/@sveltejs/vite-plugin-svelte ; https://www.npmjs.com/package/svelte-check |
+| vite / typescript / @playwright/test | `vite` 8.4.1 (engines `^20.19.0 \|\| >=22.12.0`). `typescript`: npm latest is 7.0.2, but svelte-check 4.7.9 only declares `^5 \|\| ^6`, so pin **6.0.3** (latest 6.x) until svelte-check accepts 7. `@playwright/test` 1.65.2 (engines `node >=20`). | https://www.npmjs.com/package/vite ; https://www.npmjs.com/package/typescript ; https://www.npmjs.com/package/svelte-check ; https://www.npmjs.com/package/@playwright/test |
+| Node LTS, and `node --test` on `.ts` | LTS line is 26 (codename Lithium); latest LTS 26.14.0 (2026-11-30); local v26.13.0 is the same line. Type stripping is stable and on by default (stable since v25.2.0 and v24.12.0; default since v23.6.0), so no flags. Verified locally on v26.13.0: `node --test "src/**/*.test.ts"` ran a `.ts` test that imported `./sample.ts` and passed (1 pass). Limits: erasable syntax only (no `enum`, `namespace`, parameter properties), relative imports must end in `.ts`, tsconfig `paths` is ignored, and Node 26 removed `--experimental-transform-types`. Logic files that tests import must not import Svelte or Vite aliases. | https://nodejs.org/dist/index.json ; https://nodejs.org/en/about/previous-releases ; https://nodejs.org/api/typescript.html ; https://nodejs.org/api/test.html |
+
+**Licenses (from each registry entry; the task adds the matching rows to `docs/08-Licenses.md`):**
+
+| Package | Version | License | Source URL |
+|---|---|---|---|
+| @tauri-apps/cli | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/cli |
+| @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/api |
+| @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-dialog |
+| svelte | 5.60.2 | MIT | https://www.npmjs.com/package/svelte |
+| @sveltejs/vite-plugin-svelte | 7.3.3 | MIT | https://www.npmjs.com/package/@sveltejs/vite-plugin-svelte |
+| svelte-check | 4.7.9 | MIT | https://www.npmjs.com/package/svelte-check |
+| vite | 8.4.1 | MIT | https://www.npmjs.com/package/vite |
+| typescript | 6.0.3 | Apache-2.0 | https://www.npmjs.com/package/typescript |
+| @playwright/test | 1.65.2 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test |
+
+Crate licenses (for the same row in `docs/08-Licenses.md`): `tauri` 2.13.0, `tauri-build` 2.8.0 and `tauri-plugin-dialog` 2.9.0 are each Apache-2.0 OR MIT (crates.io).
