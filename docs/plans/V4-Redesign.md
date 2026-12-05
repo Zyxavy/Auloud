@@ -89,6 +89,7 @@ Decision on open question 1: add `androidx.navigation:navigation-compose` (owner
 **Needs device test (owner):** screen-off playback after leaving the book for the Library, then returning through the bar; Back through book, Library and exit; rail in landscape and bar in portrait; that the bar does not start the service on a fresh launch.
 
 ### RD5: Book screen, listen first
+- Status: done (RD5a 7a93dc7, RD5b 6fe8649, RD5c 2cf28cd, RD5d a3edea2, RD5e docs). Device checks are still open.
 - Step-by-step plan: `docs/plans/V4-Redesign-RD5-RD6.md` (RD5a to RD5e). Summary: a shared player pane (cover, chapter rail, time left, big play, 30 s skips, speed, sleep and Voices chips), a "Read along" switch that replaces the three reading modes and shows the reader beside (wide) or under (narrow) the player, and a listen-first landing for unrendered and partial books with "Make audiobook" in a sheet.
 - RD5a also fixes the two leftovers from the RD4 tablet run: On air replaces the status chip on a playing book's card, and the card menu opens over its own cover.
 - Tests: the existing `BookScreen` routing tests (RenderHubRoutingTest, ReaderModesTest) stay green.

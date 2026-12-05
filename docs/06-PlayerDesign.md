@@ -99,7 +99,8 @@ app/
 | Screen | Contents |
 | --- | --- |
 | Library | Grid or list of books, cover, title, progress bar; import button |
-| Reader | Text, mini controls, mode switch, speed, sleep timer |
+| Book | Listen-first: cover, chapter rail, time left, big play, 30 s skips, speed, sleep and Voices chips. A "Read along" switch shows the reader beside (wide) or under (narrow) the player. Unrendered and partial books land here too, with "Make audiobook" in a sheet |
+| Reader | Text, mini controls, speed, sleep timer (shown inside the Book screen when Read along is on) |
 | Chapters | List with titles, durations, current chapter marked (optional page range when present); tap to jump, keeps shared position rules |
 | Settings | Font size, theme, default speed, battery-optimization help, storage location (watch folders), about/licenses (static list mirroring `player/THIRD_PARTY_LICENSES.md`) |
 
