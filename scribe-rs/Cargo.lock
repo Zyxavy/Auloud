@@ -3313,6 +3313,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "scribe-host"
+version = "0.1.0"
+dependencies = [
+ "scribe-client",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "zip",
+]
+
+[[package]]
 name = "scribe-orchestrator"
 version = "0.1.0"
 dependencies = [
@@ -3337,11 +3349,9 @@ dependencies = [
  "rfd",
  "rodio",
  "scribe-client",
+ "scribe-host",
  "serde",
  "serde_json",
- "sha2",
- "ureq",
- "zip",
 ]
 
 [[package]]

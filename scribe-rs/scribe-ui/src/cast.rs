@@ -25,8 +25,7 @@ pub fn parse_speed(text: &str) -> Result<f64, String> {
     }
 }
 
-/// Quotes page size (the server default; one value everywhere).
-pub const QUOTES_PER_PAGE: u64 = 100;
+pub use scribe_host::helper::QUOTES_PER_PAGE;
 
 /// Audition engines (the helper's `SUPPORTED_ENGINES`; nothing else answers).
 pub const ENGINES: [&str; 2] = ["kokoro", "piper"];

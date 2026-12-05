@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use crate::settings::Settings;
 
+/// Quotes page size (the server default; one value everywhere).
+pub const QUOTES_PER_PAGE: u64 = 100;
+
 /// Ready-line wait per spawn.
 const READY_TIMEOUT: Duration = Duration::from_secs(120);
 /// Death-watch poll interval.
@@ -786,7 +789,7 @@ fn worker_loop(
                 page,
             }) => {
                 if let Some(client) = &client {
-                    match client.quotes(&book_id, &confidence, page, crate::cast::QUOTES_PER_PAGE) {
+                    match client.quotes(&book_id, &confidence, page, QUOTES_PER_PAGE) {
                         Ok(page) => {
                             let _ = events.send(WorkerEvent::Quotes {
                                 book_id,

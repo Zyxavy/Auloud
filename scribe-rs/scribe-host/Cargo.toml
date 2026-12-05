@@ -1,0 +1,21 @@
+[package]
+name = "scribe-host"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scribe-client = { path = "../scribe-client" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+# Moved from scribe-ui with the modules that use them (TS1a).
+# MM1 (owner-approved 2026-10-15): `native-tls-no-default` for model
+# downloads over HTTPS (Windows system TLS + OS cert store, no bundled
+# roots; the `rustls` bundle failed the deny gate on webpki-roots
+# CDLA-Permissive-2.0, and Linux builds will need OpenSSL headers).
+ureq = { version = "3", default-features = false, features = ["multipart", "native-tls-no-default"] }
+# AC 2026-10-18 (D-182): zip 9 for advisory GHSA-4684-h2q9-2vcp. Bundles
+# are written Stored only, so the codec backends stay off (bzip2 is not
+# on the deny allow-list).
+zip = { version = "9", default-features = false }
+sha2 = "0.10"
