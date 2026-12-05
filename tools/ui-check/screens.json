@@ -90,6 +90,21 @@
       "bundle"
     ]
   },
+  "chapters_empty": {
+    "must": [
+      "No chapters found",
+      "Back"
+    ]
+  },
+  "reader_failed": {
+    "must": [
+      "This chapter could not be opened",
+      "Chapters"
+    ],
+    "must_not": [
+      "Text unavailable"
+    ]
+  },
   "import_done": {
     "must": [
       "Book added",

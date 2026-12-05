@@ -22,6 +22,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.render.chapterStatusText
 import app.auloud.player.render.showRowPlayButton
@@ -140,10 +141,11 @@ private fun ChapterListContent(
         )
         Spacer(Modifier.height(8.dp))
         if (entries.isEmpty()) {
-            Text(
-                text = "No chapters",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(16.dp)
+            EmptyState(
+                headline = "No chapters found",
+                body = "This book's chapter list could not be read.",
+                actionLabel = "Back",
+                onAction = onBack
             )
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -308,7 +310,7 @@ private fun ChapterRowActions(
                 renderState != ChapterRenderState.RENDERING &&
                 onRenderChapter != null
             ) {
-                OutlinedButton(onClick = { onRenderChapter(index) }) { Text("Render") }
+                OutlinedButton(onClick = { onRenderChapter(index) }) { Text("Make audio") }
             }
             if (renderState == ChapterRenderState.RENDERED && onDeleteChapterAudio != null) {
                 OutlinedButton(onClick = { onDeleteChapterAudio(index) }) { Text("Delete audio") }
@@ -317,7 +319,7 @@ private fun ChapterRowActions(
         // VS5: stale rows offer re-render (STALE only; OUTDATED never
         // auto re-renders, CURRENT and NOT_RENDERED have nothing stale).
         if (staleState == ChapterStaleState.STALE && onRerenderChapter != null) {
-            OutlinedButton(onClick = { onRerenderChapter(index) }) { Text("Re-render") }
+            OutlinedButton(onClick = { onRerenderChapter(index) }) { Text("Make audio again") }
         }
     }
 }

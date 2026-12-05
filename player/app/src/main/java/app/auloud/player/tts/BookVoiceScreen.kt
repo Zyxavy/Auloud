@@ -40,6 +40,7 @@ import app.auloud.player.tts.BookVoiceViewModel.ApplyChoice
 import app.auloud.player.tts.BookVoiceViewModel.ImpactView
 import app.auloud.player.tts.BookVoiceViewModel.UiState
 import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
 
 /**
  * VS4: book-scoped voice screen (D-113, D-121, D-122).
@@ -119,7 +120,8 @@ fun BookVoiceScreen(
                 state = state,
                 onSelectEngine = onSelectEngine,
                 onConfirmEngineSwitch = onConfirmEngineSwitch,
-                onCancelEngineSwitch = onCancelEngineSwitch
+                onCancelEngineSwitch = onCancelEngineSwitch,
+                onReloadVoices = onReloadVoices
             )
             Spacer(Modifier.height(16.dp))
             BookRoleCard(
@@ -204,6 +206,7 @@ private fun EngineSection(
     onSelectEngine: (String) -> Unit,
     onConfirmEngineSwitch: () -> Unit,
     onCancelEngineSwitch: () -> Unit,
+    onReloadVoices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -214,9 +217,11 @@ private fun EngineSection(
         )
         Spacer(Modifier.height(4.dp))
         if (state.engines.isEmpty()) {
-            Text(
-                text = "No speech engine is ready yet. System voices appear after the TTS service starts.",
-                style = MaterialTheme.typography.bodyMedium
+            EmptyState(
+                headline = "No voices are ready yet",
+                body = "System voices appear once the voice service starts.",
+                actionLabel = "Check again",
+                onAction = onReloadVoices
             )
             return
         }

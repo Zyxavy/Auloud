@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import app.auloud.player.R
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
 import app.auloud.player.ui.theme.ReaderColors
 import app.auloud.player.ui.theme.ReaderTextStyle
 import app.auloud.player.ui.theme.auloudColorScheme
@@ -228,15 +229,20 @@ fun ReaderScreen(
                         }
                     }
                 } else {
-                    Text(
-                        text = if (state.textKind == TextKind.PdfForm) {
-                            "Page-only chapter - listening still works"
-                        } else {
-                            "Text unavailable for this chapter"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    if (state.textKind == TextKind.PdfForm) {
+                        Text(
+                            text = "Page-only chapter - listening still works",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        EmptyState(
+                            headline = "This chapter could not be opened",
+                            body = "Try another chapter, or remove and add the book again.",
+                            actionLabel = "Chapters",
+                            onAction = onOpenChapters
+                        )
+                    }
                 }
             }
             else -> {
@@ -302,7 +308,7 @@ private fun ReaderMenu(
             )
             if (onOpenRender != null) {
                 DropdownMenuItem(
-                    text = { Text("Render") },
+                    text = { Text("Make audio") },
                     leadingIcon = { Icon(Icons.Filled.Build, contentDescription = null) },
                     onClick = {
                         expanded = false
