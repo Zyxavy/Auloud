@@ -1,10 +1,13 @@
 package app.auloud.player.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +20,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -26,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -232,44 +235,34 @@ fun ReaderScreen(
                 }
             }
             else -> {
-                // Fresh list state per chapter (scroll, results, visibility).
-                key(state.chapter) {
-                    ChapterContent(
-                        state = state,
-                        fontSize = fontSize,
-                        lineSpacing = lineSpacing,
-                        sepia = sepia,
-                        onUserScroll = onUserScroll,
-                        onBackToNow = onBackToNow,
-                        onSentenceTap = onSentenceTap,
-                        onTopVisibleSentence = onTopVisibleSentence,
-                        dialogueMarking = dialogueMarking,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
                 // CP3 follow-up: a tap arms the jump; the audio moves only on
-                // confirm, so accidental taps never lose the place. The
-                // excerpt is hoisted out of the dialog so the sentence list
-                // is not rebuilt on every recomposition.
-                val pending = state.pendingTapSid
-                val pendingExcerpt = remember(state.chapter, pending) {
-                    state.chapter
-                        ?.sentencesInOrder()
-                        ?.firstOrNull { it.sid == pending }
-                        ?.text
-                }
-                if (pending != null) {
-                    AlertDialog(
-                        onDismissRequest = onDismissTapJump,
-                        confirmButton = {
-                            TextButton(onClick = onConfirmTapJump) { Text("Jump") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = onDismissTapJump) { Text("Cancel") }
-                        },
-                        title = { Text("Jump to this line?") },
-                        text = pendingExcerpt?.let { { Text(it) } }
-                    )
+                // confirm, so accidental taps never lose the place.
+                val tapJumpArmed = state.pendingTapSid != null
+                BackHandler(enabled = tapJumpArmed, onBack = onDismissTapJump)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Fresh list state per chapter (scroll, results, visibility).
+                    key(state.chapter) {
+                        ChapterContent(
+                            state = state,
+                            fontSize = fontSize,
+                            lineSpacing = lineSpacing,
+                            sepia = sepia,
+                            onUserScroll = onUserScroll,
+                            onBackToNow = onBackToNow,
+                            onSentenceTap = onSentenceTap,
+                            onTopVisibleSentence = onTopVisibleSentence,
+                            dialogueMarking = dialogueMarking,
+                            backToNowBottomPadding = if (tapJumpArmed) 88.dp else 16.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    if (tapJumpArmed) {
+                        PlayFromHereBar(
+                            onJump = onConfirmTapJump,
+                            onCancel = onDismissTapJump,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -336,6 +329,7 @@ private fun ChapterContent(
     onSentenceTap: (Int) -> Unit,
     onTopVisibleSentence: (Int) -> Unit,
     dialogueMarking: Boolean = true,
+    backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
     val chapter = state.chapter ?: return
@@ -491,10 +485,36 @@ private fun ChapterContent(
         if (showBackToNow) {
             Button(
                 onClick = onBackToNow,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = backToNowBottomPadding)
             ) {
                 Text("Back to now")
             }
+        }
+    }
+}
+
+/** RD6c: bottom bar that confirms a tap-to-jump (replaces the old dialog). */
+@Composable
+private fun PlayFromHereBar(
+    onJump: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = scheme.inverseSurface,
+        contentColor = scheme.inverseOnSurface
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Play from here?", modifier = Modifier.weight(1f))
+            TextButton(onClick = onJump) { Text("Jump", color = scheme.inversePrimary) }
+            TextButton(onClick = onCancel) { Text("Cancel", color = scheme.inversePrimary) }
         }
     }
 }
