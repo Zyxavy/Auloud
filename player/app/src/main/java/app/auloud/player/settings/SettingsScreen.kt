@@ -1,6 +1,7 @@
 package app.auloud.player.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.auloud.player.tts.buildEngineRegistry
+import app.auloud.player.R
+import app.auloud.player.playback.formatSpeed
+import app.auloud.player.playback.nextSpeed
+import app.auloud.player.ui.AuloudListRow
 import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.SectionHeader
 import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,6 +88,7 @@ fun SettingsScreen(
     onAddFolder: () -> Unit = {},
     onRemoveFolder: (WatchFolder) -> Unit = {},
     onOpenSpike: () -> Unit = {},
+    onOpenReceive: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.System,
     onThemeMode: (ThemeMode) -> Unit = {},
     modifier: Modifier = Modifier
@@ -102,6 +109,7 @@ fun SettingsScreen(
     var fontSize by remember { mutableStateOf(readerStore.fontSize()) }
     var keepScreenOn by remember { mutableStateOf(readerStore.keepScreenOn()) }
     var dialogueMarking by remember { mutableStateOf(readerStore.dialogueMarking()) }
+    var speed by remember { mutableStateOf(readerStore.playbackSpeed()) }
 
     // System Back closes a nested screen first (registered after the host's handler, so it wins).
     BackHandler(enabled = showLicenses || showVoices) {
@@ -119,16 +127,24 @@ fun SettingsScreen(
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Settings", onBack = onBack)
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        WatchFoldersSection(
-            folders = folders,
-            onAddFolder = onAddFolder,
-            onRemoveFolder = onRemoveFolder,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        SectionHeader("Playback")
+        AuloudListRow(
+            label = "Default speed",
+            icon = R.drawable.ic_speed,
+            supporting = formatSpeed(speed),
+            modifier = Modifier.clickable {
+                val next = nextSpeed(speed)
+                readerStore.setPlaybackSpeed(next)
+                speed = next
+            }
         )
-        BatteryOptimizationEntry(
-            onClick = { showBatteryDialog = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        AuloudListRow(
+            label = "Keep playing with the screen off",
+            icon = R.drawable.ic_battery,
+            supporting = "Stops the tablet from pausing Auloud to save battery",
+            modifier = Modifier.clickable { showBatteryDialog = true }
         )
+        SectionHeader("Reading")
         AppearanceSection(
             themeMode = themeMode,
             onThemeMode = onThemeMode,
@@ -150,12 +166,10 @@ fun SettingsScreen(
                 readerStore.setDialogueMarking(it)
                 dialogueMarking = it
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxWidth()
         )
-        VoiceSettingsEntry(
-            onClick = { showVoices = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        )
+        SectionHeader("Voices")
+        VoiceSettingsEntry(onChoose = { showVoices = true })
         // KT2: problem rows share the scan roots (a second walk, same
         // folders; both stay cheap enough for settings visits).
         val modelRoots = remember(appContext) { modelPackRoots(appContext) }
@@ -164,26 +178,43 @@ fun SettingsScreen(
             problems = remember(modelRoots) { ModelPacks.scanProblems(modelRoots) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         )
+        SectionHeader("Library and storage")
+        WatchFoldersSection(
+            folders = folders,
+            onAddFolder = onAddFolder,
+            onRemoveFolder = onRemoveFolder
+        )
+        AuloudListRow(
+            label = "Receive books from your computer",
+            icon = R.drawable.ic_wifi,
+            supporting = "Send books over Wi-Fi from Auloud on your PC",
+            modifier = Modifier.clickable(onClick = onOpenReceive)
+        )
+        SectionHeader("About")
+        AuloudListRow(
+            label = "Licenses",
+            icon = R.drawable.ic_info,
+            supporting = "Open-source licenses for the libraries and voices Auloud uses.",
+            modifier = Modifier.clickable { showLicenses = true }
+        )
+        // PDF2: visible build identity, so a device report can name the
+        // exact build under test (wrong-build confusion cost us a cycle).
+        AuloudListRow(
+            label = "Version ${BuildConfig.VERSION_NAME}",
+            supporting = "Build ${BuildConfig.VERSION_CODE}"
+        )
         // RA0 throwaway: debug builds only, deleted with the spike screen.
         // CP8: gated through isReaderPreviewAvailable so the entry (and the
         // screen behind it) is unreachable in release builds.
         if (isReaderPreviewAvailable(BuildConfig.DEBUG)) {
-            SpikeEntry(
-                onClick = onOpenSpike,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            SectionHeader("Developer")
+            AuloudListRow(
+                label = "Reader preview (RA4)",
+                icon = R.drawable.ic_code,
+                supporting = "Temporary look-check of the real reader. Wired to playback in RA7.",
+                modifier = Modifier.clickable(onClick = onOpenSpike)
             )
         }
-        LicensesEntry(
-            onClick = { showLicenses = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        )
-        // PDF2: visible build identity, so a device report can name the
-        // exact build under test (wrong-build confusion cost us a cycle).
-        Text(
-            text = "Auloud ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-        )
         }
     }
 
@@ -202,7 +233,7 @@ fun SettingsScreen(
     }
 }
 
-/** Watch-folder list: one narrow row per folder plus an add button. */
+/** Watch-folder list: a row per folder (path as supporting text) plus an add row. */
 @Composable
 private fun WatchFoldersSection(
     folders: List<WatchFolder>,
@@ -210,90 +241,35 @@ private fun WatchFoldersSection(
     onRemoveFolder: (WatchFolder) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Book folders",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Auloud scans every folder below for book bundles.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        if (folders.isEmpty()) {
-            Text(
-                text = "No folders yet. Add one to get started.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(8.dp))
-        } else {
-            for (folder in folders) {
-                WatchFolderRow(
-                    folder = folder,
-                    onRemove = { onRemoveFolder(folder) }
-                )
+    Column(modifier = modifier) {
+        AuloudListRow(
+            label = "Book folders",
+            icon = R.drawable.ic_folder,
+            supporting = if (folders.isEmpty()) {
+                "No folders yet. Add one to get started."
+            } else {
+                "Auloud looks for books in these folders."
             }
-        }
-        Button(onClick = onAddFolder) { Text("Add folder") }
-    }
-}
-
-/** Single stable row: display name, decoded detail, and remove. */
-@Composable
-private fun WatchFolderRow(
-    folder: WatchFolder,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(
-                text = WatchFolders.displayName(folder),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        )
+        for (folder in folders) {
             // Decoded detail (`/storage/...` path or `primary:Auloud/...`
             // grant label): raw `content://` URIs and `<tree>|<rel>` tokens
             // must never render here.
-            Text(
-                text = when (folder) {
+            AuloudListRow(
+                label = WatchFolders.displayName(folder),
+                supporting = when (folder) {
                     is WatchFolder.FilePath -> folder.path
                     is WatchFolder.TreeUri ->
                         WatchFolders.treeDocumentLabel(folder.uriString)
                 },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                trailing = { TextButton(onClick = { onRemoveFolder(folder) }) { Text("Remove") } }
             )
         }
-        TextButton(onClick = onRemove) { Text("Remove") }
-    }
-}
-
-/** RA4 temporary entry: previews the real reader screen (debug only). */
-@Composable
-private fun SpikeEntry(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Reader preview (RA4)",
-            style = MaterialTheme.typography.titleMedium
+        AuloudListRow(
+            label = "Add folder",
+            icon = R.drawable.ic_add,
+            modifier = Modifier.clickable(onClick = onAddFolder)
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Temporary look-check of the real reader. Wired to playback in RA7.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onClick) { Text("Open preview") }
     }
 }
 
@@ -305,7 +281,7 @@ private fun AppearanceSection(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(text = "Appearance", style = MaterialTheme.typography.titleMedium)
+        Text(text = "Appearance", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -322,6 +298,22 @@ private fun AppearanceSection(
     }
 }
 
+/** A list row with a trailing Switch; the whole row toggles. */
+@Composable
+private fun SwitchRow(
+    label: String,
+    supporting: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit
+) {
+    AuloudListRow(
+        label = label,
+        supporting = supporting,
+        modifier = Modifier.clickable { onChecked(!checked) },
+        trailing = { Switch(checked = checked, onCheckedChange = onChecked) }
+    )
+}
+
 /** RA10: reader font size + keep-screen-on (persisted global settings). */
 @Composable
 private fun ReaderSettingsSection(
@@ -333,62 +325,32 @@ private fun ReaderSettingsSection(
     onDialogueMarking: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Reading",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Font size",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            FontSizeButton("Small", ReaderFontSize.Small, fontSize, onFontSize)
-            FontSizeButton("Medium", ReaderFontSize.Medium, fontSize, onFontSize)
-            FontSizeButton("Large", ReaderFontSize.Large, fontSize, onFontSize)
-            FontSizeButton("Huge", ReaderFontSize.ExtraLarge, fontSize, onFontSize)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    text = "Keep screen on while reading",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Applies in Read and Read + listen.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+    Column(modifier = modifier) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(text = "Font size", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                FontSizeButton("Small", ReaderFontSize.Small, fontSize, onFontSize)
+                FontSizeButton("Medium", ReaderFontSize.Medium, fontSize, onFontSize)
+                FontSizeButton("Large", ReaderFontSize.Large, fontSize, onFontSize)
+                FontSizeButton("Huge", ReaderFontSize.ExtraLarge, fontSize, onFontSize)
             }
-            Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOn)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    text = "Mark dialogue in color",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Dialogue sentences draw in the accent color.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(checked = dialogueMarking, onCheckedChange = onDialogueMarking)
-        }
+        SwitchRow(
+            label = "Keep screen on while reading",
+            supporting = "Applies while the text is showing.",
+            checked = keepScreenOn,
+            onChecked = onKeepScreenOn
+        )
+        SwitchRow(
+            label = "Mark dialogue in color",
+            supporting = "Dialogue sentences draw in the accent color.",
+            checked = dialogueMarking,
+            onChecked = onDialogueMarking
+        )
     }
 }
 
@@ -403,46 +365,6 @@ private fun FontSizeButton(
         Button(onClick = { onFontSize(size) }) { Text(label) }
     } else {
         TextButton(onClick = { onFontSize(size) }) { Text(label) }
-    }
-}
-/** CP8: in-app licenses screen entry (ships in release). */
-@Composable
-private fun LicensesEntry(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Licenses",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Open-source licenses for the libraries and voices Auloud uses.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onClick) { Text("View licenses") }
-    }
-}
-/** Single WP8 entry: narrow scope passes only a click callback. */
-@Composable
-private fun BatteryOptimizationEntry(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Battery optimization",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Keep Auloud playing with the screen off.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onClick) { Text("Battery settings help") }
     }
 }
 
@@ -535,39 +457,27 @@ private fun modelPackRoots(appContext: android.content.Context): List<java.io.Fi
 
 /** PW8: narrator/dialogue voices entry (pushes the audition screen). */
 @Composable
-private fun VoiceSettingsEntry(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Voices",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Narrator and dialogue voices for on-device reading.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onClick) { Text("Choose voices") }
-        // D-220: more voices come from Android voice apps, not an in-app download.
-        val context = LocalContext.current
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Want more or lighter voices? Install a voice app such as Google " +
-                "Speech Services, then pick it in Android's text-to-speech settings.",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { VoiceAppIntents.openGoogleTtsListing(context) }) {
-                Text("Get Google voices")
-            }
-            TextButton(onClick = { VoiceAppIntents.openTtsSettings(context) }) {
-                Text("Android voice settings")
-            }
-        }
-    }
+private fun VoiceSettingsEntry(onChoose: () -> Unit) {
+    val context = LocalContext.current
+    AuloudListRow(
+        label = "Choose voices",
+        icon = R.drawable.ic_record_voice,
+        supporting = "Narrator and dialogue voices for on-device reading.",
+        modifier = Modifier.clickable(onClick = onChoose)
+    )
+    // D-220: more voices come from Android voice apps, not an in-app download.
+    AuloudListRow(
+        label = "Get Google voices",
+        icon = R.drawable.ic_add,
+        supporting = "Want more or lighter voices? Install a voice app such as Google Speech Services.",
+        modifier = Modifier.clickable { VoiceAppIntents.openGoogleTtsListing(context) }
+    )
+    AuloudListRow(
+        label = "Android voice settings",
+        icon = R.drawable.ic_settings,
+        supporting = "Pick the voice app Android uses for text-to-speech.",
+        modifier = Modifier.clickable { VoiceAppIntents.openTtsSettings(context) }
+    )
 }
 
 /**

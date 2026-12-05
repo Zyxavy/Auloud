@@ -52,7 +52,9 @@
   "settings": {
     "must": [
       "Settings",
+      "Playback",
       "Book folders",
+      "Receive books from your computer",
       "Licenses"
     ],
     "must_not": [

@@ -294,6 +294,7 @@ class MainActivity : ComponentActivity() {
                                                 onAddFolder = folderAccess::launchFolderPicker,
                                                 onRemoveFolder = folderAccess::removeWatchFolder,
                                                 onOpenSpike = { navController.navigate(ROUTE_SPIKE) },
+                                                onOpenReceive = { navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true } },
                                                 themeMode = themeMode,
                                                 onThemeMode = {
                                                     themeStore.setMode(it)
