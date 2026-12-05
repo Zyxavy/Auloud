@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
 import app.auloud.player.render.staleChipText
@@ -278,7 +279,7 @@ private fun BookCard(
         // The overflow button overlays the cover's top-end corner so the title keeps the full column width.
         var menuOpen by remember { mutableStateOf(false) }
         Box {
-            BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp))
+            BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp), titleTopInset = 52.dp)
             // The menu anchors to the whole cover so it opens from the cover's left edge, not over the next book.
             Box(Modifier.matchParentSize().align(Alignment.TopStart)) {
                 BookDeleteMenu(menuOpen, { menuOpen = false }) { onDeleteRequest(book) }
@@ -386,7 +387,7 @@ private fun DeleteConfirmDialog(
 }
 
 @Composable
-internal fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
+internal fun BookCover(book: BookUiModel, modifier: Modifier = Modifier, titleTopInset: Dp = 0.dp) {
     val shaped = modifier.clip(CoverShape).border(BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant), CoverShape)
     // CP4 cover policy: covers resolve at import through
     // `BundleStorage.coverUri` (file path or SAF content:// URI) and load
@@ -403,21 +404,21 @@ internal fun BookCover(book: BookUiModel, modifier: Modifier = Modifier) {
             error = placeholder
         )
     } else {
-        GeneratedCover(book, shaped)
+        GeneratedCover(book, shaped, titleTopInset)
     }
 }
 
 /** DESIGN.md generated cover: container ground by title hash, serif title, author in cue type. */
 @Composable
-private fun GeneratedCover(book: BookUiModel, modifier: Modifier = Modifier) {
+private fun GeneratedCover(book: BookUiModel, modifier: Modifier = Modifier, titleTopInset: Dp = 0.dp) {
     val scheme = MaterialTheme.colorScheme
     val ground = if (book.title.hashCode() and 1 == 0) scheme.primaryContainer else scheme.secondaryContainer
     val ink = if (ground == scheme.primaryContainer) scheme.onPrimaryContainer else scheme.onSecondaryContainer
     Column(
-        modifier = modifier.background(ground).padding(8.dp),
+        modifier = modifier.background(ground).padding(start = 8.dp, top = 8.dp + titleTopInset, end = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(book.title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(book.title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = if (titleTopInset > 0.dp) 3 else 4, overflow = TextOverflow.Ellipsis)
         Text(book.author ?: "", style = CueTextStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

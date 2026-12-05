@@ -67,7 +67,7 @@ internal class RenderJobPlanner(
             }
             RenderJobState.DONE -> {
                 info("job already done book=$bookId")
-                notifier.done("Render complete", "All planned chapters are rendered")
+                notifier.done("Audio ready", "All planned chapters have audio")
                 return null
             }
         }
@@ -83,7 +83,7 @@ internal class RenderJobPlanner(
             }
             persist(bundleDir, done)
             onJob(done)
-            notifier.done("Render complete", "All planned chapters are rendered")
+            notifier.done("Audio ready", "All planned chapters have audio")
             return null
         }
         persist(bundleDir, resumed)
@@ -106,7 +106,7 @@ internal class RenderJobPlanner(
         }
         if (stored != null && stored.bookId == bookId) return resumeStored(stored, bookId, bundleDir)
         val manifest = reader.readManifest(bundleDir) ?: run {
-            notifier.error("Render failed", "Manifest unreadable")
+            notifier.error("Making audio failed", "Manifest unreadable")
             return null
         }
         val sorted = manifest.chapters.sortedBy { it.index }
@@ -124,7 +124,7 @@ internal class RenderJobPlanner(
         )
         if (plan.orderedChapters.isEmpty()) {
             info("plan empty book=$bookId (nothing unrendered)")
-            notifier.done("Nothing to render", "Every planned chapter already has audio")
+            notifier.done("Nothing needs new audio", "Every planned chapter already has audio")
             return null
         }
         val now = clock()
@@ -180,11 +180,11 @@ internal class RenderJobPlanner(
         }
         if (stored != null && stored.bookId == bookId) return resumeStored(stored, bookId, bundleDir)
         val manifest = reader.readManifest(bundleDir) ?: run {
-            notifier.error("Render failed", "Manifest unreadable")
+            notifier.error("Making audio failed", "Manifest unreadable")
             return null
         }
         RerenderGuards.checkNotReadOnly(BookVoices.isReadOnly(manifest)).onFailure { e ->
-            notifier.error("Render unavailable", e.message ?: BookVoices.READ_ONLY_MESSAGE)
+            notifier.error("Can't make audio right now", e.message ?: BookVoices.READ_ONLY_MESSAGE)
             return null
         }
         val globals = try {
@@ -205,7 +205,7 @@ internal class RenderJobPlanner(
                 val message = voiceCheck.exceptionOrNull()?.message
                     ?: "voice setup failed"
                 warn("rerender voices unavailable: $message")
-                notifier.error("Re-render unavailable", message)
+                notifier.error("Can't make new audio right now", message)
                 return null
             }
         }
@@ -233,7 +233,7 @@ internal class RenderJobPlanner(
         )
         if (plan.orderedChapters.isEmpty()) {
             info("rerender plan empty book=$bookId mode=$modeName (nothing stale)")
-            notifier.done("Nothing to re-render", "Every rendered chapter already matches the voices")
+            notifier.done("Nothing needs new audio", "Every chapter already matches the voices")
             return null
         }
         var staleAudioMs = 0L
@@ -255,9 +255,9 @@ internal class RenderJobPlanner(
             val storageCheck = RerenderGuards.checkSwapStorage(free, staleAudioMs)
             if (storageCheck.isFailure) {
                 val message = storageCheck.exceptionOrNull()?.message
-                    ?: "Not enough storage for re-render swap"
+                    ?: "Not enough storage to make new audio"
                 warn("rerender storage refused: $message")
-                notifier.error("Re-render unavailable", message)
+                notifier.error("Can't make new audio right now", message)
                 return null
             }
         }

@@ -62,6 +62,8 @@ def parse(xml_text):
 def report(nodes, dp):
     """One line per node worth reading, plus problem flags (touch target under 48 dp, unlabelled button)."""
     lines, problems = [], []
+    top = min((n["y"] for n in nodes), default=0)  # window edges from the whole tree
+    bottom = max((n["y"] + n["h"] for n in nodes), default=0)
     for n in nodes:
         if not (n["text"] or n["desc"] or n["clickable"]):
             continue
@@ -72,7 +74,8 @@ def report(nodes, dp):
         line = f"{label or '<no label>'}  @{round(n['x'] / dp)},{round(n['y'] / dp)} {w}x{h}dp {' '.join(flags)}".rstrip()
         lines.append(line)
         if n["clickable"] and (w < 48 or h < 48):
-            problems.append(f"SMALL TARGET {w}x{h}dp: {label or '<no label>'}")
+            edge = " (clipped at edge?)" if n["y"] <= top or n["y"] + n["h"] >= bottom else ""
+            problems.append(f"SMALL TARGET{edge} {w}x{h}dp: {label or '<no label>'}")
         if n["clickable"] and not n["labelled"]:
             problems.append(f"NO LABEL: button at {round(n['x'] / dp)},{round(n['y'] / dp)}")
     return lines, problems
@@ -94,11 +97,12 @@ def self_test():
               f'<node package="{PKG}" text="Library" content-desc="" clickable="false" enabled="true" bounds="[0,0][200,60]"/>'
               f'<node package="{PKG}" text="" content-desc="More options for War" clickable="true" enabled="true" bounds="[0,100][72,172]"/>'
               f'<node package="{PKG}" text="" content-desc="" clickable="true" enabled="true" bounds="[0,200][30,230]"/>'
+              f'<node package="{PKG}" text="Edge" content-desc="" clickable="true" enabled="true" bounds="[0,1960][72,2000]"/>'
               '</node></hierarchy>UI hierchary dumped to: /dev/tty')
     nodes = parse(sample)
     lines, problems = report(nodes, 1.5)
     assert any('"Library"' in l for l in lines), lines
-    assert problems == ["SMALL TARGET 20x20dp: <no label>", "NO LABEL: button at 0,133"], problems
+    assert problems == ["SMALL TARGET 20x20dp: <no label>", "NO LABEL: button at 0,133", "SMALL TARGET (clipped at edge?) 48x27dp: \"Edge\""], problems
     res = check(nodes, {"must": ["Library", "More options"], "must_not": ["RA4"]})
     assert res == ["PASS has: Library", "PASS has: More options", "PASS lacks: RA4"], res
     assert check(nodes, {"must": ["Settings"]}) == ["FAIL has: Settings"]

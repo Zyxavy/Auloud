@@ -346,7 +346,7 @@ class RenderService : Service() {
         cancelRequested = false
         autoPaused = false
         pauseReason = null
-        if (!enterForeground(notifications.build("Preparing render", "Starting..."))) {
+        if (!enterForeground(notifications.build("Getting ready", "Starting..."))) {
             stopSelf()
             return
         }
@@ -376,7 +376,7 @@ class RenderService : Service() {
             Log.w(TAG, "userResume with no book")
             // A foreground start (API 26+) must enter foreground before the service stops.
             enterForeground(
-                notifications.build("Render not resumed", "Open Auloud and start the render again.")
+                notifications.build("Audio not resumed", "Open Auloud and start making audio again.")
             )
             stopSelf()
             return
@@ -389,7 +389,7 @@ class RenderService : Service() {
         pauseRequested = false
         cancelRequested = false
         pauseReason = null
-        if (!enterForeground(notifications.build("Resuming render", "Checking..."))) {
+        if (!enterForeground(notifications.build("Resuming audio", "Checking..."))) {
             stopSelf()
             return
         }
@@ -464,13 +464,13 @@ class RenderService : Service() {
         rerenderMode: String? = null
     ) {
         val bundleDir = resolveBundleDir(bookId) ?: run {
-            notifyError("Render failed", "Book not found")
+            notifyError("Making audio failed", "Book not found")
             stopSelf()
             return
         }
         if (SafPaths.isSafPath(bundleDir)) {
             Log.w(TAG, "SAF book refused: app-storage output is not in RN8")
-            notifyError("Render unavailable", "Books in picked folders need app-storage output (later)")
+            notifyError("Can't make audio right now", "Books in picked folders need app-storage output (later)")
             stopSelf()
             return
         }
@@ -527,7 +527,7 @@ class RenderService : Service() {
             rerenderGraph = buildRenderGraph()
             if (rerenderGraph == null) {
                 notifyError(
-                    "Re-render unavailable",
+                    "Can't make new audio right now",
                     "voice setup failed (choose narrator and dialogue voices)" +
                         RerenderGuards.VOICE_FIX_SUFFIX
                 )
@@ -809,7 +809,7 @@ class RenderService : Service() {
         }
         Log.i(TAG, "cancelled book=${job.bookId}")
         releaseWakeLock("cancel")
-        notifications.refresh("Render cancelled")
+        notifications.refresh("Audio cancelled")
         stopSelf()
     }
 
@@ -828,7 +828,7 @@ class RenderService : Service() {
         }
         Log.w(TAG, "failed book=${job.bookId}: $reason")
         releaseWakeLock("fail")
-        notifyError("Render failed", reason)
+        notifyError("Making audio failed", reason)
         stopSelf()
     }
 
@@ -847,7 +847,7 @@ class RenderService : Service() {
         persistJob(bundleDir, done)
         Log.i(TAG, "done book=${job.bookId} chapters=$planDone/$planTotal")
         releaseWakeLock("finish")
-        notifyDone("Render complete", "Rendered $planDone of $planTotal planned chapters")
+        notifyDone("Audio ready", "Made audio for $planDone of $planTotal planned chapters")
         stopSelf()
     }
 
@@ -913,8 +913,8 @@ class RenderService : Service() {
         RenderForeground.tryStart({ startForeground(RenderNotifications.NOTIFICATION_ID, notification) }) { e ->
             Log.w(TAG, "foreground start refused: ${e.message}")
             notifyError(
-                "Render not started",
-                "Render could not start in the background. Open Auloud and try again."
+                "Audio not started",
+                "Making audio could not start in the background. Open Auloud and try again."
             )
         }
 

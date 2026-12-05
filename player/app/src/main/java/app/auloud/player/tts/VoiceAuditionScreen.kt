@@ -1,6 +1,7 @@
 package app.auloud.player.tts
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,11 +86,15 @@ fun VoiceAuditionScreen(
                     val recommended = namespace == state.recommendation?.namespace
                     AuloudListRow(
                         label = if (recommended) "$namespace (recommended)" else namespace,
-                        modifier = Modifier.clickable { onSelectEngine(namespace) },
+                        modifier = Modifier.selectable(
+                            selected = namespace == state.selectedEngine,
+                            role = Role.RadioButton,
+                            onClick = { onSelectEngine(namespace) }
+                        ),
                         trailing = {
                             RadioButton(
                                 selected = namespace == state.selectedEngine,
-                                onClick = { onSelectEngine(namespace) }
+                                onClick = null
                             )
                         }
                     )
