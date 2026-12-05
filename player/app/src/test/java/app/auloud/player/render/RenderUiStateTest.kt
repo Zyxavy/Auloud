@@ -407,7 +407,11 @@ class RenderUiStateTest {
         val text = voicesSummary("", "", 1.0f, 1.0f)
         assertTrue("was: $text", "not chosen" in text)
         val full = voicesSummary("system:a", "system:b", 1.0f, 0.75f)
-        assertEquals("Narrator system:a at 1.00x. Dialogue system:b at 0.75x.", full)
+        assertEquals("Narrator a at 1.00x. Dialogue b at 0.75x.", full)
+        assertEquals(
+            "Narrator English (United States) IOM at 1.00x. Dialogue English (United States) IOL at 1.00x.",
+            voicesSummary("system:en-us-x-iom-local", "system:en-us-x-iol-local", 1.0f, 1.0f)
+        )
     }
 
     @Test

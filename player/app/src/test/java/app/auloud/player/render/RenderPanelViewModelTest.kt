@@ -206,8 +206,8 @@ class RenderPanelViewModelTest {
             assertEquals(1_600L + 800L, state.estimate.audioMs)
             assertEquals(0, state.estimate.unknownChapters)
             assertTrue(state.estimate.wallFastMs < state.estimate.wallSlowMs)
-            assertTrue("was: ${state.voicesLine}", "system:narrator-voice" in state.voicesLine)
-            assertTrue("was: ${state.voicesLine}", "system:dialogue-voice" in state.voicesLine)
+            assertTrue("was: ${state.voicesLine}", "narrator-voice" in state.voicesLine)
+            assertTrue("was: ${state.voicesLine}", "dialogue-voice" in state.voicesLine)
             assertEquals(ChapterRenderState.RENDERED, state.chapterStates[0])
             assertEquals(ChapterRenderState.UNRENDERED, state.chapterStates[1])
         } finally {
@@ -345,6 +345,20 @@ class RenderPanelViewModelTest {
                 "There is nothing to make. Every planned chapter already has audio.",
                 vm.state.value.error
             )
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
+    fun start_secondTapWhileStarting_isNoOp() {
+        val harness = Harness(partialFiles())
+        val vm = harness.viewModel()
+        try {
+            vm.start()
+            vm.start()
+            assertEquals(1, harness.starts.size)
+            assertTrue(vm.state.value.startRequested)
         } finally {
             vm.clear()
         }

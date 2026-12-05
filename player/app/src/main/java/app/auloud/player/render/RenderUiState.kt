@@ -345,7 +345,7 @@ fun showRowPlayButton(renderState: ChapterRenderState?): Boolean =
 
 /**
  * RN9: one-line voices summary for the panel
- * (`Narrator system:en-us-x at 1.00x. Dialogue system:en-gb-y at 1.00x.`).
+ * (`Narrator English (United States) IOM at 1.00x. Dialogue ...`).
  * Blank ids read as not chosen (plain words, never an empty line).
  */
 fun voicesSummary(
@@ -354,8 +354,8 @@ fun voicesSummary(
     narratorSpeed: Float,
     dialogueSpeed: Float
 ): String {
-    val narrator = narratorId.takeIf { it.isNotBlank() } ?: "not chosen"
-    val dialogue = dialogueId.takeIf { it.isNotBlank() } ?: "not chosen"
+    val narrator = narratorId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
+    val dialogue = dialogueId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
     return "Narrator $narrator at ${"%.2f".format(narratorSpeed)}x. " +
         "Dialogue $dialogue at ${"%.2f".format(dialogueSpeed)}x."
 }

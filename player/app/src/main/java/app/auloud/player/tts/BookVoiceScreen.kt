@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.auloud.player.render.formatAudioLength
@@ -333,7 +336,8 @@ private fun BookRoleCard(
         ) {
             OutlinedTextField(
                 value = if (voicesEmpty && voiceId.isEmpty()) emptyReason
-                else voiceId.ifEmpty { "No voice chosen" },
+                else if (voiceId.isEmpty()) "No voice chosen"
+                else voiceLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag),
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -354,7 +358,7 @@ private fun BookRoleCard(
                 } else {
                     voices.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voice.id) },
+                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
                             onClick = {
                                 onSelectVoice(role, voice.id)
                                 expanded = false
@@ -416,8 +420,11 @@ private fun BookRoleCard(
         } else {
             Button(
                 onClick = { onPreview(role, false) },
-                enabled = editingEnabled && voiceId.isNotEmpty()
-            ) { Text("Preview $title") }
+                enabled = editingEnabled && voiceId.isNotEmpty(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Play sample for $title" }
+            ) { Text("Play sample") }
         }
         Spacer(Modifier.height(4.dp))
         Text(text = "Compare with", style = MaterialTheme.typography.bodySmall)
@@ -426,7 +433,7 @@ private fun BookRoleCard(
             onExpandedChange = { altExpanded = it && editingEnabled }
         ) {
             OutlinedTextField(
-                value = alternateVoiceId ?: "No compare voice",
+                value = alternateVoiceId?.let { alt -> voiceLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag) } ?: "No compare voice",
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -447,7 +454,7 @@ private fun BookRoleCard(
                 } else {
                     voices.filter { it.id != voiceId }.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voice.id) },
+                            text = { Text(voiceLabel(voice.id, voice.localeTag)) },
                             onClick = {
                                 onSetAlternateVoice(role, voice.id)
                                 altExpanded = false

@@ -654,11 +654,10 @@ private fun RenderDebugSection(
         }
     }
     val chapterText = remember(panelState.jobCurrentNumber, panelState.jobDone, panelState.jobTotal) {
-        val current = panelState.jobCurrentNumber?.let { "ch $it" } ?: "idle"
-        if (panelState.jobTotal > 0) {
-            "$current (${panelState.jobDone} of ${panelState.jobTotal} done)"
+        if (panelState.jobState == RenderJobState.RUNNING && panelState.jobTotal > 0) {
+            "${minOf(panelState.jobDone + 1, panelState.jobTotal)} of ${panelState.jobTotal}"
         } else {
-            current
+            "idle"
         }
     }
     RenderDebugOverlay(

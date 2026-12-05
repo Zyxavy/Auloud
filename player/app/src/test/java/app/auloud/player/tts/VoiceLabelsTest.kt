@@ -15,8 +15,24 @@ class VoiceLabelsTest {
     }
 
     @Test
-    fun nullTagReturnsId() {
-        assertEquals("en-us-x-sfg-local", voiceLabel("en-us-x-sfg-local", null))
+    fun nonLocaleIdWithNullTagReturnsId() {
+        assertEquals("alba", voiceLabel("alba", null))
+    }
+
+    @Test
+    fun enginePrefixIsStripped() {
+        assertEquals("English (United States) IOM", voiceLabel("system:en-us-x-iom-local", "en-US"))
+        assertEquals("alba", voiceLabel("piper:alba", null))
+    }
+
+    @Test
+    fun localeIsDerivedFromIdWhenTagMissing() {
+        assertEquals("English (United States) IOM", voiceLabel("system:en-us-x-iom-local", null))
+    }
+
+    @Test
+    fun languageSuffixIsDropped() {
+        assertEquals("Bangla (Bangladesh)", voiceLabel("bn-bd-language", null))
     }
 
     @Test

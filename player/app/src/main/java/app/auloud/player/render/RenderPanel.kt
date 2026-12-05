@@ -276,14 +276,17 @@ private fun JobBlock(
             }
             RenderJobState.FAILED -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onStart) { Text("Retry") }
+                    Button(onClick = onStart, enabled = !state.startRequested) { Text("Retry") }
                     OutlinedButton(onClick = onCancel) { Text("Cancel") }
                 }
             }
             RenderJobState.CANCELLED,
             RenderJobState.DONE,
             null -> {
-                if (state.unrenderedPositions.isNotEmpty()) {
+                if (state.startRequested) {
+                    Text(text = "Starting. Making audio will begin shortly.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = {}, enabled = false) { Text("Making audio...") }
+                } else if (state.unrenderedPositions.isNotEmpty()) {
                     Button(onClick = onStart) { Text("Make audio") }
                 }
             }
