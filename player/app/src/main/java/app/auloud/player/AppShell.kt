@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.auloud.player.library.NavChrome
+import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudIcon
 
 /** RD4: plain string routes. */
@@ -35,9 +36,9 @@ class NavTab(
 
 /** The tabs as a bottom bar (compact) or a left rail (600 dp and up). Labels are always visible. */
 @Composable
-fun AppNavChrome(chrome: NavChrome, tabs: List<NavTab>) {
+fun AppNavChrome(chrome: NavChrome, tabs: List<NavTab>, onHideRail: () -> Unit = {}) {
     if (chrome == NavChrome.Rail) {
-        NavigationRail {
+        NavigationRail(header = { AppBarAction(R.drawable.ic_menu, "Hide navigation", onHideRail) }) {
             tabs.forEach { tab ->
                 NavigationRailItem(
                     selected = tab.selected,

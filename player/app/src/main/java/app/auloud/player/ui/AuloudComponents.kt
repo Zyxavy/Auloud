@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -65,6 +66,9 @@ fun AppBarAction(
     }
 }
 
+/** Set while the navigation rail is collapsed: shows a menu button at the start of every top app bar. */
+val LocalShowNavigation = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * Top app bar: optional back arrow, title, actions. 64 dp, background color,
  * no scroll shadow, a 1 dp hairline underneath. Insets stay with the host
@@ -84,9 +88,11 @@ fun AuloudTopAppBar(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val showNavigation = LocalShowNavigation.current
+            if (showNavigation != null) AppBarAction(R.drawable.ic_menu, "Show navigation", showNavigation)
             if (onBack != null) {
                 AppBarAction(R.drawable.ic_arrow_back, "Back", onBack)
-            } else {
+            } else if (showNavigation == null) {
                 Spacer(Modifier.width(16.dp))
             }
             Text(

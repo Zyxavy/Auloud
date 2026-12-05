@@ -16,6 +16,10 @@ enum class NavChrome { Bar, Rail }
 fun navChromeFor(widthDp: Int): NavChrome =
     if (widthDp >= GRID_BREAKPOINT_DP) NavChrome.Rail else NavChrome.Bar
 
+/** The rail shows from 600 dp unless the owner collapsed it; the bottom bar has no toggle. */
+fun navRailVisible(widthDp: Int, collapsed: Boolean): Boolean =
+    navChromeFor(widthDp) == NavChrome.Rail && !collapsed
+
 /** Whole cover widths only, so covers are never stretched. */
 fun gridColumnsFor(widthDp: Int): Int =
     ((widthDp - 2 * GRID_GAP_DP + GRID_GAP_DP) / (COVER_WIDTH_DP + GRID_GAP_DP)).coerceAtLeast(1)

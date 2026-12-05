@@ -88,7 +88,6 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onRetryPermission: () -> Unit,
     onBookSelected: (String) -> Unit,
-    onOpenSettings: () -> Unit = {},
     onImportEpub: () -> Unit = {},
     onReceiveWifi: () -> Unit = {},
     onDeleteBook: (String) -> Unit = {},
@@ -110,8 +109,6 @@ fun LibraryScreen(
                 title = "Library",
                 actions = {
                     AppBarAction(R.drawable.ic_refresh, "Rescan books", onRescan, enabled = !state.isScanning)
-                    // WP8: settings (battery-optimization entry, voices, themes).
-                    AppBarAction(R.drawable.ic_settings, "Settings", onOpenSettings)
                 }
             )
             if (state.isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())

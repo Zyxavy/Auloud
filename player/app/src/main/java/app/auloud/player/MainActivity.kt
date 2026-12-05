@@ -40,6 +40,10 @@ import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.NavChrome
 import app.auloud.player.library.NowPlayingBar
 import app.auloud.player.library.navChromeFor
+import app.auloud.player.library.navRailVisible
+import app.auloud.player.settings.PrefsNavStore
+import app.auloud.player.ui.LocalShowNavigation
+import androidx.compose.runtime.CompositionLocalProvider
 import app.auloud.player.library.nowPlayingTarget
 import app.auloud.player.library.rememberBarController
 import app.auloud.player.playback.LoadedBookMonitor
@@ -141,6 +145,7 @@ class MainActivity : ComponentActivity() {
     // WP5: the ViewModel survives config changes via ViewModelProvider; RD4
     // row taps navigate to the book route.
     private lateinit var libraryViewModel: LibraryViewModel
+    private val navStore by lazy { PrefsNavStore.fromContext(applicationContext) }
     private val themeStore by lazy { PrefsThemeStore.fromContext(applicationContext) }
     private val firstRunStore: FirstRunStore by lazy { PrefsFirstRunStore.fromContext(applicationContext) }
 
@@ -180,6 +185,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             var themeMode by remember { mutableStateOf(themeStore.mode()) }
+            var railCollapsed by remember { mutableStateOf(navStore.railCollapsed()) }
             AuloudTheme(mode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -240,10 +246,18 @@ class MainActivity : ComponentActivity() {
                                 (route == ROUTE_LIBRARY || route == ROUTE_BOOK || route == ROUTE_SETTINGS)
                             BoxWithConstraints(Modifier.fillMaxSize()) {
                                 val chrome = navChromeFor(maxWidth.value.toInt())
+                                val railShown = showChrome && navRailVisible(maxWidth.value.toInt(), railCollapsed)
+                                val showNavigation: (() -> Unit)? =
+                                    if (showChrome && chrome == NavChrome.Rail && railCollapsed) {
+                                        { railCollapsed = false; navStore.setRailCollapsed(false) }
+                                    } else null
+                                CompositionLocalProvider(LocalShowNavigation provides showNavigation) {
                                 // One fixed Row/Column shape so the NavHost keeps its place
                                 // when the chrome switches between rail and bar.
                                 Row(Modifier.fillMaxSize()) {
-                                    if (showChrome && chrome == NavChrome.Rail) AppNavChrome(chrome, tabs)
+                                    if (railShown) {
+                                        AppNavChrome(chrome, tabs, onHideRail = { railCollapsed = true; navStore.setRailCollapsed(true) })
+                                    }
                                     Column(Modifier.weight(1f)) {
                                         NavHost(
                                             navController = navController,
@@ -263,7 +277,6 @@ class MainActivity : ComponentActivity() {
                                                         onBookSelected = {
                                                             navController.navigate(bookRoute(it)) { launchSingleTop = true }
                                                         },
-                                                        onOpenSettings = { goTab(ROUTE_SETTINGS) },
                                                         onImportEpub = importLauncher::launchPicker,
                                                         onReceiveWifi = {
                                                             navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
@@ -356,6 +369,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                         if (showChrome && chrome == NavChrome.Bar) AppNavChrome(chrome, tabs)
                                     }
+                                }
                                 }
                             }
                         }

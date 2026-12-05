@@ -61,6 +61,12 @@ class LibraryLayoutTest {
         assertEquals(NavChrome.Rail, navChromeFor(600))
     }
 
+    @Test fun railHidesWhenCollapsedAndNeverOnNarrow() {
+        assertEquals(true, navRailVisible(600, collapsed = false))
+        assertEquals(false, navRailVisible(600, collapsed = true))
+        assertEquals(false, navRailVisible(599, collapsed = false))
+    }
+
     @Test fun gridColumnsAreWholeCoversWithGaps() {
         // 600 dp - 2 x 16 dp padding = 568; 4 x 120 + 3 x 16 = 528 fits, 5 does not.
         assertEquals(4, gridColumnsFor(600))
