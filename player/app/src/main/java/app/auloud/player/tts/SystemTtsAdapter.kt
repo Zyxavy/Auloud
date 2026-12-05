@@ -31,7 +31,7 @@ class SystemTtsAdapter(
         if (!driver.isReady) return emptyList()
         return driver.installedVoices()
             .filter { !it.requiresNetwork }
-            .map { TtsVoice(id = "$SYSTEM_NAMESPACE:${it.name}", engine = SYSTEM_NAMESPACE) }
+            .map { TtsVoice(id = "$SYSTEM_NAMESPACE:${it.name}", engine = SYSTEM_NAMESPACE, localeTag = it.localeTag) }
     }
 
     override fun capabilities(): TtsCapabilities = TtsCapabilities(

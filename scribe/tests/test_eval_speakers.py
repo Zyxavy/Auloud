@@ -41,6 +41,7 @@ from dev.eval_speakers import (
     QuoteContext,
     evaluate,
     format_result,
+    gold_fingerprint,
     load_gold_entries,
     predict,
     predict_baseline,
@@ -83,17 +84,21 @@ def _write_gold(tmp_path: Path, name: str, entries: list[dict[str, object]]) -> 
 
 
 def test_real_gold_loads_with_verified_lines() -> None:
-    entries, file_count = load_gold_entries(GOLD_DIR)
-    assert file_count == 1
-    assert len(entries) == 107
+    all_entries, file_count = load_gold_entries(GOLD_DIR)
+    assert file_count == 2
+    assert len({e.key for e in all_entries}) == len(all_entries)  # anchored, unique, never on sid
+    pp = [e for e in all_entries if e.book == "pride-and-prejudice"]
+    assert len(pp) == 174  # CA7: every quote of chapters 1-6
+    assert {e.chapter for e in pp} == set(range(1, 7))
+    entries = [e for e in all_entries if e.book == "crime-and-punishment"]
+    assert len(entries) == 105  # CA3: 2 merged song halves dropped (README)
     assert [e.key for e in entries] == sorted(e.key for e in entries)
-    assert len({e.key for e in entries}) == 107  # anchored, unique, never on sid
     assert all(not e.uncertain for e in entries)
-    assert all(e.book == "crime-and-punishment" for e in entries)
-    assert {e.chapter for e in entries} == {1, 2}
+    assert len(entries) + len(pp) == len(all_entries)
+    assert {e.chapter for e in entries} == {2, 3}  # Standard Ebooks numbering
     # D-040: unattributable lines keep the rendered generics.
     assert {"default_female", "default_male"} <= {e.speaker for e in entries}
-    thought = next(e for e in entries if e.key == ("crime-and-punishment", 1, 8, 1))
+    thought = next(e for e in entries if e.key == ("crime-and-punishment", 2, 8, 1))
     assert thought.speaker == "default_female"
 
 
@@ -539,3 +544,664 @@ def test_mv4_real_cli_smoke_and_requires_script(
     assert "1/1 gold line(s) matched" in out
     with pytest.raises(SystemExit):
         eval_mod.main(["--predictor", "mv4-real", "--gold-dir", str(gold_dir)])
+
+
+# ---------------------------------------------------------------------------
+# CA2: resolved predictor, --json-out, per-book and miss records
+# ---------------------------------------------------------------------------
+
+
+def test_evaluate_records_by_book_and_misses() -> None:
+    entries = [
+        GoldEntry(chapter=1, block=1, quote=1, excerpt="a line", speaker="Ana", book="a"),
+        GoldEntry(chapter=1, block=1, quote=2, excerpt="b line", speaker="Marcus", book="b"),
+        GoldEntry(
+            chapter=1, block=2, quote=1, excerpt="c line", speaker="???", book="b", uncertain=True
+        ),
+    ]
+
+    def _predict(context: QuoteContext) -> tuple[str, str, str]:
+        if context.book == "a":
+            return ("Ana", "high", "explicit")
+        return ("Ana", "low", "fallback")
+
+    result = evaluate(entries, _predict)
+    assert result.by_book == {"a": (1, 1), "b": (0, 1)}
+    assert result.misses == [
+        {
+            "key": ["b", 1, 1, 2],
+            "excerpt": "b line",
+            "gold": "Marcus",
+            "predicted": "Ana",
+            "rule": "fallback",
+            "confidence": "low",
+        }
+    ]
+
+
+def test_result_to_json_shape_and_round_trip() -> None:
+    import json
+
+    from dev.eval_speakers import result_to_json
+
+    entries = [
+        GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="a"),
+        GoldEntry(chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="a"),
+    ]
+
+    def _predict(context: QuoteContext) -> tuple:
+        if context.quote == 1:
+            return ("Ana", "high", "explicit")
+        return ("Ana", "low")
+
+    payload = result_to_json(evaluate(entries, _predict), predictor_name="fake")
+    assert payload == {
+        "predictor": "fake",
+        "overall": {"correct": 1, "total": 2},
+        "by_book": {"a": {"correct": 1, "total": 2}},
+        "by_rule": {"explicit": {"correct": 1, "total": 1}},
+        "by_confidence": {
+            "high": {"correct": 1, "total": 1},
+            "low": {"correct": 0, "total": 1},
+        },
+        "misses": [
+            {
+                "key": ["a", 1, 1, 2],
+                "excerpt": "b",
+                "gold": "Marcus",
+                "predicted": "Ana",
+                "rule": None,
+                "confidence": "low",
+            }
+        ],
+    }
+    assert json.loads(json.dumps(payload)) == payload
+
+
+def test_main_json_out_writes_scores(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [_gold_dict(book="b", quote=1), _gold_dict(book="b", quote=2, speaker="Alice")]
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "nested" / "scores.json"
+    assert eval_mod.main(["--gold-dir", str(gold_dir), "--json-out", str(out)]) == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["overall"] == {"correct": 0, "total": 2}
+    assert payload["by_book"] == {"b": {"correct": 0, "total": 2}}
+    assert payload["by_confidence"] == {"low": {"correct": 0, "total": 2}}
+    assert [m["key"] for m in payload["misses"]] == [["b", 1, 8, 1], ["b", 1, 8, 2]]
+    assert "overall (certain lines): 0/2" in capsys.readouterr().out
+
+
+def _resolved_cast(tmp_path: Path) -> Path:
+    from text.cast import ALIASES_KEY, CHARACTERS_KEY, default_multivoice_cast, write_cast
+
+    cast = default_multivoice_cast()
+    cast[CHARACTERS_KEY] = {"alice_liddell": {"voice": "af_bella", "speed": 1.0}}
+    cast[ALIASES_KEY] = {"alice_liddell": ["Alice"]}
+    return write_cast(tmp_path / "cast.yaml", cast)
+
+
+def _resolved_gold(tmp_path: Path) -> Path:
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "book": "b",
+                    "chapter": 1,
+                    "block": 5,
+                    "quote": 1,
+                    "excerpt": "Hello",
+                    "speaker": "alice_liddell",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return gold_dir
+
+
+def test_resolved_maps_surface_to_canonical_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = _resolved_gold(tmp_path)
+    common = ["--gold-dir", str(gold_dir), "--script", str(script), "--book", "b"]
+    # The rules say "Alice"; the canonical gold name is alice_liddell.
+    assert eval_mod.main(["--predictor", "mv4-real", *common]) == 0
+    assert "overall (certain lines): 0/1 = 0.0%" in capsys.readouterr().out
+    out_json = tmp_path / "resolved.json"
+    assert (
+        eval_mod.main(
+            ["--predictor", "resolved", "--cast", str(cast), "--json-out", str(out_json), *common]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "resolved rules from script.json (strict)" in out
+    assert "overall (certain lines): 1/1 = 100.0%" in out
+    import json
+
+    assert json.loads(out_json.read_text(encoding="utf-8"))["overall"] == {
+        "correct": 1,
+        "total": 1,
+    }
+
+
+def test_resolved_needs_script_cast_and_strict_scoring(tmp_path: Path) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = _resolved_gold(tmp_path)
+    with pytest.raises(SystemExit):  # --cast missing
+        eval_mod.main(
+            ["--predictor", "resolved", "--script", str(script), "--gold-dir", str(gold_dir)]
+        )
+    with pytest.raises(SystemExit):  # --script missing
+        eval_mod.main(["--predictor", "resolved", "--cast", str(cast), "--gold-dir", str(gold_dir)])
+    with pytest.raises(SystemExit):  # resolved scores strict only
+        eval_mod.main(
+            [
+                "--predictor",
+                "resolved",
+                "--script",
+                str(script),
+                "--cast",
+                str(cast),
+                "--alias-aware",
+                "--gold-dir",
+                str(gold_dir),
+            ]
+        )
+    missing = tmp_path / "missing.yaml"
+    assert (
+        eval_mod.main(
+            [
+                "--predictor",
+                "resolved",
+                "--script",
+                str(script),
+                "--cast",
+                str(missing),
+                "--gold-dir",
+                str(gold_dir),
+            ]
+        )
+        == 1
+    )
+
+
+# ---------------------------------------------------------------------------
+# CA2 review fixes: repeatable --book/--script/--cast, no-anchor misses
+# ---------------------------------------------------------------------------
+
+
+def _book_script(tmp_path: Path, name: str, surname: str) -> Path:
+    """Tiny script (one tagged quote) whose quote is attributed to ``surname``."""
+    import json
+
+    folder = tmp_path / name
+    folder.mkdir()
+    path = folder / "script.json"
+    path.write_text(json.dumps(_tiny_script()).replace("Alice", surname), encoding="utf-8")
+    return path
+
+
+def _book_cast(tmp_path: Path, name: str, surname: str, canonical: str) -> Path:
+    from text.cast import ALIASES_KEY, CHARACTERS_KEY, default_multivoice_cast, write_cast
+
+    cast = default_multivoice_cast()
+    cast[CHARACTERS_KEY] = {canonical: {"voice": "af_bella", "speed": 1.0}}
+    cast[ALIASES_KEY] = {canonical: [surname]}
+    return write_cast(tmp_path / f"{name}-cast.yaml", cast)
+
+
+def _two_book_gold(tmp_path: Path, rows: list[dict[str, object]]) -> Path:
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(yaml.safe_dump(rows), encoding="utf-8")
+    return gold_dir
+
+
+def test_repeated_book_script_cast_pair_by_position(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script_a = _book_script(tmp_path, "a", "Alice")
+    script_b = _book_script(tmp_path, "b", "Bob")
+    cast_a = _book_cast(tmp_path, "a", "Alice", "alice_liddell")
+    cast_b = _book_cast(tmp_path, "b", "Bob", "bob_smith")
+    gold_dir = _two_book_gold(
+        tmp_path,
+        [
+            {
+                "book": "a",
+                "chapter": 1,
+                "block": 5,
+                "quote": 1,
+                "excerpt": "Hi",
+                "speaker": "alice_liddell",
+            },
+            {
+                "book": "b",
+                "chapter": 1,
+                "block": 5,
+                "quote": 1,
+                "excerpt": "Hi",
+                "speaker": "bob_smith",
+            },
+        ],
+    )
+    assert (
+        eval_mod.main(
+            [
+                "--predictor",
+                "resolved",
+                "--gold-dir",
+                str(gold_dir),
+                "--book",
+                "a",
+                "--script",
+                str(script_a),
+                "--cast",
+                str(cast_a),
+                "--book",
+                "b",
+                "--script",
+                str(script_b),
+                "--cast",
+                str(cast_b),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "overall (certain lines): 2/2 = 100.0%" in out
+    assert "2/2 gold line(s) matched" in out
+
+
+def test_book_script_cast_counts_must_match(tmp_path: Path) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script_a = _book_script(tmp_path, "a", "Alice")
+    cast_a = _book_cast(tmp_path, "a", "Alice", "alice_liddell")
+    gold_dir = _two_book_gold(
+        tmp_path,
+        [{"book": "a", "chapter": 1, "block": 5, "quote": 1, "excerpt": "Hi", "speaker": "x"}],
+    )
+    with pytest.raises(SystemExit):  # two --book, one --script
+        eval_mod.main(
+            [
+                "--predictor",
+                "mv4-real",
+                "--gold-dir",
+                str(gold_dir),
+                "--book",
+                "a",
+                "--book",
+                "b",
+                "--script",
+                str(script_a),
+            ]
+        )
+    with pytest.raises(SystemExit):  # one --book, two --cast
+        eval_mod.main(
+            [
+                "--predictor",
+                "resolved",
+                "--gold-dir",
+                str(gold_dir),
+                "--book",
+                "a",
+                "--script",
+                str(script_a),
+                "--cast",
+                str(cast_a),
+                "--cast",
+                str(cast_a),
+            ]
+        )
+
+
+def test_gold_from_unlisted_book_is_excluded_and_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script_a = _book_script(tmp_path, "a", "Alice")
+    cast_a = _book_cast(tmp_path, "a", "Alice", "alice_liddell")
+    gold_dir = _two_book_gold(
+        tmp_path,
+        [
+            {
+                "book": "a",
+                "chapter": 1,
+                "block": 5,
+                "quote": 1,
+                "excerpt": "Hi",
+                "speaker": "alice_liddell",
+            },
+            {
+                "book": "c",
+                "chapter": 1,
+                "block": 5,
+                "quote": 1,
+                "excerpt": "Hi",
+                "speaker": "carol",
+            },
+        ],
+    )
+    assert (
+        eval_mod.main(
+            [
+                "--predictor",
+                "resolved",
+                "--gold-dir",
+                str(gold_dir),
+                "--book",
+                "a",
+                "--script",
+                str(script_a),
+                "--cast",
+                str(cast_a),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "overall (certain lines): 1/1 = 100.0%" in out
+    assert "excluded 1 gold line(s)" in out
+    assert "'c'" in out
+
+
+def test_gold_line_without_script_quote_is_no_anchor(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    gold_dir = _two_book_gold(
+        tmp_path,
+        [
+            {
+                "book": "b",
+                "chapter": 1,
+                "block": 5,
+                "quote": 1,
+                "excerpt": "Hi",
+                "speaker": "Alice",
+            },
+            {
+                "book": "b",
+                "chapter": 1,
+                "block": 5,
+                "quote": 9,
+                "excerpt": "Gone",
+                "speaker": "Alice",
+            },
+        ],
+    )
+    out_json = tmp_path / "scores.json"
+    assert (
+        eval_mod.main(
+            [
+                "--predictor",
+                "mv4-real",
+                "--gold-dir",
+                str(gold_dir),
+                "--book",
+                "b",
+                "--script",
+                str(script),
+                "--json-out",
+                str(out_json),
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["misses"] == [
+        {
+            "key": ["b", 1, 5, 9],
+            "excerpt": "Gone",
+            "gold": "Alice",
+            "predicted": "unknown",
+            "rule": "no-anchor",
+            "confidence": "low",
+        }
+    ]
+    assert payload["by_rule"]["no-anchor"] == {"correct": 0, "total": 1}
+
+
+def _rows_gold(gold_dir: Path, rows: list[dict[str, object]]) -> Path:
+    gold_dir.mkdir(exist_ok=True)
+    (gold_dir / "g.yaml").write_text(yaml.safe_dump(rows), encoding="utf-8")
+    return gold_dir
+
+
+def _ana_row(speaker: str = "Ana", quote: int = 1, book: str = "b") -> dict[str, object]:
+    return {
+        "book": book,
+        "chapter": 1,
+        "block": 1,
+        "quote": quote,
+        "excerpt": "a",
+        "speaker": speaker,
+    }
+
+
+def test_gold_fingerprint_pins_serialized_form() -> None:
+    import hashlib
+
+    entry = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    expected = hashlib.sha256(b'[["b", 1, 1, 1, "Ana", false]]').hexdigest()
+    assert gold_fingerprint([entry]) == expected
+
+
+def test_gold_fingerprint_ignores_order() -> None:
+    ana = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    marcus = GoldEntry(
+        chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b", uncertain=True
+    )
+    first = gold_fingerprint([ana, marcus])
+    assert len(first) == 64
+    assert gold_fingerprint([marcus, ana]) == first
+
+
+def test_gold_fingerprint_changes_when_one_speaker_or_flag_changes() -> None:
+    ana = GoldEntry(chapter=1, block=1, quote=1, excerpt="a", speaker="Ana", book="b")
+    marcus = GoldEntry(chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b")
+    relabelled = GoldEntry(chapter=1, block=1, quote=2, excerpt="b", speaker="Ana", book="b")
+    unsure = GoldEntry(
+        chapter=1, block=1, quote=2, excerpt="b", speaker="Marcus", book="b", uncertain=True
+    )
+    base = gold_fingerprint([ana, marcus])
+    assert gold_fingerprint([ana, relabelled]) != base
+    assert gold_fingerprint([ana, unsure]) != base
+
+
+def test_main_json_gold_fingerprint_stable_then_changes(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    gold_dir = _rows_gold(tmp_path / "gold", [_ana_row(), _ana_row("Marcus", 2)])
+
+    def _run(name: str) -> str:
+        out = tmp_path / name
+        assert eval_mod.main(["--gold-dir", str(gold_dir), "--json-out", str(out)]) == 0
+        return json.loads(out.read_text(encoding="utf-8"))["gold_fingerprint"]
+
+    first = _run("one.json")
+    assert _run("two.json") == first
+    _rows_gold(gold_dir, [_ana_row(), _ana_row("Ana", 2)])  # same count, one speaker relabelled
+    assert _run("three.json") != first
+
+
+def test_gold_fingerprint_covers_only_scored_books(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    script_a = _book_script(tmp_path, "a", "Alice")
+    cast_a = _book_cast(tmp_path, "a", "Alice", "alice_liddell")
+    rows_a = {"book": "a", "chapter": 1, "block": 5, "quote": 1, "excerpt": "Hi"}
+    gold_dir = _rows_gold(
+        tmp_path / "gold",
+        [{**rows_a, "speaker": "alice_liddell"}, {**rows_a, "book": "c", "speaker": "carol"}],
+    )
+
+    def _run(name: str) -> str:
+        out = tmp_path / name
+        argv = [
+            "--predictor",
+            "resolved",
+            "--gold-dir",
+            str(gold_dir),
+            "--book",
+            "a",
+            "--script",
+            str(script_a),
+            "--cast",
+            str(cast_a),
+            "--json-out",
+            str(out),
+        ]
+        assert eval_mod.main(argv) == 0
+        return json.loads(out.read_text(encoding="utf-8"))["gold_fingerprint"]
+
+    first = _run("one.json")
+    scored = GoldEntry(chapter=1, block=5, quote=1, excerpt="Hi", speaker="alice_liddell", book="a")
+    assert first == gold_fingerprint([scored])
+    _rows_gold(
+        gold_dir,
+        [{**rows_a, "speaker": "alice_liddell"}, {**rows_a, "book": "c", "speaker": "dave"}],
+    )
+    assert _run("two.json") == first  # an unscored book's line does not move it
+
+
+# ---------------------------------------------------------------------------
+# CA7: --names canonicalizes both sides before strict matching.
+
+
+def test_evaluate_names_canonicalize_gold_and_prediction() -> None:
+    from dev.eval_speakers import GoldEntry as Entry
+
+    lookup = {"lizzy": "Elizabeth Bennet", "elizabeth bennet": "Elizabeth Bennet"}
+    entries = [
+        Entry(chapter=1, block=1, quote=1, excerpt="a", speaker="Lizzy", book="b"),
+        Entry(chapter=1, block=1, quote=2, excerpt="b", speaker="Mary Bennet", book="b"),
+    ]
+
+    def _always_elizabeth(context: QuoteContext) -> tuple[str, str]:
+        return ("Elizabeth Bennet", "high")
+
+    plain = evaluate(entries, _always_elizabeth)
+    named = evaluate(entries, _always_elizabeth, names={"b": lookup})
+    assert (plain.correct, plain.certain) == (0, 2)
+    assert (named.correct, named.certain) == (1, 2)
+    assert [m["gold"] for m in named.misses] == ["Mary Bennet"]
+
+
+def _names_file(tmp_path: Path) -> Path:
+    path = tmp_path / "names.yaml"
+    path.write_text(
+        yaml.safe_dump({"book": "b", "names": {"Alice Liddell": ["alice_liddell"]}}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_names_pair_with_book_and_canonicalize_resolved_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "book": "b",
+                    "chapter": 1,
+                    "block": 5,
+                    "quote": 1,
+                    "excerpt": "Hello",
+                    "speaker": "Alice Liddell",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    common = [
+        "--gold-dir", str(gold_dir), "--script", str(script), "--book", "b",
+        "--cast", str(cast), "--predictor", "resolved",
+    ]  # fmt: skip
+    assert eval_mod.main(common) == 0
+    assert "overall (certain lines): 0/1 = 0.0%" in capsys.readouterr().out
+    assert eval_mod.main([*common, "--names", str(_names_file(tmp_path))]) == 0
+    assert "overall (certain lines): 1/1 = 100.0%" in capsys.readouterr().out
+
+
+def test_names_need_a_book_each(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import dev.eval_speakers as eval_mod
+
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    (gold_dir / "g.yaml").write_text(
+        yaml.safe_dump(
+            [{"book": "b", "chapter": 1, "block": 5, "quote": 1, "excerpt": "x", "speaker": "A"}]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        eval_mod.main(["--gold-dir", str(gold_dir), "--names", str(_names_file(tmp_path))])
+    assert "paired by position" in capsys.readouterr().err
+
+
+def test_names_that_change_no_speaker_keep_the_gold_fingerprint(tmp_path: Path) -> None:
+    import json
+
+    import dev.eval_speakers as eval_mod
+
+    script = _write_script(tmp_path)
+    cast = _resolved_cast(tmp_path)
+    gold_dir = _resolved_gold(tmp_path)
+    common = [
+        "--gold-dir", str(gold_dir), "--script", str(script), "--book", "b",
+        "--cast", str(cast), "--predictor", "resolved",
+    ]  # fmt: skip
+    plain, unchanged, changed = tmp_path / "p.json", tmp_path / "u.json", tmp_path / "c.json"
+    identity = tmp_path / "identity.yaml"
+    identity.write_text(
+        yaml.safe_dump({"book": "b", "names": {"alice_liddell": []}}), encoding="utf-8"
+    )
+    renaming = tmp_path / "renaming.yaml"
+    renaming.write_text(
+        yaml.safe_dump({"book": "b", "names": {"Alice Liddell": ["alice_liddell"]}}),
+        encoding="utf-8",
+    )
+    assert eval_mod.main([*common, "--json-out", str(plain)]) == 0
+    assert eval_mod.main([*common, "--names", str(identity), "--json-out", str(unchanged)]) == 0
+    assert eval_mod.main([*common, "--names", str(renaming), "--json-out", str(changed)]) == 0
+    fp = lambda p: json.loads(p.read_text(encoding="utf-8"))["gold_fingerprint"]  # noqa: E731
+    assert fp(unchanged) == fp(plain)
+    assert fp(changed) != fp(plain)

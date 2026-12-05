@@ -25,6 +25,9 @@ If you host Scribe as a network service for other people, check the AGPL points 
 | JUnit (test only) | EPL-1.0 | [x] |
 | MockK, Turbine (test only) | Apache-2.0 | [x] |
 | jsoup 1.23.2 | MIT | [x] |
+| Source Serif 4 4.005 (Adobe; unmodified static TTFs Regular, Italic, SemiBold from adobe-fonts/source-serif release 4.005R, `source-serif-4.005_Desktop.zip`, in `res/font`, about 0.7 MB (a subset would be a Modified Version and could not keep the Reserved Font Name "Source"); license text in `assets/OFL-SourceSerif4.txt`; RD1, D-229) | OFL-1.1 | [x] |
+| Material Symbols Outlined (Google, google/material-design-icons; 28 glyphs vendored as vector drawables in `res/drawable`, no icon dependency; RD2, RD4, RD5b, RD6b, RD7a, RD8a, RD9a) | Apache-2.0 | [x] |
+| AndroidX Navigation Compose 2.8.0 (`androidx.navigation:navigation-compose`, app shell routes; POM license Apache-2.0, AAR minSdk 21; RD4, D-231) | Apache-2.0 | [x] |
 | NanoHTTPD 2.3.1 (`org.nanohttpd:nanohttpd`, Wi-Fi bundle receiver, LAN only) | BSD-3-Clause | [x] |
 
 In-app: add a "Licenses" screen listing these (a Gradle license plugin can generate it), and ship a `NOTICE` file.
@@ -140,6 +143,24 @@ lines fall back to the generic female/male voices.**
 | Item | License | Notes | Verified |
 | --- | --- | --- | --- |
 | Source Serif 4 regular (titles only) | OFL-1.1 | Vendored latin-subset TTF (`scribe-rs/scribe-ui/fonts/source-serif-4-latin-400-normal.ttf`, 54 KB) plus the Adobe OFL text (`fonts/OFL-source-serif.txt`); file keeps its name per the Reserved Font Name rule. No new crate (egui reads the bytes directly). Alternative on hand: Merriweather (same license, one swap away). | [x] |
+
+### 4c. Planned (not yet shipped): Tauri app and installer (D-222, D-225, D-227)
+
+Nothing below is in a shipped build. Each row is verified from the package itself when its task adds the dependency (D-227); "to confirm" marks what is only expected.
+
+| Item | License | Notes | Verified |
+| --- | --- | --- | --- |
+| Tauri 2 crates (2.13 line) | MIT OR Apache-2.0 (to confirm) | Webview stack brings MPL-2.0 file-level copyleft crates (D-144). `cargo deny check` must stay green. | [ ] |
+| `@tauri-apps/api` | MIT OR Apache-2.0 (to confirm) | Frontend bindings for Tauri commands. | [ ] |
+| `tauri-plugin-dialog` | MIT OR Apache-2.0 (to confirm) | File and folder pickers. | [ ] |
+| Svelte 5 | MIT (to confirm) | Frontend framework, bundled into the app. | [ ] |
+| Vite | MIT (to confirm) | Frontend build tool; output is bundled, the tool is not shipped. | [ ] |
+| TypeScript | Apache-2.0 (to confirm) | Compiler, build time only. | [ ] |
+| Playwright | Apache-2.0 (to confirm) | Dev only (screenshot and flow tests with `invoke` mocked). Not shipped. | [ ] |
+| Node LTS | MIT (to confirm) | Build tool only. Not shipped. | [ ] |
+| WebView2 runtime | Microsoft redistributable terms (to confirm) | Installed by the WebView2 bootstrapper at install time. | [ ] |
+| NSIS installer output | NSIS license (zlib/bzip2 style, to confirm) | Produced by Tauri's NSIS bundler; check what the installer stub carries. | [ ] |
+| NVIDIA CUDA 12 wheels (GPU opt-in) | NVIDIA license (to confirm) | Downloaded by the user at GPU opt-in, shown the license text first, not redistributed by us. | [ ] |
 
 ## 5. v2 on-device TTS: decided as two flavors (D-126 option A)
 

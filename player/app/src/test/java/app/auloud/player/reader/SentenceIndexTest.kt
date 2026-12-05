@@ -96,4 +96,22 @@ class SentenceIndexTest {
         assertEquals(SentenceIndex.SentenceLocation(1, 0), index.locationOf(3))
         assertNull(index.locationOf(99))
     }
+
+    @Test
+    fun blockLocations_coverUntimedSentencesAndFeedAutoScroll() {
+        // Unrendered (IN1) sentences carry no start_ms: SentenceIndex skips
+        // them, but the reader still must find their block to auto-scroll.
+        val blocks = listOf(
+            Block(1, "para", sentences = listOf(Sentence(1, "narrator", null, null, "A. "))),
+            Block(2, "para", sentences = listOf(
+                Sentence(2, "narrator", null, null, "B. "),
+                Sentence(3, "narrator", null, null, "C. ")
+            ))
+        )
+        assertNull(SentenceIndex(blocks).locationOf(3))
+        val loc = blockLocations(blocks)[3]!!
+        assertEquals(SentenceIndex.SentenceLocation(1, 1), loc)
+        // A new, off-screen sid yields a scroll target at its block.
+        assertEquals(AutoScrollTarget(1, 0), autoScrollTarget(loc.blockIndex, null, null, 900))
+    }
 }

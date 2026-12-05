@@ -55,7 +55,7 @@ class IngestParityTest {
         assertTrue("parity missing: ${parity.path}", parity.isFile)
 
         val book = EpubContainerReader.read(epub).getOrThrow()
-        val result = EpubStructurePipeline.ingest(epub, book)
+        val result = kotlinx.coroutines.runBlocking { EpubStructurePipeline.ingest(epub, book) }
         val root = Json.parseToJsonElement(parity.readText(Charsets.UTF_8)).jsonObject
         val expectedChapters = root["chapters"]!!.jsonArray
 

@@ -500,7 +500,7 @@ class BookVoiceViewModel(
         } else if (choice == ApplyChoice.NOW) {
             _state.value = _state.value.copy(notice = "Voices saved. Every chapter already matches.")
         } else {
-            _state.value = _state.value.copy(notice = "Voices saved. Re-render later to use them.")
+            _state.value = _state.value.copy(notice = "Voices saved. Make audio again later to use them.")
         }
         syncEdits(clearImpact = false)
         reloadJobOnly()

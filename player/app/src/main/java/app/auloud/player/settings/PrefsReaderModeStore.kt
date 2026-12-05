@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import app.auloud.player.playback.DEFAULT_SPEED
 import app.auloud.player.playback.clampSpeed
 import app.auloud.player.reader.ReaderFontSize
+import app.auloud.player.reader.ReaderLineSpacing
 import app.auloud.player.reader.ReaderMode
 
 /**
@@ -61,6 +62,30 @@ class PrefsReaderModeStore(
         prefs.edit().putBoolean(KEY_DIALOGUE_MARKING, marked).apply()
     }
 
+    override fun readerSepia(): Boolean = prefs.getBoolean(KEY_SEPIA, false)
+
+    override fun setReaderSepia(sepia: Boolean) {
+        prefs.edit().putBoolean(KEY_SEPIA, sepia).apply()
+    }
+
+    override fun lineSpacing(): ReaderLineSpacing {
+        return try {
+            ReaderLineSpacing.valueOf(prefs.getString(KEY_LINE_SPACING, null) ?: "")
+        } catch (_: Exception) {
+            ReaderLineSpacing.Normal
+        }
+    }
+
+    override fun setLineSpacing(spacing: ReaderLineSpacing) {
+        prefs.edit().putString(KEY_LINE_SPACING, spacing.name).apply()
+    }
+
+    override fun speakerNames(): Boolean = prefs.getBoolean(KEY_SPEAKER_NAMES, true)
+
+    override fun setSpeakerNames(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SPEAKER_NAMES, show).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "auloud_settings"
         const val KEY_MODE = "reader_mode"
@@ -68,6 +93,9 @@ class PrefsReaderModeStore(
         const val KEY_SPEED = "playback_speed"
         const val KEY_FONT_SIZE = "reader_font_size"
         const val KEY_DIALOGUE_MARKING = "reader_dialogue_marking"
+        const val KEY_SEPIA = "reader_sepia"
+        const val KEY_LINE_SPACING = "reader_line_spacing"
+        const val KEY_SPEAKER_NAMES = "reader_speaker_names"
 
         fun fromContext(context: Context): PrefsReaderModeStore =
             PrefsReaderModeStore(

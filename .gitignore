@@ -37,3 +37,6 @@ captures/
 bundles/
 .scribe/
 models/
+
+# V4 Casting (D-226): local gold work, copyrighted sources; never commit.
+scribe/local-gold/

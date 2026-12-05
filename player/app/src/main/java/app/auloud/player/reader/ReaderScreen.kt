@@ -1,11 +1,13 @@
 package app.auloud.player.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,8 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -27,8 +28,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -46,14 +48,35 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import app.auloud.player.ui.theme.CueTextStyle
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.auloud.player.R
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
+import app.auloud.player.ui.theme.ReaderColors
+import app.auloud.player.ui.theme.ReaderTextStyle
+import app.auloud.player.ui.theme.auloudColorScheme
+import app.auloud.player.ui.theme.readerColors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import app.auloud.player.bundle.Block
 
 /**
@@ -71,7 +94,7 @@ import app.auloud.player.bundle.Block
  * mode chrome arrive in RA5-RA7; this screen only renders [state].
  *
  * IN9: `para` and `quote` sentences with the reserved `dialogue` speaker
- * draw in `MaterialTheme.colorScheme.tertiary` when [dialogueMarking] is on
+ * draw in the reader palette `dialogue` color when [dialogueMarking] is on
  * (headings keep the headline style); 1.x books have no dialogue speakers.
  *
  * [fontSize] defaults to medium; RA10 wires it to the settings screen.
@@ -83,11 +106,20 @@ enum class ReaderFontSize {
     ExtraLarge
 }
 
+/** RD6a: reader line height as a multiple of the font size (DESIGN.md: 1.6 default). */
+enum class ReaderLineSpacing(val multiplier: Float) {
+    Compact(1.4f),
+    Normal(1.6f),
+    Relaxed(1.8f)
+}
+
 @Composable
 fun ReaderScreen(
     state: ReaderState,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** RD5c: false when the host screen already draws the app bar (book screen, Read along). */
+    showTopBar: Boolean = true,
     fontSize: ReaderFontSize = ReaderFontSize.Medium,
     onUserScroll: () -> Unit = {},
     onBackToNow: () -> Unit = {},
@@ -126,43 +158,46 @@ fun ReaderScreen(
      */
     onRetryChapter: (() -> Unit)? = null,
     /**
-     * IN9: dialogue marking (dialogue sentences in the tertiary accent).
+     * IN9: dialogue marking (dialogue sentences in the brass accent).
      * Defaults to on; 1.x books carry no `dialogue` speakers so they render
      * exactly as before either way.
      */
-    dialogueMarking: Boolean = true
+    dialogueMarking: Boolean = true,
+    /** RD6a: line spacing and the sepia page (reader area only). */
+    lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
+    sepia: Boolean = false,
+    /** RD6b: shows the "Text options" app bar action when set. */
+    onOpenTextOptions: (() -> Unit)? = null,
+    /** RD6e: show speaker names next to dialogue (only chapters with named speakers have any). */
+    speakerNames: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            if (!showMenu) {
-                TextButton(onClick = onOpenChapters) { Text("Chapters") }
+        if (showTopBar) AuloudTopAppBar(
+            title = state.chapter?.title ?: "",
+            onBack = onBack,
+            actions = {
+                if (onOpenTextOptions != null) {
+                    AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
+                }
+                if (!showMenu) {
+                    AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
+                }
+                if (onPreviousChapter != null) {
+                    AppBarAction(R.drawable.ic_skip_previous, "Previous chapter", onPreviousChapter, enabled = canGoPrevious)
+                }
+                if (onNextChapter != null) {
+                    AppBarAction(R.drawable.ic_skip_next, "Next chapter", onNextChapter, enabled = canGoNext)
+                }
+                if (showMenu) {
+                    ReaderMenu(
+                        onOpenChapters = onOpenChapters,
+                        onOpenRender = onOpenRender,
+                        onSpeak = onSpeak
+                    )
+                }
             }
-            if (onPreviousChapter != null) {
-                TextButton(onClick = onPreviousChapter, enabled = canGoPrevious) { Text("Previous") }
-            }
-            if (onNextChapter != null) {
-                TextButton(onClick = onNextChapter, enabled = canGoNext) { Text("Next") }
-            }
-            Text(
-                text = state.chapter?.title ?: "",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (showMenu) {
-                ReaderMenu(
-                    onOpenChapters = onOpenChapters,
-                    onOpenRender = onOpenRender,
-                    onSpeak = onSpeak
-                )
-            }
-        }
+        )
         when {
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
                 Column(
@@ -194,54 +229,52 @@ fun ReaderScreen(
                         }
                     }
                 } else {
-                    Text(
-                        text = if (state.textKind == TextKind.PdfForm) {
-                            "Page-only chapter - listening still works"
-                        } else {
-                            "Text unavailable for this chapter"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    if (state.textKind == TextKind.PdfForm) {
+                        Text(
+                            text = "Page-only chapter - listening still works",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        EmptyState(
+                            headline = "This chapter could not be opened",
+                            body = "Try another chapter, or remove and add the book again.",
+                            actionLabel = "Chapters",
+                            onAction = onOpenChapters
+                        )
+                    }
                 }
             }
             else -> {
-                // Fresh list state per chapter (scroll, results, visibility).
-                key(state.chapter) {
-                    ChapterContent(
-                        state = state,
-                        fontSize = fontSize,
-                        onUserScroll = onUserScroll,
-                        onBackToNow = onBackToNow,
-                        onSentenceTap = onSentenceTap,
-                        onTopVisibleSentence = onTopVisibleSentence,
-                        dialogueMarking = dialogueMarking,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
                 // CP3 follow-up: a tap arms the jump; the audio moves only on
-                // confirm, so accidental taps never lose the place. The
-                // excerpt is hoisted out of the dialog so the sentence list
-                // is not rebuilt on every recomposition.
-                val pending = state.pendingTapSid
-                val pendingExcerpt = remember(state.chapter, pending) {
-                    state.chapter
-                        ?.sentencesInOrder()
-                        ?.firstOrNull { it.sid == pending }
-                        ?.text
-                }
-                if (pending != null) {
-                    AlertDialog(
-                        onDismissRequest = onDismissTapJump,
-                        confirmButton = {
-                            TextButton(onClick = onConfirmTapJump) { Text("Jump") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = onDismissTapJump) { Text("Cancel") }
-                        },
-                        title = { Text("Jump to this line?") },
-                        text = pendingExcerpt?.let { { Text(it) } }
-                    )
+                // confirm, so accidental taps never lose the place.
+                val tapJumpArmed = state.pendingTapSid != null
+                BackHandler(enabled = tapJumpArmed, onBack = onDismissTapJump)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Fresh list state per chapter (scroll, results, visibility).
+                    key(state.chapter) {
+                        ChapterContent(
+                            state = state,
+                            fontSize = fontSize,
+                            lineSpacing = lineSpacing,
+                            sepia = sepia,
+                            onUserScroll = onUserScroll,
+                            onBackToNow = onBackToNow,
+                            onSentenceTap = onSentenceTap,
+                            onTopVisibleSentence = onTopVisibleSentence,
+                            dialogueMarking = dialogueMarking,
+                            speakerNames = speakerNames,
+                            backToNowBottomPadding = if (tapJumpArmed) 88.dp else 16.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    if (tapJumpArmed) {
+                        PlayFromHereBar(
+                            onJump = onConfirmTapJump,
+                            onCancel = onDismissTapJump,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -275,7 +308,7 @@ private fun ReaderMenu(
             )
             if (onOpenRender != null) {
                 DropdownMenuItem(
-                    text = { Text("Render") },
+                    text = { Text("Make audio") },
                     leadingIcon = { Icon(Icons.Filled.Build, contentDescription = null) },
                     onClick = {
                         expanded = false
@@ -301,27 +334,36 @@ private fun ReaderMenu(
 private fun ChapterContent(
     state: ReaderState,
     fontSize: ReaderFontSize,
+    lineSpacing: ReaderLineSpacing,
+    sepia: Boolean,
     onUserScroll: () -> Unit,
     onBackToNow: () -> Unit,
     onSentenceTap: (Int) -> Unit,
     onTopVisibleSentence: (Int) -> Unit,
     dialogueMarking: Boolean = true,
+    speakerNames: Boolean = true,
+    backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
     val chapter = state.chapter ?: return
     val listState = rememberLazyListState()
-    val index = remember(chapter) { SentenceIndex(chapter.blocks) }
+    // Timed or not: unrendered sentences have no start_ms, SentenceIndex skips them.
+    val locations = remember(chapter) { blockLocations(chapter.blocks) }
     // Paragraph layouts computed once per chapter (shared by the items and
     // the auto-scroll below — no per-frame allocation).
     val layouts = remember(chapter) { chapter.blocks.map { layoutParagraph(it) } }
     // Stable reference: items read .value only inside derivedStateOf, so the
     // highlight change recomposes just the flipped blocks (RA0 pattern).
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
-    val highlightColor = MaterialTheme.colorScheme.primaryContainer
-    // IN9: dialogue sentences in the tertiary accent (off via the reading
+    val followState: State<FollowState> = rememberUpdatedState(state.follow)
+    val following = state.follow == FollowState.Following
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val colors = remember(dark, sepia) { readerColors(dark, sepia) }
+    // IN9: dialogue sentences in the brass (secondary) accent (off via the reading
     // setting). 1.x chapters carry no dialogue speakers, so they render
     // exactly as before.
-    val dialogueColor = MaterialTheme.colorScheme.tertiary
+    // Sepia is a light page even in the dark app theme, so it takes the light accent.
+    val dialogueColor = colors.dialogue
     // Latest text-layout result per block id. Written from onTextLayout
     // (layout phase, never composition), read by the auto-scroll only.
     val layoutResults = remember(chapter) { mutableMapOf<Int, TextLayoutResult>() }
@@ -362,6 +404,8 @@ private fun ChapterContent(
             }
         }
     }
+    // Stable across recompositions so paragraphs are not handed a new lambda.
+    val onTextLayout = remember(layoutResults) { { id: Int, r: TextLayoutResult -> layoutResults[id] = r } }
     // Drag source only: finger drags detach, programmatic auto-scrolls never
     // do, so no flag and no jitter loop.
     val dragDetector = remember(onUserScroll) {
@@ -375,36 +419,59 @@ private fun ChapterContent(
     // Auto-scroll while following: the current sentence lands in the upper
     // third (sentence line via the text layout for long paragraphs, block
     // top when the block was never laid out). Restarting on follow change
-    // cancels an in-flight scroll the moment the user takes over.
-    LaunchedEffect(state.currentSid, state.follow, chapter) {
-        if (state.follow != FollowState.Following) return@LaunchedEffect
-        val sid = state.currentSid ?: return@LaunchedEffect
-        val location = index.locationOf(sid) ?: return@LaunchedEffect
-        val total = listState.layoutInfo.totalItemsCount
-        if (location.blockIndex !in 0 until total) return@LaunchedEffect
-        val block = chapter.blocks[location.blockIndex]
-        val sentenceStart = layouts[location.blockIndex].sentences
-            .getOrNull(location.indexInBlock)?.start ?: 0
-        val lineTop = layoutResults[block.id]?.let { result ->
-            try {
-                result.getLineTop(result.getLineForOffset(sentenceStart))
-            } catch (_: Exception) {
-                0f
+    // cancels an in-flight scroll the moment the user takes over. One
+    // collector per follow period (not per sentence): a sentence already
+    // comfortably on screen costs no scroll, and a scroll already heading to
+    // the identical target is not restarted.
+    LaunchedEffect(listState, chapter, following) {
+        if (!following) return@LaunchedEffect
+        // Nothing to measure against before the first layout.
+        snapshotFlow { listState.layoutInfo.totalItemsCount > 0 }.first { it }
+        var job: Job? = null
+        var jobTarget: AutoScrollTarget? = null
+        snapshotFlow { highlightSid.value }.collect { sid ->
+            val location = sid?.let { locations[it] } ?: return@collect
+            val info = listState.layoutInfo
+            if (location.blockIndex !in 0 until info.totalItemsCount) return@collect
+            val block = chapter.blocks[location.blockIndex]
+            val sentenceStart = layouts[location.blockIndex].sentences
+                .getOrNull(location.indexInBlock)?.start ?: 0
+            val lineTop = layoutResults[block.id]?.let { result ->
+                try {
+                    result.getLineTop(result.getLineForOffset(sentenceStart))
+                } catch (_: Exception) {
+                    0f
+                }
             }
-        } ?: 0f
-        val viewportH = listState.layoutInfo.viewportSize.height
-        listState.animateScrollToItem(
-            location.blockIndex,
-            scrollOffsetForLine(lineTop, viewportH)
-        )
+            val blockTop = info.visibleItemsInfo.firstOrNull { it.index == location.blockIndex }?.offset
+            val target = autoScrollTarget(location.blockIndex, blockTop, lineTop, info.viewportSize.height)
+                ?: return@collect
+            if (job?.isActive == true && !shouldRestartAutoScroll(jobTarget, target)) return@collect
+            job?.cancel()
+            jobTarget = target
+            job = launch { listState.animateScrollToItem(target.blockIndex, target.offsetPx) }
+        }
     }
-    val currentBlock = state.currentSid?.let { index.locationOf(it)?.blockIndex }
-    val showBackToNow = shouldShowBackToNow(state.follow, currentBlock, visibleBlocks)
-    Box(modifier = modifier) {
+    // Read inside derivedStateOf: only the button's visibility change recomposes.
+    val showBackToNow by remember(chapter) {
+        derivedStateOf {
+            val block = highlightSid.value?.let { locations[it]?.blockIndex }
+            shouldShowBackToNow(followState.value, block, visibleBlocks)
+        }
+    }
+    // RD6e: cues only when the setting is on and the chapter names speakers; wide window = side column.
+    val showCues = speakerNames && remember(chapter) { chapterHasCues(chapter.blocks) }
+    val wideCues = LocalConfiguration.current.screenWidthDp >= 600
+    // RD6a: text column at most 34 em wide, centered, 24 dp side margins.
+    val maxColumn = (34 * fontSize.bodySp).dp + 48.dp
+    Box(modifier = modifier.background(colors.background)) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize()
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .widthIn(max = maxColumn)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
                 .nestedScroll(dragDetector)
         ) {
             items(
@@ -413,17 +480,20 @@ private fun ChapterContent(
             ) { itemIndex ->
                 val block = chapter.blocks[itemIndex]
                 when (block.type) {
-                    "heading" -> HeadingBlock(block = block, fontSize = fontSize)
+                    "heading" -> HeadingBlock(block = block, fontSize = fontSize, color = colors.onSurface)
                     "para", "quote" -> ParagraphBlock(
                         block = block,
                         layout = layouts[itemIndex],
                         highlightSid = highlightSid,
-                        highlightColor = highlightColor,
+                        colors = colors,
+                        lineSpacing = lineSpacing,
                         dialogueColor = dialogueColor,
                         dialogueMarking = dialogueMarking,
+                        showCues = showCues,
+                        wideCues = wideCues,
                         indented = block.type == "quote",
                         fontSize = fontSize,
-                        onTextLayout = { layoutResults[block.id] = it },
+                        onTextLayout = onTextLayout,
                         onSentenceTap = onSentenceTap
                     )
                     else -> BreakBlock()
@@ -433,7 +503,8 @@ private fun ChapterContent(
         if (showBackToNow) {
             Button(
                 onClick = onBackToNow,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = backToNowBottomPadding)
             ) {
                 Text("Back to now")
             }
@@ -441,8 +512,38 @@ private fun ChapterContent(
     }
 }
 
+/** RD6c: bottom bar that confirms a tap-to-jump (replaces the old dialog). */
 @Composable
-private fun HeadingBlock(block: Block, fontSize: ReaderFontSize, modifier: Modifier = Modifier) {
+private fun PlayFromHereBar(
+    onJump: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = scheme.inverseSurface,
+        contentColor = scheme.inverseOnSurface
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Play from here?", modifier = Modifier.weight(1f))
+            TextButton(onClick = onJump) { Text("Jump", color = scheme.inversePrimary) }
+            TextButton(onClick = onCancel) { Text("Cancel", color = scheme.inversePrimary) }
+        }
+    }
+}
+
+@Composable
+private fun HeadingBlock(
+    block: Block,
+    fontSize: ReaderFontSize,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
     val text = block.sentences.joinToString(separator = "") { it.text }.trim()
     if (text.isEmpty()) return
     Text(
@@ -452,7 +553,9 @@ private fun HeadingBlock(block: Block, fontSize: ReaderFontSize, modifier: Modif
         } else {
             MaterialTheme.typography.titleLarge
         },
-        fontSize = (fontSize.bodySp * 1.4f).sp,
+        color = color,
+        fontSize = (fontSize.bodySp * 1.3f).sp,
+        lineHeight = (fontSize.bodySp * 1.3f * 1.3f).sp,
         modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
     )
 }
@@ -462,31 +565,34 @@ private fun ParagraphBlock(
     block: Block,
     layout: ParagraphLayout,
     highlightSid: State<Int?>,
-    highlightColor: androidx.compose.ui.graphics.Color,
+    colors: ReaderColors,
+    lineSpacing: ReaderLineSpacing,
     dialogueColor: androidx.compose.ui.graphics.Color,
     dialogueMarking: Boolean,
+    showCues: Boolean,
+    wideCues: Boolean,
     indented: Boolean,
     fontSize: ReaderFontSize,
-    onTextLayout: (TextLayoutResult) -> Unit,
+    onTextLayout: (Int, TextLayoutResult) -> Unit,
     onSentenceTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (layout.text.isBlank()) return
     // Retained for tap hit-testing (the auto-scroll keeps its own copy in
     // the results map; this one never triggers recomposition on write).
-    var hitLayout by remember(block) { mutableStateOf<TextLayoutResult?>(null) }
+    // A plain holder, not state: a write must not recompose the paragraph, and
+    // draw always runs after the layout that fills it.
+    val hitLayout = remember(block) { arrayOfNulls<TextLayoutResult>(1) }
+    // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
-        derivedStateOf {
-            val sid = highlightSid.value
-            layout.sentences.firstOrNull { it.sid == sid }
-        }
+        derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
     }
     // IN9: dialogue ranges (empty when the setting is off or the block has
     // no dialogue sentences; 1.x blocks always yield empty).
     val dialogueSpans = remember(block, layout, dialogueMarking) {
         dialogueRanges(block, layout, dialogueMarking)
     }
-    val annotated = remember(layout, highlightRange, highlightColor, dialogueSpans, dialogueColor) {
+    val annotated = remember(layout, dialogueSpans, dialogueColor) {
         buildAnnotatedString {
             append(layout.text)
             layout.italics.forEach { range ->
@@ -498,27 +604,74 @@ private fun ParagraphBlock(
             dialogueSpans.forEach { range ->
                 addStyle(SpanStyle(color = dialogueColor), range.first, range.last + 1)
             }
-            highlightRange?.let { range ->
-                addStyle(SpanStyle(background = highlightColor), range.start, range.end)
-            }
         }
     }
-    Text(
+    // Stable lambda: a new one per recomposition made Text re-register its layout callback.
+    val layoutCallback = remember(block.id, onTextLayout) {
+        { r: TextLayoutResult ->
+            hitLayout[0] = r
+            onTextLayout(block.id, r)
+        }
+    }
+    val cue = if (showCues) blockCue(block) else null
+    val paragraph: @Composable (Modifier) -> Unit = { textModifier -> Text(
         text = annotated,
-        fontSize = fontSize.bodySp.sp,
-        onTextLayout = {
-            hitLayout = it
-            onTextLayout(it)
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .tapToSentence(layout = layout, layoutResult = { hitLayout }, onSentenceTap = onSentenceTap)
+        style = ReaderTextStyle.copy(
+            color = colors.onSurface,
+            fontSize = fontSize.bodySp.sp,
+            lineHeight = (fontSize.bodySp * lineSpacing.multiplier).sp
+        ),
+        onTextLayout = layoutCallback,
+        modifier = textModifier
+            .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
-                top = 2.dp,
                 bottom = 6.dp
             )
-    )
+            // Highlight is drawn, not a text span: moving it never re-lays out
+            // the paragraph, and only this draw layer invalidates.
+            .drawWithCache {
+                // Rects rebuilt only when the range or the layout changes:
+                // one per line, 8 dp x 4 dp padding, 4 dp corners (DESIGN.md).
+                val range = highlightRange
+                val result = hitLayout[0]
+                val padX = 8.dp.toPx()
+                val padY = 4.dp.toPx()
+                val rects = if (range != null && result != null) {
+                    highlightLineRects(result, range.start, range.end, padX, padY)
+                } else {
+                    emptyList()
+                }
+                val corner = CornerRadius(4.dp.toPx())
+                onDrawBehind {
+                    rects.forEach {
+                        drawRoundRect(colors.highlight, it.topLeft, it.size, corner)
+                    }
+                }
+            }
+    ) }
+    if (!showCues) {
+        paragraph(modifier.fillMaxWidth())
+        return
+    }
+    // Read like highlightRange so only this block recomposes when the highlight enters or leaves it.
+    val cueActive by remember(block) { derivedStateOf { highlightRange != null } }
+    val cueColor = if (cueActive) colors.cue else colors.onSurfaceVariant
+    if (wideCues) {
+        // Top padding centers the 16 sp cue line on the paragraph's first line.
+        val topPad = ((fontSize.bodySp * lineSpacing.multiplier - 16f) / 2f).coerceAtLeast(0f).dp
+        Row(modifier = modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.width(112.dp).padding(top = topPad, end = 8.dp)) {
+                if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
+            }
+            paragraph(Modifier.weight(1f))
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
+            paragraph(Modifier.fillMaxWidth())
+        }
+    }
 }
 
 @Composable
@@ -549,7 +702,33 @@ private fun Modifier.tapToSentence(
 private val ReaderFontSize.bodySp: Float
     get() = when (this) {
         ReaderFontSize.Small -> 14f
-        ReaderFontSize.Medium -> 16f
-        ReaderFontSize.Large -> 19f
-        ReaderFontSize.ExtraLarge -> 22f
+        ReaderFontSize.Medium -> 18f
+        ReaderFontSize.Large -> 22f
+        ReaderFontSize.ExtraLarge -> 28f
     }
+
+private class LineRect(val topLeft: Offset, val size: Size)
+
+/** One padded rect per text line the range covers, clipped to the range ends. */
+private fun highlightLineRects(
+    result: TextLayoutResult,
+    start: Int,
+    end: Int,
+    padX: Float,
+    padY: Float
+): List<LineRect> {
+    if (end <= start) return emptyList()
+    return try {
+        val firstLine = result.getLineForOffset(start)
+        val lastLine = result.getLineForOffset(end - 1)
+        (firstLine..lastLine).map { line ->
+            val a = if (line == firstLine) result.getHorizontalPosition(start, true) else result.getLineLeft(line)
+            val b = if (line == lastLine) result.getHorizontalPosition(end, true) else result.getLineRight(line)
+            val left = minOf(a, b) - padX
+            val top = result.getLineTop(line) - padY
+            LineRect(Offset(left, top), Size(maxOf(a, b) + padX - left, result.getLineBottom(line) + padY - top))
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}

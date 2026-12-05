@@ -6,9 +6,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,14 +43,13 @@ import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
-import app.auloud.player.playback.PlayerScreen
+import app.auloud.player.R
+import app.auloud.player.playback.ListenPane
 import app.auloud.player.playback.ReaderDebugOverlay
 import app.auloud.player.playback.SleepOption
-import app.auloud.player.playback.SleepTimerButton
-import app.auloud.player.playback.SpeedButton
 import app.auloud.player.playback.StreamSidMonitor
-import app.auloud.player.playback.TransientNotice
 import app.auloud.player.playback.cycleSleepOption
+import app.auloud.player.playback.skipTarget
 import app.auloud.player.playback.sleepCycleBase
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.playback.readTotalPssMb
@@ -57,6 +64,8 @@ import app.auloud.player.render.rerenderModeName
 import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.settings.ReaderModeStore
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.bookVoiceVersionOf
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +78,8 @@ import kotlinx.coroutines.withContext
  * The mode is a persisted global setting (restored on launch, shared by
  * every book); the saved playback position is the single shared place
  * (never stored per mode), so switching modes only changes what plays and
- * what shows. Listen reuses the Slice 1 [PlayerScreen]; Read and
- * Read + listen share [ReaderSession] below.
+ * what shows. RD5c: Listen and Read along (the former Read + listen)
+ * share [ReaderSession] below; the old Read-only mode is no longer offered.
  *
  * IN9: unrendered books (2.0 `none`/`partial`, detected from the manifest
  * `render_state` with the library chip map as the pre-load hint) open the
@@ -124,7 +133,8 @@ fun BookScreen(
         }
     }
     val modeStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
-    var mode by remember(book.id) { mutableStateOf(modeStore.mode()) }
+    // RD5c: a saved Read (old setting) opens as Read along; Read is no longer offered.
+    var mode by remember(book.id) { mutableStateOf(shownMode(modeStore.mode())) }
     // CP3: shared chapter list for both branches (null = not loaded yet,
     // emptyList = manifest unreadable). Loaded once per book here; the
     // reader branch keeps its own textPaths load unchanged below.
@@ -286,63 +296,39 @@ fun BookScreen(
     val staleStates = staleData?.states
     val staleBanner = staleData?.summary?.let(::bannerFor)?.text
     val staleCount = staleData?.summary?.stale ?: 0
-    if (mode == ReaderMode.Listen) {
-        PlayerScreen(
-            book = book,
-            onBack = onBack,
-            modifier = modifier,
-            modeSwitcher = { ModeSwitcherRow(mode = mode, onMode = changeMode) },
-            chapters = chapters,
-            showChapters = showChapters,
-            onOpenChapters = { showChapters = true },
-            onDismissChapters = { showChapters = false },
-            staleStateOf = staleStates?.let { states ->
-                { pos: Int -> states[pos] ?: ChapterStaleState.NOT_RENDERED }
-            },
-            staleBannerText = staleBanner,
-            staleCount = staleCount,
-            onRerenderStale = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
-            onRerenderChapter = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
-            onOpenVoices = if (manifestLoaded) {
-                { showBookVoices = true }
-            } else {
-                null
-            }
-        )
-    } else {
-        ReaderSession(
-            book = book,
-            mode = mode,
-            modeStore = modeStore,
-            storage = storage,
-            onModeChange = changeMode,
-            onBack = onBack,
-            modifier = modifier,
-            chapters = chapters,
-            showChapters = showChapters,
-            onOpenChapters = { showChapters = true },
-            onDismissChapters = { showChapters = false },
-            staleStateOf = staleStates?.let { states ->
-                { pos: Int -> states[pos] ?: ChapterStaleState.NOT_RENDERED }
-            },
-            staleBannerText = staleBanner,
-            staleCount = staleCount,
-            onRerenderStale = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
-            onRerenderChapter = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
-            onOpenVoices = if (manifestLoaded) {
-                { showBookVoices = true }
-            } else {
-                null
-            }
-        )
-    }
+    ReaderSession(
+        book = book,
+        mode = mode,
+        modeStore = modeStore,
+        storage = storage,
+        onModeChange = changeMode,
+        onBack = onBack,
+        modifier = modifier,
+        chapters = chapters,
+        showChapters = showChapters,
+        onOpenChapters = { showChapters = true },
+        onDismissChapters = { showChapters = false },
+        staleStateOf = staleStates?.let { states ->
+            { pos: Int -> states[pos] ?: ChapterStaleState.NOT_RENDERED }
+        },
+        staleBannerText = staleBanner,
+        staleCount = staleCount,
+        onRerenderStale = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
+        onRerenderChapter = staleStates?.let { { pos: Int -> startBookRerender(pos) } },
+        onOpenVoices = if (manifestLoaded) {
+            { showBookVoices = true }
+        } else {
+            null
+        }
+    )
 }
 
 /**
- * Read / Read + listen: owns the [PlaybackController] (same lifecycle as
- * [PlayerScreen]'s) plus a [ReaderViewModel] on the controller's state.
- * Chapter text paths resolve from the bundle manifest; the manifest read
- * failure just means every chapter reports "text unavailable" (RA10).
+ * RD5c: one host for rendered books in both switch positions. Owns the
+ * [PlaybackController] (same lifecycle as the old player screen's), so
+ * flipping "Read along" never reconnects or stops audio. The reader (and
+ * its [ReaderViewModel] and text path load) exists only while Read along
+ * is on, via [ReaderPane] inside [BookLayout].
  */
 @Composable
 private fun ReaderSession(
@@ -379,26 +365,15 @@ private fun ReaderSession(
     val scope = rememberCoroutineScope()
     val controller = remember(book.id) { PlaybackController(appContext, scope) }
     val playbackState by controller.state.collectAsState()
+    val readAlong = mode == ReaderMode.ReadListen
+    // RD6b: text options live here so the app bar action and the reader share them.
+    val textOptions = rememberTextOptions(modeStore, book.id)
+    var showTextOptions by remember(book.id) { mutableStateOf(false) }
 
-    var textPaths by remember(book.id) { mutableStateOf<List<String>?>(null) }
-    val viewModel = remember(book.id) {
-        ReaderViewModel(
-            playback = controller.state,
-            storage = storage,
-            textPathForChapter = { index -> textPaths?.getOrNull(index) },
-            onSeekTo = controller::seekTo
-        )
-    }
-    val readerState by viewModel.state.collectAsState()
-    // RA10: font size is a persisted setting, read once per session (the
-    // session remounts when returning from Settings, so changes apply).
-    val fontSize = remember(book.id) { modeStore.fontSize() }
-    // IN9: dialogue marking follows the same rule (1.x books have no
-    // dialogue speakers, so the default-on setting changes nothing there).
-    val dialogueMarking = remember(book.id) { modeStore.dialogueMarking() }
     val batteryStore = remember(appContext) { PrefsBatteryPromptStore.fromContext(appContext) }
     var showBatteryDialog by remember(book.id) { mutableStateOf(false) }
-    // RA8: speed + sleep timer (same controls as the Listen player).
+    // RA8: speed + sleep timer (persisted speed, local timer cycle; the
+    // countdown lives in the service, its remaining arrives via state).
     val speedStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
     var speed by remember(book.id) { mutableStateOf(speedStore.playbackSpeed()) }
     var sleepOption by remember(book.id) { mutableStateOf(SleepOption.Off) }
@@ -410,33 +385,11 @@ private fun ReaderSession(
         controller.connect()
     }
     DisposableEffect(book.id) {
-        onDispose {
-            controller.release()
-            viewModel.clear()
-        }
-    }
-    // Manifest chapter text paths (IO-bound, once per book). A late arrival
-    // retries the current chapter: the first load attempt runs before this
-    // finishes and reports "no text listed" until then.
-    LaunchedEffect(book.id) {
-        textPaths = withContext(Dispatchers.IO) {
-            try {
-                val root = book.bundleDir.trimEnd('/')
-                val raw = storage.readText("$root/manifest.json")
-                BundleParser.parseText(raw).getOrThrow().chapters.map { chapter ->
-                    "$root/${chapter.text}"
-                }
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-    }
-    LaunchedEffect(textPaths) {
-        if (textPaths != null) viewModel.retryCurrentChapter()
+        onDispose { controller.release() }
     }
 
-    // Keep-screen-on while the reader is visible (never in Listen, which
-    // uses PlayerScreen). No toggle UI until RA10; the default is on.
+    // Keep-screen-on while the reader is visible (never with Read along
+    // off, so the screen may turn off while listening).
     val keepScreenOnSetting = remember { modeStore.keepScreenOn() }
     val keepOn = shouldKeepScreenOn(mode, keepScreenOnSetting)
     val view = LocalView.current
@@ -446,29 +399,7 @@ private fun ReaderSession(
         onDispose { view.keepScreenOn = previous }
     }
 
-    fun selectMode(next: ReaderMode) {
-        if (next == mode) return
-        onModeChange(next)
-        if (shouldPauseForMode(next)) {
-            controller.pause()
-        } else {
-            resumePlayback(
-                isPlaying = playbackState.isPlaying,
-                batteryShown = batteryStore.wasShown(),
-                exemptionGranted = BatterySettingsIntents.isExemptionGranted(appContext),
-                onShowBatteryDialog = { showBatteryDialog = true },
-                play = { controller.playOrRestart(controller.state.value) }
-            )
-        }
-    }
-
-    // Entering the session from Listen in Read mode: pause (the reader never
-    // auto-plays on mount; Read + listen keeps whatever was playing).
-    LaunchedEffect(Unit) {
-        if (shouldPauseForMode(mode)) controller.pause()
-    }
-
-    // CP3: chapter list overlays the reader; this session still owns the
+    // CP3: chapter list overlays the book screen; this session still owns the
     // controller, so jumps keep the shared position rules and the
     // ReaderViewModel reloads text on the snapshot chapter change.
     if (showChapters) {
@@ -490,78 +421,80 @@ private fun ReaderSession(
             onOpenVoices = onOpenVoices
         )
     } else {
+        val durationsMs = remember(chapters) { chapters?.map { it.durationMs } ?: emptyList() }
         Column(modifier = modifier.fillMaxSize()) {
-            // CP4: transient skip/storage notice, shared with the Listen
-            // branch (PlayerContent shows the same state field). Null most
-            // ticks, so this skips recomposition on the slow Tab E.
-            TransientNotice(
-                message = playbackState.skipNotice,
-                onDismiss = controller::clearSkipNotice
-            )
-            ReaderScreen(
-                state = readerState,
+            AuloudTopAppBar(
+                title = book.title,
                 onBack = onBack,
-                fontSize = fontSize,
-                onUserScroll = viewModel::onUserScrolled,
-                onBackToNow = viewModel::onBackToNow,
-            onSentenceTap = viewModel::onSentenceTap,
-            onTopVisibleSentence = viewModel::onTopVisibleSid,
-            onConfirmTapJump = viewModel::confirmTapJump,
-            onDismissTapJump = viewModel::dismissTapJump,
-                onOpenChapters = onOpenChapters,
-                onPreviousChapter = controller::previousChapter,
-                onNextChapter = controller::nextChapter,
-                canGoPrevious = playbackState.chapterIndex > 0,
-                canGoNext = chapters?.let { playbackState.chapterIndex < it.size - 1 } ?: true,
-                dialogueMarking = dialogueMarking,
-                modifier = Modifier.weight(1f)
-            )
-        // RA9: debug-build-only sync section (sid, highlight lag, PSS).
-        // Gated like PlayerScreen's overlay: unreachable in release builds.
-        if (BuildConfig.DEBUG) {
-            var pssMb by remember(book.id) { mutableIntStateOf(-1) }
-            LaunchedEffect(book.id) {
-                while (true) {
-                    pssMb = readTotalPssMb(appContext)
-                    delay(3_000L)
+                actions = {
+                    if (readAlong) {
+                        AppBarAction(R.drawable.ic_format_size, "Text options", { showTextOptions = true })
+                    }
+                    AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
                 }
-            }
-            ReaderDebugOverlay(
-                sid = readerState.currentSid,
-                lagAvgMs = readerState.lagAvgMs,
-                lagMaxMs = readerState.lagMaxMs,
-                pssMb = pssMb
             )
-        }
-        ModeBar(
-            mode = mode,
-            isPlaying = playbackState.isPlaying,
-            onMode = ::selectMode,
-            onPlayPause = {
-                if (!playbackState.isPlaying &&
-                    BatteryPromptLogic.shouldShowPrompt(
-                        batteryStore.wasShown(),
-                        BatterySettingsIntents.isExemptionGranted(appContext)
+            BookLayout(
+                readAlong = readAlong,
+                modifier = Modifier.weight(1f),
+                player = { compact ->
+                    Column {
+                        ListenPane(
+                            book = book,
+                            state = playbackState,
+                            durationsMs = durationsMs,
+                            compact = compact,
+                            speed = speed,
+                            sleepRemainingMs = playbackState.sleepRemainingMs,
+                            onPrevious = controller::previousChapter,
+                            onBack30 = { controller.seekTo(skipTarget(playbackState, -30_000L)) },
+                            onPlayPause = {
+                                if (!playbackState.isPlaying &&
+                                    BatteryPromptLogic.shouldShowPrompt(
+                                        batteryStore.wasShown(),
+                                        BatterySettingsIntents.isExemptionGranted(appContext)
+                                    )
+                                ) {
+                                    showBatteryDialog = true
+                                }
+                                controller.playOrRestart(playbackState)
+                            },
+                            onForward30 = { controller.seekTo(skipTarget(playbackState, 30_000L)) },
+                            onNext = controller::nextChapter,
+                            onSpeed = {
+                                val next = nextSpeed(speed)
+                                controller.setSpeed(next)
+                                speed = next
+                            },
+                            onSleep = {
+                                sleepOption = cycleSleepOption(sleepCycleBase(sleepOption, playbackState.sleepRemainingMs))
+                                sendSleepOption(appContext, sleepOption)
+                            },
+                            onOpenVoices = onOpenVoices,
+                            onDismissNotice = controller::clearSkipNotice
+                        )
+                        ReadAlongRow(
+                            checked = readAlong,
+                            onCheckedChange = {
+                                onModeChange(if (it) ReaderMode.ReadListen else ReaderMode.Listen)
+                            },
+                            horizontalPadding = if (compact) 16.dp else 24.dp
+                        )
+                    }
+                },
+                reader = {
+                    ReaderPane(
+                        book = book,
+                        storage = storage,
+                        textOptions = textOptions,
+                        controller = controller,
+                        onBack = onBack
                     )
-                ) {
-                    showBatteryDialog = true
                 }
-                controller.playOrRestart(playbackState)
-            },
-            speed = speed,
-            onSpeed = {
-                val next = nextSpeed(speed)
-                controller.setSpeed(next)
-                speed = next
-            },
-            sleepRemainingMs = playbackState.sleepRemainingMs,
-            onSleep = {
-                sleepOption = cycleSleepOption(sleepCycleBase(sleepOption, playbackState.sleepRemainingMs))
-                sendSleepOption(appContext, sleepOption)
-            }
             )
         }
     }
+
+    if (showTextOptions && readAlong) TextOptionsSheet(textOptions) { showTextOptions = false }
 
     if (showBatteryDialog) {
         BatteryPromptDialog(
@@ -578,47 +511,119 @@ private fun ReaderSession(
     }
 }
 
-private fun resumePlayback(
-    isPlaying: Boolean,
-    batteryShown: Boolean,
-    exemptionGranted: Boolean,
-    onShowBatteryDialog: () -> Unit,
-    play: () -> Unit
+/** 48 dp "Read along" switch row (the whole row toggles). */
+@Composable
+private fun ReadAlongRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
 ) {
-    if (!isPlaying && BatteryPromptLogic.shouldShowPrompt(batteryShown, exemptionGranted)) {
-        onShowBatteryDialog()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Read along", style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
-    play()
+}
+
+/**
+ * The reader half of the book screen. Composed only while Read along is on,
+ * so the [ReaderViewModel] and the chapter text load exist only then and are
+ * cleared when the switch goes off. Chapter text paths resolve from the
+ * bundle manifest; a manifest read failure just means every chapter reports
+ * "text unavailable" (RA10).
+ */
+@Composable
+private fun ReaderPane(
+    book: BookUiModel,
+    storage: BundleStorage,
+    textOptions: TextOptionsState,
+    controller: PlaybackController,
+    onBack: () -> Unit
+) {
+    var textPaths by remember(book.id) { mutableStateOf<List<String>?>(null) }
+    val viewModel = remember(book.id) {
+        ReaderViewModel(
+            playback = controller.state,
+            storage = storage,
+            textPathForChapter = { index -> textPaths?.getOrNull(index) },
+            onSeekTo = controller::seekTo,
+            onPlay = controller::play
+        )
+    }
+    val readerState by viewModel.state.collectAsState()
+    // RA10/IN9/RD6b: font size and dialogue marking (1.x books have no dialogue
+    // speakers, so the default-on setting changes nothing there) are persisted
+    // settings that the text options sheet changes at once.
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.clear() }
+    }
+    // Manifest chapter text paths (IO-bound, once per book). A late arrival
+    // retries the current chapter: the first load attempt runs before this
+    // finishes and reports "no text listed" until then.
+    LaunchedEffect(book.id) {
+        textPaths = withContext(Dispatchers.IO) {
+            try {
+                val root = book.bundleDir.trimEnd('/')
+                val raw = storage.readText("$root/manifest.json")
+                BundleParser.parseText(raw).getOrThrow().chapters.map { chapter ->
+                    "$root/${chapter.text}"
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+    LaunchedEffect(textPaths) {
+        if (textPaths != null) viewModel.retryCurrentChapter()
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        ReaderScreen(
+            state = readerState,
+            onBack = onBack,
+            showTopBar = false,
+            fontSize = textOptions.fontSize,
+            onUserScroll = viewModel::onUserScrolled,
+            onBackToNow = viewModel::onBackToNow,
+            onSentenceTap = viewModel::onSentenceTap,
+            onTopVisibleSentence = viewModel::onTopVisibleSid,
+            onConfirmTapJump = viewModel::confirmTapJump,
+            onDismissTapJump = viewModel::dismissTapJump,
+            dialogueMarking = textOptions.dialogueMarking,
+            lineSpacing = textOptions.lineSpacing,
+            speakerNames = textOptions.speakerNames,
+            sepia = textOptions.sepia,
+            modifier = Modifier.weight(1f)
+        )
+        // RA9: debug-build-only sync section (sid, highlight lag, PSS).
+        // Gated like PlayerScreen's overlay: unreachable in release builds.
+        if (BuildConfig.DEBUG) {
+            var pssMb by remember(book.id) { mutableIntStateOf(-1) }
+            val appContext = LocalContext.current.applicationContext
+            LaunchedEffect(book.id) {
+                while (true) {
+                    pssMb = readTotalPssMb(appContext)
+                    delay(3_000L)
+                }
+            }
+            ReaderDebugOverlay(
+                sid = readerState.currentSid,
+                lagAvgMs = readerState.lagAvgMs,
+                lagMaxMs = readerState.lagMaxMs,
+                pssMb = pssMb
+            )
+        }
+    }
 }
 
 private const val TAG = "AuloudBook"
-
-/** Mode switcher + Play/Pause + speed + sleep (compact; text stays maximal). */
-@Composable
-private fun ModeBar(
-    mode: ReaderMode,
-    isPlaying: Boolean,
-    onMode: (ReaderMode) -> Unit,
-    onPlayPause: () -> Unit,
-    speed: Float,
-    onSpeed: () -> Unit,
-    sleepRemainingMs: Long?,
-    onSleep: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(onClick = onPlayPause) { Text(if (isPlaying) "Pause" else "Play") }
-            SpeedButton(speed = speed, onClick = onSpeed)
-            SleepTimerButton(remainingMs = sleepRemainingMs, onClick = onSleep)
-        }
-        ModeSwitcherRow(mode = mode, onMode = onMode)
-    }
-}
 
 /** Shared Read/Listen/Read+listen row (reader mode bar and Listen player).
  *
@@ -664,6 +669,11 @@ internal fun ModeSwitcherRow(
     }
 }
 
+/**
+ * One option of the mode row. A single selectable node: the label sits in the
+ * clickable (TalkBack reads "Read, selected, radio button"), at least 48 dp
+ * tall, and the filled look follows [selected].
+ */
 @Composable
 private fun ModeButton(
     label: String,
@@ -671,9 +681,20 @@ private fun ModeButton(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    if (selected) {
-        Button(onClick = onClick, enabled = enabled) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick, enabled = enabled) { Text(label) }
+    val scheme = MaterialTheme.colorScheme
+    val content = (if (selected) scheme.onPrimary else scheme.primary)
+        .copy(alpha = if (enabled) 1f else 0.38f)
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) scheme.primary.copy(alpha = if (enabled) 1f else 0.12f) else Color.Transparent,
+        contentColor = content,
+        border = if (selected) null else BorderStroke(1.dp, scheme.outline.copy(alpha = if (enabled) 1f else 0.12f))
+    ) {
+        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

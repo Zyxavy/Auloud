@@ -1,0 +1,116 @@
+# Hand resolutions for dev.reanchor_gold (V4 Casting CA3). Old anchors refer to the
+# 2026-10-02 local EPUB numbering; new anchors to the Standard Ebooks draft (README Sources).
+- old_chapter: 1
+  old_block: 39
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 39
+  quote: 1
+  reason: 'text differs only by spelling: copecks vs kopecks'
+- old_chapter: 1
+  old_block: 40
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 40
+  quote: 1
+  reason: 'text differs only by spelling: copecks vs kopecks'
+- old_chapter: 1
+  old_block: 47
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 47
+  quote: 1
+  reason: 'text differs only by spelling: Good-day vs Good day'
+- old_chapter: 2
+  old_block: 26
+  old_quote: 1
+  action: anchor
+  chapter: 3
+  block: 26
+  quote: 1
+  reason: 'text differs only by spelling: copecks vs kopecks, shirt-fronts vs shirtfronts'
+- old_chapter: 2
+  old_block: 32
+  old_quote: 2
+  action: anchor
+  chapter: 3
+  block: 32
+  quote: 2
+  reason: 'text differs only by spelling: copecks vs kopecks'
+- old_chapter: 1
+  old_block: 24
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 24
+  quote: 1
+  reason: '"What do you want?" recurs in six chapters; the candidate in chapter 2 block 24 is the same scene (old chapter 1 block 24)'
+- old_chapter: 2
+  old_block: 8
+  old_quote: 1
+  action: anchor
+  chapter: 3
+  block: 8
+  quote: 1
+  reason: '"Honoured sir," recurs; chapter 3 block 8 is the same scene (old chapter 2 block 8)'
+- old_chapter: 2
+  old_block: 9
+  old_quote: 2
+  action: anchor
+  chapter: 3
+  block: 9
+  quote: 2
+  reason: '"What do you mean?" recurs in ten places; chapter 3 block 9 quote 2 is the same scene'
+- old_chapter: 2
+  old_block: 19
+  old_quote: 1
+  action: anchor
+  chapter: 3
+  block: 19
+  quote: 1
+  reason: '"Well," recurs; chapter 3 block 19 quote 1 is the same scene'
+- old_chapter: 2
+  old_block: 28
+  old_quote: 1
+  action: anchor
+  chapter: 3
+  block: 28
+  quote: 1
+  reason: 'excerpt recurs; chapter 3 block 28 quote 1 is the same scene'
+- old_chapter: 2
+  old_block: 48
+  old_quote: 1
+  action: anchor
+  chapter: 3
+  block: 48
+  quote: 1
+  reason: '"Ah!" recurs; chapter 3 block 48 quote 1 is the same scene'
+- old_chapter: 1
+  old_block: 52
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 52
+  quote: 1
+  reason: 'verse stanza: the new edition merges both song lines into this one quote'
+- old_chapter: 1
+  old_block: 55
+  old_quote: 1
+  action: anchor
+  chapter: 2
+  block: 54
+  quote: 1
+  reason: 'verse stanza: the new edition merges both song lines into this one quote (block 54)'
+- old_chapter: 1
+  old_block: 53
+  old_quote: 1
+  action: drop
+  reason: 'second half of the song in old block 52; the new edition merges it into one quote (kept as old block 52)'
+- old_chapter: 1
+  old_block: 56
+  old_quote: 1
+  action: drop
+  reason: 'second half of the song in old block 55; the new edition merges it into one quote (kept as old block 55)'

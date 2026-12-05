@@ -135,6 +135,7 @@ class StreamSessionTest {
     fun setUp() {
         mockkStatic(Log::class)
         every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
         StreamSidMonitor.opened("b")
         StreamSidMonitor.clear()

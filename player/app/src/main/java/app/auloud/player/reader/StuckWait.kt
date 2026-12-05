@@ -16,9 +16,11 @@ data class LoadSignals(val started: Int = 0, val finished: Int = 0)
 /** Plain words for the counters (`started` counts effect runs, not retries). */
 internal fun loadSignalText(signals: LoadSignals): String = when {
     signals.started == 0 -> "the loader never started"
-    signals.finished == 0 -> "the loader started ${signals.started} time(s), never finished"
-    else -> "the loader started ${signals.started} time(s), finished ${signals.finished}"
+    signals.finished == 0 -> "the loader started ${times(signals.started)}, never finished"
+    else -> "the loader started ${times(signals.started)}, finished ${signals.finished}"
 }
+
+private fun times(n: Int) = if (n == 1) "1 time" else "$n times"
 
 /** Null below the threshold; else the card body naming every waiting part. */
 internal fun stuckWaitText(secs: Int, lines: List<String>): String? {

@@ -14,7 +14,7 @@ parity notes explain how the Rust validator stays identical to the Python one.
 - `scribe-cli`: binary `scribe-rs`; human output and exit codes match the
   Python CLI, plus `--json` (harness-only extra; the Python CLI is untouched).
 - `scribe-client`: typed client for the helper's localhost API (`docs/api.md`).
-- `scribe-ui`: the egui desktop app. The full-logic Rust rewrite is cancelled
+- `scribe-ui`: the egui desktop app, the shipped UI (v3.0.0). It stays buildable until the planned Tauri 2 app (`scribe-app`, with shell library `scribe-host`) reaches parity, then it is retired (D-222, D-223). The full-logic Rust rewrite is cancelled
   (D-147): the UI drives the packaged Python Scribe, which stays canonical.
 
 Python is canonical: never change Python validator behavior to match Rust. A

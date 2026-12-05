@@ -76,3 +76,18 @@ class SentenceIndex(blocks: List<Block>) {
     /** Block location of a sentence, or `null` for an unknown sid. */
     fun locationOf(sid: Int): SentenceLocation? = locations[sid]
 }
+
+/**
+ * Sid to block location for every sentence, timed or not. [SentenceIndex]
+ * skips untimed (unrendered) sentences by design, so the reader's scroll
+ * and back-to-now rules use this instead.
+ */
+fun blockLocations(blocks: List<Block>): Map<Int, SentenceIndex.SentenceLocation> {
+    val map = HashMap<Int, SentenceIndex.SentenceLocation>()
+    blocks.forEachIndexed { blockIndex, block ->
+        block.sentences.forEachIndexed { indexInBlock, sentence ->
+            map[sentence.sid] = SentenceIndex.SentenceLocation(blockIndex, indexInBlock)
+        }
+    }
+    return map
+}

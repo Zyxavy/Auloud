@@ -12,7 +12,7 @@ import app.auloud.player.bundle.Block
  *
  * The composable ([ReaderScreen]) joins these sids onto the precomputed
  * [ParagraphLayout] ranges and draws them in `MaterialTheme.colorScheme`
- * `tertiary`; [dialogueRanges] is the pure join so the color rule is
+ * `secondary` (brass); [dialogueRanges] is the pure join so the color rule is
  * JVM-testable without Compose. Headings are not marked (titles keep the
  * headline style); only `para` and `quote` blocks are passed in.
  *

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,14 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,14 +41,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.auloud.player.BuildConfig
+import app.auloud.player.R
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
+import app.auloud.player.playback.PlayerCover
 import app.auloud.player.playback.PlayerScreen
 import app.auloud.player.render.ChapterOpenTarget
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.render.ChapterRenderState
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderDebugOverlay
+import app.auloud.player.render.RenderJobState
 import app.auloud.player.render.RenderPanel
 import app.auloud.player.render.RenderPanelViewModel
 import app.auloud.player.render.RenderService
@@ -92,6 +102,7 @@ import kotlinx.coroutines.withContext
  * `startService`, the API 24 entry the render service documents).
  */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun PartialBookScreen(
     book: BookUiModel,
     storage: BundleStorage,
@@ -189,21 +200,7 @@ fun PartialBookScreen(
     }
     var listenAt by remember(book.id) { mutableStateOf<Int?>(null) }
     var readAt by remember(book.id) { mutableStateOf<Int?>(null) }
-    // Reader-first: unrendered books land in chapter text (saved spot,
-    // else chapter 1), not the render panel. Back dismisses back to the
-    // panel; the panel's Read button returns.
-    var readerDismissed by remember(book.id) { mutableStateOf(false) }
-    LaunchedEffect(book.id, chapters) {
-        val list = chapters
-        if (!readerDismissed && readAt == null && !list.isNullOrEmpty()) {
-            val saved = try {
-                withContext(Dispatchers.IO) { progress.load(book.id).getOrNull()?.chapterIndex }
-            } catch (_: Exception) {
-                null
-            }
-            readAt = (saved ?: 0).coerceIn(0, list.size - 1)
-        }
-    }
+    // RD5d: unrendered books open the landing page; the reader opens from Read or Listen now.
     // ST7-fix: "Listen now" opens the reader already playing the stream.
     var readAutoPlay by remember(book.id) { mutableStateOf(false) }
     var showChapters by remember(book.id) { mutableStateOf(false) }
@@ -248,16 +245,18 @@ fun PartialBookScreen(
         return
     }
     if (readAt != null) {
+        val closeReader = {
+            readAt = null
+            readAutoPlay = false
+            panelVm.refresh()
+        }
+        // System Back runs the on-screen Back lambda (the chapter list inside registers deeper and wins).
+        BackHandler(onBack = closeReader)
         UnrenderedBookScreen(
             book = book,
             storage = storage,
             progress = progress,
-            onBack = {
-                readAt = null
-                readAutoPlay = false
-                readerDismissed = true
-                panelVm.refresh()
-            },
+            onBack = closeReader,
             modifier = modifier,
             // OPEN6: the reader's gate waits on this list; dropping it made
             // every imported book wait forever on a load nobody started.
@@ -267,12 +266,7 @@ fun PartialBookScreen(
             showChapters = showChapters,
             onOpenChapters = { showChapters = true },
             onDismissChapters = { showChapters = false },
-            onOpenRender = {
-                readAt = null
-                readAutoPlay = false
-                readerDismissed = true
-                panelVm.refresh()
-            },
+            onOpenRender = closeReader,
             autoPlayChapter = readAt?.takeIf { readAutoPlay }
         )
         return
@@ -414,75 +408,112 @@ fun PartialBookScreen(
             }
         )
     } else {
-        // Estimate word counts fill only while the panel shows: book
-        // open (reader-first) never pays for them, and every manifest
-        // reload refires the effect for a fresh fill.
-        LaunchedEffect(map) { panelVm.ensureWordCounts() }
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("Back") }
-                Text(
-                    text = panelState.title.ifBlank { book.title },
-                    style = MaterialTheme.typography.headlineSmall
-                )
+        var showMakeAudio by remember(book.id) { mutableStateOf(false) }
+        // UX1: prominent Listen entry (saved-rendered chapter, else
+        // first rendered); disabled while nothing is rendered. ST5: with
+        // streaming it targets the reading chapter ("Listen now").
+        val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
+            map?.let {
+                listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
             }
-            RenderPanel(
-                state = panelState,
-                onSelectOption = panelVm::selectOption,
-                onSetNextN = panelVm::setNextN,
-                onStart = panelVm::start,
-                onPause = panelVm::pause,
-                onResume = panelVm::resume,
-                onCancel = panelVm::cancel,
-                onDeleteAllAudio = panelVm::deleteAllAudio,
-                onOpenVoiceSettings = { showBookVoices = true },
-                onDismissError = panelVm::dismissError
+        }
+        val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
+        Column(modifier = modifier.fillMaxSize()) {
+            AuloudTopAppBar(
+                title = panelState.title.ifBlank { book.title },
+                onBack = onBack,
+                actions = {
+                    AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", { showChapters = true })
+                }
             )
-            // UX1: prominent Listen entry (saved-rendered chapter, else
-            // first rendered); hidden while nothing is rendered. ST5: with
-            // streaming it targets the reading chapter ("Listen now").
-            val listenTarget = remember(panelState.renderedPositions, panelState.readingChapter, map) {
-                map?.let {
-                    listenChapterTarget(panelState.renderedPositions, panelState.readingChapter)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PlayerCover(book)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(book.title, style = MaterialTheme.typography.headlineSmall)
+                        Text(book.author ?: "Unknown author", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Button(
+                        onClick = { listenTarget?.let { openChapter(it, autoplay = listenLive) } },
+                        enabled = listenTarget != null,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    ) { Text(if (listenLive) "Listen now" else "Listen") }
+                    OutlinedButton(
+                        onClick = {
+                            if (entries.isNotEmpty()) {
+                                readAutoPlay = false
+                                readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Read") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showMakeAudio = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Make audiobook") }
+                        OutlinedButton(
+                            onClick = { showBookVoices = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Voices") }
+                    }
+                    // Progress without opening the sheet (the panel state has no ready-made text).
+                    when (panelState.jobState) {
+                        RenderJobState.RUNNING, RenderJobState.QUEUED ->
+                            Text("Making audio...", style = MaterialTheme.typography.bodyMedium)
+                        else -> Unit
+                    }
+                }
+                if (isRenderDebugAvailable(BuildConfig.DEBUG)) {
+                    Spacer(Modifier.height(8.dp))
+                    RenderDebugSection(
+                        bookId = book.id,
+                        panelVm = panelVm,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+        if (showMakeAudio) {
+            ModalBottomSheet(
+                onDismissRequest = { showMakeAudio = false },
+                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+            ) {
+                // Estimate word counts fill only while the panel shows: book
+                // open (reader-first) never pays for them, and every manifest
+                // reload refires the effect for a fresh fill.
+                LaunchedEffect(map) { panelVm.ensureWordCounts() }
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    RenderPanel(
+                        state = panelState,
+                        onSelectOption = panelVm::selectOption,
+                        onSetNextN = panelVm::setNextN,
+                        onStart = panelVm::start,
+                        onPause = panelVm::pause,
+                        onResume = panelVm::resume,
+                        onCancel = panelVm::cancel,
+                        onDeleteAllAudio = panelVm::deleteAllAudio,
+                        onOpenVoiceSettings = { showMakeAudio = false; showBookVoices = true },
+                        onDismissError = panelVm::dismissError
+                    )
+                    Spacer(Modifier.height(16.dp))
                 }
             }
-            val listenLive = listenEntryIsLive(listenTarget, panelState.renderedPositions)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = { listenTarget?.let { openChapter(it, autoplay = listenLive) } },
-                    enabled = listenTarget != null
-                ) { Text(if (listenLive) "Listen now" else "Listen") }
-                Button(
-                    onClick = {
-                        if (entries.isNotEmpty()) {
-                            readAutoPlay = false
-                            readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
-                        }
-                    }
-                ) { Text("Read") }
-                Button(onClick = { showChapters = true }) { Text("Chapters") }
-                OutlinedButton(onClick = { showBookVoices = true }) { Text("Voices") }
-            }
-            Spacer(Modifier.height(8.dp))
-            if (isRenderDebugAvailable(BuildConfig.DEBUG)) {
-                RenderDebugSection(
-                    bookId = book.id,
-                    panelVm = panelVm,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                )
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
     pendingDelete?.let { pos ->
@@ -500,7 +531,7 @@ fun PartialBookScreen(
                 OutlinedButton(onClick = { pendingDelete = null }) { Text("Keep") }
             },
             title = { Text("Delete this chapter's audio?") },
-            text = { Text("The chapter returns to unrendered. This cannot be undone.") }
+            text = { Text("The chapter goes back to having no audio. This cannot be undone.") }
         )
     }
     // VS5: bulk delete-stale-audio confirm. Stale audio is the current
@@ -523,8 +554,8 @@ fun PartialBookScreen(
             title = { Text("Delete stale audio?") },
             text = {
                 Text(
-                    "Stale chapters lose their audio and return to unrendered. " +
-                        "Rendering them again uses the current voices. " +
+                    "Stale chapters lose their audio and go back to having no audio. " +
+                        "Making them again uses the current voices. " +
                         "This cannot be undone."
                 )
             }
@@ -608,11 +639,10 @@ private fun RenderDebugSection(
         }
     }
     val chapterText = remember(panelState.jobCurrentNumber, panelState.jobDone, panelState.jobTotal) {
-        val current = panelState.jobCurrentNumber?.let { "ch $it" } ?: "idle"
-        if (panelState.jobTotal > 0) {
-            "$current (${panelState.jobDone} of ${panelState.jobTotal} done)"
+        if (panelState.jobState == RenderJobState.RUNNING && panelState.jobTotal > 0) {
+            "${minOf(panelState.jobDone + 1, panelState.jobTotal)} of ${panelState.jobTotal}"
         } else {
-            current
+            "idle"
         }
     }
     RenderDebugOverlay(

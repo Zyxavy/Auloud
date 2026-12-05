@@ -1,24 +1,26 @@
 package app.auloud.player.receive
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import app.auloud.player.ui.AuloudTopAppBar
 
 /**
  * Slice 20 TR1: Receive-from-PC screen. Shows the address plus pairing
@@ -47,62 +49,70 @@ fun ReceiveScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }
     }
-    Column(modifier = modifier.fillMaxSize().padding(24.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(modifier = modifier.fillMaxSize()) {
+        AuloudTopAppBar(title = "Receive via Wi-Fi", onBack = onBack)
+        // Same column as the Import screens: 560 dp max, 24 dp margins, centered.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp)
         ) {
-            Text(text = "Receive via Wi-Fi", style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = onBack) {
-                Text("Back")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Same Wi-Fi network on both devices. On the PC, send the " +
-                "bundle to the address below with the code.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(Modifier.height(24.dp))
-        if (!state.listening && state.error == null) {
-            Text("Starting…", style = MaterialTheme.typography.bodyLarge)
-        } else if (state.error != null) {
-            Text(
-                text = state.error,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.error
-            )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onRetry) {
-                Text("Retry")
-            }
-        } else {
             Text(
-                text = state.ip?.let { "$it:${state.port}" } ?: "No Wi-Fi address found",
-                style = MaterialTheme.typography.headlineMedium
+                text = "Same Wi-Fi network on both devices. On the PC, send the " +
+                    "book to the address below with the code.",
+                style = MaterialTheme.typography.bodyMedium
             )
-            Spacer(Modifier.height(16.dp))
-            Text(text = "Code", style = MaterialTheme.typography.labelLarge)
-            Text(text = state.code, style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(16.dp))
-            if (state.busy) {
-                Text("Receiving…", style = MaterialTheme.typography.bodyLarge)
-            } else if (state.lastResult != null) {
+            Spacer(Modifier.height(24.dp))
+            if (state.stopped) {
+                Text("Receiver stopped.", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry) {
+                    Text("Start again")
+                }
+            } else if (!state.listening && state.error == null) {
+                Text("Starting…", style = MaterialTheme.typography.bodyLarge)
+            } else if (state.error != null) {
                 Text(
-                    text = state.lastResult,
-                    style = MaterialTheme.typography.bodyLarge
+                    text = state.error,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error
                 )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry) {
+                    Text("Retry")
+                }
             } else {
                 Text(
-                    text = "Waiting for the PC…",
-                    style = MaterialTheme.typography.bodyLarge
+                    text = state.ip?.let { "$it:${state.port}" } ?: "No Wi-Fi address found",
+                    style = MaterialTheme.typography.headlineMedium
                 )
+                Spacer(Modifier.height(16.dp))
+                Text(text = "Code", style = MaterialTheme.typography.labelLarge)
+                Text(text = state.code, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(16.dp))
+                if (state.busy) {
+                    Text("Receiving…", style = MaterialTheme.typography.bodyLarge)
+                } else if (state.lastResult != null) {
+                    Text(
+                        text = state.lastResult,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                } else {
+                    Text(
+                        text = "Waiting for the PC…",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onStop) {
+                    Text("Stop")
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onStop) {
-                Text("Stop")
-            }
+        }
         }
     }
 }

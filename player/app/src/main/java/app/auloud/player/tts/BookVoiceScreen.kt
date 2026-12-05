@@ -7,35 +7,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.auloud.player.BuildConfig
+import app.auloud.player.render.chapterCountText
 import app.auloud.player.render.formatAudioLength
 import app.auloud.player.render.formatSizeBytes
 import app.auloud.player.render.formatWallRange
 import app.auloud.player.tts.BookVoiceViewModel.ApplyChoice
 import app.auloud.player.tts.BookVoiceViewModel.ImpactView
 import app.auloud.player.tts.BookVoiceViewModel.UiState
+import app.auloud.player.ui.AuloudTopAppBar
+import app.auloud.player.ui.EmptyState
 
 /**
  * VS4: book-scoped voice screen (D-113, D-121, D-122).
@@ -77,17 +84,10 @@ fun BookVoiceScreen(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(
-                text = if (state.title.isBlank()) "Voices" else "Voices for ${state.title}",
-                style = MaterialTheme.typography.headlineSmall
-            )
-        }
+        AuloudTopAppBar(
+            title = if (state.title.isBlank()) "Voices" else "Voices for ${state.title}",
+            onBack = onBack
+        )
         if (state.isLoading) {
             CircularProgressIndicator(modifier = Modifier.padding(16.dp))
             return
@@ -122,7 +122,8 @@ fun BookVoiceScreen(
                 state = state,
                 onSelectEngine = onSelectEngine,
                 onConfirmEngineSwitch = onConfirmEngineSwitch,
-                onCancelEngineSwitch = onCancelEngineSwitch
+                onCancelEngineSwitch = onCancelEngineSwitch,
+                onReloadVoices = onReloadVoices
             )
             Spacer(Modifier.height(16.dp))
             BookRoleCard(
@@ -207,15 +208,22 @@ private fun EngineSection(
     onSelectEngine: (String) -> Unit,
     onConfirmEngineSwitch: () -> Unit,
     onCancelEngineSwitch: () -> Unit,
+    onReloadVoices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(text = "Engine", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Speech engine",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
         Spacer(Modifier.height(4.dp))
         if (state.engines.isEmpty()) {
-            Text(
-                text = "No speech engine is ready yet. System voices appear after the TTS service starts.",
-                style = MaterialTheme.typography.bodyMedium
+            EmptyState(
+                headline = "No voices are ready yet",
+                body = "System voices appear once the voice service starts.",
+                actionLabel = "Check again",
+                onAction = onReloadVoices
             )
             return
         }
@@ -223,7 +231,7 @@ private fun EngineSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            state.engines.forEach { namespace ->
+            visibleEngines(state.engines, BuildConfig.DEBUG).forEach { namespace ->
                 val label = engineLabel(namespace, state.selectedEngine == namespace)
                 if (namespace == state.selectedEngine) {
                     Button(onClick = { onSelectEngine(namespace) }) { Text(label) }
@@ -268,11 +276,12 @@ private fun EngineSection(
 
 /** Engine button label with the benchmark category for slow engines. */
 private fun engineLabel(namespace: String, selected: Boolean): String {
-    if (selected) return namespace
+    val name = engineDisplayName(namespace)
+    if (selected) return name
     return when (EngineBenchmark.categoryFor(namespace)) {
-        EngineSpeedCategory.TOO_SLOW -> "$namespace (Too slow)"
-        EngineSpeedCategory.BACKGROUND -> "$namespace (Background)"
-        EngineSpeedCategory.STANDARD -> namespace
+        EngineSpeedCategory.TOO_SLOW -> "$name (Too slow)"
+        EngineSpeedCategory.BACKGROUND -> "$name (Background)"
+        EngineSpeedCategory.STANDARD -> name
     }
 }
 
@@ -335,7 +344,8 @@ private fun BookRoleCard(
         ) {
             OutlinedTextField(
                 value = if (voicesEmpty && voiceId.isEmpty()) emptyReason
-                else voiceId.ifEmpty { "No voice chosen" },
+                else if (voiceId.isEmpty()) "No voice chosen"
+                else voiceDisplayLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag, voices),
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -356,7 +366,7 @@ private fun BookRoleCard(
                 } else {
                     voices.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voice.id) },
+                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
                             onClick = {
                                 onSelectVoice(role, voice.id)
                                 expanded = false
@@ -418,8 +428,11 @@ private fun BookRoleCard(
         } else {
             Button(
                 onClick = { onPreview(role, false) },
-                enabled = editingEnabled && voiceId.isNotEmpty()
-            ) { Text("Preview $title") }
+                enabled = editingEnabled && voiceId.isNotEmpty(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Play sample for $title" }
+            ) { Text("Play sample") }
         }
         Spacer(Modifier.height(4.dp))
         Text(text = "Compare with", style = MaterialTheme.typography.bodySmall)
@@ -428,7 +441,7 @@ private fun BookRoleCard(
             onExpandedChange = { altExpanded = it && editingEnabled }
         ) {
             OutlinedTextField(
-                value = alternateVoiceId ?: "No compare voice",
+                value = alternateVoiceId?.let { alt -> voiceDisplayLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag, voices) } ?: "No compare voice",
                 onValueChange = {},
                 readOnly = true,
                 enabled = editingEnabled,
@@ -449,7 +462,7 @@ private fun BookRoleCard(
                 } else {
                     voices.filter { it.id != voiceId }.forEach { voice ->
                         DropdownMenuItem(
-                            text = { Text(voice.id) },
+                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
                             onClick = {
                                 onSetAlternateVoice(role, voice.id)
                                 altExpanded = false
@@ -481,7 +494,7 @@ private fun ImpactDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            Button(onClick = { onChoice(ApplyChoice.NOW) }) { Text("Re-render now") }
+            Button(onClick = { onChoice(ApplyChoice.NOW) }) { Text("Make audio again now") }
         },
         dismissButton = {
             OutlinedButton(onClick = { onChoice(ApplyChoice.LATER) }) { Text("Later") }
@@ -493,8 +506,8 @@ private fun ImpactDialog(
                     Text(text = "Every chapter already matches these voices.")
                 } else {
                     Text(
-                        text = "${impact.staleChapters} chapter(s) with " +
-                            "${formatAudioLength(impact.staleAudioMs)} need re-rendering."
+                        text = "${chapterCountText(impact.staleChapters)} with " +
+                            "${formatAudioLength(impact.staleAudioMs)} need new audio."
                     )
                     Text(
                         text = formatWallRange(impact.wallFastMs, impact.wallSlowMs) + "."
@@ -505,7 +518,7 @@ private fun ImpactDialog(
                 }
                 if (impact.jobWasPaused) {
                     Spacer(Modifier.height(4.dp))
-                    Text(text = "The running render was paused.")
+                    Text(text = "The audio being made was paused.")
                 }
                 if (impact.added.isNotEmpty() || impact.removed.isNotEmpty()) {
                     Text(

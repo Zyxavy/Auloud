@@ -89,16 +89,14 @@ data class BookUiModel(
  */
 data class ImportError(val bundleDir: String, val reason: String)
 
-/**
- * WP5 library screen state. [selectedBookId] is the minimal WP7 hook: set on
- * row tap, cleared by the player screen when it takes over.
- */
+/** WP5 library screen state. */
 data class LibraryUiState(
     val hasPermission: Boolean = false,
     val isScanning: Boolean = false,
+    /** True until the first books emission and the first scan have settled; the empty state waits for it. */
+    val isLoading: Boolean = false,
     val books: List<BookUiModel> = emptyList(),
-    val errors: List<ImportError> = emptyList(),
-    val selectedBookId: String? = null
+    val errors: List<ImportError> = emptyList()
 )
 
 /**
@@ -160,9 +158,12 @@ class LibraryViewModel(
     // plain-JVM unit tests never need `Dispatchers.Main`.
     private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
-    private val books: StateFlow<List<BookEntity>> by lazy {
-        libraryRepository.books().stateIn(scope, SharingStarted.Eagerly, emptyList())
+    // Null until Room's first emission, so "not loaded" differs from "no books".
+    private val books: StateFlow<List<BookEntity>?> by lazy {
+        libraryRepository.books().stateIn(scope, SharingStarted.Eagerly, null)
     }
+    // Set once the first scan finished (or was skipped for lack of permission).
+    private val scanSettled = MutableStateFlow(false)
     private val progressPositions = MutableStateFlow<Map<String, ProgressEntity>>(emptyMap())
     // Scan failures (rewritten by every rescan) plus host notices (folder
     // grants lost, /Auloud creation failed, picker problems) that must
@@ -190,7 +191,6 @@ class LibraryViewModel(
      */
     private val scanMutex = Mutex()
     private val hasPermission = MutableStateFlow(false)
-    private val selectedBookId = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<LibraryUiState> by lazy {
         val errorsAll = combine(notices, scanErrors) { noticeList, scanList ->
@@ -209,17 +209,18 @@ class LibraryViewModel(
             val (states, jobs, stale) = render
             BooksPart(bookList, positions, errorList, states, jobs, stale)
         }
-        val flagsPart =
-            combine(isScanning, hasPermission, selectedBookId) { scanning, permission, selected ->
-                Triple(scanning, permission, selected)
-            }
+        val flagsPart = combine(isScanning, hasPermission, scanSettled) { scanning, permission, settled ->
+            Triple(scanning, permission, settled)
+        }
         combine(booksPart, flagsPart) { left, right ->
             val (bookList, positions, errorList, states, jobs, stale) = left
-            val (scanning, permission, selected) = right
+            val (scanning, permission, settled) = right
+            val loaded = bookList != null
             LibraryUiState(
                 hasPermission = permission,
                 isScanning = scanning,
-                books = bookList.map { book ->
+                isLoading = !loaded || (bookList.isNullOrEmpty() && !settled),
+                books = bookList.orEmpty().map { book ->
                     BookUiModel(
                         id = book.id,
                         title = book.title,
@@ -236,12 +237,11 @@ class LibraryViewModel(
                         staleChapters = stale[book.id] ?: 0
                     )
                 },
-                errors = errorList,
-                selectedBookId = selected
+                errors = errorList
             )
         }.stateIn(
             scope, SharingStarted.Eagerly,
-            LibraryUiState(hasPermission = hasPermission.value)
+            LibraryUiState(hasPermission = hasPermission.value, isLoading = true)
         )
     }
 
@@ -252,10 +252,12 @@ class LibraryViewModel(
         @Suppress("UNUSED_EXPRESSION")
         uiState
         scope.launch {
-            books.collect { refreshProgress(it) }
+            books.collect { it?.let { list -> refreshProgress(list) } }
         }
         if (hasPermission.value) {
             rescan(sweepStaleImports = true)
+        } else {
+            scanSettled.value = true
         }
     }
 
@@ -264,6 +266,7 @@ class LibraryViewModel(
         if (isScanning.value) return
         if (!isPermissionGranted()) {
             hasPermission.value = false
+            scanSettled.value = true
             return
         }
         hasPermission.value = true
@@ -483,6 +486,7 @@ class LibraryViewModel(
                 staleCounts.value = stale
             } finally {
                 isScanning.value = false
+                scanSettled.value = true
                 scanMutex.unlock()
             }
         }
@@ -561,16 +565,6 @@ class LibraryViewModel(
         null
     }
 
-    /** Row tap hook that WP7 builds the player screen on. */
-    fun onBookSelected(bookId: String) {
-        selectedBookId.value = bookId
-    }
-
-    /** Called by the player screen (WP7) once it takes over the selection. */
-    fun clearSelection() {
-        selectedBookId.value = null
-    }
-
     private suspend fun refreshProgress(list: List<BookEntity>) {
         if (list.isEmpty()) {
             progressPositions.value = emptyMap()
@@ -621,7 +615,7 @@ class LibraryViewModel(
  * combine readable.
  */
 private data class BooksPart(
-    val books: List<BookEntity>,
+    val books: List<BookEntity>?,
     val positions: Map<String, ProgressEntity>,
     val errors: List<ImportError>,
     val renderStates: Map<String, String?>,

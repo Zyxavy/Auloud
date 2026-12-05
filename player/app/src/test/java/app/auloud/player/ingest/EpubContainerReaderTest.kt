@@ -585,7 +585,9 @@ class EpubContainerReaderTest {
         writeZip(target, entries)
         val book = EpubContainerReader.read(target).getOrThrow()
         SpineReader(target).use { spines ->
-            val structure = EpubStructurePipeline.ingest(target, book) { _, entry -> spines.read(entry) }
+            val structure = kotlinx.coroutines.runBlocking {
+                EpubStructurePipeline.ingest(target, book) { _, entry -> spines.read(entry) }
+            }
             assertTrue("chapters must come out", structure.chapters.isNotEmpty())
             assertTrue("no chapter read may fail: ${structure.drops}", structure.drops.none { it.contains("could not read") })
             assertEquals("one archive open for the whole pass", 1, spines.opens)

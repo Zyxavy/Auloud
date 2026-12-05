@@ -40,6 +40,9 @@ interface SystemTtsDriver {
         outFile: File
     ): Boolean
 
+    /** Default engine voice name, offline only (null when not ready or unknown). */
+    fun defaultVoiceName(): String? = null
+
     fun shutdown()
 }
 
@@ -119,6 +122,16 @@ class AndroidSystemTtsDriver(
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    override fun defaultVoiceName(): String? {
+        val engine = tts ?: return null
+        if (!isReady) return null
+        return try {
+            engine.defaultVoice?.takeUnless { it.isNetworkConnectionRequired }?.name
+        } catch (_: Exception) {
+            null
         }
     }
 

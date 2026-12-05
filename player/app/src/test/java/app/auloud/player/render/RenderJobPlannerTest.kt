@@ -91,14 +91,14 @@ class RenderJobPlannerTest {
     fun fresh_everythingRendered_notifiesAndPlansNothing() {
         putManifest(2, rendered = setOf(0, 1))
         assertNull(plan())
-        assertEquals(listOf("Nothing to render"), done.map { it.first })
+        assertEquals(listOf("Nothing needs new audio"), done.map { it.first })
         assertTrue(published.isEmpty())
     }
 
     @Test
     fun fresh_unreadableManifest_notifiesError() {
         assertNull(plan())
-        assertEquals("Render failed" to "Manifest unreadable", errors.single())
+        assertEquals("Making audio failed" to "Manifest unreadable", errors.single())
     }
 
     // Resume.
@@ -126,7 +126,7 @@ class RenderJobPlannerTest {
         putManifest(2)
         store(stored(RenderJobState.DONE))
         assertNull(plan())
-        assertEquals("Render complete", done.single().first)
+        assertEquals("Audio ready", done.single().first)
         assertTrue(published.isEmpty())
     }
 
@@ -173,7 +173,7 @@ class RenderJobPlannerTest {
     fun rerender_nothingRendered_notifiesNothingToRerender() {
         putManifest(2)
         assertNull(rerender())
-        assertEquals("Nothing to re-render", done.single().first)
+        assertEquals("Nothing needs new audio", done.single().first)
     }
 
     @Test
@@ -185,7 +185,7 @@ class RenderJobPlannerTest {
           "chapters": [{"index": 1, "title": "C", "audio": "audio/ch1.mp3", "text": "text/ch1.json", "duration_ms": 1000}]
         }"""
         assertNull(rerender())
-        assertEquals("Render unavailable", errors.single().first)
+        assertEquals("Can't make audio right now", errors.single().first)
         assertTrue(published.isEmpty())
     }
 
@@ -194,7 +194,7 @@ class RenderJobPlannerTest {
         putManifest(2, rendered = setOf(0))
         free = 0L
         assertNull(rerender())
-        assertEquals("Re-render unavailable", errors.single().first)
+        assertEquals("Can't make new audio right now", errors.single().first)
         assertTrue(published.isEmpty())
         assertNull(RenderStateStore.load(dir, io).getOrThrow())
     }

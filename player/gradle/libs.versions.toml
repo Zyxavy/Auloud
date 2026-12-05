@@ -31,6 +31,10 @@
 # in the repo). Java 6+ bytecode per the project history page, so minSdk
 # 24 is above the baseline. Maven Central latest is 2.3.1 (metadata
 # checked 2026-10-14). Core NanoHTTPD only (no websocket module).
+# navigation-compose 2.8.0 (RD4, owner-approved 2026-11-30): Apache-2.0 (POM license
+# block), minSdk 21 (AAR manifest). Its POM pulls Compose 1.7.0, exactly what
+# BOM 2024.09.00 resolves to, so no Compose bump (2.8.9 would pull 1.7.2).
+# Maven metadata checked 2026-12-03. Not the 2.9 line: it needs a newer Compose.
 # pdfbox-android 2.0.27.0 (PDF1, user-approved 2026-10-16): Apache-2.0
 # (LICENSE.txt in the repo). Requires API 19+ per its readme, so minSdk
 # 24 is above the baseline. Maven Central latest is 2.0.27.0 (metadata
@@ -60,6 +64,7 @@ jsoup = "1.23.2"
 desugar-nio = "2.1.5"
 nanohttpd = "2.3.1"
 pdfbox-android = "2.0.27.0"
+navigation-compose = "2.8.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -69,6 +74,7 @@ compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 # Owner-approved: reader dropdown icons (BOM-pinned, Apache-2.0, minSdk 21).
 compose-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation-compose" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }

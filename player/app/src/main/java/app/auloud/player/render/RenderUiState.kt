@@ -139,30 +139,31 @@ fun formatAudioLength(audioMs: Long): String {
 fun formatSizeBytes(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     if (safe < 1_048_576L) return "about ${safe / 1_024L} KB"
-    val mb = safe / 1_048_576.0
-    val rounded = (mb * 10.0 + 0.5).toLong() / 10.0
-    return if (rounded == rounded.toLong().toDouble()) {
-        "about ${rounded.toLong()} MB"
-    } else {
-        "about $rounded MB"
+    if (safe >= 1_073_741_824L) {
+        val tenths = (safe / 1_073_741_824.0 * 10.0 + 0.5).toLong()
+        return if (tenths % 10L == 0L) "about ${tenths / 10L} GB" else "about ${tenths / 10L}.${tenths % 10L} GB"
     }
+    return "about ${(safe / 1_048_576.0 + 0.5).toLong()} MB"
 }
+
+/** RD14: "1 chapter", "366 chapters". */
+fun chapterCountText(n: Int): String = if (n == 1) "1 chapter" else "$n chapters"
 
 /**
  * RN9: wall-time RANGE line, never a single number
- * (`about 20 min to 1 h of rendering`).
+ * (`about 20 min to 1 h to make`).
  */
 fun formatWallRange(fastMs: Long, slowMs: Long): String {
     val fast = fastMs.coerceAtLeast(0L)
     val slow = slowMs.coerceAtLeast(fast)
-    if (slow < 60_000L) return "less than a minute of rendering"
-    return "about ${formatShortDuration(fast)} to ${formatShortDuration(slow)} of rendering"
+    if (slow < 60_000L) return "less than a minute to make"
+    return "about ${formatShortDuration(fast)} to ${formatShortDuration(slow)} to make"
 }
 
 /** RN9: honesty note under the estimate (rough while chapters are unmeasured). */
 fun estimateNote(unknownChapters: Int): String {
     return if (unknownChapters > 0) {
-        "Rough estimate: $unknownChapters chapter(s) have no measured length yet."
+        "Rough estimate: ${chapterCountText(unknownChapters)} ${if (unknownChapters == 1) "has" else "have"} no measured length yet."
     } else {
         "Estimate from chapter lengths."
     }
@@ -177,11 +178,11 @@ fun estimateNote(unknownChapters: Int): String {
  */
 fun renderErrorText(raw: String?): String {
     if (raw.isNullOrBlank()) {
-        return "Rendering stopped for an unknown reason. Try again."
+        return "Making audio stopped for an unknown reason. Try again."
     }
     val lower = raw.lowercase()
     if ("nothing to render" in lower || "nothing pending" in lower || "already has audio" in lower) {
-        return "There is nothing to render. Every planned chapter already has audio."
+        return "There is nothing to make. Every planned chapter already has audio."
     }
     if ("voice is not set" in lower || "choose one in voice settings" in lower ||
         "has no engine namespace" in lower
@@ -201,24 +202,24 @@ fun renderErrorText(raw: String?): String {
         return "Not enough free space. Free some storage and try again. ($raw)"
     }
     if ("letting the battery cool" in lower || "too warm" in lower || "temperature" in lower) {
-        return "The tablet is too warm. Rendering continues when it cools down. ($raw)"
+        return "The tablet is too warm. Making audio continues when it cools down. ($raw)"
     }
     if ("app-storage output" in lower || "picked folder" in lower || "saf" in lower) {
-        return "This book lives in a picked folder, which rendering cannot write to yet. " +
-            "Move it into the Auloud folder to render it. ($raw)"
+        return "This book lives in a picked folder, which cannot be written to yet. " +
+            "Move it into the Auloud folder to make audio for it. ($raw)"
     }
     if ("manifest unreadable" in lower || "cannot read manifest" in lower) {
         return "The book file is unreadable. Re-import the book and try again. ($raw)"
     }
     if ("cancelled" in lower) {
-        return "Rendering cancelled."
+        return "Making audio cancelled."
     }
     if ("no aac encoder" in lower || "no audio encoder" in lower || "encoder" in lower &&
         ("missing" in lower || "unavailable" in lower)
     ) {
-        return "This tablet has no audio encoder for rendering. ($raw)"
+        return "This tablet has no audio encoder for making audio. ($raw)"
     }
-    return "Rendering stopped: $raw"
+    return "Making audio stopped: $raw"
 }
 
 /** RN9: per-chapter render state for chapter rows. */
@@ -260,10 +261,10 @@ fun chapterStateFor(pos: Int, isRendered: Boolean, job: RenderJob?): ChapterRend
 /** RN9: one-line chapter row status (plain words, no codes). */
 fun chapterStatusText(state: ChapterRenderState): String = when (state) {
     ChapterRenderState.RENDERED -> "Ready to listen"
-    ChapterRenderState.UNRENDERED -> "Not rendered yet"
-    ChapterRenderState.RENDERING -> "Rendering now"
+    ChapterRenderState.UNRENDERED -> "No audio yet"
+    ChapterRenderState.RENDERING -> "Making audio now"
     ChapterRenderState.PAUSED -> "Paused"
-    ChapterRenderState.FAILED -> "Render failed"
+    ChapterRenderState.FAILED -> "Making audio failed"
 }
 
 /**
@@ -279,7 +280,7 @@ data class RenderJobProgress(
 /**
  * RN9: library chip text, or null for no chip.
  *
- * An active job wins (`Rendering 42%`, `Paused at 42%`, `Render
+ * An active job wins (`Making audio 42%`, `Paused at 42%`, `Render
  * failed`); otherwise the manifest `render_state` decides
  * (`Partially rendered`, `Not rendered`, rendered books show nothing).
  */
@@ -287,11 +288,11 @@ fun renderChipText(renderState: String?, job: RenderJobProgress?): String? {
     if (job != null && job.total > 0) {
         val percent = (job.done.coerceAtLeast(0) * 100 / job.total).coerceIn(0, 100)
         when (job.state) {
-            RenderJobState.RUNNING -> return "Rendering $percent%"
+            RenderJobState.RUNNING -> return "Making audio $percent%"
             RenderJobState.PAUSED,
             RenderJobState.INTERRUPTED,
             RenderJobState.QUEUED -> return "Paused at $percent%"
-            RenderJobState.FAILED -> return "Render failed"
+            RenderJobState.FAILED -> return "Making audio failed"
             RenderJobState.CANCELLED,
             RenderJobState.DONE -> {
                 // Terminal: fall through to the render_state chip below.
@@ -299,8 +300,8 @@ fun renderChipText(renderState: String?, job: RenderJobProgress?): String? {
         }
     }
     return when (renderState) {
-        "partial" -> "Partially rendered"
-        "none" -> "Not rendered"
+        "partial" -> "Some audio made"
+        "none" -> "No audio yet"
         else -> null
     }
 }
@@ -345,7 +346,7 @@ fun showRowPlayButton(renderState: ChapterRenderState?): Boolean =
 
 /**
  * RN9: one-line voices summary for the panel
- * (`Narrator system:en-us-x at 1.00x. Dialogue system:en-gb-y at 1.00x.`).
+ * (`Narrator English (United States) IOM at 1.00x. Dialogue ...`).
  * Blank ids read as not chosen (plain words, never an empty line).
  */
 fun voicesSummary(
@@ -354,11 +355,13 @@ fun voicesSummary(
     narratorSpeed: Float,
     dialogueSpeed: Float
 ): String {
-    val narrator = narratorId.takeIf { it.isNotBlank() } ?: "not chosen"
-    val dialogue = dialogueId.takeIf { it.isNotBlank() } ?: "not chosen"
-    return "Narrator $narrator at ${"%.2f".format(narratorSpeed)}x. " +
-        "Dialogue $dialogue at ${"%.2f".format(dialogueSpeed)}x."
+    val narrator = narratorId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
+    val dialogue = dialogueId.takeIf { it.isNotBlank() }?.let { app.auloud.player.tts.voiceLabel(it, null) } ?: "not chosen"
+    return "Narrator: $narrator${speedSuffix(narratorSpeed)}. Dialogue: $dialogue${speedSuffix(dialogueSpeed)}."
 }
+
+/** RD14: the speed is only worth a word when it is not normal. */
+private fun speedSuffix(speed: Float): String = if (speed == 1.0f) "" else ", ${"%.2f".format(speed)}x"
 
 /** RN9: whitespace word count for estimate sizing (blank text counts 0). */
 fun countWords(text: String): Int {

@@ -22,8 +22,15 @@ data class ReceiveUiState(
     val code: String = "",
     val busy: Boolean = false,
     val lastResult: String? = null,
-    val error: String? = null
-)
+    val error: String? = null,
+    /** True after an explicit Stop or leaving: the screen offers "Start again" instead of "Starting...". */
+    val stopped: Boolean = false
+) {
+    fun afterStop() = copy(listening = false, busy = false, stopped = true)
+
+    fun afterListening(ip: String?, code: String) =
+        copy(listening = true, ip = ip, code = code, error = null, stopped = false)
+}
 
 class ReceiveViewModel(
     private val booksRoot: String,
@@ -62,6 +69,7 @@ class ReceiveViewModel(
             _state.update {
                 it.copy(
                     listening = false,
+                    stopped = false,
                     error = "port ${ReceiveServer.RECEIVE_PORT}: " +
                         "port busy (${e.message ?: "another receiver?"})"
                 )
@@ -69,14 +77,7 @@ class ReceiveViewModel(
             return
         }
         server = candidate
-        _state.update {
-            it.copy(
-                listening = true,
-                ip = ReceiveAddresses.deviceIpv4(),
-                code = code,
-                error = null
-            )
-        }
+        _state.update { it.afterListening(ReceiveAddresses.deviceIpv4(), code) }
     }
 
     /** Stops the receiver; leaving the screen calls this (never background). */
@@ -86,7 +87,7 @@ class ReceiveViewModel(
         } catch (_: Exception) {
         }
         server = null
-        _state.update { it.copy(listening = false, busy = false) }
+        _state.update { it.afterStop() }
     }
 
     fun clear() {

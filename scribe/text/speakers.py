@@ -388,6 +388,37 @@ def cluster_aliases(names: list[str]) -> dict[str, list[str]]:
     return {min(normalize_name(n) for n in members): members for members in groups.values()}
 
 
+_POSSESSIVES = frozenset({"his", "her", "their", "my", "your", "our"})
+#: Only his/her: "said my mother" is a first/second-person claim, not a tag
+#: about a third party, and "their" has no single owner to anchor on.
+_RELATION_POSSESSIVES = frozenset({"his", "her"})
+_FEMALE_TITLES = frozenset({"mrs", "miss", "ms"})
+_MALE_TITLES = frozenset({"mr"})
+#: Kin and role nouns that fix a speaker's gender ("said his lady").
+_FEMALE_NOUNS = frozenset(
+    {"lady", "wife", "mother", "daughter", "sister", "woman", "girl", "madam", "maid", "aunt"}
+)
+_MALE_NOUNS = frozenset(
+    {"gentleman", "husband", "father", "son", "brother", "man", "boy", "sir", "uncle"}
+)
+
+
+def relation_gender(surface: str) -> str:
+    """Gender of a possessive kin tag ("his lady", "her father"), else unknown.
+
+    Such a tag names nobody: it only says what the speaker is, so MV4 treats
+    it like a gendered pronoun and takes the identity from history.
+    """
+    words = _WORD_RE.findall(surface.casefold())
+    if len(words) != 2 or words[0] not in _RELATION_POSSESSIVES:
+        return GENDER_UNKNOWN
+    if words[1] in _FEMALE_NOUNS:
+        return GENDER_FEMALE
+    if words[1] in _MALE_NOUNS:
+        return GENDER_MALE
+    return GENDER_UNKNOWN
+
+
 def gender_hint_for(surface: str, context: str = "") -> str:
     """Gender hint for a candidate surface (never a hard decision).
 
@@ -403,7 +434,23 @@ def gender_hint_for(surface: str, context: str = "") -> str:
         return GENDER_MALE
     if norm in _FEMALE_PRONOUNS:
         return GENDER_FEMALE
-    for token in norm.split(" "):
+    tokens = norm.split(" ")
+    # normalize_name drops the title, so read it from the raw surface.
+    raw_words = _WORD_RE.findall(surface.casefold())
+    if raw_words and raw_words[0] in _FEMALE_TITLES:
+        return GENDER_FEMALE
+    if raw_words and raw_words[0] in _MALE_TITLES:
+        return GENDER_MALE
+    # "his lady" / "her father": the possessive names the OTHER person, so
+    # drop it; the noun that follows carries the speaker's own gender.
+    if len(tokens) > 1 and tokens[0] in _POSSESSIVES:
+        tokens = tokens[1:]
+    for token in tokens:
+        if token in _FEMALE_TITLES or token in _FEMALE_NOUNS:
+            return GENDER_FEMALE
+        if token in _MALE_TITLES or token in _MALE_NOUNS:
+            return GENDER_MALE
+    for token in tokens:
         if token in ("mr", "mrs", "miss", "ms", "dr"):
             continue
         if token in FEMALE_NAMES:
@@ -480,6 +527,7 @@ def _clean_surface(text: str) -> str:
 
 
 _SUBJECT_DEPS = frozenset({"nsubj", "nsubjpass"})
+_INVERTED_OBJECT_DEPS = frozenset({"dobj", "obj", "npadvmod"})
 
 
 def _verb_subjects(verb: Any) -> list[Any]:
@@ -493,6 +541,16 @@ def _verb_subjects(verb: Any) -> list[Any]:
     Alice said"``) yield every conjunct in token order.
     """
     subjects = [child for child in verb.children if child.dep_ in _SUBJECT_DEPS]
+    if not subjects:
+        # Inverted tag ("replied Elizabeth,", "cried a young Lucas"): the small
+        # model reads the bare name right after the verb as an object.
+        subjects = [
+            child
+            for child in verb.children
+            if child.dep_ in _INVERTED_OBJECT_DEPS
+            and child.pos_ in ("PROPN", "NOUN")
+            and child.left_edge.i == verb.i + 1
+        ]
     post_verbal = [tok for tok in subjects if tok.i > verb.i]
     if post_verbal:
         subjects = post_verbal

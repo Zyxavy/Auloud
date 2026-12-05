@@ -106,7 +106,7 @@ class LibraryStaleChipsTest {
         assertEquals("complete", book.renderState)
         assertNull(book.renderJob)
         assertEquals(2, book.staleChapters)
-        assertEquals("2 chapters need re-render", staleChipText(book.staleChapters))
+        assertEquals("2 chapters need new audio", staleChipText(book.staleChapters))
     }
 
     @Test

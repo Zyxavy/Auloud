@@ -117,7 +117,7 @@ class RenderServicePolicyTest {
             RenderServicePolicy.pauseMessage(RenderGuardDecision.PAUSE_TEMPERATURE)
         )
         assertEquals(
-            "Paused - low storage (free space to keep rendering)",
+            "Paused - low storage (free space to keep making audio)",
             RenderServicePolicy.pauseMessage(RenderGuardDecision.PAUSE_STORAGE)
         )
     }

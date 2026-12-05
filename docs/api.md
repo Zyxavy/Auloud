@@ -214,3 +214,86 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
 - `docs/api.md` changes in the same commit as the code it documents. The
   bundle format is a separate contract (`spec/bundle.md`) and never changes
   silently with this one.
+
+## 9. Planned additions (not implemented)
+
+Status: contract written first (D-222, D-225). Nothing in this section is
+served yet. The task that implements an item moves its text into sections 1
+to 7 in the same commit as the code, and deletes it here. Both items are
+additive, so `api` stays `1` (section 8).
+
+### 9.1 CORS for the Tauri app origin (V4-TauriShell TS2)
+
+Why: the Tauri frontend is served from the app's own origin, so its calls to
+`http://127.0.0.1:<port>` are cross-origin. Every call carries the
+`X-Auloud-Token` header, so the browser sends a preflight first. Without
+CORS headers every call fails.
+
+- Allowed origins are a fixed list in `ui/security.py`: the Tauri app
+  origins `http://tauri.localhost` (Windows) and `tauri://localhost`
+  (Linux and macOS). TS0 confirms both strings against the Tauri 2 docs
+  before any code. Never `*`, never a pattern.
+- Dev only: `scribe helper --dev-origin http://localhost:<port>` adds one
+  more allowed origin (the Vite dev server). The flag accepts only
+  `http://localhost:<port>` or `http://127.0.0.1:<port>`; anything else
+  exits with a usage error. The packaged shell never passes it.
+- Preflight: `OPTIONS` on any `/api/` path with an allowed `Origin` and an
+  `Access-Control-Request-Method` header returns `204` with
+  `Access-Control-Allow-Origin: <that exact origin>`,
+  `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE`,
+  `Access-Control-Allow-Headers: X-Auloud-Token, Content-Type, Last-Event-ID`,
+  `Access-Control-Max-Age: 600` and `Vary: Origin`. A preflight needs no
+  token (browsers never send custom headers on it). The Host check still runs
+  first, exactly as for every other request.
+- Actual requests from an allowed origin get
+  `Access-Control-Allow-Origin: <that exact origin>` and `Vary: Origin` on
+  every response, errors included (otherwise the frontend cannot read the
+  `{file, rule, message}` envelope). No `Access-Control-Allow-Credentials`:
+  the API uses no cookies.
+- A request with a disallowed or missing `Origin` gets no CORS headers and is
+  otherwise handled exactly as today (the token rule is unchanged). A
+  preflight from a disallowed origin returns `403 {"detail": "forbidden"}`.
+- SSE and audio: `EventSource` and `<audio src>` cannot send the token
+  header. The frontend reads `GET /api/jobs/{id}/events` with `fetch` and a
+  stream reader, and plays `GET /api/voices/{name}.wav` from a fetched blob.
+  No query-string token is added: tokens never go in URLs.
+
+### 9.2 GPU opt-in (V4-Installer IN5)
+
+Why: the installer ships the CPU helper only (D-225). A user with an NVIDIA
+GPU opts in after install. The CUDA 12 stack installs into an overlay folder
+outside the helper's own `site-packages`, because Windows locks DLLs that a
+running process has loaded and because the CPU `onnxruntime` and
+`onnxruntime-gpu` own the same module (D-185).
+
+- The shell passes `--gpu-overlay <dir>` when it starts the helper (on
+  Windows `%LOCALAPPDATA%\Auloud\gpu-overlay`). The helper never guesses the
+  folder. When `<dir>/overlay-manifest.json` is valid, the shell also sets
+  `PYTHONPATH=<dir>/site-packages` for the child so the overlay wins imports.
+- `GET /api/gpu` -> `200 {detected (bool: nvidia-smi found and readable),
+  name (string|null, first nvidia-smi -L line), overlay ("none" | "installed"
+  | "broken"), overlay_dir (string|null), active (bool: this helper process
+  imported onnxruntime from the overlay), license_url (string)}`.
+  `broken` means the folder exists but the manifest is missing or does not
+  match the pinned versions.
+- `POST /api/gpu/setup` (token required; body `{accept_license: true}`)
+  -> `202` job shape with kind `gpu-setup`. Errors: `400
+  license-not-accepted` when the flag is missing or false; `409
+  gpu-not-detected`; `409 gpu-setup-running`; `409 no-overlay-dir` when the
+  helper was started without `--gpu-overlay`. The job takes no book lock and
+  joins the global FIFO.
+- The job installs the hash-pinned requirements file shipped in the helper
+  bundle (`gpu-requirements.txt`, generated from the lock's `GPU_PACKAGES`
+  at packaging time) with `pip install --require-hashes --no-deps
+  --only-binary :all: --target <dir>.partial`, `onnxruntime-gpu` from the
+  ONNX Runtime CUDA 12 feed (D-185). Hash pinning is what stops PyPI's
+  same-numbered CUDA 13 build from being installed. On success it writes
+  `overlay-manifest.json` and renames `<dir>.partial` to `<dir>` (an
+  existing `<dir>` is removed first). Events: `gpu_download`,
+  `gpu_install`, `gpu_done`, `gpu_failed` (with the error shape). Cancel
+  kills pip and deletes `<dir>.partial`. Pause is `409 bad-state`.
+- The new overlay takes effect only after the shell restarts the helper;
+  `gpu_done` carries `restart_required: true`.
+- `DELETE /api/gpu` (token required) -> `200 {overlay: "none"}` after
+  deleting the overlay folder. `409 busy` while any job is queued or
+  running. Takes effect after a helper restart (back to CPU).

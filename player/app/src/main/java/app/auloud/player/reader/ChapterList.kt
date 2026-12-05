@@ -79,9 +79,11 @@ fun formatPageRange(pages: List<PageMark>?): String? {
  * so EPUB rows render exactly as before.
  */
 fun formatChapterSubtitle(durationMs: Long, pageRange: String?): String {
-    val duration = formatChapterDuration(durationMs)
+    // No audio yet means no length; show nothing rather than "0:00".
+    val duration = if (durationMs > 0) formatChapterDuration(durationMs) else ""
     val range = pageRange?.trim()
     if (range.isNullOrEmpty()) return duration
+    if (duration.isEmpty()) return range
     return "$duration - $range"
 }
 

@@ -12,6 +12,12 @@ import org.junit.Test
 class FlavorLicensesTest {
 
     @Test
+    fun core_shipsSourceSerifUnderOfl() {
+        val font = flavorLicenses.first { it.name == "Source Serif 4" }
+        assertEquals("OFL-1.1", font.license)
+    }
+
+    @Test
     fun core_shipsJsoup() {
         val jsoup = flavorLicenses.first { it.name == "jsoup" }
         assertEquals("1.23.2", jsoup.version)
@@ -51,5 +57,11 @@ class FlavorLicensesTest {
     fun core_headerIsTrueForThisFlavor() {
         assertTrue(flavorLicenseHeader.contains("Apache-2.0"))
         assertTrue(flavorLicenseHeader.contains("no GPL"))
+    }
+
+    @Test
+    fun core_shipsMaterialSymbolsUnderApache() {
+        val icons = flavorLicenses.first { it.name == "Material Symbols (Outlined)" }
+        assertEquals("Apache-2.0", icons.license)
     }
 }

@@ -391,22 +391,28 @@ class IngestPipelineTest {
         runBlocking {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
+            var result: Result<IngestOutcome>? = null
             val job = launch {
-                IngestPipeline.importEpub(
-                    epubFile = epub,
-                    booksRoot = root,
-                    storage = storage,
-                    library = library,
-                    onProgress = {
-                        entered.complete(Unit)
-                        release.await()
-                    }
-                )
+                result = runCatching {
+                    IngestPipeline.importEpub(
+                        epubFile = epub,
+                        booksRoot = root,
+                        storage = storage,
+                        library = library,
+                        onProgress = {
+                            entered.complete(Unit)
+                            release.await()
+                        }
+                    )
+                }
             }
             entered.await()
             job.cancel()
             job.join()
-            assertTrue("import job must end cancelled", job.isCancelled)
+            assertTrue(
+                "importEpub must throw CancellationException, got: $result",
+                result?.exceptionOrNull() is kotlinx.coroutines.CancellationException
+            )
         }
 
         assertTrue(
@@ -604,13 +610,106 @@ class IngestPipelineTest {
             onPrepareProgress = { prepared.add(it) }
         )
         if (outcome !is IngestOutcome.Imported) failNow("want Imported, got $outcome")
-        // Split pass (2 chapters) plus self-check pass (2 chapters):
-        // every chapter announced before any chapter file lands.
-        assertEquals(4, prepared.size)
-        assertEquals(listOf(1, 2, 1, 2), prepared.map { it.chapterIndex })
-        assertEquals(listOf(1, 2, 1, 2), prepared.map { it.chaptersDone })
-        assertTrue(prepared.all { it.totalChapters == 2 })
+        // Structure steps come first (see structurePass test); then the split
+        // pass (2 chapters) plus self-check pass (2 chapters).
+        val chapters = prepared.filter { it.phase != ImportPhase.Structure }
+        assertEquals(4, chapters.size)
+        assertEquals(listOf(1, 2, 1, 2), chapters.map { it.chapterIndex })
+        assertEquals(listOf(1, 2, 1, 2), chapters.map { it.chaptersDone })
+        assertTrue(chapters.all { it.totalChapters == 2 })
         assertEquals(2, writes.size)
+        // The counter restarts per pass, so each event names its pass.
+        assertEquals(
+            listOf(ImportPhase.Preparing, ImportPhase.Preparing, ImportPhase.Checking, ImportPhase.Checking),
+            chapters.map { it.phase }
+        )
+        assertTrue(writes.all { it.phase == ImportPhase.Saving })
+    }
+
+    @Test
+    fun structurePass_reportsBeforeAnyChapterWork() {
+        val epub = temp.newFile("progress-structure.epub")
+        twoChapterEpub(epub, "First Heading")
+        val prepared = ArrayList<ImportProgress>()
+        val (outcome, _) = runImport(epub, onPrepareProgress = { prepared.add(it) })
+        if (outcome !is IngestOutcome.Imported) failNow("want Imported, got $outcome")
+        val s = ImportPhase.Structure
+        // The step is announced first, then once per spine document (before it is read), then done;
+        // only after that does any per-chapter pass start.
+        assertEquals(
+            listOf(
+                ImportProgress(0, 0, 0, "", s),
+                ImportProgress(0, 0, 2, "", s),
+                ImportProgress(1, 1, 2, "", s),
+                ImportProgress(2, 2, 2, "", s),
+                ImportProgress(1, 1, 2, "First", ImportPhase.Preparing),
+                ImportProgress(2, 2, 2, "Second", ImportPhase.Preparing),
+                ImportProgress(1, 1, 2, "First", ImportPhase.Checking),
+                ImportProgress(2, 2, 2, "Second", ImportPhase.Checking)
+            ),
+            prepared
+        )
+    }
+
+    @Test
+    fun cancelDuringStructurePass_leavesNoFolderNoRowNoTemp() {
+        val epub = temp.newFile("cancel-structure.epub")
+        twoChapterEpub(epub, "First Heading")
+        val storage = MemStorage()
+        val library = MemLibrary()
+        val root = temp.root.absolutePath.replace('\\', '/') + "/Auloud"
+        runBlocking {
+            val entered = CompletableDeferred<Unit>()
+            var result: Result<IngestOutcome>? = null
+            val job = launch {
+                result = runCatching {
+                    IngestPipeline.importEpub(
+                        epubFile = epub,
+                        booksRoot = root,
+                        storage = storage,
+                        library = library,
+                        onPrepareProgress = {
+                            if (it.phase == ImportPhase.Structure && it.chaptersDone == 1) {
+                                entered.complete(Unit)
+                                CompletableDeferred<Unit>().await()
+                            }
+                        }
+                    )
+                }
+            }
+            entered.await()
+            job.cancel()
+            job.join()
+            assertTrue(
+                "importEpub must throw CancellationException, got: $result",
+                result?.exceptionOrNull() is kotlinx.coroutines.CancellationException
+            )
+        }
+        assertTrue("no residue, got: ${storage.keysUnder(root)}", storage.keysUnder(root).isEmpty())
+        assertTrue("no library row, got: ${library.books}", library.books.isEmpty())
+    }
+
+    @Test
+    fun structurePass_readsEachSpineDocumentOnce() {
+        val epub = temp.newFile("progress-reads.epub")
+        twoChapterEpub(epub, "First Heading")
+        val reads = ArrayList<String>()
+        val outcome = runBlocking {
+            SpineReader(epub).use { spines ->
+                IngestPipeline.importEpub(
+                    epubFile = epub,
+                    booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
+                    storage = MemStorage(),
+                    library = MemLibrary(),
+                    readSpine = { _, entry ->
+                        reads.add(entry)
+                        spines.read(entry)
+                    }
+                )
+            }
+        }
+        if (outcome !is IngestOutcome.Imported) failNow("want Imported, got $outcome")
+        assertEquals(listOf("EPUB/ch1.xhtml", "EPUB/ch2.xhtml"), reads)
     }
 
     @Test

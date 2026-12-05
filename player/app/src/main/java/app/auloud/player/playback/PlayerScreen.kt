@@ -1,21 +1,14 @@
 package app.auloud.player.playback
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,11 +29,14 @@ import app.auloud.player.battery.BatteryPromptDialog
 import app.auloud.player.battery.BatteryPromptLogic
 import app.auloud.player.battery.BatterySettingsIntents
 import app.auloud.player.battery.PrefsBatteryPromptStore
+import app.auloud.player.library.BookCover
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.reader.ChapterEntry
 import app.auloud.player.reader.ChapterListScreen
 import app.auloud.player.render.ChapterStaleState
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.ui.AppBarAction
+import app.auloud.player.ui.AuloudTopAppBar
 import coil.compose.AsyncImage
 
 /**
@@ -71,11 +67,6 @@ fun PlayerScreen(
     book: BookUiModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * RA11-fix: mode switcher slot (BookScreen supplies the Read/Listen/
-     * Read+listen row, so Listen is never a dead end). Empty by default.
-     */
-    modeSwitcher: @Composable () -> Unit = {},
     /**
      * CP3: chapter navigation (BookScreen supplies the shared chapter list;
      * null = not loaded yet, empty = manifest unreadable). Standalone use
@@ -121,6 +112,7 @@ fun PlayerScreen(
     var speed by remember(book.id) { mutableStateOf(speedStore.playbackSpeed()) }
     var sleepOption by remember(book.id) { mutableStateOf(SleepOption.Off) }
 
+    // The chapter list screen registers its own BackHandler, which wins while shown.
     BackHandler { onBack() }
 
     LaunchedEffect(book.id) {
@@ -136,7 +128,6 @@ fun PlayerScreen(
     PlayerContent(
         book = book,
         state = state,
-        modeSwitcher = modeSwitcher,
         onPlayPause = {
             if (!state.isPlaying &&
                 BatteryPromptLogic.shouldShowPrompt(
@@ -211,7 +202,6 @@ private fun PlayerContent(
     onSleep: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    modeSwitcher: @Composable () -> Unit = {},
     onOpenChapters: () -> Unit = {},
     showChapters: Boolean = false,
     chapters: List<ChapterEntry>? = null,
@@ -245,188 +235,74 @@ private fun PlayerContent(
         )
         return
     }
-    Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            TextButton(onClick = onBack) { Text("Back") }
-            TextButton(onClick = onOpenChapters) { Text("Chapters") }
-        }
-        Spacer(Modifier.height(8.dp))
-        PlayerCover(coverPath = book.coverPath, title = book.title)
-        Spacer(Modifier.height(16.dp))
-        PlayerBookTitle(title = book.title, author = book.author)
-        Spacer(Modifier.height(8.dp))
-        PlayerChapterTitle(
-            chapterTitle = state.chapterTitle,
-            chapterIndex = state.chapterIndex,
-            chapterCount = state.chapterCount,
-            isConnected = state.isConnected
+    // RD5c: same look as the book screen's player (no Read along switch here:
+    // the render hub has its own Read button).
+    Column(modifier = modifier.fillMaxSize()) {
+        AuloudTopAppBar(
+            title = book.title,
+            onBack = onBack,
+            actions = { AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters) }
         )
-        // CP4: transient skip/storage notice (auto-dismissing, never
-        // blocks controls). Null most ticks, so this skips recomposition.
-        TransientNotice(
-            message = state.skipNotice,
-            onDismiss = onDismissNotice
-        )
-        Spacer(Modifier.height(16.dp))
-        PlayerSeekBar(
-            positionMs = state.positionMs,
-            durationMs = state.durationMs,
-            onSeek = onSeek
-        )
-        Spacer(Modifier.height(4.dp))
-        PlayerPositionText(positionMs = state.positionMs, durationMs = state.durationMs)
-        Spacer(Modifier.height(16.dp))
-        PlayerControls(
-            isPlaying = state.isPlaying,
-            controlsEnabled = state.isConnected,
-            canPrevious = state.chapterCount > 0 && state.chapterIndex > 0,
-            canNext = state.chapterCount > 0 && state.chapterIndex < state.chapterCount - 1,
-            onPlayPause = onPlayPause,
-            onNext = onNext,
-            onPrevious = onPrevious
-        )
-        // RA8: speed + sleep timer row (timings are media time: no sync impact).
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SpeedButton(speed = speed, onClick = onSpeed)
-            SleepTimerButton(remainingMs = sleepRemainingMs, onClick = onSleep)
-        }
-        // RA11-fix: mode switcher (BookScreen supplies it; empty standalone).
-        modeSwitcher()
-        if (!state.isConnected) {
-            Spacer(Modifier.height(16.dp))
-            Text("Connecting…", style = MaterialTheme.typography.bodySmall)
-        }
-        // WP9: debug-build-only overlay (chapter, positionMs, player state,
-        // service-recorded last save time). Gated by the BuildConfig.DEBUG
-        // constant so release builds never execute this path. Primitive
-        // slices only, so it recomposes independently of the rest.
-        //
-        // DEVICE-TEST (user on the Tab E): overlay rendering and
-        // overlay-matches-audio cannot be verified without the device.
-        if (BuildConfig.DEBUG) {
-            Spacer(Modifier.height(8.dp))
-            DebugOverlay(
-                chapterIndex = state.chapterIndex,
-                chapterCount = state.chapterCount,
-                positionMs = state.positionMs,
-                isPlaying = state.isPlaying,
-                isConnected = state.isConnected,
-                lastSaveWallMs = state.lastSaveWallMs
-            )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                ListenPane(
+                    book = book,
+                    state = state,
+                    durationsMs = chapters?.map { it.durationMs } ?: emptyList(),
+                    compact = false,
+                    speed = speed,
+                    sleepRemainingMs = sleepRemainingMs,
+                    onPrevious = onPrevious,
+                    onBack30 = { onSeek(skipTarget(state, -30_000L)) },
+                    onPlayPause = onPlayPause,
+                    onForward30 = { onSeek(skipTarget(state, 30_000L)) },
+                    onNext = onNext,
+                    onSpeed = onSpeed,
+                    onSleep = onSleep,
+                    onOpenVoices = onOpenVoices,
+                    onDismissNotice = onDismissNotice
+                )
+                // WP9: debug-build-only overlay (chapter, positionMs, player state,
+                // service-recorded last save time). Gated by the BuildConfig.DEBUG
+                // constant so release builds never execute this path. Primitive
+                // slices only, so it recomposes independently of the rest.
+                //
+                // DEVICE-TEST (user on the Tab E): overlay rendering and
+                // overlay-matches-audio cannot be verified without the device.
+                if (BuildConfig.DEBUG) {
+                    DebugOverlay(
+                        chapterIndex = state.chapterIndex,
+                        chapterCount = state.chapterCount,
+                        positionMs = state.positionMs,
+                        isPlaying = state.isPlaying,
+                        isConnected = state.isConnected,
+                        lastSaveWallMs = state.lastSaveWallMs
+                    )
+                }
+            }
         }
     }
 }
 
+/** 30 s skip target: clamped at 0, and at the chapter end when it is known. */
+internal fun skipTarget(state: PlaybackState, deltaMs: Long): Long {
+    val target = state.positionMs + deltaMs
+    return if (state.durationMs > 0L) target.coerceIn(0L, state.durationMs) else target.coerceAtLeast(0L)
+}
+
 @Composable
-private fun PlayerCover(coverPath: String?, title: String, modifier: Modifier = Modifier) {
-    val coverModifier = modifier.size(200.dp)
+internal fun PlayerCover(book: BookUiModel, modifier: Modifier = Modifier) {
     val placeholder = painterResource(R.drawable.ic_book_placeholder)
-    if (coverPath != null) {
+    if (book.coverPath != null) {
         AsyncImage(
-            model = coverPath,
-            contentDescription = "Cover of $title",
-            modifier = coverModifier,
+            model = book.coverPath,
+            contentDescription = "Cover of ${book.title}",
+            modifier = modifier.size(200.dp),
             placeholder = placeholder,
             error = placeholder
         )
     } else {
-        Image(
-            painter = placeholder,
-            contentDescription = "No cover for $title",
-            modifier = coverModifier
-        )
-    }
-}
-
-@Composable
-private fun PlayerBookTitle(title: String, author: String?, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = author ?: "Unknown author",
-            style = MaterialTheme.typography.bodyMedium
-        )
-    }
-}
-
-@Composable
-private fun PlayerChapterTitle(
-    chapterTitle: String,
-    chapterIndex: Int,
-    chapterCount: Int,
-    isConnected: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val text = when {
-        !isConnected || chapterCount == 0 -> "Loading chapters…"
-        chapterTitle.isNotBlank() -> chapterTitle
-        else -> "Chapter ${chapterIndex + 1} of $chapterCount"
-    }
-    Text(text = text, style = MaterialTheme.typography.titleMedium, modifier = modifier)
-}
-
-@Composable
-private fun PlayerSeekBar(
-    positionMs: Long,
-    durationMs: Long,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // Local drag state: while dragging, the ticker must not fight the thumb.
-    // Seek fires once on release (cheap on the Tab E, kind to CBR MP3 seeks).
-    var dragMs by remember { mutableStateOf<Long?>(null) }
-    val duration = durationMs.coerceAtLeast(0L)
-    val displayMs = dragMs ?: positionMs.coerceIn(0L, duration)
-    val rangeMax = if (duration > 0L) duration.toFloat() else 1f
-    Slider(
-        value = displayMs.toFloat().coerceIn(0f, rangeMax),
-        onValueChange = { dragMs = it.toLong().coerceIn(0L, duration) },
-        valueRange = 0f..rangeMax,
-        onValueChangeFinished = {
-            dragMs?.let { onSeek(it) }
-            dragMs = null
-        },
-        enabled = duration > 0L,
-        modifier = modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun PlayerPositionText(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
-    Text(
-        text = "${formatMmSs(positionMs)} / ${formatMmSs(durationMs)}",
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = modifier
-    )
-}
-
-@Composable
-private fun PlayerControls(
-    isPlaying: Boolean,
-    controlsEnabled: Boolean,
-    canPrevious: Boolean,
-    canNext: Boolean,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Button(onClick = onPrevious, enabled = controlsEnabled && canPrevious) { Text("Prev") }
-        Button(onClick = onPlayPause, enabled = controlsEnabled) {
-            Text(if (isPlaying) "Pause" else "Play")
-        }
-        Button(onClick = onNext, enabled = controlsEnabled && canNext) { Text("Next") }
+        // DESIGN.md: a book without a cover gets the generated cover, never a stock icon.
+        BookCover(book, modifier.size(width = 150.dp, height = 225.dp))
     }
 }

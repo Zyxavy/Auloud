@@ -97,7 +97,7 @@ object RenderServicePolicy {
     fun pauseMessage(decision: RenderGuardDecision): String? = when (decision) {
         RenderGuardDecision.PROCEED -> null
         RenderGuardDecision.PAUSE_TEMPERATURE -> "Paused - letting the battery cool down"
-        RenderGuardDecision.PAUSE_STORAGE -> "Paused - low storage (free space to keep rendering)"
+        RenderGuardDecision.PAUSE_STORAGE -> "Paused - low storage (free space to keep making audio)"
     }
 
     /**

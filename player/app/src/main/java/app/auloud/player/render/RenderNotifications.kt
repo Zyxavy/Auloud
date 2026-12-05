@@ -102,7 +102,7 @@ internal class RenderNotifications(
 
     fun refresh(text: String) {
         try {
-            post(build("Rendering audiobook", text))
+            post(build("Making audio", text))
         } catch (e: Exception) {
             warn("notification refresh failed: ${e.message}")
         }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -83,6 +84,8 @@ class RenderPanelViewModel(
     private val stallTimeoutMs: Long = STALL_TIMEOUT_MS,
     /** OPEN3/OPEN5: where the guarded load runs (tests pin it). */
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** How often a pending start looks for the job file (tests shorten it). */
+    private val startPollMs: Long = 1_000L,
     dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
 
@@ -159,6 +162,8 @@ class RenderPanelViewModel(
     fun start() {
         val current = _state.value
         if (current.isLoading || current.manifestError != null) return
+        // A second tap while a job is queued, running or still starting is a no-op.
+        if (current.startRequested || current.jobState in ACTIVE_JOB_STATES) return
         val plan = currentPlan()
         if (plan.orderedChapters.isEmpty()) {
             _state.value = current.copy(
@@ -168,9 +173,31 @@ class RenderPanelViewModel(
             )
             return
         }
-        _state.value = current.copy(error = null)
+        _state.value = current.copy(error = null, startRequested = true)
+        val before = loadJob()?.updatedAt
         onStartRender(current.readingChapter, scopeName(current.option), current.nextN)
         reloadJobOnly()
+        watchStart(before)
+    }
+
+    /** The job file appears only after the service plans (can take minutes): poll until it does. */
+    private fun watchStart(oldUpdatedAt: Long?) {
+        scope.launch {
+            repeat(START_WATCH_POLLS) {
+                delay(startPollMs)
+                val job = loadJob()
+                // A job that already failed or was cancelled this start ends the wait too
+                // (an older failed job file, unchanged, does not).
+                val ended = job != null && job.updatedAt != oldUpdatedAt &&
+                    (job.state == RenderJobState.FAILED || job.state == RenderJobState.CANCELLED)
+                if (job?.state in ACTIVE_JOB_STATES || ended) {
+                    reloadJobOnly()
+                    _state.value = _state.value.copy(startRequested = false)
+                    return@launch
+                }
+            }
+            _state.value = _state.value.copy(startRequested = false)
+        }
     }
 
     /** Per-chapter render action: this chapter plus nothing else. */
@@ -636,6 +663,8 @@ class RenderPanelViewModel(
         dir.trimEnd('/') + '/' + rel.trimStart('/')
 
     companion object {
+        private val ACTIVE_JOB_STATES = setOf(RenderJobState.QUEUED, RenderJobState.RUNNING)
+        private const val START_WATCH_POLLS = 300
         private const val MANIFEST_FILE = "manifest.json"
         private const val STAGE_MANIFEST = "the manifest"
         private const val STAGE_PROGRESS = "your reading position"
@@ -681,6 +710,8 @@ data class RenderPanelState(
     val estimate: RenderEstimateView = RenderEstimateView(),
     val planSize: Int = 0,
     val voicesLine: String = "",
+    /** The user tapped Make audio and the job file has not appeared yet. */
+    val startRequested: Boolean = false,
     val jobState: RenderJobState? = null,
     val jobDone: Int = 0,
     val jobTotal: Int = 0,

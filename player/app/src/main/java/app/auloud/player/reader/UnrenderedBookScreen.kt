@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,14 +29,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.ingest.IngestPipeline
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
+import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.settings.debugLog
 import app.auloud.player.storage.BundleStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -98,10 +101,12 @@ fun UnrenderedBookScreen(
     // shows its named failure with a retry.
     var pathsError by remember(book.id) { mutableStateOf<String?>(null) }
     var pathsTick by remember(book.id) { mutableIntStateOf(0) }
+    var manifest by remember(book.id) { mutableStateOf<Manifest?>(null) }
     LaunchedEffect(book.id, pathsTick) {
         pathsError = null
         when (val loaded = loadChapterList(storage, book.bundleDir)) {
             is ChapterLoadResult.Ready -> {
+                manifest = loaded.manifest
                 val root = book.bundleDir.trimEnd('/')
                 textPaths = loaded.manifest?.chapters?.map { chapter ->
                     "$root/${chapter.text}"
@@ -173,7 +178,8 @@ fun UnrenderedBookScreen(
         onBack = onBack,
         modifier = modifier,
         onOpenRender = onOpenRender,
-        autoPlayChapter = autoPlayChapter
+        autoPlayChapter = autoPlayChapter,
+        manifest = manifest
     )
 }
 
@@ -190,7 +196,8 @@ private fun UnrenderedContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenRender: (() -> Unit)? = null,
-    autoPlayChapter: Int? = null
+    autoPlayChapter: Int? = null,
+    manifest: Manifest? = null
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -258,12 +265,18 @@ private fun UnrenderedContent(
     }
     val unrendered by viewModel.state.collectAsState()
     val playerState by controller.state.collectAsState()
+    // Preload the stream's voices (Google TTS takes 4 to 5 s per voice on first use). A stream that is
+    // starting loads the narrator itself, so only the dialogue voice is warmed then.
+    val streamStarting = autoPlayChapter != null || playerState.streamBookId != null
+    LaunchedEffect(manifest, streamStarting) { manifest?.let { VoiceWarmer.warm(appContext, it, streamStarting) } }
     // ST7-fix: one shared "start the stream here" for the live bar and
     // the mode row (the service auto-plays fresh loads and jumps, so
     // this is safe before the controller connects). A stream already
     // attached to this book resumes where it is: re-sending the chapter
     // extra would restart the chapter from sentence 1 after every pause.
     fun playLive() {
+        // Timing probe: tap to first audio is measured from this line.
+        debugLog("AuloudStream") { "listen tap attached=${playerState.streamBookId == book.id} t=${android.os.SystemClock.elapsedRealtime()}" }
         if (playerState.streamBookId == book.id) {
             if (playerState.streamSid != null) controller.play()
             return
@@ -281,6 +294,7 @@ private fun UnrenderedContent(
     // ST7-fix: "Listen now" opens already playing (hub autoplay target).
     LaunchedEffect(book.id, autoPlayChapter) {
         if (autoPlayChapter != null) {
+            debugLog("AuloudStream") { "listen autoplay t=${android.os.SystemClock.elapsedRealtime()}" }
             appContext.startService(
                 PlaybackIntents.serviceIntent(appContext)
                     .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
@@ -291,8 +305,9 @@ private fun UnrenderedContent(
     }
     // Reading prefs read once per session (same rule as the timed reader:
     // the session remounts when returning from Settings).
-    val fontSize = remember(book.id) { modeStore.fontSize() }
-    val marking = remember(book.id) { modeStore.dialogueMarking() }
+    // RD6b: the text options sheet changes these at once.
+    val textOptions = rememberTextOptions(modeStore, book.id)
+    var showTextOptions by remember(book.id) { mutableStateOf(false) }
     val keepOn = shouldKeepScreenOn(ReaderMode.Read, remember { modeStore.keepScreenOn() })
     val view = LocalView.current
     DisposableEffect(keepOn) {
@@ -349,7 +364,8 @@ private fun UnrenderedContent(
                 textKind = unrendered.textKind
             ),
             onBack = onBack,
-            fontSize = fontSize,
+            fontSize = textOptions.fontSize,
+            onOpenTextOptions = { showTextOptions = true },
             onUserScroll = viewModel::onUserScrolled,
             onBackToNow = viewModel::onBackToNow,
             onSentenceTap = viewModel::onSentenceTap,
@@ -365,16 +381,23 @@ private fun UnrenderedContent(
             canGoNext = unrendered.chapterIndex < entries.size - 1,
             onRetryChapter = { viewModel.jumpToChapter(unrendered.chapterIndex) },
             loadingText = "Loading chapter ${unrendered.chapterIndex + 1}…",
-            dialogueMarking = marking,
+            dialogueMarking = textOptions.dialogueMarking,
+            lineSpacing = textOptions.lineSpacing,
+            speakerNames = textOptions.speakerNames,
+            sepia = textOptions.sepia,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
+        if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
         ModeSwitcherRow(
-            mode = ReaderMode.Read,
+            // The row shows what is happening: live voice running means read + listen.
+            mode = if (liveHere && playerState.isPlaying) ReaderMode.ReadListen else ReaderMode.Read,
             // ST7-fix: the Listen buttons start the live voice (the reader
             // stays put: this screen IS read + listen for streams).
             onMode = { mode ->
                 if (mode == ReaderMode.Listen || mode == ReaderMode.ReadListen) {
                     playLive()
+                } else if (liveHere && playerState.isPlaying) {
+                    controller.pause()
                 }
             },
             listenEnabled = true,

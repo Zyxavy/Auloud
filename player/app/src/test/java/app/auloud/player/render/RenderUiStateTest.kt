@@ -138,13 +138,26 @@ class RenderUiStateTest {
         assertEquals("about 0 KB", formatSizeBytes(0L))
         assertEquals("about 900 KB", formatSizeBytes(921_600L))
         assertEquals("about 104 MB", formatSizeBytes(109_051_904L))
+        assertEquals("about 12.2 GB", formatSizeBytes(13_111_000_000L))
+        assertEquals("about 2 GB", formatSizeBytes(2_147_483_648L))
+    }
+
+    @Test
+    fun jobProgressLine_runningShowsCurrentChapter() {
+        val running = RenderPanelState(jobState = RenderJobState.RUNNING, jobDone = 1, jobTotal = 5)
+        assertEquals("Making audio: chapter 2 of 5", jobProgressLine(running))
+        assertEquals("Making audio", jobProgressLine(RenderPanelState(jobState = RenderJobState.RUNNING)))
+        assertEquals(
+            "Paused 1 of 5 chapters",
+            jobProgressLine(running.copy(jobState = RenderJobState.PAUSED))
+        )
     }
 
     @Test
     fun formatWallRange_alwaysARange() {
         val range = formatWallRange(1_200_000L, 3_600_000L)
         assertTrue("range needs two endpoints, was: $range", " to " in range)
-        assertEquals("less than a minute of rendering", formatWallRange(0L, 0L))
+        assertEquals("less than a minute to make", formatWallRange(0L, 0L))
         val degenerate = formatWallRange(60_000L, 60_000L)
         assertTrue("even equal ends read as a range, was: $degenerate", " to " in degenerate)
     }
@@ -152,22 +165,25 @@ class RenderUiStateTest {
     @Test
     fun estimateNote_namesUnknownChapters() {
         assertEquals("Estimate from chapter lengths.", estimateNote(0))
-        assertTrue("was: ${estimateNote(2)}", "2 chapter" in estimateNote(2))
+        assertTrue("was: ${estimateNote(2)}", "2 chapters have" in estimateNote(2))
+        assertEquals("Rough estimate: 1 chapter has no measured length yet.", estimateNote(1))
+        assertEquals("1 chapter", chapterCountText(1))
+        assertEquals("366 chapters", chapterCountText(366))
     }
 
     // Error mapping.
 
     @Test
     fun renderErrorText_blank_isPlain() {
-        assertTrue(renderErrorText(null).startsWith("Rendering stopped"))
-        assertTrue(renderErrorText("  ").startsWith("Rendering stopped"))
+        assertTrue(renderErrorText(null).startsWith("Making audio stopped"))
+        assertTrue(renderErrorText("  ").startsWith("Making audio stopped"))
     }
 
     @Test
     fun renderErrorText_nothingToRender_isPlain() {
         val text = renderErrorText("Nothing to render: every planned chapter already has audio")
         assertEquals(
-            "There is nothing to render. Every planned chapter already has audio.",
+            "There is nothing to make. Every planned chapter already has audio.",
             text
         )
     }
@@ -192,7 +208,7 @@ class RenderUiStateTest {
 
     @Test
     fun renderErrorText_lowStorage_isPlain() {
-        val text = renderErrorText("Paused - low storage (free space to keep rendering)")
+        val text = renderErrorText("Paused - low storage (free space to keep making audio)")
         assertTrue("was: $text", "free space" in text)
     }
 
@@ -216,13 +232,13 @@ class RenderUiStateTest {
 
     @Test
     fun renderErrorText_cancelled_isPlain() {
-        assertEquals("Rendering cancelled.", renderErrorText("rendering cancelled by user"))
+        assertEquals("Making audio cancelled.", renderErrorText("rendering cancelled by user"))
     }
 
     @Test
     fun renderErrorText_unknown_keepsDetail() {
         val text = renderErrorText("chapter 2: spool index unreadable")
-        assertTrue("was: $text", text.startsWith("Rendering stopped: "))
+        assertTrue("was: $text", text.startsWith("Making audio stopped: "))
         assertTrue("was: $text", "spool index unreadable" in text)
     }
 
@@ -259,9 +275,9 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_running_showsPercent() {
-        assertEquals("Rendering 50%", renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.RUNNING)))
-        assertEquals("Rendering 0%", renderChipText("none", RenderJobProgress(0, 3, RenderJobState.RUNNING)))
-        assertEquals("Rendering 100%", renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.RUNNING)))
+        assertEquals("Making audio 50%", renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.RUNNING)))
+        assertEquals("Making audio 0%", renderChipText("none", RenderJobProgress(0, 3, RenderJobState.RUNNING)))
+        assertEquals("Making audio 100%", renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.RUNNING)))
     }
 
     @Test
@@ -277,7 +293,7 @@ class RenderUiStateTest {
     @Test
     fun renderChipText_failed_showsFailed() {
         assertEquals(
-            "Render failed",
+            "Making audio failed",
             renderChipText("partial", RenderJobProgress(1, 2, RenderJobState.FAILED))
         )
     }
@@ -285,11 +301,11 @@ class RenderUiStateTest {
     @Test
     fun renderChipText_terminal_fallsBackToRenderState() {
         assertEquals(
-            "Partially rendered",
+            "Some audio made",
             renderChipText("partial", RenderJobProgress(2, 2, RenderJobState.DONE))
         )
         assertEquals(
-            "Partially rendered",
+            "Some audio made",
             renderChipText("partial", RenderJobProgress(0, 2, RenderJobState.CANCELLED))
         )
         assertNull(renderChipText("complete", RenderJobProgress(2, 2, RenderJobState.DONE)))
@@ -298,8 +314,8 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_noJob_readsRenderState() {
-        assertEquals("Partially rendered", renderChipText("partial", null))
-        assertEquals("Not rendered", renderChipText("none", null))
+        assertEquals("Some audio made", renderChipText("partial", null))
+        assertEquals("No audio yet", renderChipText("none", null))
         assertNull(renderChipText("complete", null))
         assertNull(renderChipText(null, null))
         assertNull(renderChipText("half", null))
@@ -307,7 +323,7 @@ class RenderUiStateTest {
 
     @Test
     fun renderChipText_zeroTotal_fallsBack() {
-        assertEquals("Partially rendered", renderChipText("partial", RenderJobProgress(0, 0, RenderJobState.RUNNING)))
+        assertEquals("Some audio made", renderChipText("partial", RenderJobProgress(0, 0, RenderJobState.RUNNING)))
     }
 
     // Chapter states.
@@ -383,10 +399,10 @@ class RenderUiStateTest {
     @Test
     fun chapterStatusText_allStatesHaveWords() {
         assertEquals("Ready to listen", chapterStatusText(ChapterRenderState.RENDERED))
-        assertEquals("Not rendered yet", chapterStatusText(ChapterRenderState.UNRENDERED))
-        assertEquals("Rendering now", chapterStatusText(ChapterRenderState.RENDERING))
+        assertEquals("No audio yet", chapterStatusText(ChapterRenderState.UNRENDERED))
+        assertEquals("Making audio now", chapterStatusText(ChapterRenderState.RENDERING))
         assertEquals("Paused", chapterStatusText(ChapterRenderState.PAUSED))
-        assertEquals("Render failed", chapterStatusText(ChapterRenderState.FAILED))
+        assertEquals("Making audio failed", chapterStatusText(ChapterRenderState.FAILED))
     }
 
     // Voices, words, debug.
@@ -396,7 +412,11 @@ class RenderUiStateTest {
         val text = voicesSummary("", "", 1.0f, 1.0f)
         assertTrue("was: $text", "not chosen" in text)
         val full = voicesSummary("system:a", "system:b", 1.0f, 0.75f)
-        assertEquals("Narrator system:a at 1.00x. Dialogue system:b at 0.75x.", full)
+        assertEquals("Narrator: a. Dialogue: b, 0.75x.", full)
+        assertEquals(
+            "Narrator: English (United States) IOM. Dialogue: English (United States) IOL.",
+            voicesSummary("system:en-us-x-iom-local", "system:en-us-x-iol-local", 1.0f, 1.0f)
+        )
     }
 
     @Test

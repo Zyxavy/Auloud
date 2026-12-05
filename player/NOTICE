@@ -23,3 +23,11 @@ The voice models that made the audiobooks (Kokoro-82M, espeak-ng,
 en_core_web_sm) run on the PC (Scribe) and are not bundled in the core
 app. Piper voice packs are files you copy yourself and never ship in
 either APK; each pack has its own license.
+
+Fonts: Source Serif 4 (Adobe, SIL OFL-1.1, unmodified Regular, Italic and
+SemiBold static TTFs from release 4.005R) is bundled in both flavors. Its license text ships in the APK as
+assets/OFL-SourceSerif4.txt. Roboto and Roboto Condensed are Android system
+fonts and are not bundled.
+
+Icons: Material Symbols Outlined (Google, Apache-2.0), nine glyphs vendored as
+vector drawables in res/drawable (no icon library is linked).

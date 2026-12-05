@@ -46,7 +46,7 @@ class StaleBadgesTest {
     @Test
     fun badge_stale() {
         assertEquals(
-            "Voices: changed - needs re-render",
+            "Voices: changed - needs new audio",
             staleBadgeText(ChapterStaleState.STALE)
         )
     }
@@ -61,7 +61,7 @@ class StaleBadgesTest {
 
     @Test
     fun badge_notRendered() {
-        assertEquals("Voices: not rendered", staleBadgeText(ChapterStaleState.NOT_RENDERED))
+        assertEquals("Voices: no audio yet", staleBadgeText(ChapterStaleState.NOT_RENDERED))
     }
 
     @Test
@@ -83,12 +83,12 @@ class StaleBadgesTest {
 
     @Test
     fun chip_one_singular() {
-        assertEquals("1 chapter needs re-render", staleChipText(1))
+        assertEquals("1 chapter needs new audio", staleChipText(1))
     }
 
     @Test
     fun chip_many_plural() {
-        assertEquals("3 chapters need re-render", staleChipText(3))
+        assertEquals("3 chapters need new audio", staleChipText(3))
     }
 
     // Mixed-voice banner show/hide rules (D-119; also surfaces the VS4

@@ -1,3 +1,21 @@
+> **Note (2026-11-30):** this runbook describes the shipped egui app (v3.0.0). It stays accurate until the Tauri app reaches parity (D-222, D-223). A Tauri runbook will replace it.
+
+# Player UI runbook (tablet)
+
+How to launch the Player and capture the screen set used by the V4 redesign checks (RD14a). Needs the tablet on USB with adb. Writes on the device (installing, changing settings) need the owner's approval (`AGENTS.md` rule 8).
+
+1. Build and install: `gradlew.bat :app:assembleCoreDebug` in `player/`, then `adb install -r player/app/build/outputs/apk/core/debug/app-core-debug.apk`.
+2. Launch only with `adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.auloud.player/app.auloud.player.MainActivity`. A plain `am start -n` stacks copies of the app and breaks Back.
+3. Switch theme in the app: Settings, Reading, theme (Light, then Dark). Do not use `cmd uimode`. The reader has its own sepia switch in Text options.
+4. Screens, per theme, portrait: Library (with books and with the Now playing bar), book screen with Read along off and on, reader in sepia, Make audiobook sheet, chapter list, Settings, Voices, Receive, import summary.
+5. Capture: `adb exec-out screencap -p > <theme>-<screen>.png`. Keep the PNGs in the scratchpad unless the owner agrees to put them in `docs/design/screens/rd14/`.
+6. Without screenshots: `uv run --no-project python tools/ui-check/ui_check.py [screen]` reads labels and sizes from `uiautomator dump` and checks them against `tools/ui-check/screens.json` (exit 1 a check failed, 2 the app is not on screen).
+7. Font scale 1.3 check: `adb shell settings put system font_scale 1.3`, repeat step 4, then restore with `... 1.0`. Owner approval first.
+
+TalkBack order, scroll smoothness and screen-off playback need a person on the tablet.
+
+---
+
 # UI runbook: fresh install to first render
 
 This is the path from a bare Windows or Linux machine to a rendered

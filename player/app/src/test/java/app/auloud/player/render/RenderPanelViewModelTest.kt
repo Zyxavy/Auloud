@@ -129,7 +129,8 @@ class RenderPanelViewModelTest {
         private val stallTimeoutMs: Long = STALL_TIMEOUT_MS,
         /** OPEN3: the guarded read runs here; defaults to the test driver. */
         private val readDispatcher: CoroutineDispatcher = vmDispatcher,
-        private val readTextOverride: ((String) -> String)? = null
+        private val readTextOverride: ((String) -> String)? = null,
+        private val startPollMs: Long = 1_000L
     ) {
         val sharedFiles: HashMap<String, String> = files
         val textReads = mutableListOf<String>()
@@ -179,6 +180,7 @@ class RenderPanelViewModelTest {
                 },
                 stallTimeoutMs = stallTimeoutMs,
                 readDispatcher = readDispatcher,
+                startPollMs = startPollMs,
                 dispatcher = vmDispatcher
             )
         }
@@ -206,8 +208,8 @@ class RenderPanelViewModelTest {
             assertEquals(1_600L + 800L, state.estimate.audioMs)
             assertEquals(0, state.estimate.unknownChapters)
             assertTrue(state.estimate.wallFastMs < state.estimate.wallSlowMs)
-            assertTrue("was: ${state.voicesLine}", "system:narrator-voice" in state.voicesLine)
-            assertTrue("was: ${state.voicesLine}", "system:dialogue-voice" in state.voicesLine)
+            assertTrue("was: ${state.voicesLine}", "narrator-voice" in state.voicesLine)
+            assertTrue("was: ${state.voicesLine}", "dialogue-voice" in state.voicesLine)
             assertEquals(ChapterRenderState.RENDERED, state.chapterStates[0])
             assertEquals(ChapterRenderState.UNRENDERED, state.chapterStates[1])
         } finally {
@@ -342,9 +344,44 @@ class RenderPanelViewModelTest {
             vm.start()
             assertTrue(harness.starts.isEmpty())
             assertEquals(
-                "There is nothing to render. Every planned chapter already has audio.",
+                "There is nothing to make. Every planned chapter already has audio.",
                 vm.state.value.error
             )
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
+    fun start_secondTapWhileStarting_isNoOp() {
+        val harness = Harness(partialFiles())
+        val vm = harness.viewModel()
+        try {
+            vm.start()
+            vm.start()
+            assertEquals(1, harness.starts.size)
+            assertTrue(vm.state.value.startRequested)
+        } finally {
+            vm.clear()
+        }
+    }
+
+    @Test
+    fun start_thenFailure_clearsStartingAndAllowsRetry() {
+        val harness = Harness(partialFiles(), startPollMs = 10L)
+        val vm = harness.viewModel()
+        try {
+            vm.start()
+            assertTrue(vm.state.value.startRequested)
+            val plan = RenderPlan("b1", 3, 1, RenderScope.WholeBook, listOf(1, 2), 0L)
+            val failed = RenderJob("b1", RenderJobState.FAILED, plan, error = "boom", createdAt = 1L, updatedAt = 2L)
+            harness.sharedFiles["$bundleDir/render-job.json"] = RenderStateStore.toJson(failed)
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (vm.state.value.startRequested && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertTrue(!vm.state.value.startRequested)
+            assertEquals(RenderJobState.FAILED, vm.state.value.jobState)
+            vm.start()
+            assertEquals(2, harness.starts.size)
         } finally {
             vm.clear()
         }
@@ -418,7 +455,7 @@ class RenderPanelViewModelTest {
             vm.deleteChapterByPos(0)
             assertEquals(0, harness.changed)
             val error = vm.state.value.error
-            assertTrue("was: $error", error?.startsWith("Rendering stopped") == true)
+            assertTrue("was: $error", error?.startsWith("Making audio stopped") == true)
         } finally {
             vm.clear()
         }

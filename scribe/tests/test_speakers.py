@@ -45,6 +45,7 @@ from text.speakers import (
     cluster_aliases,
     extract_candidates,
     gender_hint_for,
+    relation_gender,
     is_pronoun,
     normalize_name,
     pronoun_gender,
@@ -206,6 +207,45 @@ def test_person_entity_covers_non_subject_mention() -> None:
     assert by["Bob"].source == "person-entity"
 
 
+def test_inverted_tag_name_is_the_speaker() -> None:
+    """CA9-2: the model reads the name after the verb as an object, not a subject."""
+    for text, surface in (
+        ("replied Elizabeth,", "Elizabeth"),
+        ("cried Bingley,", "Bingley"),
+        ("replied Kitty fretfully.", "Kitty"),
+    ):
+        by = _by_surface(extract_candidates(text))
+        assert by[surface].source == "tag-subject", text
+
+
+def test_inverted_tag_with_descriptive_name_is_the_speaker() -> None:
+    cands = extract_candidates("cried a young Lucas, who came with his sisters,")
+    assert _surfaces(cands) == ["a young Lucas"]
+    assert cands[0].source != "person-entity"
+
+
+def test_inverted_kin_tag_is_a_candidate() -> None:
+    assert _surfaces(extract_candidates("cried her mother,")) == ["her mother"]
+
+
+def test_a_possessive_in_a_relative_clause_never_sets_the_subject_gender() -> None:
+    """CA9-2 review: 'her' in a relative clause is usually someone else."""
+    mixed = "he she"
+    for text, name in (
+        ("said Raskolnikov to the woman who held her purse,", "Raskolnikov"),
+        ("said Razumihin, who had seen her face,", "Razumihin"),
+    ):
+        by = _by_surface(extract_candidates(text, gender_context=mixed))
+        assert by[name].gender != "female"
+    by = _by_surface(extract_candidates("said Bob, turning to her,", gender_context=mixed))
+    assert by["Bob"].gender == "unknown"
+
+
+def test_object_after_a_subject_stays_a_listener() -> None:
+    by = _by_surface(extract_candidates("she told Bob."))
+    assert by["Bob"].source == "person-entity"
+
+
 def test_conjoined_subjects_yield_both() -> None:
     surfaces = _surfaces(extract_candidates("Mr. Darcy and Miss Bennet said hello."))
     assert "Mr. Darcy" in surfaces
@@ -275,6 +315,31 @@ def test_gender_pronoun_adjacent_name() -> None:
     assert gender_hint_for("Darcy", "Mr. Darcy smiled. He said hello.") == "male"
     assert gender_hint_for("the Queen", "The Queen shouted loudly.") == "unknown"
     assert gender_hint_for("Raskolnikov", "Raskolnikov thought he knew it.") == "male"
+
+
+def test_gender_possessive_relation_ignores_the_possessive_and_context() -> None:
+    # "his lady" is the speaker's own gender, not the possessor's (CA9-1).
+    assert gender_hint_for("his lady", "said his lady. He was a man.") == "female"
+    assert gender_hint_for("her father", "said her father. She wept.") == "male"
+    assert gender_hint_for("her mother") == "female"
+    assert gender_hint_for("his wife") == "female"
+    assert gender_hint_for("his brother") == "male"
+
+
+def test_relation_gender_reads_only_possessive_kin_tags() -> None:
+    assert relation_gender("his lady") == "female"
+    assert relation_gender("her father") == "male"
+    assert relation_gender("the lady") == "unknown"
+    assert relation_gender("Miss Lucas") == "unknown"
+    assert relation_gender("my mother") == "unknown"
+    assert relation_gender("your father") == "unknown"
+    assert relation_gender("their mother") == "unknown"
+
+
+def test_gender_title_decides_before_context() -> None:
+    assert gender_hint_for("Miss Lucas", "said Miss Lucas. He bowed.") == "female"
+    assert gender_hint_for("Mrs. Long") == "female"
+    assert gender_hint_for("Mr. Lucas", "she smiled") == "male"
 
 
 # ---------------------------------------------------------------------------

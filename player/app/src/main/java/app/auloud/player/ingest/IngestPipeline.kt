@@ -19,23 +19,29 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** Which pass of the import a progress event belongs to (the screen owns the labels). */
+enum class ImportPhase { Structure, Preparing, Saving, Checking }
+
 /**
- * IN7: per-chapter import progress for the EPUB import pipeline.
+ * IN7: import progress for the EPUB and PDF import pipelines.
  *
- * Emitted per chapter in chapter order; [chaptersDone] runs
- * 1..[totalChapters] within each phase, [chapterIndex] is the 1-based
- * chapter just finished, [chapterTitle] its title. Callbacks run on the
- * import dispatcher thread (IO); IN8 forwards them to Main. [onProgress]
- * fires while chapter files land (write phase); [onPrepareProgress]
- * fires while chapters split/tag and while they self-check, so the
- * screen moves from the first chapter instead of going silent for the
+ * [chaptersDone] runs 1..[totalChapters] within each pass ([phase]);
+ * during [ImportPhase.Structure] the counter is spine documents read, not
+ * chapters, and [chapterTitle] is blank. Otherwise [chapterIndex] is the
+ * chapter just finished and [chapterTitle] its title. [phase] is null for
+ * PDF page-range events. Callbacks run on the import dispatcher thread
+ * (IO); IN8 forwards them to Main. [onProgress] fires while chapter files
+ * land (Saving); [onPrepareProgress] fires during the structure pass, while
+ * chapters split/tag (Preparing) and while they self-check (Checking), so
+ * the screen moves from the first moment instead of going silent for the
  * whole upfront pass on big books.
  */
 data class ImportProgress(
     val chapterIndex: Int,
     val chaptersDone: Int,
     val totalChapters: Int,
-    val chapterTitle: String
+    val chapterTitle: String,
+    val phase: ImportPhase? = null
 )
 
 /**
@@ -127,9 +133,10 @@ object IngestPipeline {
      * the wall clock).
      * @param onProgress per-chapter completion callback (IO thread,
      * write phase only).
-     * @param onPrepareProgress per-chapter callback (IO thread) for the
-     * split/tag pass and the self-check pass (default silent, so the
-     * write-phase event counts asserted in tests never change).
+     * @param onPrepareProgress progress callback (IO thread) for the
+     * structure pass (per spine document), the split/tag pass and the
+     * self-check pass (per chapter); default silent, so the write-phase
+     * event counts asserted in tests never change.
      * @param readBook container-read seam (default IN3, injectable).
      * @param readSpine optional spine-bytes seam; default reads from one shared archive.
      */
@@ -147,6 +154,8 @@ object IngestPipeline {
         readSpine: ((File, String) -> Result<ByteArray>)? = null
     ): IngestOutcome = withContext(ioDispatcher) {
         val startMs = clock()
+        // First event before hashing the file, so "Starting..." is replaced at once.
+        onPrepareProgress(ImportProgress(0, 0, 0, "", ImportPhase.Structure))
         val sha = hashSource(epubFile)
             ?: return@withContext IngestOutcome.Failed(
                 listOf("$displayName: cannot read source file (missing EPUB)")
@@ -154,7 +163,7 @@ object IngestPipeline {
         return@withContext importStructured(
             sourceFile = epubFile,
             sha = sha,
-            prepareHead = { _ ->
+            prepareHead = { report ->
                 val book = readBook(epubFile, sha).getOrElse { cause ->
                     // The reader names the scratch file; the user knows the picked name.
                     return@importStructured HeadResult.Failed(
@@ -171,7 +180,13 @@ object IngestPipeline {
                         language = book.language,
                         coverBytes = EpubContainerReader.readCoverBytes(epubFile, book),
                         structure = SpineReader(epubFile).use { spines ->
-                            EpubStructurePipeline.ingest(epubFile, book) { file, entry ->
+                            EpubStructurePipeline.ingest(
+                                epubFile,
+                                book,
+                                onDocument = { done, total ->
+                                    report(ImportProgress(done, done, total, "", ImportPhase.Structure))
+                                }
+                            ) { file, entry ->
                                 readSpine?.invoke(file, entry) ?: spines.read(entry)
                             }
                         }
@@ -365,7 +380,8 @@ object IngestPipeline {
                             chapterIndex = chapter.index,
                             chaptersDone = prepared,
                             totalChapters = total,
-                            chapterTitle = chapter.title
+                            chapterTitle = chapter.title,
+                            phase = ImportPhase.Preparing
                         )
                     )
                 }
@@ -398,7 +414,8 @@ object IngestPipeline {
                         chapterIndex = chapter.index,
                         chaptersDone = done,
                         totalChapters = total,
-                        chapterTitle = chapter.title
+                        chapterTitle = chapter.title,
+                        phase = ImportPhase.Saving
                     )
                 )
             }
@@ -491,7 +508,9 @@ object IngestPipeline {
             }
 
             this.ensureActive()
-            val problems = selfValidate(storage, finalDir, manifest, onPrepareProgress)
+            val problems = selfValidate(storage, finalDir, manifest) {
+                onPrepareProgress(it.copy(phase = ImportPhase.Checking))
+            }
             if (problems.isNotEmpty()) {
                 return@withBookLock failAndCleanFinal(
                     storage, library, bookId, finalDir, problems

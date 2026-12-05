@@ -8,10 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,7 +56,7 @@ fun RenderPanel(
 ) {
     var confirmDelete by remember(state.title) { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(text = "Render audio", style = MaterialTheme.typography.titleMedium)
+        Text(text = "Make audiobook", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         if (state.isLoading) {
             CircularProgressIndicator()
@@ -139,8 +144,8 @@ fun RenderPanel(
             dismissButton = {
                 OutlinedButton(onClick = { confirmDelete = false }) { Text("Keep") }
             },
-            title = { Text("Delete rendered audio?") },
-            text = { Text("Every rendered chapter returns to unrendered. This cannot be undone.") }
+            title = { Text("Delete this book's audio?") },
+            text = { Text("The text stays. You can make the audio again later.") }
         )
     }
 }
@@ -151,7 +156,7 @@ private fun renderSummaryLine(state: RenderPanelState): String {
     return if (state.unrenderedPositions.isEmpty()) {
         "$base."
     } else {
-        "$base. This renders ${state.planSize} chapter(s)."
+        "$base. This makes audio for ${chapterCountText(state.planSize)}."
     }
 }
 
@@ -178,35 +183,28 @@ private fun EstimateBlock(state: RenderPanelState, modifier: Modifier = Modifier
     }
 }
 
+// RD14: one single-choice group; TalkBack reads each as a radio button.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionRow(
     option: RenderOption,
     onSelectOption: (RenderOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OptionButton("Whole book", option == RenderOption.WHOLE_BOOK) {
-            onSelectOption(RenderOption.WHOLE_BOOK)
+    val choices = listOf(
+        RenderOption.WHOLE_BOOK to "Whole book",
+        RenderOption.NEXT_N to "Next N",
+        RenderOption.FROM_HERE to "From here"
+    )
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+        choices.forEachIndexed { i, (value, label) ->
+            SegmentedButton(
+                selected = option == value,
+                onClick = { onSelectOption(value) },
+                shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text(label) }
         }
-        OptionButton("Next N", option == RenderOption.NEXT_N) {
-            onSelectOption(RenderOption.NEXT_N)
-        }
-        OptionButton("From here", option == RenderOption.FROM_HERE) {
-            onSelectOption(RenderOption.FROM_HERE)
-        }
-    }
-}
-
-@Composable
-private fun OptionButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    if (selected) {
-        Button(onClick = onClick) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick) { Text(label) }
     }
 }
 
@@ -276,27 +274,34 @@ private fun JobBlock(
             }
             RenderJobState.FAILED -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onStart) { Text("Retry") }
+                    Button(onClick = onStart, enabled = !state.startRequested) { Text("Retry") }
                     OutlinedButton(onClick = onCancel) { Text("Cancel") }
                 }
             }
             RenderJobState.CANCELLED,
             RenderJobState.DONE,
             null -> {
-                if (state.unrenderedPositions.isNotEmpty()) {
-                    Button(onClick = onStart) { Text("Start rendering") }
+                if (state.startRequested) {
+                    Text(text = "Starting. Making audio will begin shortly.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = {}, enabled = false) { Text("Making audio...") }
+                } else if (state.unrenderedPositions.isNotEmpty()) {
+                    Button(onClick = onStart) { Text("Make audio") }
                 }
             }
         }
     }
 }
 
-/** RN9: `Rendering 2 of 5 chapters` (percent lives on the library chip). */
-private fun jobProgressLine(state: RenderPanelState): String {
-    val verb = when (state.jobState) {
-        RenderJobState.RUNNING -> "Rendering"
-        else -> "Paused"
+/** RD9b: `Making audio: chapter 2 of 5` (percent lives on the library chip). */
+internal fun jobProgressLine(state: RenderPanelState): String {
+    if (state.jobState == RenderJobState.RUNNING) {
+        return if (state.jobTotal > 0) {
+            "Making audio: chapter ${minOf(state.jobDone + 1, state.jobTotal)} of ${state.jobTotal}"
+        } else {
+            "Making audio"
+        }
     }
+    val verb = "Paused"
     return if (state.jobTotal > 0) {
         "$verb ${state.jobDone} of ${state.jobTotal} chapters"
     } else {

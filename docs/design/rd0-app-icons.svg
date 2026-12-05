@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="280" viewBox="0 0 720 280" font-family="Roboto, sans-serif">
+<!-- RD0 app icon concepts. Adaptive icon canvas 108 x 108, shown at 2x with the 66 dp safe zone. Concepts only, not final art. -->
+<g transform="translate(24,24)">
+ <rect width="216" height="216" rx="48" fill="#8E2F1C"/>
+ <!-- A On Air: open book, three cue bars of different heights rise from the gutter (narrator plus two voices) -->
+ <path d="M48 150c22-10 44-10 60 2V94c-16-12-38-12-60-2z" fill="#FFF4E6"/><path d="M168 150c-22-10-44-10-60 2V94c16-12 38-12 60-2z" fill="#FFDAD0"/>
+ <rect x="86" y="58" width="10" height="30" rx="5" fill="#FFF4E6"/><rect x="103" y="42" width="10" height="46" rx="5" fill="#FFF4E6"/><rect x="120" y="66" width="10" height="22" rx="5" fill="#FFF4E6"/>
+ <text x="108" y="254" text-anchor="middle" font-size="16" fill="#221B16">A  On Air</text>
+</g>
+<g transform="translate(252,24)">
+ <rect width="216" height="216" rx="48" fill="#11131A"/>
+ <!-- B Night Lamp: book spine with a marigold ribbon whose notched tail reads as a play mark -->
+ <path d="M56 70h104v80H56z" fill="#2E3240"/><path d="M108 70v80" stroke="#11131A" stroke-width="4"/>
+ <path d="M120 54h22v110l-11-14-11 14z" fill="#F5BF48"/>
+ <path d="M126 92v28l20-14z" fill="#11131A"/>
+ <text x="108" y="254" text-anchor="middle" font-size="16" fill="#221B16">B  Night Lamp</text>
+</g>
+<g transform="translate(480,24)">
+ <rect width="216" height="216" rx="48" fill="#FBF6EC"/>
+ <!-- C Pocket Paperback: tri-band tile, a play mark in the white band -->
+ <path d="M0 48A48 48 0 0 1 48 0h120a48 48 0 0 1 48 48v28H0z" fill="#A04100"/><path d="M0 140h216v28a48 48 0 0 1-48 48H48A48 48 0 0 1 0 168z" fill="#A04100"/>
+ <path d="M96 90v32l28-16z" fill="#1D1B18"/>
+ <text x="108" y="254" text-anchor="middle" font-size="16" fill="#221B16">C  Pocket Paperback</text>
+</g></svg>

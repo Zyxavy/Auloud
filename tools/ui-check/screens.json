@@ -1,0 +1,144 @@
+{
+  "_how": "One entry per screen. must: each string must appear in some on-screen text or content description (substring, case-sensitive). must_not: none may appear. Update the entry in the same commit that changes the screen's words.",
+  "first_run_welcome": {
+    "must": [
+      "Get started"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "first_run_books": {
+    "must": [
+      "Use Auloud's folder",
+      "Add a folder"
+    ]
+  },
+  "first_run_battery": {
+    "must": [
+      "Open battery settings",
+      "Not now"
+    ]
+  },
+  "library": {
+    "must": [
+      "Library",
+      "Now playing",
+      "Settings",
+      "Hide navigation",
+      "Add book"
+    ],
+    "must_not": [
+      "RA4",
+      "RA7",
+      "bundle"
+    ]
+  },
+  "library_playing": {
+    "must": [
+      "Library",
+      "On air",
+      "Pause"
+    ]
+  },
+  "book": {
+    "must": [
+      "Now playing",
+      "Read along"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "book_reader": {
+    "must": [
+      "Text options",
+      "Read along"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "book_landing": {
+    "must": [
+      "Make audiobook",
+      "Voices",
+      "Read"
+    ],
+    "must_not": [
+      "bundle",
+      "render"
+    ]
+  },
+  "voices": {
+    "must": [
+      "Voices",
+      "Speech engine",
+      "Android voices",
+      "Narrator",
+      "Dialogue"
+    ],
+    "must_not": [
+      "bundle",
+      "Preview",
+      "beep"
+    ]
+  },
+  "settings": {
+    "must": [
+      "Settings",
+      "Playback"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
+  "chapters": {
+    "must": ["Chapters"],
+    "must_not": ["render", "Render", "(s)"]
+  },
+  "chapters_empty": {
+    "must": [
+      "No chapters found",
+      "Back"
+    ]
+  },
+  "reader_failed": {
+    "must": [
+      "This chapter could not be opened",
+      "Chapters"
+    ],
+    "must_not": [
+      "Text unavailable"
+    ]
+  },
+  "import_done": {
+    "must": [
+      "Book added",
+      "Done"
+    ],
+    "must_not": [
+      "Imported",
+      "Dropped during cleaning",
+      "Warnings"
+    ]
+  },
+  "import_progress": {
+    "must": [
+      "Adding book",
+      "Cancel"
+    ],
+    "must_not": [
+      "Importing",
+      "Copying"
+    ]
+  },
+  "receive": {
+    "must": [
+      "Receive"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  }
+}

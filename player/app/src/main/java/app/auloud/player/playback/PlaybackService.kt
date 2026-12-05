@@ -27,6 +27,7 @@ import app.auloud.player.render.RenderService
 import app.auloud.player.render.RenderServicePolicy
 import app.auloud.player.render.RenderStateStore
 import app.auloud.player.settings.PrefsReaderModeStore
+import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidStreamTtsDriver
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.storage.BundleStorage
@@ -141,6 +142,11 @@ class PlaybackService : MediaSessionService() {
      * the new prepare succeeds, so a jump cannot read the old book's text.
      */
     private var loadedBookId: String? = null
+        // RD4: every set and clear (commit, failed load, abandon) reaches the UI.
+        set(value) {
+            field = value
+            LoadedBookMonitor.set(value)
+        }
     /**
      * RN8: chapter-to-media mapping for the loaded book (D-099 hook).
      * Identity for fully rendered books (saves pass through untouched);
@@ -436,6 +442,7 @@ class PlaybackService : MediaSessionService() {
         // Clear after the players stop: a sid callback in flight during
         // teardown must not republish the book this service just left.
         StreamSidMonitor.clear()
+        LoadedBookMonitor.clear()
         super.onDestroy()
     }
 
@@ -462,6 +469,7 @@ class PlaybackService : MediaSessionService() {
         val generation = ++loadGeneration
         currentBookId = bookId
         serviceScope.launch {
+            val prepareStart = SystemClock.elapsedRealtime()
             val prepared = try {
                 withContext(Dispatchers.IO) { preparer.prepare(bookId) }
             } catch (e: CancellationException) {
@@ -470,6 +478,7 @@ class PlaybackService : MediaSessionService() {
                 Log.w(TAG, "loadBook: $bookId failed: ${e.message}")
                 null
             }
+            debugLog(TAG) { "prepare done ok=${prepared != null} in ${SystemClock.elapsedRealtime() - prepareStart}ms" }
             // A newer request superseded this one; leave the newer load alone.
             if (generation != loadGeneration) return@launch
             val player = session?.player ?: return@launch

@@ -3,7 +3,7 @@ package app.auloud.player.playback
 import android.content.Context
 import android.util.Log
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
@@ -33,21 +33,14 @@ fun SpeedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    TextButton(onClick = onClick, modifier = modifier) { Text(formatSpeed(speed)) }
+    TextButton(onClick = onClick, modifier = modifier) { Text(speedLabel(speed)) }
 }
 
-@Composable
-fun SleepTimerButton(
-    remainingMs: Long?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val label = if (remainingMs == null) {
-        "Sleep: off"
-    } else {
-        "Sleep ${formatMmSs(remainingMs)}"
-    }
-    TextButton(onClick = onClick, modifier = modifier) { Text(label) }
-}
+/** Shared by [SpeedButton] and the player chips. */
+fun speedLabel(speed: Float): String = formatSpeed(speed)
+
+/** Label for the sleep timer chip. */
+fun sleepLabel(remainingMs: Long?): String =
+    if (remainingMs == null) "Sleep: off" else "Sleep ${formatMmSs(remainingMs)}"
 
 private const val TAG = "AuloudPlayer"

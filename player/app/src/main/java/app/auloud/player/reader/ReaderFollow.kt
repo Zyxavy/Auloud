@@ -25,6 +25,38 @@ fun shouldShowBackToNow(
     return currentBlockIndex !in visibleBlocks
 }
 
+/** Where to scroll: item index plus the `scrollOffset` for `animateScrollToItem`. */
+data class AutoScrollTarget(val blockIndex: Int, val offsetPx: Int)
+
+/**
+ * Auto-scroll decision while following. [blockTopPx] is the sentence's
+ * block top relative to the viewport (null when the block is not laid out,
+ * i.e. off screen); [lineTopPx] the sentence's line top inside the block
+ * (null when never measured, treated as the block top). Returns null when
+ * the sentence line is already comfortably on screen (between the viewport
+ * top and 60% down), so most sentences cost no scroll at all; otherwise the
+ * target that lands the line in the upper third.
+ */
+fun autoScrollTarget(
+    blockIndex: Int,
+    blockTopPx: Int?,
+    lineTopPx: Float?,
+    viewportHeightPx: Int
+): AutoScrollTarget? {
+    if (blockTopPx != null && viewportHeightPx > 0) {
+        val lineY = blockTopPx + (lineTopPx ?: 0f)
+        if (lineY >= 0f && lineY <= viewportHeightPx * 0.6f) return null
+    }
+    return AutoScrollTarget(blockIndex, scrollOffsetForLine(lineTopPx ?: 0f, viewportHeightPx))
+}
+
+/**
+ * A scroll already heading to the identical target is left alone (no
+ * cancel-restart churn); the same block with another offset restarts, since
+ * a paragraph taller than the viewport needs later sentences brought in.
+ */
+fun shouldRestartAutoScroll(inFlight: AutoScrollTarget?, new: AutoScrollTarget): Boolean = inFlight != new
+
 /**
  * Pixel offset for `animateScrollToItem(blockIndex, scrollOffset)` that
  * lands a sentence line in the upper third of the viewport: the item's top

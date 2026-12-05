@@ -44,6 +44,7 @@ class ReaderViewModelTest {
         files: Map<String, String>,
         pathFor: (Int) -> String? = { "text/ch001.json" },
         onSeekTo: (Long) -> Unit = {},
+        onPlay: () -> Unit = {},
         debounceMs: Long = 25L
     ): ReaderViewModel {
         return ReaderViewModel(
@@ -53,6 +54,7 @@ class ReaderViewModelTest {
             dispatcher = Dispatchers.Unconfined,
             tickerMs = 25L,
             onSeekTo = onSeekTo,
+            onPlay = onPlay,
             debounceMs = debounceMs
         )
     }
@@ -327,6 +329,29 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun confirmTapJump_closesPromptBeforeSeekAndStartsPlayback() = runBlocking {
+        lateinit var vm: ReaderViewModel
+        var armedDuringSeek: Int? = -1
+        var played = false
+        vm = viewModel(
+            playback(positionMs = 100L),
+            mapOf("text/ch001.json" to chapterPayload("Ch 1")),
+            onSeekTo = { armedDuringSeek = vm.state.value.pendingTapSid },
+            onPlay = { played = true }
+        )
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.onSentenceTap(2)
+            assertEquals(2, awaitItem().pendingTapSid)
+            vm.confirmTapJump()
+            assertNull(armedDuringSeek)
+            assertTrue(played)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun dismissTapJump_closesPromptWithoutSeeking() = runBlocking {
         val sought = ArrayList<Long>()
         val vm = viewModel(
@@ -422,6 +447,9 @@ class ReaderViewModelTest {
             while (state.chapter == null) state = awaitItem()
             vm.setMode(ReaderMode.Read)
             assertEquals(ReaderMode.Read, awaitItem().mode)
+            // Settling is a detached (user scroll) behavior only.
+            vm.onUserScrolled()
+            assertEquals(FollowState.Detached, awaitItem().follow)
             // Rapid scrolls: only the last report settles.
             vm.onTopVisibleSid(1)
             vm.onTopVisibleSid(2)
@@ -451,6 +479,33 @@ class ReaderViewModelTest {
             delay(150L)
             expectNoEvents()
             assertTrue(sought.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun settle_doesNotOverrideTapJumpWithinDebounce() = runBlocking {
+        val sought = ArrayList<Long>()
+        val vm = viewModel(
+            playback(positionMs = 100L),
+            mapOf("text/ch001.json" to chapterPayload("Ch 1")),
+            onSeekTo = { sought.add(it) },
+            debounceMs = 100L
+        )
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.setMode(ReaderMode.Read)
+            assertEquals(ReaderMode.Read, awaitItem().mode)
+            vm.onUserScrolled()
+            assertEquals(FollowState.Detached, awaitItem().follow)
+            vm.onTopVisibleSid(1)
+            vm.onSentenceTap(2)
+            assertEquals(2, awaitItem().pendingTapSid)
+            vm.confirmTapJump()
+            delay(250L)
+            // Only the confirmed jump sought; the stale scroll report did not.
+            assertEquals(listOf(1500L), sought)
             cancelAndIgnoreRemainingEvents()
         }
     }

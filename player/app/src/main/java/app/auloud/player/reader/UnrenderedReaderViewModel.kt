@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -41,7 +42,8 @@ import kotlinx.coroutines.launch
  *   live voice it arms the same confirm prompt as the rendered reader
  *   ([confirmTapJump]/[dismissTapJump]), so an accidental tap never moves
  *   the stream. Unknown sids are ignored. [onTopVisibleSid] debounces rapid
- *   scroll reports and settles the last one the same way.
+ *   scroll reports and settles the last one the same way, but only while
+ *   Detached (a user scroll): while Following, the voice or a tap leads.
  * - Follow reuses the shared machine: manual scroll detaches, back-to-now,
  *   chapter changes and confirmed jumps re-attach. A live jump re-attaches
  *   only when the voice actually reaches the tapped sentence (the restart
@@ -101,19 +103,26 @@ class UnrenderedReaderViewModel(
         live?.let { stream ->
             scope.launch {
                 stream.sid.collect { sid ->
-                    val current = _state.value
                     // ST7-fix: a confirmed tap re-attaches follow once the
                     // restarted voice reaches the tapped sentence.
                     val reached = sid != null && sid == pendingFollowSid
                     if (reached) pendingFollowSid = null
-                    _state.value = current.copy(
-                        liveSid = sid,
-                        follow = if (reached) {
-                            reduceFollow(current.follow, FollowEvent.TextJump)
-                        } else {
-                            current.follow
-                        }
-                    )
+                    // update{}: this runs on the VM dispatcher while the UI
+                    // writes from Main; a plain read-copy-write lost updates
+                    // (a stale liveSid written back over the new one).
+                    _state.update { current ->
+                        current.copy(
+                            liveSid = sid,
+                            // Keep the position in step with the voice (memory only,
+                            // no save): stopping it must not snap back to a stale sid.
+                            currentSid = sid ?: current.currentSid,
+                            follow = if (reached) {
+                                reduceFollow(current.follow, FollowEvent.TextJump)
+                            } else {
+                                current.follow
+                            }
+                        )
+                    }
                 }
             }
             // The voice leads across chapter ends (ReadEra-style follow):
@@ -192,16 +201,12 @@ class UnrenderedReaderViewModel(
 
     /** Manual scroll detached the view (same rule as the timed reader). */
     fun onUserScrolled() {
-        _state.value = _state.value.let {
-            it.copy(follow = reduceFollow(it.follow, FollowEvent.UserScrolled))
-        }
+        _state.update { it.copy(follow = reduceFollow(it.follow, FollowEvent.UserScrolled)) }
     }
 
     /** "Back to now" re-attaches at [UnrenderedReaderState.currentSid]. */
     fun onBackToNow() {
-        _state.value = _state.value.let {
-            it.copy(follow = reduceFollow(it.follow, FollowEvent.BackToNow))
-        }
+        _state.update { it.copy(follow = reduceFollow(it.follow, FollowEvent.BackToNow)) }
     }
 
     /**
@@ -215,7 +220,7 @@ class UnrenderedReaderViewModel(
         val chapter = current.chapter ?: return
         if (chapter.sentencesInOrder().none { it.sid == sid }) return
         if (current.liveSid != null) {
-            _state.value = current.copy(pendingTapSid = sid)
+            _state.update { it.copy(pendingTapSid = sid) }
             return
         }
         moveReadingPosition(sid)
@@ -225,17 +230,32 @@ class UnrenderedReaderViewModel(
     fun confirmTapJump() {
         val current = _state.value
         val pending = current.pendingTapSid ?: return
-        val sentences = current.chapter?.sentencesInOrder().orEmpty()
+        val chapter = current.chapter
+        val sentences = chapter?.sentencesInOrder().orEmpty()
         if (sentences.none { it.sid == pending }) {
-            _state.value = current.copy(pendingTapSid = null)
+            _state.update { it.copy(pendingTapSid = null) }
             return
         }
-        _state.value = current.copy(currentSid = pending, pendingTapSid = null)
+        // Apply only if the chapter was not swapped since the read (the voice
+        // can cross a chapter end while the prompt is open); else drop the tap.
+        var applied = false
+        var alreadySpoken = false
+        _state.update {
+            applied = it.chapter === chapter
+            alreadySpoken = it.liveSid == pending
+            if (!applied) it.copy(pendingTapSid = null) else it.copy(
+                currentSid = pending,
+                pendingTapSid = null,
+                // The sid flow never re-emits the spoken sentence, so re-attach now.
+                follow = if (alreadySpoken) reduceFollow(it.follow, FollowEvent.TextJump) else it.follow
+            )
+        }
+        if (!applied) return
         val streamIndex = streamIndexOf(sentences, pending)
         if (streamIndex >= 0) {
             // Re-attach only when the voice gets there: the old sentence
             // stays highlighted while the stream restarts.
-            pendingFollowSid = pending
+            if (!alreadySpoken) pendingFollowSid = pending
             live?.restartAt(streamIndex)
         }
         saveReadingPosition(current.chapterIndex, pending)
@@ -243,21 +263,25 @@ class UnrenderedReaderViewModel(
 
     /** Prompt dismissed: close it, playback and position untouched. */
     fun dismissTapJump() {
-        if (_state.value.pendingTapSid != null) {
-            _state.value = _state.value.copy(pendingTapSid = null)
-        }
+        _state.update { if (it.pendingTapSid != null) it.copy(pendingTapSid = null) else it }
     }
 
     private fun moveReadingPosition(sid: Int) {
         val current = _state.value
-        _state.value = current.copy(
-            currentSid = sid,
-            // An explicit tap is a text jump: re-attach like the rendered
-            // reader (a manual scroll had detached follow).
-            follow = reduceFollow(current.follow, FollowEvent.TextJump)
-        )
-        val sentences = current.chapter?.sentencesInOrder().orEmpty()
-        val streamIndex = streamIndexOf(sentences, sid)
+        val chapter = current.chapter ?: return
+        // Apply and save only if the chapter was not swapped since the read.
+        var applied = false
+        _state.update {
+            applied = it.chapter === chapter
+            if (!applied) it else it.copy(
+                currentSid = sid,
+                // An explicit tap is a text jump: re-attach like the rendered
+                // reader (a manual scroll had detached follow).
+                follow = reduceFollow(it.follow, FollowEvent.TextJump)
+            )
+        }
+        if (!applied) return
+        val streamIndex = streamIndexOf(chapter.sentencesInOrder(), sid)
         if (streamIndex >= 0) live?.restartAt(streamIndex)
         saveReadingPosition(current.chapterIndex, sid)
     }
@@ -286,27 +310,31 @@ class UnrenderedReaderViewModel(
 
     private fun settleReadingPosition(sid: Int) {
         val current = _state.value
+        // Following means the position is led by the voice or a tap; a stale scroll report must not win.
+        if (current.follow == FollowState.Following) return
         val chapter = current.chapter ?: return
         if (chapter.sentencesInOrder().none { it.sid == sid }) return
-        if (current.currentSid != sid) {
-            _state.value = current.copy(currentSid = sid)
+        var applied = false
+        _state.update {
+            applied = it.chapter === chapter
+            if (applied && it.currentSid != sid) it.copy(currentSid = sid) else it
         }
-        saveReadingPosition(current.chapterIndex, sid)
+        if (applied) saveReadingPosition(current.chapterIndex, sid)
     }
 
     private fun loadChapter(chapterIndex: Int, restoreSid: Int?) {
         loadJob?.cancel()
         pendingFollowSid = null
-        _state.value = _state.value.copy(
+        _state.update { it.copy(
             chapterIndex = chapterIndex,
             chapter = null,
-            follow = reduceFollow(_state.value.follow, FollowEvent.ChapterChanged),
+            follow = reduceFollow(it.follow, FollowEvent.ChapterChanged),
             currentSid = null,
             pendingTapSid = null,
             isTextLoading = true,
             textError = null,
             textKind = null
-        )
+        ) }
         loadJob = scope.launch {
             val path = textPathForChapter(chapterIndex)
             val result = if (path == null) {
@@ -320,15 +348,17 @@ class UnrenderedReaderViewModel(
                 onSuccess = { chapter ->
                     val sentences = chapter.sentencesInOrder()
                     val sid = restoreReadingSid(restoreSid, sentences)
-                    _state.value = _state.value.copy(
+                    _state.update { it.copy(
                         chapterIndex = chapterIndex,
                         chapter = chapter,
-                        currentSid = sid,
+                        // A live sid that arrived during the load wins (the flow
+                        // never re-emits it) when it belongs to this chapter.
+                        currentSid = it.liveSid?.takeIf { live -> sentences.any { s -> s.sid == live } } ?: sid,
                         isTextLoading = false,
                         textError = null,
                         textKind = null,
                         follow = FollowState.Following
-                    )
+                    ) }
                     if (sid != null) saveReadingPosition(chapterIndex, sid)
                 },
                 onFailure = { error ->
@@ -338,14 +368,14 @@ class UnrenderedReaderViewModel(
                             if (isImporting()) TextKind.Preparing else TextKind.Missing
                         else -> TextKind.Corrupt
                     }
-                    _state.value = _state.value.copy(
+                    _state.update { it.copy(
                         chapterIndex = chapterIndex,
                         chapter = null,
                         currentSid = null,
                         isTextLoading = false,
                         textError = error.message ?: "text unavailable",
                         textKind = kind
-                    )
+                    ) }
                 }
             )
         }

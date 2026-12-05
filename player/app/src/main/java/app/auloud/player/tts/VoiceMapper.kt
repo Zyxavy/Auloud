@@ -56,18 +56,18 @@ fun recommendEngine(namespaces: List<String>): EngineRecommendation? {
     if ("piper" in namespaces) {
         return EngineRecommendation(
             namespace = "piper",
-            reason = "Neural voices that run on this tablet (D-077 gate)."
+            reason = "Neural voices that run on this tablet."
         )
     }
     if ("system" in namespaces) {
         return EngineRecommendation(
             namespace = "system",
-            reason = "System voices need no download (Slice 7 numbers pending)."
+            reason = "Android voices need no download."
         )
     }
     val first = namespaces.sorted().first()
     return EngineRecommendation(
         namespace = first,
-        reason = "Only engine available (Slice 7 numbers pending)."
+        reason = "Only engine available."
     )
 }

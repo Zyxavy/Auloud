@@ -46,9 +46,9 @@ object StaleBadges
  */
 fun staleBadgeText(state: ChapterStaleState): String = when (state) {
     ChapterStaleState.CURRENT -> "Voices: current"
-    ChapterStaleState.STALE -> "Voices: changed - needs re-render"
+    ChapterStaleState.STALE -> "Voices: changed - needs new audio"
     ChapterStaleState.OUTDATED -> "Voices: outdated (engine updated)"
-    ChapterStaleState.NOT_RENDERED -> "Voices: not rendered"
+    ChapterStaleState.NOT_RENDERED -> "Voices: no audio yet"
 }
 
 /**
@@ -60,9 +60,9 @@ fun staleBadgeText(state: ChapterStaleState): String = when (state) {
 fun staleChipText(stale: Int): String? {
     if (stale <= 0) return null
     return if (stale == 1) {
-        "1 chapter needs re-render"
+        "1 chapter needs new audio"
     } else {
-        "$stale chapters need re-render"
+        "$stale chapters need new audio"
     }
 }
 

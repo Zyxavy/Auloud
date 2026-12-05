@@ -3,6 +3,7 @@ package app.auloud.player.reader
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +100,7 @@ internal fun BookVoiceHost(
         delay(2_000L)
         viewModel.refresh()
     }
+    BackHandler(onBack = onBack)
     BookVoiceScreen(
         state = state,
         onBack = onBack,

@@ -1,0 +1,1075 @@
+# Speaker gold for pride-and-prejudice, chapters 1-6 (V4 Casting CA7).
+# How it was made: a blind LLM reviewer (Claude Haiku 5.5, medium effort), first pass and second look labelled every quote from packets that
+# showed no rule prediction. Where the reviewer and the attribution rules named the same
+# speaker, the reviewer's label is kept. Each disagreement got a second look: the reviewer
+# chose between two candidate answers in random order (A, B, or a name), and that answer is kept.
+# uncertain: true only when the reviewer said the text does not settle the speaker.
+- book: pride-and-prejudice
+  chapter: 1
+  block: 7
+  quote: 1
+  excerpt: '"My dear Mr. Bennet,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 7
+  quote: 2
+  excerpt: '"have you heard that Netherfield Park is let at last?"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 9
+  quote: 1
+  excerpt: '"But it is,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 9
+  quote: 2
+  excerpt: '"for Mrs. Long has just been here, and she told me all about it."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 11
+  quote: 1
+  excerpt: '"Do not you want to know who has taken it?"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 12
+  quote: 1
+  excerpt: '"You want to tell me, and I have no objection to hearing it."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 14
+  quote: 1
+  excerpt: '"Why, my dear, you must know, Mrs. Long says that Netherfield is taken by a young man of large fortune from the north of England; that he came down on Monday in a chaise and four to see the place, and was so much delighted with it that he agreed with Mr. Morris immediately; that he is to take possession before Michaelmas, and some of his servants are to be in the house by the end of next week."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 15
+  quote: 1
+  excerpt: '"What is his name?"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 16
+  quote: 1
+  excerpt: '"Bingley."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 17
+  quote: 1
+  excerpt: '"Is he married or single?"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 18
+  quote: 1
+  excerpt: '"Oh! single, my dear, to be sure! A single man of large fortune; four or five thousand a year. What a fine thing for our girls!"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 19
+  quote: 1
+  excerpt: '"How so? how can it affect them?"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 20
+  quote: 1
+  excerpt: '"My dear Mr. Bennet,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 20
+  quote: 2
+  excerpt: '"how can you be so tiresome! You must know that I am thinking of his marrying one of them."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 21
+  quote: 1
+  excerpt: '"Is that his design in settling here?"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 22
+  quote: 1
+  excerpt: '"Design! nonsense, how can you talk so! But it is very likely that he may fall in love with one of them, and therefore you must visit him as soon as he comes."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 23
+  quote: 1
+  excerpt: '"I see no occasion for that. You and the girls may go, or you may send them by themselves, which perhaps will be still better, for as you are as handsome as any of them, Mr. Bingley might like you the best of the party."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 24
+  quote: 1
+  excerpt: '"My dear, you flatter me. I certainly have had my share of beauty, but I do not pretend to be anything extraordinary now. When a woman has five grown up daughters, she ought to give over thinking of her own beauty."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 25
+  quote: 1
+  excerpt: '"In such cases, a woman has not often much beauty to think of."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 26
+  quote: 1
+  excerpt: '"But, my dear, you must indeed go and see Mr. Bingley when he comes into the neighbourhood."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 27
+  quote: 1
+  excerpt: '"It is more than I engage for, I assure you."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 28
+  quote: 1
+  excerpt: '"But consider your daughters. Only think what an establishment it would be for one of them. Sir William and Lady Lucas are determined to go, merely on that account, for in general you know they visit no newcomers. Indeed you must go, for it will be impossible for us to visit him, if you do not."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 29
+  quote: 1
+  excerpt: '"You are over scrupulous surely. I dare say Mr. Bingley will be very glad to see you; and I will send a few lines by you to assure him of my hearty consent to his marrying which ever he chooses of the girls; though I must throw in a good word for my little Lizzy."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 30
+  quote: 1
+  excerpt: '"I desire you will do no such thing. Lizzy is not a bit better than the others; and I am sure she is not half so handsome as Jane, nor half so good humoured as Lydia. But you are always giving her the preference."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 31
+  quote: 1
+  excerpt: '"They have none of them much to recommend them,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 31
+  quote: 2
+  excerpt: '"they are all silly and ignorant like other girls; but Lizzy has something more of quickness than her sisters."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 32
+  quote: 1
+  excerpt: '"Mr. Bennet, how can you abuse your own children in such a way? You take delight in vexing me. You have no compassion on my poor nerves."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 33
+  quote: 1
+  excerpt: '"You mistake me, my dear. I have a high respect for your nerves. They are my old friends. I have heard you mention them with consideration these twenty years at least."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 34
+  quote: 1
+  excerpt: '"Ah! you do not know what I suffer."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 35
+  quote: 1
+  excerpt: '"But I hope you will get over it, and live to see many young men of four thousand a year come into the neighbourhood."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 36
+  quote: 1
+  excerpt: '"It will be no use to us, if twenty such should come since you will not visit them."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 1
+  block: 37
+  quote: 1
+  excerpt: '"Depend upon it, my dear, that when there are twenty, I will visit them all."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 3
+  quote: 1
+  excerpt: '"I hope Mr. Bingley will like it, Lizzy."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 4
+  quote: 1
+  excerpt: '"We are not in a way to know what Mr. Bingley likes,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 4
+  quote: 2
+  excerpt: '"since we are not to visit."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 5
+  quote: 1
+  excerpt: '"But you forget, mama,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 5
+  quote: 2
+  excerpt: '"that we shall meet him at the assemblies, and that Mrs. Long has promised to introduce him."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 6
+  quote: 1
+  excerpt: '"I do not believe Mrs. Long will do any such thing. She has two nieces of her own. She is a selfish, hypocritical woman, and I have no opinion of her."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 7
+  quote: 1
+  excerpt: '"No more have I,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 7
+  quote: 2
+  excerpt: '"and I am glad to find that you do not depend on her serving you."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 9
+  quote: 1
+  excerpt: '"Don''t keep coughing so, Kitty, for heaven''s sake! Have a little compassion on my nerves. You tear them to pieces."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 10
+  quote: 1
+  excerpt: '"Kitty has no discretion in her coughs,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 10
+  quote: 2
+  excerpt: '"she times them ill."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 11
+  quote: 1
+  excerpt: '"I do not cough for my own amusement,"'
+  speaker: Kitty Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 12
+  quote: 1
+  excerpt: '"When is your next ball to be, Lizzy?"'
+  speaker: Kitty Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 2
+  block: 13
+  quote: 1
+  excerpt: '"Tomorrow fortnight."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 14
+  quote: 1
+  excerpt: '"Aye, so it is,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 14
+  quote: 2
+  excerpt: '"and Mrs. Long does not come back till the day before; so, it will be impossible for her to introduce him, for she will not know him herself."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 15
+  quote: 1
+  excerpt: '"Then, my dear, you may have the advantage of your friend, and introduce Mr. Bingley to her."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 16
+  quote: 1
+  excerpt: '"Impossible, Mr. Bennet, impossible, when I am not acquainted with him myself; how can you be so teasing?"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 17
+  quote: 1
+  excerpt: '"I honour your circumspection. A fortnight''s acquaintance is certainly very little. One cannot know what a man really is by the end of a fortnight. But if we do not venture, somebody else will; and after all, Mrs. Long and her nieces must stand their chance; and therefore, as she will think it an act of kindness, if you decline the office, I will take it on myself."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 18
+  quote: 1
+  excerpt: '"Nonsense, nonsense!"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 19
+  quote: 1
+  excerpt: '"What can be the meaning of that emphatic exclamation?"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 19
+  quote: 2
+  excerpt: '"Do you consider the forms of introduction, and the stress that is laid on them, as nonsense? I cannot quite agree with you there. What say you, Mary? for you are a young lady of deep reflection I know, and read great books, and make extracts."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 21
+  quote: 1
+  excerpt: '"While Mary is adjusting her ideas,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 21
+  quote: 2
+  excerpt: '"let us return to Mr. Bingley."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 22
+  quote: 1
+  excerpt: '"I am sick of Mr. Bingley,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 23
+  quote: 1
+  excerpt: '"I am sorry to hear that; but why did not you tell me so before? If I had known as much this morning, I certainly would not have called on him. It is very unlucky; but as I have actually paid the visit, we cannot escape the acquaintance now."'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 25
+  quote: 1
+  excerpt: '"How good it was in you, my dear Mr. Bennet! But I knew I should persuade you at last. I was sure you loved your girls too well to neglect such an acquaintance. Well, how pleased I am! and it is such a good joke, too, that you should have gone this morning, and never said a word about it till now."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 26
+  quote: 1
+  excerpt: '"Now, Kitty, you may cough as much as you choose,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 27
+  quote: 1
+  excerpt: '"What an excellent father you have, girls,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 27
+  quote: 2
+  excerpt: '"I do not know how you will ever make him amends for his kindness; or me either, for that matter. At our time of life, it is not so pleasant, I can tell you, to be making new acquaintance every day; but for your sakes, we would do anything. Lydia, my love, though you are the youngest, I dare say Mr. Bingley will dance with you at the next ball."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 28
+  quote: 1
+  excerpt: '"Oh!"'
+  speaker: Lydia Bennet
+- book: pride-and-prejudice
+  chapter: 2
+  block: 28
+  quote: 2
+  excerpt: '"I am not afraid; for though I am the youngest, I''m the tallest."'
+  speaker: Lydia Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 3
+  quote: 1
+  excerpt: '"If I can but see one of my daughters happily settled at Netherfield,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 3
+  quote: 2
+  excerpt: '"and all the others equally well married, I shall have nothing to wish for."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 9
+  quote: 1
+  excerpt: '"Come, Darcy,"'
+  speaker: Charles Bingley
+- book: pride-and-prejudice
+  chapter: 3
+  block: 9
+  quote: 2
+  excerpt: '"I must have you dance. I hate to see you standing about by yourself in this stupid manner. You had much better dance."'
+  speaker: Charles Bingley
+- book: pride-and-prejudice
+  chapter: 3
+  block: 10
+  quote: 1
+  excerpt: '"I certainly shall not. You know how I detest it, unless I am particularly acquainted with my partner. At such an assembly as this, it would be insupportable. Your sisters are engaged, and there is not another woman in the room whom it would not be a punishment to me to stand up with."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 3
+  block: 11
+  quote: 1
+  excerpt: '"I would not be so fastidious as you are,"'
+  speaker: Charles Bingley
+- book: pride-and-prejudice
+  chapter: 3
+  block: 11
+  quote: 2
+  excerpt: '"for a kingdom! Upon my honour, I never met with so many pleasant girls in my life, as I have this evening; and there are several of them you see uncommonly pretty."'
+  speaker: Charles Bingley
+- book: pride-and-prejudice
+  chapter: 3
+  block: 12
+  quote: 1
+  excerpt: '"You are dancing with the only handsome girl in the room,"'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 3
+  block: 13
+  quote: 1
+  excerpt: '"Oh! she is the most beautiful creature I ever beheld! But there is one of her sisters sitting down just behind you, who is very pretty, and I dare say, very agreeable. Do let me ask my partner to introduce you."'
+  speaker: Charles Bingley
+- book: pride-and-prejudice
+  chapter: 3
+  block: 14
+  quote: 1
+  excerpt: '"Which do you mean?"'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 3
+  block: 14
+  quote: 2
+  excerpt: '"She is tolerable; but not handsome enough to tempt me; and I am in no humour at present to give consequence to young ladies who are slighted by other men. You had better return to your partner and enjoy her smiles, for you are wasting your time with me."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 3
+  block: 17
+  quote: 1
+  excerpt: '"Oh! my dear Mr. Bennet,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 17
+  quote: 2
+  excerpt: "\"we have had a most delightful evening, a most excellent ball. I wish you had been there. Jane was so admired, nothing could be like it. Everybody said how well she looked; and Mr. Bingley thought her quite beautiful, and danced with her twice. Only think of that, my dear; he actually danced with her twice; and she was the only creature in the room that he asked a second time. First of all, he asked Miss Lucas. I was so vexed to see him stand up with her; but, however, he did not admire her at all: indeed, nobody can, you know; and he seemed quite struck with Jane as she was going down the dance. So, he enquired who she was, and got introduced, and asked her for the two next. Then, the two third he danced with Miss King, and the two fourth with Maria Lucas, and the two fifth with Jane again, and the two sixth with Lizzy, and the Boulanger\uFEFF—\""
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 18
+  quote: 1
+  excerpt: '"If he had had any compassion for me,"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 18
+  quote: 2
+  excerpt: '"he would not have danced half so much! For God''s sake, say no more of his partners. Oh! that he had sprained his ankle in the first dance!"'
+  speaker: Mr. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 19
+  quote: 1
+  excerpt: '"Oh! my dear,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 19
+  quote: 2
+  excerpt: "\"I am quite delighted with him. He is so excessively handsome! and his sisters are charming women. I never in my life saw anything more elegant than their dresses. I dare say the lace upon Mrs. Hurst's gown\uFEFF—\""
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 21
+  quote: 1
+  excerpt: '"But I can assure you,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 3
+  block: 21
+  quote: 2
+  excerpt: '"that Lizzy does not lose much by not suiting his fancy; for he is a most disagreeable, horrid man, not at all worth pleasing. So high and so conceited that there was no enduring him! He walked here, and he walked there, fancying himself so very great! Not handsome enough to dance with! I wish you had been there, my dear, to have given him one of your set downs. I quite detest the man."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 3
+  quote: 1
+  excerpt: '"He is just what a young man ought to be,"'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 3
+  quote: 2
+  excerpt: "\"sensible, good humoured, lively; and I never saw such happy manners!\uFEFF—so much ease, with such perfect good breeding!\""
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 4
+  quote: 1
+  excerpt: '"He is also handsome,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 4
+  quote: 2
+  excerpt: '"which a young man ought likewise to be, if he possibly can. His character is thereby complete."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 5
+  quote: 1
+  excerpt: '"I was very much flattered by his asking me to dance a second time. I did not expect such a compliment."'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 6
+  quote: 1
+  excerpt: '"Did not you? I did for you. But that is one great difference between us. Compliments always take you by surprise, and me never. What could be more natural than his asking you again? He could not help seeing that you were about five times as pretty as every other woman in the room. No thanks to his gallantry for that. Well, he certainly is very agreeable, and I give you leave to like him. You have liked many a stupider person."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 7
+  quote: 1
+  excerpt: '"Dear Lizzy!"'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 8
+  quote: 1
+  excerpt: '"Oh! you are a great deal too apt you know, to like people in general. You never see a fault in anybody. All the world are good and agreeable in your eyes. I never heard you speak ill of a human being in my life."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 9
+  quote: 1
+  excerpt: '"I would wish not to be hasty in censuring anyone; but I always speak what I think."'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 10
+  quote: 1
+  excerpt: "\"I know you do; and it is that which makes the wonder. With your good sense, to be so honestly blind to the follies and nonsense of others! Affectation of candour is common enough;\uFEFF—one meets it everywhere. But to be candid without ostentation or design\uFEFF—to take the good of everybody's character and make it still better, and say nothing of the bad\uFEFF—belongs to you alone. And so, you like this man's sisters too, do you? Their manners are not equal to his.\""
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 4
+  block: 11
+  quote: 1
+  excerpt: '"Certainly not; at first. But they are very pleasing women when you converse with them. Miss Bingley is to live with her brother and keep his house; and I am much mistaken if we shall not find a very charming neighbour in her."'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 5
+  quote: 1
+  excerpt: '"You began the evening well, Charlotte,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 5
+  quote: 2
+  excerpt: '"You were Mr. Bingley''s first choice."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 6
+  quote: 1
+  excerpt: "\"Yes;\uFEFF—but he seemed to like his second better.\""
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 7
+  quote: 1
+  excerpt: "\"Oh!\uFEFF—you mean Jane, I suppose\uFEFF—because he danced with her twice. To be sure that did seem as if he admired her\uFEFF—indeed I rather believe he did\uFEFF—I heard something about it\uFEFF—but I hardly know what\uFEFF—something about Mr. Robinson.\""
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 8
+  quote: 1
+  excerpt: "\"Perhaps you mean what I overheard between him and Mr. Robinson; did not I mention it to you? Mr. Robinson's asking him how he liked our Meryton assemblies, and whether he did not think there were a great many pretty women in the room, and which he thought the prettiest? and his answering immediately to the last question\uFEFF—Oh! the eldest Miss Bennet beyond a doubt, there cannot be two opinions on that point.\""
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 9
+  quote: 1
+  excerpt: "\"Upon my word!\uFEFF—Well, that was very decided indeed\uFEFF—that does seem as if\uFEFF—but however, it may all come to nothing you know.\""
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 10
+  quote: 1
+  excerpt: '"My overhearings were more to the purpose than yours, Eliza,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 10
+  quote: 2
+  excerpt: "\"Mr. Darcy is not so well worth listening to as his friend, is he?\uFEFF—Poor Eliza!\uFEFF—to be only just tolerable.\""
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 11
+  quote: 1
+  excerpt: '"I beg you would not put it into Lizzy''s head to be vexed by his ill-treatment; for he is such a disagreeable man that it would be quite a misfortune to be liked by him. Mrs. Long told me last night that he sat close to her for half an hour without once opening his lips."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 12
+  quote: 1
+  excerpt: "\"Are you quite sure, Ma'am?\uFEFF—is not there a little mistake?\""
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 12
+  quote: 2
+  excerpt: '"I certainly saw Mr. Darcy speaking to her."'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 13
+  quote: 1
+  excerpt: "\"Aye\uFEFF—because she asked him at last how he liked Netherfield, and he could not help answering her;\uFEFF—but she said he seemed very angry at being spoke to.\""
+  speaker: default_female
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 5
+  block: 14
+  quote: 1
+  excerpt: '"Miss Bingley told me,"'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 14
+  quote: 2
+  excerpt: '"that he never speaks much unless among his intimate acquaintance. With them he is remarkably agreeable."'
+  speaker: Jane Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 15
+  quote: 1
+  excerpt: '"I do not believe a word of it, my dear. If he had been so very agreeable he would have talked to Mrs. Long. But I can guess how it was; everybody says that he is ate up with pride, and I dare say he had heard somehow that Mrs. Long does not keep a carriage, and had come to the ball in a hack chaise."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 16
+  quote: 1
+  excerpt: '"I do not mind his not talking to Mrs. Long,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 16
+  quote: 2
+  excerpt: '"but I wish he had danced with Eliza."'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 17
+  quote: 1
+  excerpt: '"Another time, Lizzy,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 17
+  quote: 2
+  excerpt: '"I would not dance with him, if I were you."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 18
+  quote: 1
+  excerpt: '"I believe, Ma''am, I may safely promise you never to dance with him."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 19
+  quote: 1
+  excerpt: '"His pride,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 19
+  quote: 2
+  excerpt: '"does not offend me so much as pride often does, because there is an excuse for it. One cannot wonder that so very fine a young man, with family, fortune, everything in his favour, should think highly of himself. If I may so express it, he has a right to be proud."'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 5
+  block: 20
+  quote: 1
+  excerpt: '"That is very true,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 20
+  quote: 2
+  excerpt: '"and I could easily forgive his pride, if he had not mortified mine."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 21
+  quote: 1
+  excerpt: '"Pride,"'
+  speaker: Mary Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 21
+  quote: 2
+  excerpt: '"is a very common failing I believe. By all that I have ever read, I am convinced that it is very common indeed, that human nature is particularly prone to it, and that there are very few of us who do not cherish a feeling of self-complacency on the score of some quality or other, real or imaginary. Vanity and pride are different things, though the words are often used synonymously. A person may be proud without being vain. Pride relates more to our opinion of ourselves, vanity to what we would have others think of us."'
+  speaker: Mary Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 22
+  quote: 1
+  excerpt: '"If I were as rich as Mr. Darcy,"'
+  speaker: default_male
+- book: pride-and-prejudice
+  chapter: 5
+  block: 22
+  quote: 2
+  excerpt: '"I should not care how proud I was. I would keep a pack of foxhounds, and drink a bottle of wine every day."'
+  speaker: default_male
+- book: pride-and-prejudice
+  chapter: 5
+  block: 23
+  quote: 1
+  excerpt: '"Then you would drink a great deal more than you ought,"'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 5
+  block: 23
+  quote: 2
+  excerpt: '"and if I were to see you at it I should take away your bottle directly."'
+  speaker: Mrs. Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 3
+  quote: 1
+  excerpt: '"It may perhaps be pleasant,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 3
+  quote: 2
+  excerpt: "\"to be able to impose on the public in such a case; but it is sometimes a disadvantage to be so very guarded. If a woman conceals her affection with the same skill from the object of it, she may lose the opportunity of fixing him; and it will then be but poor consolation to believe the world equally in the dark. There is so much of gratitude or vanity in almost every attachment, that it is not safe to leave any to itself. We can all begin freely\uFEFF—a slight preference is natural enough; but there are very few of us who have heart enough to be really in love without encouragement. In nine cases out of ten, a woman had better show more affection than she feels. Bingley likes your sister undoubtedly; but he may never do more than like her, if she does not help him on.\""
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 4
+  quote: 1
+  excerpt: '"But she does help him on, as much as her nature will allow. If I can perceive her regard for him, he must be a simpleton indeed not to discover it too."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 5
+  quote: 1
+  excerpt: '"Remember, Eliza, that he does not know Jane''s disposition as you do."'
+  speaker: Charlotte Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 6
+  quote: 1
+  excerpt: '"But if a woman is partial to a man, and does not endeavour to conceal it, he must find it out."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 7
+  quote: 1
+  excerpt: '"Perhaps he must, if he sees enough of her. But though Bingley and Jane meet tolerably often, it is never for many hours together; and as they always see each other in large mixed parties, it is impossible that every moment should be employed in conversing together. Jane should therefore make the most of every half hour in which she can command his attention. When she is secure of him, there will be leisure for falling in love as much as she chooses."'
+  speaker: Charlotte Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 8
+  quote: 1
+  excerpt: '"Your plan is a good one,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 8
+  quote: 2
+  excerpt: '"where nothing is in question but the desire of being well married; and if I were determined to get a rich husband, or any husband, I dare say I should adopt it. But these are not Jane''s feelings; she is not acting by design. As yet, she cannot even be certain of the degree of her own regard, nor of its reasonableness. She has known him only a fortnight. She danced four dances with him at Meryton; she saw him one morning at his own house, and has since dined in company with him four times. This is not quite enough to make her understand his character."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 9
+  quote: 1
+  excerpt: "\"Not as you represent it. Had she merely dined with him, she might only have discovered whether he had a good appetite; but you must remember that four evenings have been also spent together\uFEFF—and four evenings may do a great deal.\""
+  speaker: Charlotte Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 10
+  quote: 1
+  excerpt: '"Yes; these four evenings have enabled them to ascertain that they both like Vingt-un better than Commerce; but with respect to any other leading characteristic, I do not imagine that much has been unfolded."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 11
+  quote: 1
+  excerpt: '"Well,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 11
+  quote: 2
+  excerpt: '"I wish Jane success with all my heart; and if she were married to him tomorrow, I should think she had as good a chance of happiness, as if she were to be studying his character for a twelvemonth. Happiness in marriage is entirely a matter of chance. If the dispositions of the parties are ever so well known to each other, or ever so similar beforehand, it does not advance their felicity in the least. They always continue to grow sufficiently unlike afterwards to have their share of vexation; and it is better to know as little as possible of the defects of the person with whom you are to pass your life."'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 12
+  quote: 1
+  excerpt: '"You make me laugh, Charlotte; but it is not sound. You know it is not sound, and that you would never act in this way yourself."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 15
+  quote: 1
+  excerpt: '"What does Mr. Darcy mean,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 15
+  quote: 2
+  excerpt: '"by listening to my conversation with Colonel Forster?"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 16
+  quote: 1
+  excerpt: '"That is a question which Mr. Darcy only can answer."'
+  speaker: Charlotte Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 17
+  quote: 1
+  excerpt: '"But if he does it any more I shall certainly let him know that I see what he is about. He has a very satirical eye, and if I do not begin by being impertinent myself, I shall soon grow afraid of him."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 19
+  quote: 1
+  excerpt: '"Did not you think, Mr. Darcy, that I expressed myself uncommonly well just now, when I was teasing Colonel Forster to give us a ball at Meryton?"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 20
+  quote: 1
+  excerpt: "\"With great energy;\uFEFF—but it is a subject which always makes a lady energetic.\""
+  speaker: Fitzwilliam Darcy
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 21
+  quote: 1
+  excerpt: '"You are severe on us."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 22
+  quote: 1
+  excerpt: '"It will be her turn soon to be teased,"'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 22
+  quote: 2
+  excerpt: '"I am going to open the instrument, Eliza, and you know what follows."'
+  speaker: Charlotte Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 23
+  quote: 1
+  excerpt: "\"You are a very strange creature by way of a friend!\uFEFF—always wanting me to play and sing before anybody and everybody!\uFEFF—If my vanity had taken a musical turn, you would have been invaluable, but as it is, I would really rather not sit down before those who must be in the habit of hearing the very best performers.\""
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 23
+  quote: 2
+  excerpt: '"Very well; if it must be so, it must."'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 23
+  quote: 3
+  excerpt: "\"There is a fine old saying, which everybody here is of course familiar with\uFEFF—'Keep your breath to cool your porridge,'\uFEFF—and I shall keep mine to swell my song.\""
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 27
+  quote: 1
+  excerpt: "\"What a charming amusement for young people this is, Mr. Darcy!\uFEFF—There is nothing like dancing after all. I consider it as one of the first refinements of polished societies.\""
+  speaker: Sir William Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 28
+  quote: 1
+  excerpt: "\"Certainly, Sir;\uFEFF—and it has the advantage also of being in vogue amongst the less polished societies of the world. Every savage can dance.\""
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 6
+  block: 29
+  quote: 1
+  excerpt: '"Your friend performs delightfully;"'
+  speaker: Sir William Lucas
+- book: pride-and-prejudice
+  chapter: 6
+  block: 29
+  quote: 2
+  excerpt: '"and I doubt not that you are an adept in the science yourself, Mr. Darcy."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 6
+  block: 30
+  quote: 1
+  excerpt: '"You saw me dance at Meryton, I believe, Sir."'
+  speaker: Fitzwilliam Darcy
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 31
+  quote: 1
+  excerpt: '"Yes, indeed, and received no inconsiderable pleasure from the sight. Do you often dance at St. James''s?"'
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 32
+  quote: 1
+  excerpt: '"Never, sir."'
+  speaker: Fitzwilliam Darcy
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 33
+  quote: 1
+  excerpt: '"Do you not think it would be a proper compliment to the place?"'
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 34
+  quote: 1
+  excerpt: '"It is a compliment which I never pay to any place if I can avoid it."'
+  speaker: Fitzwilliam Darcy
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 35
+  quote: 1
+  excerpt: '"You have a house in town, I conclude?"'
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 37
+  quote: 1
+  excerpt: "\"I had once some thoughts of fixing in town myself\uFEFF—for I am fond of superior society; but I did not feel quite certain that the air of London would agree with Lady Lucas.\""
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 39
+  quote: 1
+  excerpt: "\"My dear Miss Eliza, why are not you dancing?\uFEFF—Mr. Darcy, you must allow me to present this young lady to you as a very desirable partner. You cannot refuse to dance, I am sure, when so much beauty is before you.\""
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 40
+  quote: 1
+  excerpt: '"Indeed, Sir, I have not the least intention of dancing. I entreat you not to suppose that I moved this way in order to beg for a partner."'
+  speaker: Elizabeth Bennet
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 42
+  quote: 1
+  excerpt: '"You excel so much in the dance, Miss Eliza, that it is cruel to deny me the happiness of seeing you; and though this gentleman dislikes the amusement in general, he can have no objection, I am sure, to oblige us for one half hour."'
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 43
+  quote: 1
+  excerpt: '"Mr. Darcy is all politeness,"'
+  speaker: Elizabeth Bennet
+- book: pride-and-prejudice
+  chapter: 6
+  block: 44
+  quote: 1
+  excerpt: "\"He is indeed\uFEFF—but considering the inducement, my dear Miss Eliza, we cannot wonder at his complaisance; for who would object to such a partner?\""
+  speaker: Sir William Lucas
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 46
+  quote: 1
+  excerpt: '"I can guess the subject of your reverie."'
+  speaker: Caroline Bingley
+- book: pride-and-prejudice
+  chapter: 6
+  block: 47
+  quote: 1
+  excerpt: '"I should imagine not."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 6
+  block: 48
+  quote: 1
+  excerpt: "\"You are considering how insupportable it would be to pass many evenings in this manner\uFEFF—in such society; and indeed I am quite of your opinion. I was never more annoyed! The insipidity and yet the noise; the nothingness and yet the self-importance of all these people!\uFEFF—What would I give to hear your strictures on them!\""
+  speaker: Caroline Bingley
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 49
+  quote: 1
+  excerpt: '"Your conjecture is totally wrong, I assure you. My mind was more agreeably engaged. I have been meditating on the very great pleasure which a pair of fine eyes in the face of a pretty woman can bestow."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 6
+  block: 51
+  quote: 1
+  excerpt: '"Miss Elizabeth Bennet."'
+  speaker: Fitzwilliam Darcy
+- book: pride-and-prejudice
+  chapter: 6
+  block: 52
+  quote: 1
+  excerpt: '"Miss Elizabeth Bennet!"'
+  speaker: Caroline Bingley
+- book: pride-and-prejudice
+  chapter: 6
+  block: 52
+  quote: 2
+  excerpt: "\"I am all astonishment. How long has she been such a favourite?\uFEFF—and pray when am I to wish you joy?\""
+  speaker: Caroline Bingley
+- book: pride-and-prejudice
+  chapter: 6
+  block: 53
+  quote: 1
+  excerpt: '"That is exactly the question which I expected you to ask. A lady''s imagination is very rapid; it jumps from admiration to love, from love to matrimony in a moment. I knew you would be wishing me joy."'
+  speaker: Fitzwilliam Darcy
+  uncertain: true
+- book: pride-and-prejudice
+  chapter: 6
+  block: 54
+  quote: 1
+  excerpt: '"Nay, if you are so serious about it, I shall consider the matter as absolutely settled. You will have a charming mother-in-law, indeed, and of course she will be always at Pemberley with you."'
+  speaker: Caroline Bingley

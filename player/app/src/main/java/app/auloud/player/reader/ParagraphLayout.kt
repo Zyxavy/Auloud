@@ -29,6 +29,10 @@ data class ParagraphLayout(
     val bolds: List<IntRange>
 )
 
+/** Range to highlight for [sid] in one block, null when the sentence is elsewhere. */
+fun highlightRangeFor(sentences: List<SentenceRange>, sid: Int?): SentenceRange? =
+    if (sid == null) null else sentences.firstOrNull { it.sid == sid }
+
 fun layoutParagraph(block: Block): ParagraphLayout {
     val text = StringBuilder()
     val sentences = ArrayList<SentenceRange>(block.sentences.size)

@@ -254,7 +254,6 @@ class LibraryViewModelTest {
             assertFalse(state.isScanning)
             assertTrue(state.books.isEmpty())
             assertTrue(state.errors.isEmpty())
-            assertNull(state.selectedBookId)
         }
     }
 
@@ -341,25 +340,6 @@ class LibraryViewModelTest {
             val state = awaitItem()
             assertTrue(state.hasPermission)
             assertEquals(1, state.books.size)
-        }
-    }
-
-    @Test
-    fun selection_hook_setsAndClearsSelectedBook() = runBlocking {
-        storage.dirs = listOf(novelDir)
-        storage.texts = validTexts(manifestJson())
-        storage.existing = validExisting()
-
-        val vm = viewModel()
-        vm.onBookSelected("book-1")
-
-        vm.uiState.test {
-            assertEquals("book-1", awaitItem().selectedBookId)
-        }
-        vm.clearSelection()
-
-        vm.uiState.test {
-            assertNull(awaitItem().selectedBookId)
         }
     }
 
@@ -910,6 +890,26 @@ class LibraryViewModelTest {
         override fun put(bundleDir: String, manifestMtime: Long) {
             map[bundleDir] = manifestMtime
         }
+    }
+
+    @Test
+    fun initialState_isLoading_untilBooksEmit_thenEmptyOnlyAfterScan() = runBlocking {
+        val gate = kotlinx.coroutines.flow.MutableSharedFlow<List<BookEntity>>()
+        val slowRepo = object : LibraryRepository by libraryRepo {
+            override fun books(): Flow<List<BookEntity>> = gate
+        }
+        val vm = LibraryViewModel(
+            storage = storage, watchFolderStore = folderStore, libraryRepository = slowRepo,
+            progressRepository = progressRepo, isPermissionGranted = { permissionGranted },
+            ioDispatcher = Dispatchers.Unconfined, externalScope = scope
+        )
+        // Scan finished but Room has not emitted: still loading, not empty.
+        assertTrue(vm.uiState.value.isLoading)
+        assertTrue(vm.uiState.value.books.isEmpty())
+        gate.emit(emptyList())
+        val done = vm.uiState.value
+        assertFalse(done.isLoading)
+        assertTrue(done.books.isEmpty())
     }
 
     private fun viewModel(

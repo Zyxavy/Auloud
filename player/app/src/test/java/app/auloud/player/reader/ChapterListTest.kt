@@ -205,5 +205,7 @@ class ChapterListTest {
     fun subtitle_blankRange_fallsBackToDuration() {
         assertEquals("1:00", formatChapterSubtitle(60_000L, null))
         assertEquals("1:00", formatChapterSubtitle(60_000L, "  "))
+        assertEquals("", formatChapterSubtitle(0L, null))
+        assertEquals("pp. 3-5", formatChapterSubtitle(0L, "pp. 3-5"))
     }
 }

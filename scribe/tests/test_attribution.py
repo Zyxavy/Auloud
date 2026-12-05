@@ -83,6 +83,39 @@ def test_explicit_tag_before_quote_is_high() -> None:
     assert (att.speaker, att.confidence, att.rule) == ("Alice", "high", RULE_EXPLICIT)
 
 
+def test_relational_tag_never_takes_the_possessor_gender() -> None:
+    """CA9-1: 'said his lady' is female, so a gendered default voice is too."""
+    (lady,) = _run(_ctx(8, 1, '"My dear," said his lady. He nodded.'))
+    assert (lady.speaker, lady.rule) == ("unknown", RULE_UNKNOWN)
+    (father,) = _run(_ctx(9, 1, '"Come," said her father. She nodded.'))
+    assert (father.speaker, father.rule, father.gender) == ("unknown", RULE_UNKNOWN, "male")
+    (miss,) = _run(_ctx(10, 1, '"No," said Miss Lucas. He nodded.'))
+    assert miss.gender == "female"
+
+
+def test_unresolved_tag_gender_does_not_leak_to_later_lines() -> None:
+    """CA9-1: only the tagged line takes the tag's gender, not its followers."""
+    tagged, plain = _run(
+        _ctx(1, 1, '"A," said her father.'),
+        _ctx(2, 1, '"B."'),
+    )
+    assert tagged.gender == "male"
+    assert plain.gender == "unknown"
+
+
+def test_relational_tag_resolves_like_a_gendered_pronoun() -> None:
+    """CA9-1: 'said his lady' names nobody; take the latest female speaker."""
+    bob, alice, lady, father = _run(
+        _ctx(1, 1, '"A," Bob said.'),
+        _ctx(2, 1, '"B," Alice said.'),
+        _ctx(3, 1, '"C," said his lady.'),
+        _ctx(4, 1, '"D," said her father.'),
+    )
+    # CA9-2 review: history holds no kinship, so a kin match is only a guess (low).
+    assert (lady.speaker, lady.rule, lady.confidence) == ("Alice", RULE_PRONOUN, "low")
+    assert (father.speaker, father.rule, father.gender) == ("Bob", RULE_PRONOUN, "male")
+
+
 def test_two_quotes_take_their_own_following_tag() -> None:
     first, second = _run(
         _ctx(8, 1, '"A," Alice said. "B," Robert said.'),
@@ -144,12 +177,14 @@ def test_pronoun_prefers_most_recent_gender_match() -> None:
 
 
 def test_pronoun_gender_mismatch_rejects_and_falls_back() -> None:
-    # "he" cannot be Alice (known female): no pronoun hit, fallback keeps Alice at low.
+    # "he" cannot be Alice (known female): no pronoun hit. CA9-2: the stale
+    # Alice is not kept; the speaker is unknown with a male default voice.
     *_, second = _run(
         _ctx(8, 1, '"Hello," Alice said.'),
         _ctx(9, 1, '"Hi," he said.'),
     )
-    assert (second.speaker, second.confidence, second.rule) == ("Alice", "low", RULE_FALLBACK)
+    assert (second.speaker, second.confidence, second.rule) == ("unknown", "low", RULE_UNKNOWN)
+    assert second.gender == "male"
 
 
 def test_pronoun_accepts_unknown_gender_speaker() -> None:
@@ -252,10 +287,112 @@ def test_continuation_does_not_cross_chapters() -> None:
         _ctx(2, 1, '"More."', chapter=2, continued=True),
     )
     assert (other_chapter.speaker, other_chapter.confidence, other_chapter.rule) == (
-        "Alice",
+        "unknown",
         "low",
-        RULE_FALLBACK,
+        RULE_UNKNOWN,
     )
+
+
+def test_history_does_not_cross_chapters() -> None:
+    """CA9-2: a new chapter starts a new scene, so no stale speaker is kept."""
+    _, pronoun, bare = _run(
+        _ctx(1, 1, '"Hello," Bob said.'),
+        _ctx(1, 1, '"Come," said he.', chapter=2),
+        _ctx(2, 1, '"Oh."', chapter=2),
+    )
+    assert (pronoun.speaker, pronoun.rule, pronoun.gender) == ("unknown", RULE_UNKNOWN, "male")
+    assert bare.speaker == "unknown"
+
+
+def test_pronoun_prefers_a_known_gender_over_an_unknown_one() -> None:
+    *_, third = _run(
+        _ctx(1, 1, '"A," Alice said.'),
+        _ctx(2, 1, '"B," Bingley said.'),
+        _ctx(3, 1, '"C," said she.'),
+    )
+    assert (third.speaker, third.rule) == ("Alice", RULE_PRONOUN)
+
+
+def test_kin_tag_is_not_the_possessor() -> None:
+    """CA9-2: 'cried her mother' after a daughter speaks is another woman."""
+    *_, mother = _run(
+        _ctx(1, 1, '"A," Alice said.'),
+        _ctx(2, 1, '"B," Bob said.'),
+        _ctx(3, 1, '"C," replied Kitty.'),
+        _ctx(4, 1, '"D," cried her mother.'),
+    )
+    assert (mother.speaker, mother.rule) == ("Alice", RULE_PRONOUN)
+
+
+def test_fallback_beat_pronoun_of_the_other_gender_picks_that_speaker() -> None:
+    *_, beat = _run(
+        _ctx(1, 1, '"A," Alice said.'),
+        _ctx(2, 1, '"B," Robert said.'),
+        _ctx(3, 1, '"C," as she entered the room, "D."'),
+    )
+    assert (beat.speaker, beat.confidence, beat.rule) == ("Alice", "low", RULE_FALLBACK)
+
+
+def test_fallback_beat_pronoun_without_a_match_is_a_default_voice() -> None:
+    *_, beat = _run(
+        _ctx(1, 1, '"A," Robert said.'),
+        _ctx(2, 1, '"C," as she entered the room, "D."'),
+    )
+    assert (beat.speaker, beat.rule, beat.gender) == ("unknown", RULE_FALLBACK, "female")
+
+
+def test_titled_mention_never_beats_a_pronoun_tag() -> None:
+    """CA9-2: in 'she said to Mr. Darcy' the tag is 'she'; Mr. Darcy is the listener."""
+    _, tagged = _run(
+        _ctx(1, 1, '"Hi," Alice said.'),
+        _ctx(2, 1, '"Fine," she said to Mr. Darcy.'),
+    )
+    assert (tagged.speaker, tagged.confidence, tagged.rule) == ("Alice", "medium", RULE_PRONOUN)
+
+
+def test_pronoun_prefers_the_speaker_tagged_earlier_in_its_block() -> None:
+    """CA9-2: in '"A," the orator began. ... "C," he added.' he is the orator."""
+    *_, went_on = _run(
+        _ctx(1, 1, '"Hi," Mr. Brown said.'),
+        _ctx(2, 1, '"A," the orator began. "But she is a lady!" The room laughed. "C," he added.'),
+        _ctx(2, 2, '"A," the orator began. "But she is a lady!" The room laughed. "C," he added.'),
+        _ctx(2, 3, '"A," the orator began. "But she is a lady!" The room laughed. "C," he added.'),
+    )
+    assert (went_on.speaker, went_on.rule) == ("the orator", RULE_PRONOUN)
+
+
+def test_unresolved_gendered_tag_never_takes_the_other_gender() -> None:
+    """CA9-2 review: 'said his wife' after Mr. Bennet is a female default, not him."""
+    _, wife = _run(
+        _ctx(1, 1, '"Well," said Mr. Bennet.'),
+        _ctx(2, 1, '"Nonsense," said his wife.'),
+    )
+    assert (wife.speaker, wife.gender) == ("unknown", "female")
+    _, he = _run(
+        _ctx(1, 1, '"Well," said Mrs. Bennet.'),
+        _ctx(2, 1, '"Come, Darcy," said he.'),
+    )
+    assert (he.speaker, he.gender) == ("unknown", "male")
+
+
+def test_quotes_sharing_one_kin_tag_share_one_speaker() -> None:
+    """CA9-2 review: both halves around 'cried her mother' are one speaker."""
+    *_, first, second = _run(
+        _ctx(1, 1, '"A," said Mrs. Long.'),
+        _ctx(2, 1, '"B," replied Kitty.'),
+        _ctx(3, 1, '"Aye, so it is," cried her mother, "and she will not know him."'),
+        _ctx(3, 2, '"Aye, so it is," cried her mother, "and she will not know him."'),
+    )
+    assert first.speaker == "Mrs. Long"
+    assert (second.speaker, second.rule) == (first.speaker, first.rule)
+
+
+def test_inverted_tag_beats_the_stale_speaker() -> None:
+    _, tagged = _run(
+        _ctx(1, 1, '"Hi," Alice said.'),
+        _ctx(2, 1, '"Nonsense," replied Kitty, "all of it."'),
+    )
+    assert (tagged.speaker, tagged.confidence, tagged.rule) == ("Kitty", "high", RULE_EXPLICIT)
 
 
 # ---------------------------------------------------------------------------

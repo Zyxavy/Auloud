@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
     implementation(libs.activity.compose)
+    implementation(libs.navigation.compose)
 
     // Slice 1 playback + storage stack (WP1 pins, WP6/WP3 use them later).
     implementation(libs.media3.exoplayer)

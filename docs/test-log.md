@@ -752,3 +752,133 @@ numbers were recorded.
 `cargo deny check`, `uv run pytest`, `uv run ruff check .`, both packer
 runs) were green on 2026-10-19 and are not re-run here; the audit commits
 since then are Player-side (v2 line) and do not touch the Scribe tree.
+
+## V4 Casting CA4: Crime and Punishment baseline (agent, 2026-11-30)
+
+Command (in `scribe/`): `uv run python -m dev.eval_speakers --predictor resolved --script <C&P work>/script.json --cast <C&P work>/cast.yaml --book crime-and-punishment --json-out local-gold/baseline-cp.json`. Gold: `crime-and-punishment-2ch.yaml` re-anchored in CA3 (105 lines, 0 uncertain). Rules version 3. Source: the Standard Ebooks EPUB in the speakers-gold README.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 13/105 | 12.4% |
+| High confidence | 3/13 | 23.1% |
+| Medium confidence | 4/30 | 13.3% |
+| Low confidence | 6/62 | 9.7% |
+| Rule explicit | 3/13 | 23.1% |
+| Rule pronoun | 4/28 | 14.3% |
+| Rule continuation | 0/20 | 0.0% |
+| Rule fallback | 6/44 | 13.6% |
+
+Read with care: every one of the 92 misses predicts a default voice (`default_male`/`default_female`) against a gold speaker that the draft cast does not contain ("the old woman" 48, "the orator" 16, Marmeladov 17, "the poor woman" 10, one generic mismatch). The number mostly measures the gold's speaker vocabulary against the cast keys, not the rules. Spot checks also show gold labels that look wrong (Raskolnikov's lines to Alyona Ivanovna labelled "the old woman"), so the labels need a blind review before this baseline drives a rule change.
+
+## V4 Casting CA8: combined baseline and failure groups (agent, 2026-12-03)
+
+Command (in `scribe/`): `uv run python -m dev.eval_speakers --predictor resolved --script local-gold/crime-and-punishment/work/1910ba73-d74e-53b9-811e-fac0571fa903/script.json --cast local-gold/crime-and-punishment/work/1910ba73-d74e-53b9-811e-fac0571fa903/cast.yaml --book crime-and-punishment --script local-gold/pride-and-prejudice/work/aa8924e2-be1e-51f7-8dbe-5a3d90275713/script.json --cast local-gold/pride-and-prejudice/work/aa8924e2-be1e-51f7-8dbe-5a3d90275713/cast.yaml --book pride-and-prejudice --json-out local-gold/baseline.json`. No names map (matches CA4). Rules version 3.
+
+Gold: 2 files, 279 lines, 254 certain, 25 uncertain (excluded from accuracy; the predictor agreed on 1). 279/279 gold lines matched a script quote.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 35/254 | 13.8% |
+| C&P | 13/105 | 12.4% |
+| P&P | 22/149 | 14.8% |
+| High confidence | 14/69 | 20.3% |
+| Medium confidence | 9/55 | 16.4% |
+| Low confidence | 12/130 | 9.2% |
+| Rule explicit | 12/56 | 21.4% |
+| Rule pronoun | 8/42 | 19.0% |
+| Rule alternation | 0/5 | 0.0% |
+| Rule continuation | 4/79 | 5.1% |
+| Rule fallback | 11/72 | 15.3% |
+
+Misses: 219, all "wrong person" (0 predicted `unknown`, 0 gold `unknown`). By rule fired: continuation 75, fallback 61, explicit 44, pronoun 34, alternation 5.
+
+Misses by cause (recomputed from baseline.json, P&P cast.yaml aliases and the names map; sums to 219):
+
+| Cause | Misses | C&P | P&P | Per rule |
+|---|---|---|---|---|
+| Speaker absent from the cast (C&P) | 91 | 91 | 0 | fallback 38, pronoun 23, continuation 20, explicit 10 |
+| In-cast speaker given a default voice | 37 | 1 | 36 | continuation 19, fallback 8, explicit 7, pronoun 3 |
+| Mrs. Bennet over-predicted for another person | 29 | 0 | 29 | continuation 15, fallback 7, pronoun 6, alternation 1 |
+| Alias merge, default voice (Mr. Bennet) | 19 | 0 | 19 | continuation 14, fallback 3, explicit 2 |
+| Speaker absent from the cast (P&P) | 17 | 0 | 17 | explicit 14, continuation 2, fallback 1 |
+| Alias merge, predicted Mrs. Bennet (Mr. Bennet) | 10 | 0 | 10 | explicit 3, fallback 3, continuation 2, pronoun 2 |
+| Name form only | 10 | 0 | 10 | explicit 6, continuation 2, alternation 2 |
+| Other named wrong person | 6 | 0 | 6 | explicit 2, alternation 2, continuation 1, fallback 1 |
+
+Reading: the cast/gold causes are absent from the cast (108 = 91 C&P + 17 P&P: Charlotte 10, Jane 4, Mary 2, Kitty 1 in P&P), the Mr. Bennet into Mrs. Bennet alias merge (29 = 19 default voice + 10 predicted Mrs. Bennet) and name form only (10, fixed by the names map). The rule-failure causes are an in-cast speaker given a default voice (37: Mrs. Bennet 27, Elizabeth Bennet 9, C&P default_female 1) and Mrs. Bennet over-predicted for another person (29: Elizabeth 7, Jane 6, Bingley 5, Darcy 4, Charlotte 4, Lydia 2, Sir William 1), plus 6 other named-wrong lines. The C&P gold labels flagged in CA4 are still unreviewed, so C&P rule conclusions are unsafe. The CA9 rule tasks are the first two rule-failure causes (66 misses, all P&P). Details in the plan's "Failure groups".
+
+## V4 Casting CA9-1: in-cast speaker given a default voice (agent, 2026-12-03)
+
+Rules version 3 to 4. Same eval command as CA8 (live re-attribution from the script text with the current rules; the stored `attribution_rules_version` in script.json is not read), `--json-out local-gold/candidate.json`, then promoted to `local-gold/baseline.json`.
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 36/254 | 14.2% |
+| C&P | 13/105 | 12.4% |
+| P&P | 23/149 | 15.4% |
+| High confidence | 14/59 | 23.7% |
+| Medium confidence | 9/64 | 14.1% |
+| Low confidence | 13/131 | 9.9% |
+| Rule explicit | 12/48 | 25.0% |
+| Rule pronoun | 8/49 | 16.3% |
+| Rule alternation | 0/5 | 0.0% |
+| Rule continuation | 5/79 | 6.3% |
+| Rule fallback | 11/72 | 15.3% |
+| Rule unknown | 0/1 | 0.0% |
+
+Misses 218 (CA8: 219). Misses by cause, CA8 to CA9-1, with the 37 C&P lines in the known-bad "the old woman" gold span (ch2 blocks 35-54, ch3 blocks 5-17) left out of both columns' comparison: in-cast default voice 37 to 35; absent from cast 71 (108 minus the 37 span lines) to 70; Mrs. Bennet over-predicted 29 to 29; alias merge default voice 19 to 15 and alias merge predicted Mrs. Bennet 10 to 14 (pair total 29 to 29); name form only 10 to 11; other named wrong person 6 to 7. The 37 span lines now predict Raskolnikov instead of default_male (17 are really Raskolnikov, 20 are the sticky fallback and continuation problem, left for CA9-2).
+
+Gate: (a) 35/254 to 36/254 PASS, (b) C&P +0.0 pp and P&P +0.7 pp PASS, (c) high-confidence 14/69 to 14/59 (20.3% to 23.7%) PASS, (d) same gold PASS; casting gate: PASS.
+
+With names maps (D-228, re-measured as the CA9-2 baseline): overall 47/254 = 18.5%, C&P 13/105, P&P 34/149, high 21/59 = 35.6%.
+
+Arcana pipeline check (local only, 130-quote sample of 26109): explicit 2, fallback 128, high 2, low 128, identical to CA0.
+
+Voice-quality changes on gold lines, listed on purpose: P&P ch1 and 2.3, 14 Mr. Bennet lines moved from default_male to default_female (the old male came from the possessor "his" in "said his lady", no cue supports male now); P&P 5.22 default_male to default_female (inherits Miss Lucas, now correctly female); P&P 2.10 to 2.17, six lines moved from a wrong-gender default to Mrs. Bennet, because "her father" now resolves to the surface Mr. Bennet and the draft cast aliases Mr. Bennet to Mrs. Bennet (owner decision). The rules now read the right person there.
+
+## V4 Casting CA9-2: Mrs. Bennet over-predicted for another person (agent, 2026-12-03)
+
+Rules version 4 to 5. Eval with names maps (D-228), `--json-out local-gold/candidate.json`, promoted to `local-gold/baseline.json`. Gated against CA9-1 re-measured with names maps (`local-gold/baseline-ca9-1.json`, 47/254, high 21/59). Gate check (c) fails; the owner accepted CA9-2 anyway (D-230).
+
+| Bucket | Correct / total | Accuracy |
+|---|---|---|
+| Overall | 52/254 | 20.5% |
+| C&P | 12/105 | 11.4% |
+| P&P | 40/149 | 26.8% |
+| High confidence | 30/89 | 33.7% |
+| Medium confidence | 11/49 | 22.4% |
+| Low confidence | 11/116 | 9.5% |
+| Rule explicit | 24/70 | 34.3% |
+| Rule pronoun | 10/53 | 18.9% |
+| Rule alternation | 2/6 | 33.3% |
+| Rule continuation | 7/64 | 10.9% |
+| Rule fallback | 9/53 | 17.0% |
+| Rule unknown | 0/8 | 0.0% |
+
+Strict, no names map: CA9-1 36/254 = 14.2%, high 14/59 = 23.7%; CA9-2 32/254 = 12.6%, high 14/89 = 15.7%.
+
+Gate (names maps): (a) 47/254 to 52/254 PASS; (b) C&P 13/105 to 12/105 (-1.0 pp) PASS, P&P 34/149 to 40/149 (+4.0 pp) PASS; (c) high-confidence 21/59 = 35.6% to 30/89 = 33.7% FAIL; (d) same gold PASS. Casting gate: FAIL (c), accepted by owner (D-230).
+
+Misses 202 (CA9-1 with names maps: 207). Misses by cause, CA9-1 to CA9-2, both with names maps (the 37 C&P "the old woman" span lines, ch2 blocks 35-54 and ch3 blocks 5-17, counted apart): Mrs. Bennet over-predicted 29 to 2; in-cast default voice 35 to 36; absent from cast C&P 54 to 46; absent from cast P&P 16 to 23; alias merge default voice 15 to 15; alias merge predicted Mrs. Bennet 14 to 10; other named wrong person 7 to 33; span lines 37 to 37 (other named 37 to 13, absent from cast 0 to 24).
+
+Done-when breach, stated plainly: the plan allows no other group to grow by more than 2. "Other named wrong person" grew from 7 to 33 and "absent from cast (P&P)" from 16 to 23. Most of the growth is lines leaving the Mrs. Bennet group for another wrong answer (Jane lines now Elizabeth, Bingley lines now Caroline through the draft cast alias, Mr. Bennet lines now Elizabeth or Darcy), or correct inverted tags ("replied Kitty", "said Charlotte") landing on default voices because the speaker is not in the cast.
+
+Why high-confidence precision dropped: the new inverted-tag extraction is almost always right, but many tags name speakers absent from the cast (Kitty, Lydia, Charlotte, Jane, "the young man", the clerk, the tavern-keeper), the draft cast aliases "Bingley" to Miss Bingley, the C&P ch2/ch3 gold contradicts the text ("answered Raskolnikov" labelled the old woman), and continuation copies high confidence onto the next speaker (see the open owner question). P&P 5.22 ("cried a young Lucas, who came with his sisters", gold default_male) lost its male cue when the unsound relative-clause gender rule was dropped (review fix), so 2 high lines went right to wrong.
+
+Voice-quality changes on gold lines vs CA9-1, listed on purpose (right person or right-gender default to wrong gender or wrong named person):
+- C&P 2.25 to 2.32 (8 lines): default_female to Raskolnikov. The beat "and he drew out..." correctly makes 2.25 Raskolnikov; alternation does not start after a fallback line, so the bare lines after it inherit him. By the real speakers the run alternates, so it is half right before and after; the gold labels all 8 the old woman.
+- C&P 2.22.1: Raskolnikov to default_male (right-gender default). "thought the young man" is read now, but the cast has no alias for "the young man".
+- P&P 2.14.1, 2.14.2, 2.16.1: Mrs. Bennet to Elizabeth (low). CA9-1 was right only through the Mr. Bennet to Mrs. Bennet cast alias; "cried her mother" now skips Kitty as the possessor and Mrs. Bennet is not in chapter 2 history after the chapter reset.
+- P&P 5.21.1, 5.21.2: default_female to Elizabeth. "observed Mary, who..." is not read as a tag, and the over-marked continuation carries Elizabeth from 5.20.
+- Moved the other way (to the right gender): C&P 2.33 and 3.34 to 3.40 default_female to default_male; P&P 3.9 and 3.10 from Mrs. Bennet to default_male; P&P 5.22 is default_female in both CA9-1 and CA9-2.
+
+Review fixes in this entry's code: a he/she or kin tag that resolves to nobody gives an unknown speaker with a default voice of the tag's gender (never a history speaker of the other gender); the relative-clause possessive gender rule is dropped (it made "said Razumihin, who had seen her face" female); quotes sharing one kin tag in a paragraph share one speaker; a kin-tag match is low confidence (history holds no kinship).
+
+Open owner question: `dev/real_contexts.py` marks a paragraph as continued whenever the previous paragraph ended with dialogue (reviewer count: 2254 marked, about 51 truly open), while `text/dialogue.py` marks it only when the quote is still open. With correct flags, check (c) went 18/48 to 26/70 in the reviewer's measurement. Until that is fixed (CA9-3), check (c) is unreliable.
+
+Open issues from the review (not fixed):
+- Pronoun break scope: a pronoun or kin tag ends the explicit search only within its own sentence; a titled mention in the other adjacent sentence ("And gravely glancing at Mr. Darcy," P&P 6.23) can still win as explicit.
+- Unknown-gender same-paragraph preference: a speaker of unknown gender named earlier in the paragraph beats a known agreeing speaker for "he"/"she"; right for "the orator ... he added", but it can pick an unknown-gender name over the true referent.
+- "observed Mary, who..." (P&P 5.21): an extraction fix is ready (the verb parses as a modifier of the name) but not landed; it turns 5.21 into a right-gender default and does not raise the high-confidence score because Mary is not in the cast.
+
+Arcana pipeline check (local only, 130-quote sample): explicit 6, alternation 1, fallback 123; high 6, medium 1, low 123 (CA9-1: explicit 2, fallback 128).

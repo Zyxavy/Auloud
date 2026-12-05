@@ -1,5 +1,8 @@
 package app.auloud.player.settings
 
+import android.util.Log
+import app.auloud.player.BuildConfig
+
 /**
  * CP8: release guards for debug-only UI.
  *
@@ -31,3 +34,12 @@ fun isBeepSelfCheckAvailable(isDebugBuild: Boolean): Boolean = isDebugBuild
  * Robolectric.
  */
 fun isRenderDebugAvailable(isDebugBuild: Boolean): Boolean = isDebugBuild
+
+/**
+ * Timing-probe log line (connect, prepare, stream build, per-utterance, listen
+ * tap). Debug builds only: `BuildConfig.DEBUG` is folded by R8 and the message
+ * lambda is inlined, so release never builds the string.
+ */
+inline fun debugLog(tag: String, msg: () -> String) {
+    if (BuildConfig.DEBUG) Log.d(tag, msg())
+}

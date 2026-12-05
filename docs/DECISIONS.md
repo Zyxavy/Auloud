@@ -1869,3 +1869,102 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: removed `render/RenderQueue.kt`, `render/BeepOffset.kt`, `tts/StreamGapStats.kt` and `tts/KittenBench.kt` with their JVM tests. None had a caller outside its own test. Their numbers stay in `docs/test-log.md` and the archive; re-add the code from git history if a future slice needs it.
 - Why: dead code in the render and TTS packages made the audit harder to trust; the staleness and voice paths it sat beside do not use it.
 - Consequences / revisit when: a device measurement that needs one of these helpers returns. Nothing in the app behaviour changed.
+
+### D-220: More voices come from Android voice apps, not an in-app download
+- Decision: Settings > Voices gains two links: "Get Google voices" (Play Store listing for `com.google.android.tts`, web listing as fallback) and "Android voice settings" (`com.android.settings.TTS_SETTINGS`, falling back to `TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA`). Auloud downloads nothing itself. Code: `player/.../tts/VoiceAppIntents.kt`.
+- Why: the owner asked for an optional downloadable light voice (device feedback 2026-11-30, `logs/device-test-feedback-2026-11-30.md`) and chose option (a). System TTS already exposes any installed engine and its voices, so this needs no new dependency, no GPL code in `core`, and no change to the LAN-only INTERNET rule (D-167). The store app does the download.
+- Alternatives considered: (b) bundle a small voice in the APK (size, license review, and it duplicates the `full` flavor's Piper packs); (c) in-app voice downloads (would widen INTERNET past LAN-only and reverse D-167). Both rejected by the owner.
+- Needs device test: both links on the Tab E (Samsung TTS settings path, Play Store present).
+
+### D-221: The test device is now a Galaxy Tab A7 10.4 (Android 12)
+- Decision: device tests run on a Samsung Galaxy Tab A7 10.4 (SM-T500, Android 12, SDK 31). `minSdk 24` and the low-memory rules (stream audio, one chapter of text in memory) stay, so the Tab E remains a supported floor, but it is no longer the device that verifies work.
+- Why: the owner switched devices (2026-11-30). `adb` reported the model and version during the stream capture.
+- Consequences: Android 12 behaviors (foreground-service start limits, exact alarms, notification permission is still API 33+ so not yet) are now on the test path, see `docs/plans/V4-Android12-Hardening.md`. Tab E-only checks (1.5 GB RAM, Android 7 TTS) need the old device or an emulator.
+
+### D-222: The Scribe desktop UI moves to Tauri 2 with a Svelte 5 frontend (amends D-147 and D-159)
+- Date: 2026-11-30
+- Status: Accepted (owner decision after a design review; planned, not built)
+- Decision: The Scribe desktop app becomes a Tauri 2 shell (new crate `scribe-rs/scribe-app`). Its frontend is Svelte 5 with TypeScript and Vite, bundled inside the app, styled with plain scoped CSS (no component library, no Tailwind). The Python helper stays canonical and is spawned by the shell as a child process. The frontend calls the helper's localhost API v1 directly; the helper allows exactly the Tauri app origin through CORS, the per-run token stays required, and the Host check is unchanged (contract: `docs/api.md` section 9). The shell jobs that are Rust today in `scribe-ui` (helper lifecycle and token, model downloads, Wi-Fi send to the tablet, app settings) move with their tests into a library crate `scribe-rs/scribe-host` and are exposed to the frontend as Tauri commands. No product logic moves to Rust or TypeScript: cast, attribution, spec and validation stay in Python.
+- Why: (1) The next screens are rich-text review screens (quotes colored by speaker, click to reassign, search). HTML gives mixed-span text, selection, editing, tables and screen-reader support natively; egui needs custom `LayoutJob` widgets for each. (2) Agents can verify a web UI: the frontend runs in a normal browser with Tauri's `invoke` mocked, so each task is checked with screenshots and Playwright flows. egui work is written blind. (3) egui is 0.x with breaking releases, and `scribe-ui/src/main.rs` (about 2,000 lines) needed splitting anyway. Resource use is roughly a tie and is measured at the TS1 gate instead of assumed (egui measured 282 MB idle in D-159).
+- Alternatives considered: stay on egui and restyle it (V4-Redesign RD12 and RD13; rejected for reasons 1 and 2). The helper serves the frontend at `GET /` (rejected: the page would need Tauri's remote-origin capability, which grants commands to any process that serves that port). Rust proxies every API call (rejected: duplicates the client for each endpoint). Solid 2.0 (rejected for now: released 2026-11-17 with renamed core APIs, and ecosystem adapters such as TanStack Virtual do not declare 2.x support yet, so agents would write broken 1.x code). Solid 1.9 (equal alternative, not chosen: smaller training corpus than Svelte). Leptos, Yew or Dioxus (rejected: a small ecosystem plus webview cost).
+- Consequences / revisit when: if the TS1 gate fails (the owner measures idle RAM and cold start against egui's 282 MB, and Narrator reads the Books screen), stop and reconsider before porting more screens. WebView2 becomes a runtime requirement. `cargo deny` needs the webview-stack licenses again (D-144 history). The browser cannot send the token header from `EventSource` or `<audio src>`, so the frontend reads SSE with `fetch` streaming and plays auditions from fetched blobs. The egui app stays buildable until parity (D-223). Dependencies: D-227. Plan: `docs/plans/V4-TauriShell.md`.
+
+### D-223: The egui UI is retired when the Tauri app reaches parity
+- Date: 2026-11-30
+- Status: Accepted (takes effect at TS14 of `docs/plans/V4-TauriShell.md`)
+- Decision: `scribe-rs/scribe-ui` (egui) stays in the workspace and buildable until the Tauri app reaches parity. Then it is marked ABANDONED: code and history stay, and removing it from the workspace members is a separate decision. V4-Redesign RD12 and RD13 (the egui restyle) are superseded by the Tauri plan. An earlier draft of this entry marked egui abandoned on 2026-11-30; that is withdrawn.
+- Why: users keep a working app while the port happens, and the parity checklist needs the egui screens as the reference.
+- Consequences / revisit when: TS14 ticks parity, then this entry's status becomes "In effect" and `docs/rust-port.md` gets the banner.
+
+### D-224: Player stays Kotlin/Android; an iOS/iPadOS Player is planned as native Swift
+- Date: 2026-11-30
+- Status: Accepted (owner decision; iOS is planned, see `docs/V5-iOS-support.md`)
+- Decision: The Android Player stays Kotlin. A later iPad/iPhone Player is a separate native Swift app. The bundle spec stays the one shared contract. No React Native or other cross-platform UI layer.
+- Why: media playback, TTS and Piper need native code on both platforms, and a cross-platform layer adds risk on old hardware (Galaxy Tab E, Android 7.1.1, about 1.5 GB RAM, which stays a supported floor, D-221).
+- Consequences / revisit when: the iOS app is built; any spec change still needs the spec updated first plus a DECISIONS entry.
+
+### D-225: Windows installer and first-run setup
+- Date: 2026-11-30
+- Status: Accepted (owner decision; planned, not built)
+- Decision:
+  1. Tauri's NSIS bundler builds one Windows installer: per-user install (`installMode: currentUser`, under `%LOCALAPPDATA%`), Start-menu and desktop shortcuts, the CPU helper bundle (`dev/package_helper.py --variant cpu`) as bundle resources, and WebView2 through the bootstrapper. Inno Setup 7 is the fallback only if the bundler fails on the helper folder (about 12,000 files, about 500 MB).
+  2. Uninstall keeps the workspace, books, models and settings unless the user ticks the delete option, which defaults to off.
+  3. Kokoro models download on first run with the pinned size and sha256 checks that already exist in `scribe-ui/src/models.rs` (moving to `scribe-host`). Sideloading stays.
+  4. GPU support is opt-in after install. A `gpu-setup` helper job installs the hash-pinned CUDA 12 stack (the `GPU_PACKAGES` set in `package_helper.py`, from the lock) into a separate overlay folder, never into the running helper's own `site-packages`. The shell restarts the helper with the overlay first on its import path. Deleting the overlay returns to CPU. NVIDIA's license text is shown before the download.
+  5. Releases go to GitHub Releases: the installer and the Player APK (signed per `docs/ReleaseSigning.md`).
+  6. Code signing: apply to SignPath Foundation (free for open source). Ship unsigned, with a SmartScreen note in the README and release notes, until they accept. No paid certificate.
+  7. No auto-update in v1. Settings shows the installed version.
+  8. The `scribe doctor --fix` idea is dropped: the installer removes the manual setup it was meant to fix.
+- Why: one toolchain for the app and the installer; per-user install needs no admin rights, which the GPU opt-in also needs. The overlay exists because Windows locks DLLs a running process has loaded, and because the CPU `onnxruntime` and `onnxruntime-gpu` own the same module (D-185), so the two must shadow rather than mix. The GPU stack (about 2.7 GB) stays out of the installer: it exceeds GitHub's 2 GB per-file limit, Tauri issue #7372 reports NSIS and WiX failing above 2 GB, and detecting the GPU is more reliable inside the app. Signing: Azure Artifact Signing does not accept individuals outside the USA and Canada.
+- Licenses: ffmpeg (GPL-3.0-or-later build) and espeak-ng (inside `espeakng_loader`) already ship in the helper bundle with their notices (`docs/08-Licenses.md` section 8, `docs/archive/v3/packaging.md`). New rows needed: Tauri, WebView2 (Microsoft redistributable, bootstrapper), the NSIS bundler output, and the CUDA wheels (NVIDIA license, downloaded by the user at GPU opt-in, not redistributed by us).
+- Consequences / revisit when: needs a clean Windows 11 machine test; the user may see SmartScreen until signing lands. Plan: `docs/plans/V4-Installer.md`.
+
+### D-226: Rule-based casting improves by measurement
+- Date: 2026-11-30
+- Status: Accepted (owner decision; planned, not built)
+- Decision: Casting stays rule-based in the Python library (`text/attribution.py`, `text/speakers.py`, `text/cast.py`); the optional LLM pass stays a later step (PRD S6). Work starts by measuring the five existing rules (explicit, pronoun, alternation, continuation, fallback) with `dev/eval_speakers.py --predictor mv4-real`, then fixes the largest failure groups one at a time. A rule change counts as an improvement only if (a) overall accuracy on the committed gold rises, (b) neither gold book drops by more than 1 point, and (c) precision of the high-confidence bucket does not drop. Each accepted change bumps `ATTRIBUTION_RULES_VERSION`.
+- Gold: the Crime and Punishment gold (107 lines) is re-anchored to the Standard Ebooks edition (the EPUB it was anchored to is gone and Project Gutenberg is down); hand labels keep their speakers. A Pride and Prejudice gold of about 150 lines is added from Standard Ebooks. Another LLM labels it blind (it never sees the rules' prediction); only disagreements get a second look. A copyrighted local book (the owner's Throne of Magical Arcana EPUB) is used only for local pipeline checks in a gitignored folder, never committed and never an accuracy target.
+- Why: the said-X and pronoun rules this entry first proposed already exist (rules version 3); without a baseline, new rules are guesses. High-confidence lines are the ones users do not review, so they must stay trustworthy. Blind labelling keeps the reviewer from inflating the measured accuracy.
+- Consequences / revisit when: a review screen for attribution (quotes colored by speaker, click to reassign) follows the baseline in the Tauri plan. Any change that needs new bundle fields updates the spec first. Plan: `docs/plans/V4-Casting.md`.
+
+### D-227: Dependencies approved for the Tauri app
+- Date: 2026-11-30
+- Status: Accepted (owner approval, AGENTS.md rule 4)
+- Decision: approved to add: Tauri 2 (the `tauri` and `tauri-build` crates on the 2.13 line, `@tauri-apps/cli`, `@tauri-apps/api`, `tauri-plugin-dialog` crate and package), Svelte 5 (`svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`), Vite, TypeScript, Playwright (`@playwright/test`, dev only, for screenshot and flow tests with `invoke` mocked) and Node LTS as a build tool. Unit tests use Node's built-in `node --test`; Vitest is not approved. Each is checked against its current docs (Context7) for license and version when the task adds it, and gets a row in `docs/08-Licenses.md`. Anything else still needs a new approval.
+- Why: the Tauri decision (D-222) needs them; all are MIT or Apache-2.0 (to be confirmed per package).
+- Consequences / revisit when: `cargo deny check` must stay green; a frontend license check (npm license list) joins the release checklist.
+
+### D-228: Casting gate scores with the names maps
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: from CA9-2 on, every casting eval and gate run passes a names map per book (`--names spec/fixtures/speakers-gold/names/<book>.yaml`, paired with `--book`), so the predicted cast key and the gold label are canonicalized before strict matching. `crime-and-punishment.yaml` is an empty map that exists for the pairing. The baseline is re-measured with names maps (CA9-1 code) before CA9-2 is gated. CA4 and CA8 numbers stay as recorded (no names map).
+- Why: without the map, the right person under a different spelling ("Elizabeth" vs "Elizabeth Bennet", "Mr. Darcy" vs "Fitzwilliam Darcy") scores as wrong, so a rule fix that reads the right person can fail the gate. Measured on 2026-12-03: CA9-2 is 34/254 strict but 54/254 with names maps.
+- Consequences / revisit when: the names maps become part of the gold; editing one changes scores, so it needs its own commit and a re-baseline.
+
+### D-229: Redesign direction On Air
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: The Player and the Scribe app use direction A, On Air (`DESIGN.md`, `docs/design/RD0-directions.md`). Source Serif 4 (OFL-1.1) is bundled in the Player (about 0.5 MB accepted). Speaker names show by default in the reader. First launch follows the system theme. Scribe uses the same fonts as the Player. The app icon question is not answered: the A concept (open book with three sound bars) stays the brief for final art and the icon is still open.
+- Why: the cast is Auloud's difference, and a radio play is the tradition that already prints a cast beside the lines, so the read-along gets a job (who is speaking). The palette and type are cheap on the Tab E (no blur, static schemes, one small font family).
+- Consequences / revisit when: RD1 to RD11 follow `DESIGN.md`; RD1 adds the font and its OFL notice to `docs/08-Licenses.md`. Scribe styling follows in the Tauri plan. The final app icon needs an owner answer or an approved final art.
+
+### D-230: CA9-2 accepted with gate check (c) failing
+- Date: 2026-12-03
+- Status: Accepted (owner decision)
+- Decision: CA9-2 (rules version 5) is accepted and promoted to `local-gold/baseline.json` although casting gate check (c) fails: high-confidence precision 21/59 = 35.6% (CA9-1, names maps) to 30/89 = 33.7%. Checks (a), (b) and (d) pass (overall 47/254 to 52/254).
+- Why: the voice quality gains (Mrs. Bennet over-predicted 29 to 2, no gendered tag falling through to a speaker of the other gender, one speaker per shared kin tag) outweigh the precision drop. Most new high-confidence misses are correct tags that name speakers absent from the cast or contradict the unreviewed C&P gold, and `dev/real_contexts.py` over-marks continuation, which copies high confidence onto the next speaker. The last two lost high lines (P&P 5.22) come from dropping the relative-clause gender rule, which was unsound.
+- Consequences / revisit when: a follow-up task (CA9-3) fixes continuation marking in `dev/real_contexts.py` and re-baselines; gate check (c) is unreliable until then.
+
+### D-231: Navigation Compose for the app shell
+- Date: 2026-12-03
+- Status: Accepted (owner approval 2026-11-30, AGENTS.md rule 4)
+- Decision: add `androidx.navigation:navigation-compose` 2.8.0 (RD4). One `NavHost` in `MainActivity` replaces the hand-built screen switch, and the back stack replaces `LibraryViewModel.selectedBookId`.
+- Why: a Library, Now playing and Settings shell needs a real back stack (Back from a book returns to the previous entry, tab switches pop to the Library). Checked against the published artifacts: the POM license block is Apache-2.0 and the AAR manifest declares minSdk 21 (floor is 24). 2.8.0 depends on Compose 1.7.0, the version Compose BOM 2024.09.00 resolves to, so AGP, Kotlin and Compose pins stay as they are (2.8.9 would raise Compose to 1.7.2; the 2.9 line needs a newer Compose).
+- Consequences / revisit when: bump together with the Compose BOM. No other navigation or icon dependency is added.
+
+### D-232: Book screen, Read along switch
+- Date: 2026-12-05
+- Status: Accepted (RD5c, follows D-229)
+- Decision: Book screen: Read along switch replaces the three reading modes; silent reading is Read along plus pause. The switch maps to the saved modes Listen (off) and Read + listen (on); a saved Read opens as Read + listen without pausing or playing.
+- Why: one listen-first screen with one controller, so flipping the switch never reconnects or stops audio.
+- Consequences / revisit when: `ReaderMode.Read` and `shouldPauseForMode` stay in code for now; remove them when nothing needs the old value.

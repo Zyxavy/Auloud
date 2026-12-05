@@ -14,6 +14,10 @@ package app.auloud.player.reader
  * API 24 safe: pure Kotlin.
  */
 
+/** RD5c: Read is no longer offered; a saved Read opens as Read along (no pause, no play). */
+fun shownMode(saved: ReaderMode): ReaderMode =
+    if (saved == ReaderMode.Read) ReaderMode.ReadListen else saved
+
 /** Entering Read pauses the audio; leaving it resumes (the screens do this). */
 fun shouldPauseForMode(mode: ReaderMode): Boolean = mode == ReaderMode.Read
 

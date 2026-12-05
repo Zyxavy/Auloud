@@ -39,6 +39,8 @@ data class TtsVoice(
     val id: String,
     /** The [TtsEngine.namespace] matching the id prefix. */
     val engine: String,
+    /** BCP-47 tag when the engine knows the voice's language; display only, ids stay the key. */
+    val localeTag: String? = null,
 ) {
     companion object {
         /**

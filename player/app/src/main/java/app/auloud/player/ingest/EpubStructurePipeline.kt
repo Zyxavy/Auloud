@@ -1,6 +1,8 @@
 package app.auloud.player.ingest
 
 import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * IN4: structure/cleaning pipeline wiring IN3 to the cleaner (Slice 9).
@@ -13,14 +15,13 @@ import java.io.File
  * size re-checks by design (see [EpubContainerReader] KDoc), so this
  * pipeline must only ever fetch entries from a book `read` accepted.
  *
- * Two phases keep Scribe's drop order exactly:
- *
- * 1. Spine order: non-linear skips, unreadable items, parse failures and
- *    footnote-strip notices land in drops (one entry per document, in
- *    spine order, before any cleaning drop).
- * 2. Spine order: each parsed document is cleaned ([StructureCleaner]);
- *    surviving raw chapters merge ([StructureCleaner.mergeTiny]) and
- *    renumber ([StructureCleaner.assemble]).
+ * One spine-order pass (parse and clean each document in turn) keeps
+ * Scribe's drop order exactly: non-linear skips, unreadable items, parse
+ * failures and footnote-strip notices land in drops first (one entry per
+ * document, in spine order); cleaning drops ([StructureCleaner]) are held
+ * back and appended after every parse drop. Surviving raw chapters then
+ * merge ([StructureCleaner.mergeTiny]) and renumber
+ * ([StructureCleaner.assemble]).
  *
  * Container-level [EpubBook.warnings] (language, dangling idrefs, TOC
  * notices) are copied first; they predate every per-document entry.
@@ -37,11 +38,14 @@ object EpubStructurePipeline {
      * Runs structure and cleaning over [book] from [epubFile].
      *
      * Never throws for content reasons: every per-document problem
-     * becomes a drop entry naming the file and the reason.
+     * becomes a drop entry naming the file and the reason. Suspends so
+     * [onDocument] can reach a suspend progress sink and cancellation
+     * lands between documents.
      */
-    fun ingest(
+    suspend fun ingest(
         epubFile: File,
         book: EpubBook,
+        onDocument: suspend (done: Int, total: Int) -> Unit = { _, _ -> },
         readBytes: (File, String) -> Result<ByteArray> = { file, entry ->
             EpubContainerReader.readSpineBytes(file, entry)
         }
@@ -49,49 +53,49 @@ object EpubStructurePipeline {
         val drops = ArrayList<String>()
         drops.addAll(book.warnings)
 
-        val inputs = ArrayList<SpineDocInput?>()
-        for (doc in book.spine) {
+        // Parse and clean each document in one go so parsed blocks never pile
+        // up for the whole book (heap pressure on the tablet). Cleaning drops
+        // are held back and appended after every parse drop, which keeps
+        // Scribe's drop order.
+        val cleanDrops = ArrayList<String>()
+        val raw = ArrayList<RawIngestChapter>()
+        val total = book.spine.size
+        for ((pos, doc) in book.spine.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            onDocument(pos, total)
             if (!doc.isLinear) {
                 drops.add("${doc.href}: skipped non-linear spine item (linear='no')")
-                inputs.add(null)
                 continue
             }
             val bytes = readBytes(epubFile, doc.href)
             if (bytes.isFailure) {
                 val cause = bytes.exceptionOrNull()?.message ?: "unreadable"
                 drops.add("${doc.href}: could not read item ($cause)")
-                inputs.add(null)
                 continue
             }
             val parsed = EpubStructureWalker.parseDocument(bytes.getOrThrow(), doc.href)
             if (parsed.isFailure) {
                 val cause = parsed.exceptionOrNull()?.message ?: "unparseable"
                 drops.add(cause)
-                inputs.add(null)
                 continue
             }
             val body = parsed.getOrThrow()
             if (body.footnoteStrips > 0) {
                 drops.add("${doc.href}: stripped ${body.footnoteStrips} footnote marker(s)")
             }
-            inputs.add(
-                SpineDocInput(
-                    href = doc.href,
-                    tocTitle = doc.tocTitle,
-                    isNav = doc.isNav,
-                    hasImages = body.hasImages,
-                    blocks = body.blocks,
-                    footnoteStrips = body.footnoteStrips
-                )
+            val input = SpineDocInput(
+                href = doc.href,
+                tocTitle = doc.tocTitle,
+                isNav = doc.isNav,
+                hasImages = body.hasImages,
+                blocks = body.blocks,
+                footnoteStrips = body.footnoteStrips
             )
-        }
-
-        val raw = ArrayList<RawIngestChapter>()
-        for (input in inputs) {
-            if (input == null) continue
-            val chapter = StructureCleaner.cleanDocument(input, drops)
+            val chapter = StructureCleaner.cleanDocument(input, cleanDrops)
             if (chapter != null) raw.add(chapter)
         }
+        drops.addAll(cleanDrops)
+        onDocument(total, total)
         val merged = StructureCleaner.mergeTiny(raw, drops)
         return StructureResult(chapters = StructureCleaner.assemble(merged), drops = drops)
     }
