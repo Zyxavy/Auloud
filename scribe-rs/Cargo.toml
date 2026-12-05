@@ -1,5 +1,5 @@
 [workspace]
-members = ["scribe-spec", "scribe-core", "scribe-cli", "scribe-client", "scribe-host", "scribe-ui", "scribe-orchestrator"]
+members = ["scribe-spec", "scribe-core", "scribe-cli", "scribe-client", "scribe-host", "scribe-ui", "scribe-orchestrator", "scribe-app/src-tauri"]
 default-members = ["scribe-spec", "scribe-core", "scribe-cli", "scribe-client", "scribe-host", "scribe-orchestrator"]
 resolver = "2"
 

@@ -279,6 +279,23 @@ pub enum WorkerCmd {
     },
 }
 
+/// Per-run helper token; `Debug` never prints it.
+#[derive(Clone)]
+pub struct Token(String);
+
+impl Token {
+    /// The secret itself (header and frontend hand-off only).
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Token(<redacted>)")
+    }
+}
+
 /// Worker findings for the state machine.
 #[derive(Debug)]
 pub enum WorkerEvent {
@@ -286,6 +303,8 @@ pub enum WorkerEvent {
     Connected {
         /// Origin the client is bound to.
         base_url: String,
+        /// Token the helper was started with (for a webview client).
+        token: Token,
     },
     /// Startup failed (message renders on the missing screen).
     Failed {
@@ -520,7 +539,8 @@ fn worker_loop(
                         let base_url = verified.base_url().to_owned();
                         child = Some(process);
                         client = Some(verified);
-                        let _ = events.send(WorkerEvent::Connected { base_url });
+                        let token = Token(token);
+                        let _ = events.send(WorkerEvent::Connected { base_url, token });
                     }
                     Err(event) => {
                         let _ = events.send(event);

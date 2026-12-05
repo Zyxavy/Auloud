@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Shell commands: the helper connection for the frontend. The helper
+//! lifecycle is `scribe_host::helper::spawn_worker` plus the `machine`
+//! transitions, driven the way the egui app does. The token lives here; it
+//! leaves only through `helper_connection` and never into logs, events or
+//! error strings.
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use scribe_host::helper::{self, WorkerCmd, WorkerEvent};
+use scribe_host::machine::{transition, Action, Event, State};
+use scribe_host::settings::Settings;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+/// What the frontend sees. `token` is set only while the helper runs.
+#[derive(Serialize, PartialEq)]
+pub struct Connection {
+    pub state: &'static str,
+    pub base_url: Option<String>,
+    pub token: Option<String>,
+    pub detail: Option<String>,
+}
+
+// Hand-written so a stray `{:?}` cannot print the token.
+impl fmt::Debug for Connection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Connection")
+            .field("state", &self.state)
+            .field("base_url", &self.base_url)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("detail", &self.detail)
+            .finish()
+    }
+}
+
+/// Pure shaping of a lifecycle state (no helper needed).
+pub fn shape(state: &State, token: &str) -> Connection {
+    let mut conn = Connection {
+        state: "starting",
+        base_url: None,
+        token: None,
+        detail: None,
+    };
+    match state {
+        State::Starting { .. } => {}
+        State::Running { base_url, .. } => {
+            conn.state = "running";
+            conn.base_url = Some(base_url.clone());
+            conn.token = Some(token.to_owned());
+        }
+        State::Missing { reason } => {
+            conn.state = "missing";
+            conn.detail = Some(reason.clone());
+        }
+        State::Crashed { message } => {
+            conn.state = "crashed";
+            conn.detail = Some(message.clone());
+        }
+        State::VersionMismatch { have, want } => {
+            conn.state = "version_mismatch";
+            conn.detail = Some(format!("helper speaks api {have}, app needs {want}"));
+        }
+    }
+    conn
+}
+
+/// Lifecycle event for a worker event; `None` for events this app ignores.
+fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
+    match event {
+        WorkerEvent::Connected { base_url, token } => {
+            Some((Event::Connected { base_url }, Some(token.as_str().to_owned())))
+        }
+        WorkerEvent::Failed { message } => Some((Event::Failed { message }, None)),
+        WorkerEvent::VersionWrong { have, want } => Some((Event::VersionWrong { have, want }, None)),
+        WorkerEvent::ChildDied => Some((Event::ChildDied, None)),
+        _ => None,
+    }
+}
+
+struct Shared {
+    state: State,
+    token: String,
+}
+
+/// Handle on the helper worker and the current lifecycle state.
+pub struct Host {
+    shared: Mutex<Shared>,
+    commands: Sender<WorkerCmd>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Host {
+    pub fn start(app: AppHandle) -> Arc<Self> {
+        let (commands, events, stop) = helper::spawn_worker(Settings::load());
+        commands.send(WorkerCmd::Spawn).ok();
+        let host = Arc::new(Host {
+            shared: Mutex::new(Shared {
+                state: State::Starting { attempt: 0 },
+                token: String::new(),
+            }),
+            commands,
+            stop,
+        });
+        let pump = host.clone();
+        std::thread::spawn(move || pump.pump(&app, &events));
+        host
+    }
+
+    pub fn connection(&self) -> Connection {
+        let shared = self.shared.lock().expect("host lock");
+        shape(&shared.state, &shared.token)
+    }
+
+    /// Same as the egui Retry button: only Missing, Crashed and
+    /// VersionMismatch respawn; a running helper is left alone.
+    pub fn restart(&self) {
+        self.apply(Event::RetryRequested, None);
+    }
+
+    /// Flag first so a blocking startup wait aborts, then the worker kills
+    /// the child on its way out (as the egui `on_exit` does).
+    pub fn shutdown(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.commands.send(WorkerCmd::Shutdown).ok();
+    }
+
+    fn apply(&self, event: Event, token: Option<String>) -> bool {
+        let mut shared = self.shared.lock().expect("host lock");
+        let (state, action) = transition(&shared.state, &event);
+        let changed = state != shared.state;
+        shared.state = state;
+        // A token never outlives its Running state.
+        shared.token = match (&shared.state, token) {
+            (State::Running { .. }, Some(token)) => token,
+            (State::Running { .. }, None) => std::mem::take(&mut shared.token),
+            _ => String::new(),
+        };
+        drop(shared);
+        if action == Action::Spawn {
+            self.commands.send(WorkerCmd::Spawn).ok();
+        }
+        changed
+    }
+
+    fn pump(&self, app: &AppHandle, events: &Receiver<WorkerEvent>) {
+        // Ends when the worker thread drops its sender.
+        for event in events {
+            if let Some((event, token)) = lifecycle_event(event) {
+                if self.apply(event, token) {
+                    // No payload: the frontend re-reads `helper_connection`.
+                    app.emit("helper-state", ()).ok();
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn helper_connection(host: tauri::State<'_, Arc<Host>>) -> Connection {
+    host.connection()
+}
+
+#[tauri::command]
+pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
+    host.restart();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn running() -> State {
+        State::Running {
+            base_url: "http://127.0.0.1:8137".to_owned(),
+            restarts: 0,
+        }
+    }
+
+    #[test]
+    fn running_carries_origin_and_token() {
+        let conn = shape(&running(), "abc");
+        assert_eq!(conn.state, "running");
+        assert_eq!(conn.base_url.as_deref(), Some("http://127.0.0.1:8137"));
+        assert_eq!(conn.token.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn other_states_never_carry_a_token() {
+        let states = [
+            State::Starting { attempt: 1 },
+            State::Missing { reason: "no helper".to_owned() },
+            State::Crashed { message: "died".to_owned() },
+            State::VersionMismatch { have: 2, want: 1 },
+        ];
+        let names = ["starting", "missing", "crashed", "version_mismatch"];
+        for (state, name) in states.iter().zip(names) {
+            let conn = shape(state, "secret");
+            assert_eq!(conn.state, name);
+            assert!(conn.token.is_none() && conn.base_url.is_none());
+        }
+        assert_eq!(
+            shape(&states[3], "secret").detail.as_deref(),
+            Some("helper speaks api 2, app needs 1")
+        );
+    }
+
+    #[test]
+    fn debug_output_hides_the_token() {
+        let conn = shape(&running(), "secret");
+        assert!(!format!("{conn:?}").contains("secret"));
+    }
+
+    #[test]
+    fn worker_events_map_to_lifecycle_events() {
+        assert!(lifecycle_event(WorkerEvent::ChildDied).is_some());
+        assert!(lifecycle_event(WorkerEvent::BooksFailed { message: String::new() }).is_none());
+        let (event, _) = lifecycle_event(WorkerEvent::Failed { message: "x".to_owned() }).unwrap();
+        assert_eq!(event, Event::Failed { message: "x".to_owned() });
+    }
+}

@@ -1,0 +1,15 @@
+:root {
+  --paper: #faf6ee;
+  --ink: #1f1b16;
+  --oxblood: #6b1f2a;
+  --sage: #7a8b6f;
+  --space: 8px;
+  --radius: 4px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+}
