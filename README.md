@@ -1,28 +1,35 @@
 # Auloud
 
-Auloud turns books into multi-voice audiobooks and lets them play on Android with read-along text.
+Auloud turns ebooks into multi-voice audiobooks and plays them on an Android tablet with the text highlighted as it is read.
 
-- Scribe builds the audiobook bundle on a PC.
-- Player plays the bundle on Android.
-- The bundle format is defined in [docs/03-BundleSpec.md](docs/03-BundleSpec.md).
+Auloud has two programs:
 
-## What is in this repo?
+- Scribe runs on a PC. It reads a book, assigns a voice to each speaker and renders the audiobook bundle.
+- Player runs on Android. It plays bundles with read-along text. It can also make audio on the tablet with on-device voices, or read a book aloud live before any audio exists.
 
-- [scribe/](scribe/) — Python CLI for drafting, rendering, validating, and exporting bundles.
-- [player/](player/) — Android app for playback and read-along.
-- [spec/](spec/) — shared bundle contract and fixtures.
-- [docs/](docs/) — roadmap, design, test plan, and runbooks.
-- [parity/](parity/) — comparison harness for Python vs. Rust behavior.
+Scribe and Player share one bundle format, defined in [docs/03-BundleSpec.md](docs/03-BundleSpec.md).
 
-## Quick start
+## What is in this repo
 
-1. Install the dependencies for Scribe on Windows 11:
-   - Python 3.11+
+| Folder | Contents |
+| --- | --- |
+| [scribe/](scribe/) | Python CLI and library for drafting, rendering, validating and exporting bundles. |
+| [scribe-rs/](scribe-rs/) | Rust workspace: the Scribe desktop app (`scribe-ui`, egui), the API client and the render orchestrator. |
+| [player/](player/) | Android app (Kotlin, Jetpack Compose, Media3, Room). |
+| [spec/](spec/) | The bundle spec and shared test fixtures. |
+| [parity/](parity/) | Harness that compares Python and Rust behavior. |
+| [tools/ui-check/](tools/ui-check/) | Script that reads the tablet screen as text for UI checks. |
+| [docs/](docs/) | Product, design, roadmap, test plan, decisions and runbooks. |
+
+## Scribe quick start
+
+1. Install the Scribe dependencies on Windows 11:
+   - Python 3.11 or newer
    - `uv`
    - `ffmpeg` and `ffprobe` on `PATH`
    - `espeak-ng` 1.52.0
-   - Kokoro model files: `kokoro-v1.0.onnx` and `voices-v1.0.bin`
-2. In the repo:
+   - Kokoro model files `kokoro-v1.0.onnx` and `voices-v1.0.bin`
+2. Check the setup, draft a book, build it and validate the bundle:
 
 ```powershell
 cd scribe
@@ -33,64 +40,104 @@ uv run scribe build ..\MyBook.epub
 uv run scribe validate bundles\<book-id>
 ```
 
-3. Copy the bundle to the Android device and open it in Player.
-4. For the browser UI:
+3. Send the bundle to the tablet. In Player, open Settings, then "Receive books from your computer", and send the bundle to the address and code it shows. You can also copy the bundle folder into Player's books folder and tap Rescan.
+
+### Scribe desktop app
+
+The desktop app is `scribe-ui`, an egui app in `scribe-rs/`. It starts the Python helper and talks to it over a local API.
 
 ```powershell
-uv run scribe ui
+cd scribe-rs
+cargo build --release
+.\target\release\scribe-ui.exe
 ```
+
+[docs/ui-runbook.md](docs/ui-runbook.md) covers first-run setup and troubleshooting. A Tauri 2 app will replace `scribe-ui`. That work is planned in [docs/plans/V4-TauriShell.md](docs/plans/V4-TauriShell.md) and has not started.
+
+`uv run scribe ui` serves a browser UI. It is a development test page, not the product app.
 
 ### Running Scribe from source
 
-`uv run scribe` runs the copy of Scribe installed in `scribe/.venv`, which is a non-editable install. After you change files under `scribe/`, that copy is stale until you refresh it. Either run the source tree directly, or refresh the installed copy:
+`uv run scribe` runs the copy of Scribe installed in `scribe/.venv`, which is a non-editable install. After you change files under `scribe/`, that copy is out of date until you refresh it. Run the source tree directly, or refresh the installed copy:
 
 ```powershell
 cd scribe
-uv run --no-sync python cli.py build ..\MyBook.epub   # runs the source tree
-uv pip install --python .venv\Scripts\python.exe --reinstall-package auloud-scribe .   # refresh the installed copy
+uv run --no-sync python cli.py build ..\MyBook.epub
+uv pip install --python .venv\Scripts\python.exe --reinstall-package auloud-scribe .
 ```
 
-Use `--no-sync` for the source-tree command. Avoid `uv sync --reinstall-package auloud-scribe` in this venv: it also removes packages that are installed but not in `uv.lock`.
+The first command runs the source tree. The second refreshes the installed copy. Use `--no-sync` with the first command. Avoid `uv sync --reinstall-package auloud-scribe` in this venv, because it also removes installed packages that are not in `uv.lock`.
 
-## CLI commands and flags
-
-The main commands are exposed through the `scribe` CLI.
+## Scribe CLI
 
 | Command | Key flags | What it does |
 | --- | --- | --- |
-| `doctor` | `--models-dir` | Checks Python, ffmpeg/ffprobe, espeak-ng, TTS engine, model files, and dependencies. |
-| `draft` | `--work-dir` | Parses a book and creates the work folder with script, cast, and report files. |
+| `doctor` | `--models-dir` | Checks Python, ffmpeg and ffprobe, espeak-ng, the TTS engine, model files and dependencies. |
+| `draft` | `--work-dir` | Parses a book and writes the work folder with the script, cast and report files. |
 | `build` | `--work-dir`, `--out-dir`, `--models-dir`, `--strict`, `--no-progress`, `--engine`, `--chapters`, `--pages`, `--device`, `--render-speed`, `--plan`, `--events-jsonl`, `--stop-file`, `--force-chapters` | Renders chapters and writes the audiobook bundle. |
-| `inspect` | `--speakers` | Prints bundle chapters, speakers, and sample sentences. |
-| `validate` | none | Runs the bundle validation checks against the spec. |
-| `voices` | `--sample`, `--out-dir`, `--models-dir`, `--speed`, `--voice`, `--engine` | Lists TTS voices or audition them. |
-| `ui` | `--port`, `--workspace`, `--no-browser` | Starts the local web UI for the desktop workflow. |
+| `inspect` | `--speakers` | Prints a bundle's chapters, speakers and sample sentences. |
+| `validate` | none | Checks a bundle against the spec. |
+| `voices` | `--sample`, `--out-dir`, `--models-dir`, `--speed`, `--voice`, `--engine` | Lists TTS voices or plays samples of them. |
+| `ui` | `--port`, `--workspace`, `--no-browser` | Starts the browser test page. |
 | `version` | none | Prints the Scribe version. |
-| Global | `--help`, `--install-completion`, `--show-completion` | Shows help or shell completion options. |
+| Global | `--help`, `--install-completion`, `--show-completion` | Shows help or installs shell completion. |
 
 ### Common build flags
 
-- `--out-dir`: where the rendered bundle is written.
-- `--models-dir`: directory containing the Kokoro model files.
-- `--strict`: stop immediately on the first chapter error.
-- `--no-progress`: disable the progress bar.
-- `--engine`: `auto` (default), `rust` or `python` orchestration. `auto` uses the Rust orchestrator when an NVIDIA GPU has VRAM for a worker, and Python otherwise; each build prints which one it chose.
-- `--chapters`: render only selected chapters, such as `3-5,7`.
+- `--out-dir`: where the bundle is written.
+- `--models-dir`: the folder with the Kokoro model files.
+- `--strict`: stop at the first chapter error.
+- `--no-progress`: hide the progress bar.
+- `--engine`: `auto` (the default), `rust` or `python`. Each build prints which engine it chose.
+- `--chapters`: render only some chapters, for example `3-5,7`.
 - `--pages`: render a page range from a PDF.
-- `--device`: choose `auto`, `cpu`, or `cuda`.
-- `--render-speed`: choose `slow`, `balanced`, or `fast`.
-- `--plan`: preview work without rendering audio.
-- `--force-chapters`: re-render selected chapters even if cached.
+- `--device`: `auto`, `cpu` or `cuda`.
+- `--render-speed`: `slow`, `balanced` or `fast`.
+- `--plan`: show the work without rendering audio.
+- `--force-chapters`: render the chosen chapters again even if they are cached.
 
 ### Engine choice (D-218)
 
-By default `scribe build` runs the Rust orchestrator when `scribe-orchestrator` is found, the device is not `cpu`, and `nvidia-smi` reports enough free VRAM for one worker (about 3.1 GB). It then sizes the layout to VRAM: up to four worker processes of four threads each, capped by the free memory. Otherwise it renders with Python as before. `--render-speed slow` keeps the serial Python render. Explicit `--engine python`, `--engine rust`, `--workers` and `--worker-threads` always win.
+With `--engine auto`, `scribe build` uses the Rust orchestrator when three things hold: `scribe-orchestrator` is found, the device is not `cpu`, and `nvidia-smi` reports enough free VRAM for one worker, about 3.1 GB. It then runs up to four worker processes of four threads each, limited by free VRAM. Otherwise Python renders the book. `--render-speed slow` keeps the serial Python render. Explicit `--engine python`, `--engine rust`, `--workers` and `--worker-threads` override the automatic choice.
+
+## Player
+
+Player supports Android 7.0 (API 24) and newer. The test device is a Samsung Galaxy Tab A7 10.4 on Android 12.
+
+What it does:
+
+- Plays audiobook bundles with a chapter rail, 30 second skips, speed and a sleep timer.
+- Shows the book text beside or under the player when "Read along" is on, and highlights the sentence being read.
+- Opens EPUBs directly. A book without audio can be read aloud live with an Android voice, or turned into audio on the tablet with "Make audiobook".
+- Receives bundles from Scribe over the local Wi-Fi network. It makes no other network connections.
+
+Player has two build flavors. `core` uses Android voices and is Apache-2.0. `full` adds Piper and Kitten voice packs and is GPL-3.0.
+
+Build, test and install from `player/` on Windows:
+
+```powershell
+cd player
+gradlew.bat :app:assembleCoreRelease :app:assembleFullRelease
+gradlew.bat :app:testCoreDebugUnitTest :app:testFullDebugUnitTest --no-daemon
+gradlew.bat :app:lintCoreDebug :app:lintFullDebug
+adb install -r app\build\outputs\apk\core\debug\app-core-debug.apk
+```
+
+Launch the app from adb with the launcher intent. A plain `am start -n` stacks copies of the activity and breaks Back:
+
+```powershell
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.auloud.player/app.auloud.player.MainActivity
+```
+
+`tools/ui-check/ui_check.py` prints every element on the tablet screen with its label, position and size, and flags touch targets under 48 dp and buttons without a label. Give it a screen name from `tools/ui-check/screens.json` to check the words that screen must and must not show:
+
+```powershell
+uv run --no-project python tools/ui-check/ui_check.py library
+```
 
 ## Use with agents
 
-Auloud works well with coding agents because the pipeline is simple and command-driven.
-
-Recommended loop:
+The Scribe pipeline is a short series of commands, so a coding agent can run it one step at a time:
 
 ```powershell
 uv run scribe doctor
@@ -99,25 +146,26 @@ uv run scribe build MyBook.epub
 uv run scribe validate bundles\<book-id>
 ```
 
-Use one clear objective per run: check setup, draft the book, build the bundle, then validate it. This keeps agent output easy to read, and it makes failures visible at the exact step that broke.
+Give the agent one step per run: check the setup, draft the book, build the bundle, then validate it. A failure then shows up at the step that caused it. [AGENTS.md](AGENTS.md) holds the rules agents follow in this repo.
 
-## Docs and more information
+## Docs
 
-- [docs/01-PRD.md](docs/01-PRD.md) — product goals
-- [docs/04-Roadmap.md](docs/04-Roadmap.md) — current roadmap
-- [docs/05-ScribeDesign.md](docs/05-ScribeDesign.md) — Scribe architecture
-- [docs/06-PlayerDesign.md](docs/06-PlayerDesign.md) — Player architecture
-- [docs/ui-runbook.md](docs/ui-runbook.md) — first-run setup and troubleshooting
-- [docs/08-Licenses.md](docs/08-Licenses.md) — licenses and model attribution
-- [docs/DECISIONS.md](docs/DECISIONS.md) — design decisions
+- [docs/01-PRD.md](docs/01-PRD.md) has the product goals.
+- [docs/04-Roadmap.md](docs/04-Roadmap.md) has the current roadmap.
+- [docs/05-ScribeDesign.md](docs/05-ScribeDesign.md) describes the Scribe architecture.
+- [docs/06-PlayerDesign.md](docs/06-PlayerDesign.md) describes the Player architecture and screens.
+- [DESIGN.md](DESIGN.md) is the visual design system.
+- [docs/ui-runbook.md](docs/ui-runbook.md) covers setup and troubleshooting for the Scribe app and the Player UI checks.
+- [docs/08-Licenses.md](docs/08-Licenses.md) lists licenses and model attribution.
+- [docs/DECISIONS.md](docs/DECISIONS.md) records design decisions.
 
-## Book and copyright
+## Books and copyright
 
-Use only books you are allowed to process. This repo ships code and test fixtures, not copyrighted books or generated audiobook copies of protected works.
+Process only books you have the right to use. This repo contains code and public-domain or self-made test fixtures. It contains no copyrighted books and no audiobooks made from them.
 
 ## License
 
 - Player `core`: Apache-2.0
 - Player `full`: GPL-3.0
 - Scribe: AGPL-3.0-or-later
-- Voice models and packs may carry their own licenses; see [docs/08-Licenses.md](docs/08-Licenses.md).
+- Voice models and packs can carry their own licenses. See [docs/08-Licenses.md](docs/08-Licenses.md).
