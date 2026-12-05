@@ -305,10 +305,9 @@ private fun UnrenderedContent(
     }
     // Reading prefs read once per session (same rule as the timed reader:
     // the session remounts when returning from Settings).
-    val fontSize = remember(book.id) { modeStore.fontSize() }
-    val marking = remember(book.id) { modeStore.dialogueMarking() }
-    val lineSpacing = remember(book.id) { modeStore.lineSpacing() }
-    val sepia = remember(book.id) { modeStore.readerSepia() }
+    // RD6b: the text options sheet changes these at once.
+    val textOptions = rememberTextOptions(modeStore, book.id)
+    var showTextOptions by remember(book.id) { mutableStateOf(false) }
     val keepOn = shouldKeepScreenOn(ReaderMode.Read, remember { modeStore.keepScreenOn() })
     val view = LocalView.current
     DisposableEffect(keepOn) {
@@ -365,7 +364,8 @@ private fun UnrenderedContent(
                 textKind = unrendered.textKind
             ),
             onBack = onBack,
-            fontSize = fontSize,
+            fontSize = textOptions.fontSize,
+            onOpenTextOptions = { showTextOptions = true },
             onUserScroll = viewModel::onUserScrolled,
             onBackToNow = viewModel::onBackToNow,
             onSentenceTap = viewModel::onSentenceTap,
@@ -381,11 +381,12 @@ private fun UnrenderedContent(
             canGoNext = unrendered.chapterIndex < entries.size - 1,
             onRetryChapter = { viewModel.jumpToChapter(unrendered.chapterIndex) },
             loadingText = "Loading chapter ${unrendered.chapterIndex + 1}…",
-            dialogueMarking = marking,
-            lineSpacing = lineSpacing,
-            sepia = sepia,
+            dialogueMarking = textOptions.dialogueMarking,
+            lineSpacing = textOptions.lineSpacing,
+            sepia = textOptions.sepia,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
+        if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
         ModeSwitcherRow(
             mode = ReaderMode.Read,
             // ST7-fix: the Listen buttons start the live voice (the reader

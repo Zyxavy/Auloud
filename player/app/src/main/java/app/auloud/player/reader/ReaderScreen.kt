@@ -158,7 +158,9 @@ fun ReaderScreen(
     dialogueMarking: Boolean = true,
     /** RD6a: line spacing and the sepia page (reader area only). */
     lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
-    sepia: Boolean = false
+    sepia: Boolean = false,
+    /** RD6b: shows the "Text options" app bar action when set. */
+    onOpenTextOptions: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
@@ -166,6 +168,9 @@ fun ReaderScreen(
             title = state.chapter?.title ?: "",
             onBack = onBack,
             actions = {
+                if (onOpenTextOptions != null) {
+                    AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
+                }
                 if (!showMenu) {
                     AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
                 }

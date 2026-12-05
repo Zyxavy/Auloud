@@ -363,6 +363,9 @@ private fun ReaderSession(
     val controller = remember(book.id) { PlaybackController(appContext, scope) }
     val playbackState by controller.state.collectAsState()
     val readAlong = mode == ReaderMode.ReadListen
+    // RD6b: text options live here so the app bar action and the reader share them.
+    val textOptions = rememberTextOptions(modeStore, book.id)
+    var showTextOptions by remember(book.id) { mutableStateOf(false) }
 
     val batteryStore = remember(appContext) { PrefsBatteryPromptStore.fromContext(appContext) }
     var showBatteryDialog by remember(book.id) { mutableStateOf(false) }
@@ -421,6 +424,9 @@ private fun ReaderSession(
                 title = book.title,
                 onBack = onBack,
                 actions = {
+                    if (readAlong) {
+                        AppBarAction(R.drawable.ic_format_size, "Text options", { showTextOptions = true })
+                    }
                     AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
                 }
             )
@@ -476,7 +482,7 @@ private fun ReaderSession(
                     ReaderPane(
                         book = book,
                         storage = storage,
-                        modeStore = modeStore,
+                        textOptions = textOptions,
                         controller = controller,
                         onBack = onBack
                     )
@@ -484,6 +490,8 @@ private fun ReaderSession(
             )
         }
     }
+
+    if (showTextOptions && readAlong) TextOptionsSheet(textOptions) { showTextOptions = false }
 
     if (showBatteryDialog) {
         BatteryPromptDialog(
@@ -533,7 +541,7 @@ private fun ReadAlongRow(
 private fun ReaderPane(
     book: BookUiModel,
     storage: BundleStorage,
-    modeStore: ReaderModeStore,
+    textOptions: TextOptionsState,
     controller: PlaybackController,
     onBack: () -> Unit
 ) {
@@ -547,14 +555,9 @@ private fun ReaderPane(
         )
     }
     val readerState by viewModel.state.collectAsState()
-    // RA10: font size is a persisted setting, read once per session (the
-    // session remounts when returning from Settings, so changes apply).
-    val fontSize = remember(book.id) { modeStore.fontSize() }
-    // IN9: dialogue marking follows the same rule (1.x books have no
-    // dialogue speakers, so the default-on setting changes nothing there).
-    val dialogueMarking = remember(book.id) { modeStore.dialogueMarking() }
-    val lineSpacing = remember(book.id) { modeStore.lineSpacing() }
-    val sepia = remember(book.id) { modeStore.readerSepia() }
+    // RA10/IN9/RD6b: font size and dialogue marking (1.x books have no dialogue
+    // speakers, so the default-on setting changes nothing there) are persisted
+    // settings that the text options sheet changes at once.
     DisposableEffect(viewModel) {
         onDispose { viewModel.clear() }
     }
@@ -582,16 +585,16 @@ private fun ReaderPane(
             state = readerState,
             onBack = onBack,
             showTopBar = false,
-            fontSize = fontSize,
+            fontSize = textOptions.fontSize,
             onUserScroll = viewModel::onUserScrolled,
             onBackToNow = viewModel::onBackToNow,
             onSentenceTap = viewModel::onSentenceTap,
             onTopVisibleSentence = viewModel::onTopVisibleSid,
             onConfirmTapJump = viewModel::confirmTapJump,
             onDismissTapJump = viewModel::dismissTapJump,
-            dialogueMarking = dialogueMarking,
-            lineSpacing = lineSpacing,
-            sepia = sepia,
+            dialogueMarking = textOptions.dialogueMarking,
+            lineSpacing = textOptions.lineSpacing,
+            sepia = textOptions.sepia,
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

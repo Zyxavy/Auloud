@@ -29,6 +29,15 @@
       "bundle"
     ]
   },
+  "book_reader": {
+    "must": [
+      "Text options",
+      "Read along"
+    ],
+    "must_not": [
+      "bundle"
+    ]
+  },
   "book_landing": {
     "must": [
       "Make audiobook",
