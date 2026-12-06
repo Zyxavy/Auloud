@@ -12,6 +12,23 @@ const overrides = {
   "GET /api/cast/voices": "voices-kokoro.json",
 };
 
+function silentWav(): Buffer {
+  const wav = Buffer.alloc(44 + 1600);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + 1600, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(1600, 40);
+  return wav;
+}
+
 const castStatus = (page: Page) => page.getByRole("region", { name: "Cast" }).getByRole("status");
 
 async function openCast(page: Page) {
@@ -115,19 +132,7 @@ test("a stale mtime offers Reload, which refetches the cast", async ({ page }) =
 
 test("Play fetches the clip with the token and plays it from a blob", async ({ page }) => {
   await installApi(page, overrides);
-  const wav = Buffer.alloc(44 + 1600);
-  wav.write("RIFF", 0);
-  wav.writeUInt32LE(36 + 1600, 4);
-  wav.write("WAVEfmt ", 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(8000, 24);
-  wav.writeUInt32LE(16000, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write("data", 36);
-  wav.writeUInt32LE(1600, 40);
+  const wav = silentWav();
   const tokens: (string | undefined)[] = [];
   await page.route(`${API}/api/voices/am_onyx.wav`, (route) => {
     tokens.push(route.request().headers()["x-auloud-token"]);
@@ -163,4 +168,42 @@ test("an undrafted book says the cast appears after drafting", async ({ page }) 
   await page.keyboard.press("Space");
   await expect(page.getByText("cast appears after drafting")).toBeVisible();
   await expect(page.getByRole("table", { name: "Cast" })).toHaveCount(0);
+});
+
+test("Stop ends playback without an error note", async ({ page }) => {
+  await installApi(page, overrides);
+  await page.route(`${API}/api/voices/am_onyx.wav`, (route) =>
+    route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: silentWav() }),
+  );
+  await openCast(page);
+  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(castStatus(page)).toHaveCount(0);
+});
+
+test("a clip that will not decode says Could not play", async ({ page }) => {
+  await installApi(page, overrides);
+  await page.route(`${API}/api/voices/am_onyx.wav`, (route) =>
+    route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: Buffer.from("not audio") }),
+  );
+  await openCast(page);
+  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await expect(castStatus(page)).toContainText("Could not play am_onyx");
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+});
+
+test("Enter then blur sends one set_speed", async ({ page }) => {
+  await installApi(page, { ...overrides, "PATCH /api/books/book-alice/cast": "patch-result.json" });
+  let patches = 0;
+  page.on("request", (req) => req.method() === "PATCH" && patches++);
+  await openCast(page);
+  const speed = page.getByLabel("Speed for narrator");
+  await speed.fill("1.5");
+  await speed.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => patches).toBe(1);
+  await page.waitForTimeout(300);
+  expect(patches).toBe(1);
 });

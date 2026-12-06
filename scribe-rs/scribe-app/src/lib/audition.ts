@@ -22,23 +22,25 @@ export async function loadClip(voice: string, engine: string): Promise<Clip> {
   return { kind: "queued", jobId: sample.job_id ?? "" };
 }
 
-/** Play a blob; `stop()` ends it early. The URL is revoked once playback ends, fails or is stopped. */
-export function playBlob(blob: Blob, onEnd: () => void): { stop: () => void; started: Promise<void> } {
+/** Play a blob; `stop()` ends it early. The URL is revoked once playback ends, fails or is stopped; `onEnd(true)` means it failed. */
+export function playBlob(blob: Blob, onEnd: (failed: boolean) => void): { stop: () => void; started: Promise<void> } {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   let done = false;
-  const finish = () => {
+  const finish = (failed: boolean) => {
     if (done) return;
     done = true;
     audio.pause();
     URL.revokeObjectURL(url);
-    onEnd();
+    onEnd(failed);
   };
-  audio.onended = finish;
-  audio.onerror = finish;
+  audio.onended = () => finish(false);
+  audio.onerror = () => finish(true);
   const started = audio.play().catch((err) => {
-    finish();
+    // Stop before play() settles aborts it: that is the user, not a failure.
+    if (done || (err instanceof DOMException && err.name === "AbortError")) return finish(false);
+    finish(true);
     throw err;
   });
-  return { stop: finish, started };
+  return { stop: () => finish(false), started };
 }

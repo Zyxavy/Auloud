@@ -16,6 +16,8 @@
   let playing = $state<{ voice: string; stop: () => void } | null>(null);
   let alive = true;
   let writes: Promise<void> = Promise.resolve();
+  const inFlight = new Set<string>(); // set_speed writes not yet answered
+  let auditionSeq = 0;
 
   const base = $derived(`/api/books/${encodeURIComponent(bookId)}/cast`);
   const options = $derived(cast ? mergeVoiceOptions(cast.stats.map((s) => s.voice), voices) : []);
@@ -78,7 +80,12 @@
   function commitSpeed(character: string, current: number) {
     const parsed = parseSpeed(speedEdits[character] ?? "");
     if (!parsed.ok) note = parsed.error;
-    else if (parsed.value !== current) send({ op: "set_speed", character, speed: parsed.value });
+    else if (parsed.value !== current && !inFlight.has(`${character}:${parsed.value}`)) {
+      // Enter then blur fire back to back: send the same value once.
+      const key = `${character}:${parsed.value}`;
+      inFlight.add(key);
+      send({ op: "set_speed", character, speed: parsed.value }).finally(() => inFlight.delete(key));
+    }
   }
 
   async function setFirstPerson(event: Event) {
@@ -90,14 +97,18 @@
   async function audition(voice: string) {
     playing?.stop();
     note = "";
+    const mine = ++auditionSeq;
     try {
       const clip = await loadClip(voice, AUDITION_ENGINE);
-      if (!alive) return;
+      if (!alive || mine !== auditionSeq) return; // a newer Play superseded this fetch
       if (clip.kind === "queued") {
         note = `sample queued (${clip.jobId}): press Play again when the tray shows it done`;
         return;
       }
-      const player = playBlob(clip.blob, () => (playing = null));
+      const player = playBlob(clip.blob, (failed) => {
+        playing = null;
+        if (failed && alive) note = `Could not play ${voice}`;
+      });
       playing = { voice, stop: player.stop };
       await player.started;
     } catch (err) {
