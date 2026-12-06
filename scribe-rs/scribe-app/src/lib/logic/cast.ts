@@ -14,6 +14,14 @@ export function mergeVoiceOptions(currents: string[], listed: string[]): string[
   return options;
 }
 
+/** Picker window label (`1-100 of 384`; past-the-end says `0 of N`). Port of cast.rs page_window. */
+export function pageWindow(total: number, page: number, perPage: number): string {
+  if (total === 0 || perPage === 0) return "0 of 0";
+  const first = (Math.max(page, 1) - 1) * perPage + 1;
+  if (first > total) return `0 of ${total}`;
+  return `${first}-${Math.min(page * perPage, total)} of ${total}`;
+}
+
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 /** Parse a speed field: a finite number above 0 (the server rejects the rest with bad-op). */

@@ -9,13 +9,14 @@ const overrides = {
   "GET /api/books": "books-list.json",
   "GET /api/books/book-alice": "book-detail.json",
   "GET /api/books/book-alice/cast": "cast.json",
+  "GET /api/books/book-alice/quotes": "quotes.json",
   "GET /api/cast/voices": "voices-kokoro.json",
 };
 
 function silentWav(): Buffer {
-  const wav = Buffer.alloc(44 + 1600);
+  const wav = Buffer.alloc(44 + 32000);
   wav.write("RIFF", 0);
-  wav.writeUInt32LE(36 + 1600, 4);
+  wav.writeUInt32LE(36 + 32000, 4);
   wav.write("WAVEfmt ", 8);
   wav.writeUInt32LE(16, 16);
   wav.writeUInt16LE(1, 20);
@@ -25,7 +26,7 @@ function silentWav(): Buffer {
   wav.writeUInt16LE(2, 32);
   wav.writeUInt16LE(16, 34);
   wav.write("data", 36);
-  wav.writeUInt32LE(1600, 40);
+  wav.writeUInt32LE(32000, 40);
   return wav;
 }
 

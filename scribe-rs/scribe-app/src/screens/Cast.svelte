@@ -2,6 +2,7 @@
   import { ApiError, get, patch } from "../lib/api/client.ts";
   import type { CastPayload, PatchResult, VoicesResponse } from "../lib/api/types.ts";
   import { loadClip, playBlob } from "../lib/audition.ts";
+  import Overrides from "./Overrides.svelte";
   import { AUDITION_ENGINE, mergeVoiceOptions, parseSpeed, speakerOptions } from "../lib/logic/cast.ts";
 
   // Parent keys this component by book, so one instance serves one book.
@@ -184,6 +185,7 @@
         </ul>
       {/if}
     {/if}
+    <Overrides {bookId} speakers={speakerOptions(cast.stats)} mtime={cast.mtime} {send} />
   {/if}
 </section>
 

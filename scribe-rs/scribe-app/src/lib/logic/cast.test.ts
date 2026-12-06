@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CastStat } from "../api/types.ts";
-import { mergeVoiceOptions, parseSpeed, speakerOptions } from "./cast.ts";
+import { mergeVoiceOptions, pageWindow, parseSpeed, speakerOptions } from "./cast.ts";
 
 const stat = (character: string, kind: CastStat["kind"]): CastStat => ({ character, kind, voice: "v", speed: 1, lines: 0, minutes: 0, low: 0 });
 
@@ -23,4 +23,11 @@ test("speeds take positive finite only", () => {
 test("speaker options skip generics", () => {
   const stats = [stat("narrator", "narrator"), stat("Alice", "character"), stat("default_female", "generic")];
   assert.deepEqual(speakerOptions(stats), ["narrator", "Alice"]);
+});
+
+test("page window labels", () => {
+  assert.equal(pageWindow(384, 1, 100), "1-100 of 384");
+  assert.equal(pageWindow(384, 4, 100), "301-384 of 384");
+  assert.equal(pageWindow(384, 9, 100), "0 of 384");
+  assert.equal(pageWindow(0, 1, 100), "0 of 0");
 });
