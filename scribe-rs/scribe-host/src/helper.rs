@@ -1021,15 +1021,21 @@ fn send_detail(client: &scribe_client::Client, book_id: &str, events: &Sender<Wo
 }
 /// Spawn argv tail (pure: unit-tested). Always carries our own pid so an
 /// orphaned helper reaps itself instead of holding the workspace lock.
-fn spawn_tail(workspace: &Path) -> Vec<String> {
-    vec![
+fn spawn_tail(workspace: &Path, dev_origin: Option<&str>) -> Vec<String> {
+    let mut tail = vec![
         "--workspace".to_owned(),
         workspace.display().to_string(),
         "--port".to_owned(),
         "0".to_owned(),
         "--parent-pid".to_owned(),
         std::process::id().to_string(),
-    ]
+    ];
+    // Debug builds of the Tauri shell set this so the Vite origin passes CORS.
+    if let Some(origin) = dev_origin.filter(|origin| !origin.is_empty()) {
+        tail.push("--dev-origin".to_owned());
+        tail.push(origin.to_owned());
+    }
+    tail
 }
 
 /// Spawn + wait-ready + health + version; the child and bound client.
@@ -1052,7 +1058,10 @@ fn spawn_verified(
     let mut command = Command::new(&resolved.program);
     command
         .args(&resolved.args)
-        .args(spawn_tail(&workspace))
+        .args(spawn_tail(
+            &workspace,
+            std::env::var("AULOUD_DEV_ORIGIN").ok().as_deref(),
+        ))
         .env(TOKEN_ENV, token)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1265,12 +1274,22 @@ mod tests {
 
     #[test]
     fn spawn_tail_carries_parent_pid() {
-        let tail = spawn_tail(Path::new("C:\\ws"));
+        let tail = spawn_tail(Path::new("C:\\ws"), None);
         let pid = tail
             .iter()
             .position(|arg| arg == "--parent-pid")
             .expect("parent pid flag");
         assert_eq!(tail[pid + 1], std::process::id().to_string());
+    }
+
+    #[test]
+    fn spawn_tail_adds_dev_origin_only_when_given() {
+        let plain = spawn_tail(Path::new("C:\\ws"), None);
+        assert!(!plain.iter().any(|arg| arg == "--dev-origin"));
+        assert!(!spawn_tail(Path::new("C:\\ws"), Some("")).iter().any(|a| a == "--dev-origin"));
+        let tail = spawn_tail(Path::new("C:\\ws"), Some("http://localhost:1420"));
+        let at = tail.iter().position(|arg| arg == "--dev-origin").expect("flag");
+        assert_eq!(tail[at + 1], "http://localhost:1420");
     }
 
     #[test]

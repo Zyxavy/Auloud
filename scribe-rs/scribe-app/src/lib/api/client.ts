@@ -29,7 +29,7 @@ function redact(text: string): string {
 /** Set the connection from a `helper_connection` answer. The helper only serves loopback. */
 export function configure(conn: { base_url: string | null; token: string | null }): void {
   const url = new URL(conn.base_url ?? "");
-  if (url.protocol !== "http:" || (url.hostname !== "127.0.0.1" && url.hostname !== "localhost")) {
+  if (url.protocol !== "http:" || (url.hostname !== "127.0.0.1")) {
     throw new Error("refusing non-loopback helper url");
   }
   if (!conn.token) throw new Error("missing helper token");

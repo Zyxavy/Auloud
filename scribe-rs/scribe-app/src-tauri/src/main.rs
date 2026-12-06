@@ -8,6 +8,9 @@ use std::sync::Arc;
 use tauri::{Manager, RunEvent};
 
 fn main() {
+    // Vite serves the webview from this origin under `tauri dev`; the helper must allow it.
+    #[cfg(debug_assertions)]
+    std::env::set_var("AULOUD_DEV_ORIGIN", "http://localhost:1420");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![

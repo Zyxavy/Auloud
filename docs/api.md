@@ -37,9 +37,10 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
     (Linux and macOS). TS0 confirms both strings against the Tauri 2 docs
     before any code. Never `*`, never a pattern.
   - Dev only: `scribe helper --dev-origin http://localhost:<port>` adds one
-    more allowed origin (the Vite dev server). The flag accepts only
+    more allowed origin (the Vite dev server, `http://localhost:1420`). The flag accepts only
     `http://localhost:<port>` or `http://127.0.0.1:<port>`; anything else
-    exits with a usage error. The packaged shell never passes it.
+    exits with a usage error. The packaged release never passes it; debug
+    builds of the Tauri shell pass it through the `AULOUD_DEV_ORIGIN` env var.
   - Preflight: `OPTIONS` on any `/api/` path with an allowed `Origin` and an
     `Access-Control-Request-Method` header returns `204` with
     `Access-Control-Allow-Origin: <that exact origin>`,

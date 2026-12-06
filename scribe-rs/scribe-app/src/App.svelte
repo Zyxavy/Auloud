@@ -21,12 +21,17 @@
   }
 
   async function retry() {
-    await invoke("restart_helper");
+    try {
+      await invoke("restart_helper");
+    } catch {
+      ready = false;
+      status = "Could not read the helper state";
+    }
   }
 
   $effect(() => {
-    refresh();
     const unlisten = listen("helper-state", refresh);
+    refresh();
     return () => {
       unlisten.then((off) => off());
     };

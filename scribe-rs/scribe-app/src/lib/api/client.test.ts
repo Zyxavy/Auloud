@@ -79,6 +79,7 @@ test("ApiError text never contains the token, even when the server echoes it", (
 
 test("configure refuses non-loopback urls and a missing token", () => {
   assert.throws(() => configure({ base_url: "http://example.com:8137", token: "t" }));
+  assert.throws(() => configure({ base_url: "http://localhost:8137", token: "t" }));
   assert.throws(() => configure({ base_url: "http://127.0.0.1.evil.com", token: "t" }));
   assert.throws(() => configure({ base_url: "http://127.0.0.1:8137", token: null }));
 });
