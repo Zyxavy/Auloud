@@ -449,7 +449,7 @@ impl App {
                     self.pending_remove = None;
                     self.books_note = format!("remove failed: {message}");
                 }
-                WorkerEvent::Connected { base_url } => {
+                WorkerEvent::Connected { base_url, .. } => {
                     self.lifecycle(Event::Connected { base_url });
                 }
                 WorkerEvent::Failed { message } => {

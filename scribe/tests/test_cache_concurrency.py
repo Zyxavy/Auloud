@@ -1,4 +1,4 @@
-# Auloud Scribe — cache concurrency safety (Task 1).
+# Auloud Scribe: cache concurrency safety (Task 1).
 
 from __future__ import annotations
 

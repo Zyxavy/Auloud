@@ -1,0 +1,233 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
+  import type { BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
+  import { pickBook } from "../lib/dialog.ts";
+  import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle } from "../lib/logic/books.ts";
+
+  let books = $state<BookSummary[]>([]);
+  let jobs = $state<Job[]>([]);
+  let loaded = $state(false);
+  let loadError = $state("");
+  let note = $state("");
+  let adding = $state(false);
+  let selected = $state<string | null>(null);
+  let pendingRemove = $state<string | null>(null);
+  let acting = false;
+  let inflight = 0;
+  let generation = 0;
+
+  /** Focus the first of these ids that exists (a button the user was on may have vanished). */
+  async function focusFirst(...ids: string[]) {
+    await tick();
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (el) return el.focus();
+    }
+  }
+
+  /** Newest request wins: a slower, older answer is dropped so it cannot resurrect a removed row. */
+  async function refresh() {
+    const mine = ++generation;
+    inflight++;
+    try {
+      const [b, j] = await Promise.all([
+        get<BooksResponse>("/api/books").then((r) => r.books),
+        get<JobsResponse>("/api/jobs").then((r) => r.jobs),
+      ]);
+      if (mine !== generation) return;
+      books = b;
+      jobs = j;
+      if (selected && !books.some((x) => x.id === selected)) selected = null;
+      if (pendingRemove && !books.some((x) => x.id === pendingRemove)) {
+        pendingRemove = null;
+        focusFirst("add-book");
+      }
+      loaded = true;
+      loadError = "";
+    } catch (err) {
+      if (mine !== generation) return;
+      loadError = err instanceof Error ? `Could not load books: ${err.message}` : "Could not load books";
+    } finally {
+      inflight--;
+    }
+  }
+
+  const poll = () => {
+    if (inflight === 0) refresh();
+  };
+
+  async function addBook() {
+    if (adding) return;
+    adding = true;
+    note = "";
+    try {
+      const picked = await pickBook();
+      if (!picked) return;
+      const form = new FormData();
+      form.append("file", new Blob([picked.bytes]), picked.name);
+      const res = await authedFetch("/api/books/upload", { method: "POST", body: form });
+      const text = await res.text();
+      if (!res.ok) throw parseError(res.status, text);
+      const done = JSON.parse(text) as UploadResult;
+      note = `Added ${done.filename}: drafting`;
+      await refresh();
+    } catch (err) {
+      note = err instanceof Error ? `Could not add the book: ${err.message}` : "Could not add the book";
+    } finally {
+      adding = false;
+    }
+  }
+
+  /** Run one row action; errors land in the status line (the client strips the token from them). */
+  async function act(failure: string, run: () => Promise<string>, focusAfter: string[]) {
+    if (acting) return;
+    acting = true;
+    note = "";
+    try {
+      note = await run();
+    } catch (err) {
+      note = err instanceof Error ? `${failure}: ${err.message}` : failure;
+    } finally {
+      acting = false;
+    }
+    await refresh(); // always a fresh list, even if a poll was in flight
+    await focusFirst(...focusAfter, "add-book");
+  }
+
+  const cancelDraft = (job: Job) =>
+    act("Could not cancel the draft", async () => {
+      await post(`/api/jobs/${encodeURIComponent(job.id)}/cancel`);
+      return "Cancelled the draft";
+    }, [`remove-${job.book_id}`]);
+
+  async function askRemove(id: string) {
+    pendingRemove = id;
+    await tick();
+    document.getElementById(`confirm-${id}`)?.focus();
+  }
+
+  async function keepBook(id: string) {
+    pendingRemove = null;
+    await tick();
+    document.getElementById(`remove-${id}`)?.focus();
+  }
+
+  async function removeBook(id: string) {
+    pendingRemove = null;
+    await act("Could not remove the book", async () => {
+      await del(`/api/books/${encodeURIComponent(id)}`);
+      return "Removed the book";
+    }, [`remove-${id}`]);
+  }
+
+  $effect(() => {
+    refresh();
+    const timer = setInterval(poll, 3000);
+    return () => clearInterval(timer);
+  });
+</script>
+
+<section aria-labelledby="books-heading">
+  <h2 id="books-heading">Books</h2>
+  <button id="add-book" type="button" onclick={addBook} aria-disabled={adding}>Add book</button>
+  {#if loadError}<p role="alert">{loadError}</p>{/if}
+  {#if note}<p role="status">{note}</p>{/if}
+
+  {#if loaded && books.length === 0}
+    <p>No books yet. Add book to draft your first.</p>
+  {:else}
+    <ul aria-label="Books">
+      {#each books as book (book.id)}
+        {@const progress = draftProgress(jobs, book.id)}
+        {@const title = book.title === "" ? book.id : shortTitle(book.title)}
+        {@const cancelable = cancellableDraft(jobs, book.id)}
+        <li class:selected={selected === book.id}>
+          <div class="head">
+            <label>
+              <input type="radio" name="book" value={book.id} bind:group={selected} />
+              <strong>{title}</strong>
+            </label>
+            <span class="chip" class:warn={bookStatusTone(book) === "warn"}>{bookStatus(book)}</span>
+            {#if progress}<span>{progress}</span>{/if}
+          </div>
+          <div class="meta">
+            <span>{book.sentences} sentences, {book.chapters} chapters</span>
+            {#if book.bundles > 0}
+              <span>{book.valid ? `${book.bundles} bundles, valid` : `${book.bundles} bundles`}</span>
+            {/if}
+            {#if book.cast_edited}<span>cast edited</span>{/if}
+          </div>
+          <div class="actions">
+            {#if cancelable}
+              <button type="button" aria-label={`Cancel draft of ${title}`} onclick={() => cancelDraft(cancelable)}>Cancel draft</button>
+            {/if}
+            {#if pendingRemove === book.id}
+              <button type="button" id={`confirm-${book.id}`} aria-label={`Confirm remove of ${title}`} onclick={() => removeBook(book.id)}>Confirm remove</button>
+              <button type="button" aria-label={`Cancel remove of ${title}`} onclick={() => keepBook(book.id)}>Cancel remove</button>
+            {:else}
+              <button type="button" id={`remove-${book.id}`} aria-label={`Remove ${title}`} onclick={() => askRemove(book.id)}>Remove</button>
+            {/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  h2 {
+    color: var(--oxblood);
+  }
+  button {
+    padding: var(--space) calc(var(--space) * 2);
+    border: 1px solid var(--oxblood);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--oxblood);
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+  li {
+    margin-block: var(--space);
+    padding: var(--space) calc(var(--space) * 2);
+    border: 1px solid var(--sage);
+    border-radius: var(--radius);
+  }
+  li.selected {
+    border-color: var(--oxblood);
+    border-width: 2px;
+  }
+  li:focus-within {
+    outline: 2px solid var(--oxblood);
+    outline-offset: 2px;
+  }
+  label {
+    display: inline-flex;
+    gap: var(--space);
+    align-items: center;
+  }
+  .head,
+  .actions,
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+    align-items: center;
+  }
+  .meta {
+    font-size: 0.9em;
+  }
+  .chip {
+    padding: 0 var(--space);
+    border: 1px solid var(--sage);
+    border-radius: var(--radius);
+  }
+  .chip.warn {
+    border-color: var(--oxblood);
+    color: var(--oxblood);
+    font-weight: 600;
+  }
+</style>

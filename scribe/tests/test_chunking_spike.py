@@ -1,4 +1,4 @@
-# Auloud Scribe — chunking spike logic tests (Task 7, no model needed).
+# Auloud Scribe: chunking spike logic tests (Task 7, no model needed).
 #
 # Covers the pure parts of experiments/chunking_spike.py: same-speaker
 # grouping, phoneme-span alignment, and boundary math from timings. The model

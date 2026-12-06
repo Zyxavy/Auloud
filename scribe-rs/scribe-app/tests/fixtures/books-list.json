@@ -1,0 +1,58 @@
+{
+  "books": [
+    {
+      "id": "book-alice",
+      "title": "Alice's Adventures in Wonderland",
+      "author": "Lewis Carroll",
+      "source_file": "alice.epub",
+      "source_type": "epub",
+      "chapters": 12,
+      "sentences": 1650,
+      "drafted": true,
+      "cast_edited": true,
+      "rendering": false,
+      "rendering_percent": null,
+      "draft_status": "done",
+      "bundles": 1,
+      "valid": true,
+      "on_tablet": false,
+      "transfer": null
+    },
+    {
+      "id": "book-moby",
+      "title": "Moby-Dick; or, The Whale",
+      "author": "Herman Melville",
+      "source_file": "moby.pdf",
+      "source_type": "pdf",
+      "chapters": 135,
+      "sentences": 9800,
+      "drafted": true,
+      "cast_edited": false,
+      "rendering": true,
+      "rendering_percent": 42,
+      "draft_status": "done",
+      "bundles": 0,
+      "valid": false,
+      "on_tablet": false,
+      "transfer": null
+    },
+    {
+      "id": "book-draft",
+      "title": "A Study in Scarlet",
+      "author": null,
+      "source_file": null,
+      "source_type": null,
+      "chapters": 0,
+      "sentences": 0,
+      "drafted": false,
+      "cast_edited": false,
+      "rendering": false,
+      "rendering_percent": null,
+      "draft_status": "failed",
+      "bundles": 0,
+      "valid": false,
+      "on_tablet": false,
+      "transfer": null
+    }
+  ]
+}

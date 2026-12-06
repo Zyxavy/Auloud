@@ -5,15 +5,12 @@
 pub mod books;
 pub mod cast;
 pub mod components;
-pub mod helper;
 pub mod licenses;
-pub mod machine;
-pub mod models;
 pub mod progress;
 pub mod render;
-pub mod send;
-pub mod settings;
 pub mod validate;
+
+pub use scribe_host::{helper, machine, models, send, settings};
 
 /// Design tokens from `scribe/ui/static/index.html` (light theme).
 pub mod theme {

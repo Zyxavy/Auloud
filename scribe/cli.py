@@ -1219,6 +1219,11 @@ def helper(
         "--parent-pid",
         help="Parent process id for the watchdog (omitted: no watchdog).",
     ),
+    dev_origin: str | None = typer.Option(
+        None,
+        "--dev-origin",
+        help="Dev only: one extra CORS origin, http://localhost:<port> or http://127.0.0.1:<port>.",
+    ),
 ) -> None:
     """Start the headless helper for the v3 native app (HP1, no browser).
 
@@ -1227,6 +1232,13 @@ def helper(
     disappears. Models follow the <workspace>/models convention.
     """
     _require_ui_extra("helper")
+    if dev_origin is not None:
+        from ui.security import parse_dev_origin
+
+        try:
+            parse_dev_origin(dev_origin)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--dev-origin") from exc
     try:
         from ui.helper import HELPER_ENV_TOKEN, HelperError, run_helper
     except ImportError as exc:
@@ -1244,6 +1256,7 @@ def helper(
             port=port,
             parent_pid=parent_pid,
             token=os.environ.get(HELPER_ENV_TOKEN),
+            dev_origin=dev_origin,
         )
     except HelperError as exc:
         typer.echo(f"helper failed: {exc}", err=True)
