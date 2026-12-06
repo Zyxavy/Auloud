@@ -5,21 +5,25 @@
   import Books from "./screens/Books.svelte";
   import JobsTray from "./screens/JobsTray.svelte";
   import HaltScreen from "./screens/Halt.svelte";
-  import Models from "./screens/Models.svelte";
+  import Setup from "./screens/Setup.svelte";
   import Settings from "./screens/Settings.svelte";
   import Voices from "./screens/Voices.svelte";
+  import Licenses from "./screens/Licenses.svelte";
 
   let status = $state("Starting the helper");
   let ready = $state(false);
   // Screens in nav order (egui Screen::all); later tasks append entries here.
   const screens = ["Books", "Jobs", "Models", "Voices", "Settings"] as const;
-  let screen = $state<(typeof screens)[number]>("Books");
+  let screen = $state<(typeof screens)[number] | "Wizard" | "Licenses">("Books");
   let device = $state<ShellSettings["device"]>("auto");
   let origin = $state<string | null>(null);
-  let modelsVisited = $state(false);
+  let setupKey = $state(0);
+  let wizardPending = false;
+  let initialized = false;
   let halt = $state<Halt | null>(null);
 
   async function refresh() {
+    if (!initialized) return;
     try {
       const conn = await invoke<HelperConnection>("helper_connection");
       status = describeState(conn);
@@ -28,6 +32,10 @@
       if (ready) {
         configure(conn);
         origin = conn.base_url;
+        if (wizardPending) {
+          wizardPending = false;
+          screen = "Wizard";
+        }
       }
     } catch {
       ready = false;
@@ -39,7 +47,7 @@
 
   async function retry() {
     try {
-      if (halt) modelsVisited = false;
+      if (halt) setupKey++;
       await invoke("restart_helper");
       await refresh();
     } catch {
@@ -50,8 +58,15 @@
 
   $effect(() => {
     const unlisten = listen("helper-state", refresh);
-    refresh();
-    invoke<ShellSettings>("shell_settings").then((saved) => { device = saved.device; }, () => {});
+    Promise.allSettled([
+      invoke<ShellSettings>("shell_settings"),
+      invoke<boolean>("setup_needed"),
+    ]).then(([settings, setup]) => {
+      if (settings.status === "fulfilled") device = settings.value.device;
+      wizardPending = setup.status === "fulfilled" && setup.value;
+      initialized = true;
+      refresh();
+    });
     return () => {
       unlisten.then((off) => off());
     };
@@ -65,25 +80,29 @@
   {#if ready}
     <nav aria-label="Screens">
       {#each screens as name (name)}
-        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => {
-          screen = name;
-          if (name === "Models") modelsVisited = true;
-        }}>{name}</button>
+        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => (screen = name)}>{name}</button>
       {/each}
     </nav>
     {#if screen === "Books"}<Books {device} />{/if}
     {#if screen === "Voices"}<Voices />{/if}
     <JobsTray expanded={screen === "Jobs"} />
   {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
-  {#if !ready && screen !== "Settings"}
+  {#if !ready && screen !== "Settings" && screen !== "Licenses"}
     <button type="button" onclick={() => (screen = "Settings")}>Settings</button>
   {/if}
-  {#if screen === "Settings"}
-    <Settings helperOrigin={ready ? origin : null} onsaved={(saved) => (device = saved.device)} />
+  {#if screen === "Settings" || screen === "Licenses"}
+    <div hidden={screen !== "Settings"}>
+      <Settings helperOrigin={ready ? origin : null} onsaved={(saved) => (device = saved.device)}
+        onwizard={() => (screen = "Wizard")} onlicenses={() => (screen = "Licenses")} />
+    </div>
   {/if}
-  {#if modelsVisited}
-    <div hidden={!ready || screen !== "Models"}><Models /></div>
+  {#if screen === "Licenses"}
+    <Licenses onback={() => (screen = "Settings")} />
   {/if}
+  {#key setupKey}
+    <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device}
+      onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
+  {/key}
 </main>
 
 <style>

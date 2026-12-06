@@ -6,6 +6,7 @@ import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 const inShell = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export type ShellSettings = { workspace: string; device: "auto" | "cpu" | "cuda"; helper_path: string };
+export type LicenseReport = { folder: string; texts: string[]; documents: { title: string; body: string }[] };
 
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (inShell()) return tauriInvoke<T>(cmd, args);

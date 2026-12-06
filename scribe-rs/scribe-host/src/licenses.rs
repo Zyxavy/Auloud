@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! In-app licenses (LG1): a read-only view of the files that ship beside
 //! the app. `scribe/dev/gen_licenses.py` writes them into `licenses/` next
-//! to `scribe-ui.exe`, so the screen shows exactly what this build carries.
+//! to the Scribe executable, so the screen shows exactly what this build carries.
 //! A source tree has no such folder; the screen then names the generator
 //! instead of showing an empty page.
 
@@ -16,6 +16,7 @@ pub fn dir_for(exe: &Path) -> PathBuf {
 
 /// One file as the screen shows it: a title and its body, or why it is
 /// absent (a partial folder stays visible instead of silently empty).
+#[derive(serde::Serialize)]
 pub struct Document {
     pub title: &'static str,
     pub body: String,
@@ -42,7 +43,7 @@ pub fn load(dir: &Path) -> Vec<Document> {
                 body: std::fs::read_to_string(&path).unwrap_or_else(|err| {
                     format!(
                         "cannot read {}: {err}\n\nA packaged build carries this file \
-                         beside scribe-ui.exe; in a source tree run \
+                         beside the Scribe executable; in a source tree run \
                          scribe/dev/gen_licenses.py.",
                         path.display()
                     )

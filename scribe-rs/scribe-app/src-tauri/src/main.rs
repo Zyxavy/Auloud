@@ -22,6 +22,8 @@ fn main() {
             commands::send_bundle,
             commands::shell_settings,
             commands::save_shell_settings,
+            commands::setup_needed,
+            commands::licenses,
             model_commands::models_run,
             model_commands::models_cancel
         ])

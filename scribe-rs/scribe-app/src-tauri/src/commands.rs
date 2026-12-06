@@ -295,6 +295,35 @@ pub fn save_shell_settings(input: ShellSettings) -> Result<ShellSettings, String
     Ok(settings.into())
 }
 
+#[tauri::command]
+pub fn setup_needed(host: tauri::State<'_, Arc<Host>>) -> bool {
+    let dir = scribe_host::models::models_dir(&host.workspace());
+    scribe_host::models::setup_needed(&dir)
+}
+
+#[derive(Serialize)]
+pub struct Licenses {
+    folder: String,
+    texts: Vec<String>,
+    documents: Vec<scribe_host::licenses::Document>,
+}
+
+#[tauri::command]
+pub async fn licenses() -> Result<Licenses, String> {
+    use scribe_host::licenses::{dir_for, load, texts};
+    tauri::async_runtime::spawn_blocking(|| {
+        let exe = std::env::current_exe().map_err(|_| "Could not locate the Scribe executable")?;
+        let dir = dir_for(&exe);
+        Ok(Licenses {
+            folder: dir.display().to_string(),
+            texts: texts(&dir),
+            documents: load(&dir),
+        })
+    })
+    .await
+    .map_err(|_| "Could not read licenses".to_owned())?
+}
+
 /// Upload cap of the helper (api.md section 3); checked here so a huge file is never read.
 const MAX_BOOK_BYTES: u64 = 100 * 1024 * 1024;
 

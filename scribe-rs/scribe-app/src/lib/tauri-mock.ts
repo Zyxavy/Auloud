@@ -3,7 +3,8 @@ import type { HelperConnection } from "./helper.ts";
 import type { ModelFile, ModelProgress, ModelReport, ModelRequest, ShellSettings } from "./tauri.ts";
 
 // `?helper=missing|crashed|version_mismatch` starts halted; restart_helper then recovers.
-let halted = new URLSearchParams(globalThis.location?.search).get("helper");
+const query = new URLSearchParams(globalThis.location?.search);
+let halted = query.get("helper");
 
 const MOCK_DETAIL: Record<string, string> = {
   missing: "no helper found; set the helper path in Settings",
@@ -15,6 +16,18 @@ let shellSettings: ShellSettings = { workspace: "Demo workspace", device: "auto"
 
 export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
+    case "setup_needed":
+      return query.get("setup") === "missing";
+    case "licenses":
+      return {
+        folder: "Demo install/licenses",
+        texts: ["AGPL-3.0-or-later.txt", "MIT.txt"],
+        documents: [
+          { title: "Notice", body: "Auloud Scribe\n<script>License text is plain text.</script>" },
+          { title: "Third-party components", body: "In a source tree run scribe/dev/gen_licenses.py." },
+          { title: "Written offer of Corresponding Source", body: "Corresponding Source is available with the release." },
+        ],
+      };
     case "shell_settings":
       return shellSettings;
     case "save_shell_settings":

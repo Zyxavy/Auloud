@@ -923,3 +923,9 @@ Voices lists the Kokoro and Piper catalogs and reuses Cast's authenticated sampl
 Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 62 Playwright tests passed. A Cast screenshot failed at ten Playwright workers and passed when the full suite ran with four. The new browser tests covered cached WAV playback and Stop with a silent fixture, sample queuing for Piper, the desktop device reaching the render plan, the keep-awake request, and editing settings before retrying a missing helper.
 
 Owner check: listen to a real generated audition clip.
+
+## 2026-12-06: TS13, First-run wizard and Licenses
+
+First run checks whether either Kokoro file is missing. The welcome flow uses the shared Models screen for verified downloads and sideloading and saves the default render device. Settings can reopen the wizard and can open Licenses even when the helper is down. Both desktop apps use the same reader for the license documents beside the executable.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 65 Playwright tests passed. Browser tests covered keyboard setup and device saving, leaving a download running when skipping the wizard, and displaying license text while the helper is down. The license reader's filesystem tests covered missing and present files. Installed license packaging remains part of the installer work.

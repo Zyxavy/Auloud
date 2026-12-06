@@ -4,7 +4,12 @@
   import type { Settings as HelperSettings } from "../lib/api/types.ts";
   import { invoke, type ShellSettings } from "../lib/tauri.ts";
 
-  let { helperOrigin, onsaved }: { helperOrigin: string | null; onsaved: (saved: ShellSettings) => void } = $props();
+  let { helperOrigin, onsaved, onwizard, onlicenses }: {
+    helperOrigin: string | null;
+    onsaved: (saved: ShellSettings) => void;
+    onwizard: () => void;
+    onlicenses: () => void;
+  } = $props();
   let form = $state<ShellSettings | null>(null);
   let shellNote = $state("");
   let shellError = $state("");
@@ -117,6 +122,8 @@
     {/if}
     {#if helperError && helperOrigin}<p role="alert">{helperError}</p>{/if}
   </fieldset>
+  <button type="button" disabled={!helperOrigin} onclick={onwizard}>First-run wizard</button>
+  <button type="button" onclick={onlicenses}>Licenses</button>
 </section>
 
 <style>
