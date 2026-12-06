@@ -1,5 +1,5 @@
 // Tauri bridge with a browser fallback: without the shell, commands go to the mock.
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -8,6 +8,14 @@ const inShell = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in 
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (inShell()) return tauriInvoke<T>(cmd, args);
   return (await import("./tauri-mock.ts")).mockInvoke(cmd) as T;
+}
+
+export async function sendBundle(bundle: string, address: string, code: string, onProgress: (phase: string) => void) {
+  if (!inShell()) {
+    onProgress("Zipping bundle…");
+    return "Sent demo bundle. Open it in the tablet library.";
+  }
+  return tauriInvoke<string>("send_bundle", { bundle, address, code, progress: new Channel(onProgress) });
 }
 
 export async function listen(event: string, handler: () => void): Promise<UnlistenFn> {

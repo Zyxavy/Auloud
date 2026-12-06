@@ -5,6 +5,7 @@
   import { pickBook } from "../lib/dialog.ts";
   import Cast from "./Cast.svelte";
   import Render from "./Render.svelte";
+  import Send from "./Send.svelte";
   import Validate from "./Validate.svelte";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle, stepper } from "../lib/logic/books.ts";
 
@@ -226,6 +227,7 @@
         {/if}
         {#key selected}<Render bookId={selected} {detail} isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"} />{/key}
         {#key selected}<Validate bookId={selected} {detail} />{/key}
+        {#key selected}<Send {detail} {jobs} />{/key}
       {/if}
     </section>
   {/if}

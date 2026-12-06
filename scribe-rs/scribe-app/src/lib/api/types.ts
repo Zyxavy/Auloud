@@ -86,7 +86,7 @@ export interface BookDetail {
   valid: boolean;
   validation: ErrorBody[];
   on_tablet: boolean;
-  transfer: unknown;
+  transfer: { destination: string; dest_bundle: string; verified: boolean } | null;
 }
 
 export interface UploadResult {

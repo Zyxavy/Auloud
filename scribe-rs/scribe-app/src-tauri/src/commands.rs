@@ -6,12 +6,14 @@
 //! error strings.
 
 use std::fmt;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use scribe_host::helper::{self, WorkerCmd, WorkerEvent};
 use scribe_host::machine::{transition, Action, Event, State};
+use scribe_host::send::{self, SendOutcome};
 use scribe_host::settings::Settings;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -92,11 +94,14 @@ pub struct Host {
     shared: Mutex<Shared>,
     commands: Sender<WorkerCmd>,
     stop: Arc<AtomicBool>,
+    workspace: PathBuf,
 }
 
 impl Host {
     pub fn start(app: AppHandle) -> Arc<Self> {
-        let (commands, events, stop) = helper::spawn_worker(Settings::load());
+        let settings = Settings::load();
+        let workspace = settings.workspace.clone();
+        let (commands, events, stop) = helper::spawn_worker(settings);
         commands.send(WorkerCmd::Spawn).ok();
         let host = Arc::new(Host {
             shared: Mutex::new(Shared {
@@ -105,6 +110,7 @@ impl Host {
             }),
             commands,
             stop,
+            workspace,
         });
         let pump = host.clone();
         std::thread::spawn(move || pump.pump(&app, &events));
@@ -158,6 +164,60 @@ impl Host {
             }
         }
     }
+}
+
+fn bundle_dir(workspace: &Path, bundle: &str) -> Result<PathBuf, String> {
+    let invalid = || "bundle is missing or outside the workspace".to_owned();
+    let mut parts = Path::new(bundle).components();
+    let (Some(Component::Normal(root)), Some(Component::Normal(name)), None) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    if root != "bundles" {
+        return Err(invalid());
+    }
+    let workspace = workspace.canonicalize().map_err(|_| invalid())?;
+    let bundles = workspace.join(root);
+    let dir = bundles.join(name).canonicalize().map_err(|_| invalid())?;
+    if dir.parent() != Some(bundles.as_path()) || !dir.join("manifest.json").is_file() {
+        return Err(invalid());
+    }
+    Ok(dir)
+}
+
+static WIFI_SEND: Mutex<()> = Mutex::new(());
+
+#[tauri::command]
+pub async fn send_bundle(
+    host: tauri::State<'_, Arc<Host>>,
+    bundle: String,
+    address: String,
+    code: String,
+    progress: tauri::ipc::Channel<String>,
+) -> Result<String, String> {
+    let workspace = host.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _send = WIFI_SEND
+            .try_lock()
+            .map_err(|_| "A Wi-Fi send is already in progress")?;
+        let dir = bundle_dir(&workspace, &bundle)?;
+        match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
+            progress.send(phase).ok();
+        }) {
+            SendOutcome::Sent {
+                title,
+                duplicate: true,
+                ..
+            } => Ok(format!("Already on tablet: {title}")),
+            SendOutcome::Sent { title, .. } => {
+                Ok(format!("Sent {title}. Open it in the tablet library."))
+            }
+            SendOutcome::Failed(message) => Err(message),
+        }
+    })
+    .await
+    .map_err(|_| "Wi-Fi send could not finish".to_owned())?
 }
 
 #[tauri::command]
@@ -236,6 +296,24 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_source_must_be_a_bundle_in_the_workspace() {
+        let root = std::env::temp_dir().join(format!("auloud-send-source-{}", std::process::id()));
+        let bundle = root.join("bundles/book");
+        std::fs::create_dir_all(&bundle).unwrap();
+        assert!(bundle_dir(&root, "bundles/book").is_err());
+        std::fs::write(bundle.join("manifest.json"), "{}").unwrap();
+        assert_eq!(
+            bundle_dir(&root, "bundles/book").unwrap(),
+            bundle.canonicalize().unwrap()
+        );
+        for path in ["bundles", "bundles/../book", "elsewhere/book", "bundles/book/text"] {
+            assert!(bundle_dir(&root, path).is_err(), "{path}");
+        }
+        assert!(bundle_dir(&root, bundle.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn frame_puts_the_name_before_the_bytes() {

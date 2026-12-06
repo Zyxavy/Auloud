@@ -901,3 +901,11 @@ Reference: egui 282 MB idle (D-159; the metric used then is not recorded). The T
 Accessibility proxy: the UIA tree names the heading "Books", the button "Add book", "Restart helper", the helper status text and the empty-state text. This is not a Narrator test.
 
 Owner still to check: Windows Narrator reading the book rows and status chips with a real book list (the workspace was empty, so no rows existed), and whether the first-launch time feels slow.
+
+## 2026-12-06: TS10, Send to tablet
+
+The Tauri screen sends a valid bundle through the existing Rust Wi-Fi sender or starts a verified copy through the helper. The Wi-Fi path clears the pairing field on submission, strips the code from returned text, and disables HTTP proxies and redirects for the upload. The helper's USB copy record still drives the On-tablet step.
+
+Automated checks passed: 56 frontend unit tests, Svelte checks, Vite production build, 55 Playwright tests, 44 Rust unit tests, and the Tauri and egui debug builds. Playwright covered keyboard submission and pairing-field clearing with a mock Wi-Fi receiver, plus removable-drive selection, the copy request, byte progress, and verified completion with a mock helper.
+
+Needs device test: send a real bundle over Wi-Fi and open it in the tablet library.

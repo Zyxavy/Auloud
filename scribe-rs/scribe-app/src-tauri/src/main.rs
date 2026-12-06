@@ -17,7 +17,8 @@ fn main() {
             commands::helper_connection,
             commands::restart_helper,
             commands::quit_app,
-            commands::pick_book
+            commands::pick_book,
+            commands::send_bundle
         ])
         .setup(|app| {
             let host = commands::Host::start(app.handle().clone());
