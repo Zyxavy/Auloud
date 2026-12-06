@@ -1,6 +1,6 @@
 # V4 Installer: one Windows installer, first-run setup, GPU opt-in
 
-Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
+Status: approved plan (owner, 2026-11-30). IN0 complete. IN1 is next. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
@@ -27,7 +27,7 @@ Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contrac
 **Why:** the uninstall data rules and the per-user mode depend on exact bundler behavior. A guess can delete the wrong folder.
 
 **Steps:** from the Tauri 2 docs (Context7 or tauri.app), record these facts with URLs in "Pinned facts" below:
-- the `bundle.windows.nsis` keys for `installMode` and `webviewInstallMode`;
+- the `bundle.windows` settings for `nsis.installMode` and `webviewInstallMode`;
 - how `bundle.resources` copies a directory and where it lands at runtime (`resource_dir`);
 - what the built-in "delete app data" checkbox removes (expected: folders named after the bundle identifier, not our folders);
 - the NSIS hook mechanism (`installerHooks`, macro names such as `NSIS_HOOK_POSTUNINSTALL`) and the variable that holds the checkbox state;
@@ -164,9 +164,12 @@ Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python d
 
 | Fact | Value | Source URL |
 |---|---|---|
-| `nsis.installMode` value for per-user | | |
-| `webviewInstallMode` default and options | | |
-| `bundle.resources` directory copy and runtime path | | |
-| What the delete-app-data checkbox removes | | |
-| NSIS hook macro names and checkbox variable | | |
-| pip inside python-build-standalone `install_only` | | |
+| `bundle.windows.nsis.installMode` value for per-user | `"currentUser"` (the default). NSIS requests user privileges, defaults to an install directory under `%LOCALAPPDATA%`, and stores install metadata in HKCU. | [Tauri NSIS configuration](https://v2.tauri.app/reference/config/#nsisconfig), [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi) |
+| `bundle.windows.webviewInstallMode` default and options | The default is `{"type":"downloadBootstrapper","silent":true}`, which needs internet when WebView2 is missing. Supported types are `skip`, `downloadBootstrapper`, `embedBootstrapper`, `offlineInstaller`, and `fixedRuntime`. The three installer types accept `silent`. `fixedRuntime` takes a `path`. | [Tauri Windows configuration](https://v2.tauri.app/reference/config/#windowsconfig), [WebView2 installation modes](https://v2.tauri.app/reference/config/#webviewinstallmode) |
+| `bundle.resources` directory copy and runtime path | The directory mapping `{"resources/helper/":"helper/"}` copies the contents recursively and preserves the directory structure. With `tauri::Manager` in scope, resolve the helper as `app.path().resource_dir()?.join("helper")`. On Windows the resource directory is the directory containing the installed executable. | [Tauri resource configuration](https://v2.tauri.app/develop/resources/#configuration), [Tauri 2.13.0 resource directory](https://docs.rs/tauri/2.13.0/tauri/path/struct.PathResolver.html#method.resource_dir) |
+| What the delete-app-data checkbox removes | When selected outside update mode, Tauri recursively removes the per-user directories `%APPDATA%\app.auloud.scribe` and `%LOCALAPPDATA%\app.auloud.scribe`, using Auloud's bundle identifier. | [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi#L599-L618) |
+| NSIS hook macro names and checkbox variable | Set `bundle.windows.nsis.installerHooks` to the hook file, for example `"./windows/hooks.nsh"`. The install and uninstall section hooks are `NSIS_HOOK_PREINSTALL`, `NSIS_HOOK_POSTINSTALL`, `NSIS_HOOK_PREUNINSTALL`, and `NSIS_HOOK_POSTUNINSTALL`. The post-uninstall hook runs after Tauri's data removal. `$DeleteAppDataCheckboxState = 1` selects data removal, including when set by `/DELETEAPPDATA`. `$UpdateMode = 1` identifies an update. | [Extending the Tauri installer](https://v2.tauri.app/distribute/windows-installer/#extending-the-installer), [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi) |
+| pip inside python-build-standalone `install_only` | Verified the Windows x64 CPython 3.14.8 archive from release `20261009` against the SHA-256 in `scribe/dev/package_helper.py`. It contains `python/Lib/site-packages/pip/__main__.py` and the `ensurepip` wheel for pip 26.2.1. Packaging can invoke `python -m pip` directly. | [Pinned Python release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261009) |
+
+- IN2 needs to reconcile the bootstrapper choice with the pinned-download rule. Tauri's default mode downloads Microsoft's evergreen bootstrapper at install time, and the Windows config exposes no hash field for that download. [Tauri WebView2 installation options](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
+- IN4 must account for a workspace chosen inside a cleanup directory, including the two directories Tauri removes itself. Check Windows path aliases and directory junctions before enabling recursive removal. Additional cleanup must also respect update mode.
