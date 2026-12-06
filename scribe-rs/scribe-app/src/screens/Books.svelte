@@ -4,6 +4,7 @@
   import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
   import { pickBook } from "../lib/dialog.ts";
   import Cast from "./Cast.svelte";
+  import Render from "./Render.svelte";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle, stepper } from "../lib/logic/books.ts";
 
   let books = $state<BookSummary[]>([]);
@@ -222,6 +223,7 @@
         {:else}
           <p>cast appears after drafting</p>
         {/if}
+        {#key selected}<Render bookId={selected} {detail} isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"} />{/key}
       {/if}
     </section>
   {/if}
