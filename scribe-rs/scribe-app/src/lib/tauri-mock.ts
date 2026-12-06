@@ -15,6 +15,9 @@ export function mockInvoke(cmd: string): unknown {
     case "restart_helper":
       halted = null;
       return null;
+    case "quit_app":
+      (globalThis as { __quitCalls?: number }).__quitCalls = ((globalThis as { __quitCalls?: number }).__quitCalls ?? 0) + 1;
+      return null;
     case "helper_connection": {
       const conn: HelperConnection = halted
         ? { state: halted as HelperConnection["state"], base_url: null, token: null, detail: MOCK_DETAIL[halted] ?? null }

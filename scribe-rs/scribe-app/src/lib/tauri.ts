@@ -1,5 +1,6 @@
 // Tauri bridge with a browser fallback: without the shell, commands go to the mock.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 
 const inShell = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -11,4 +12,19 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
 
 export async function listen(event: string, handler: () => void): Promise<UnlistenFn> {
   return inShell() ? tauriListen(event, handler) : () => {};
+}
+
+/**
+ * Run `handler` on every window close request; the close itself is always cancelled, so the handler decides
+ * (the app quits through the `quit_app` command). Outside the shell the test event `auloud:close-requested` stands in.
+ */
+export async function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+  if (inShell()) {
+    return getCurrentWindow().onCloseRequested((event) => {
+      event.preventDefault();
+      handler();
+    });
+  }
+  window.addEventListener("auloud:close-requested", handler);
+  return () => window.removeEventListener("auloud:close-requested", handler);
 }

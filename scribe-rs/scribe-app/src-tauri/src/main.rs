@@ -16,6 +16,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::helper_connection,
             commands::restart_helper,
+            commands::quit_app,
             commands::pick_book
         ])
         .setup(|app| {

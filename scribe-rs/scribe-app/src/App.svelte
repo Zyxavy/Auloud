@@ -3,6 +3,7 @@
   import { describeState, haltView, type Halt, type HelperConnection } from "./lib/helper.ts";
   import { configure } from "./lib/api/client.ts";
   import Books from "./screens/Books.svelte";
+  import JobsTray from "./screens/JobsTray.svelte";
   import HaltScreen from "./screens/Halt.svelte";
 
   let status = $state("Starting the helper");
@@ -47,7 +48,7 @@
   <h1>Auloud Scribe</h1>
   <p role="status">{status}</p>
   <button type="button" onclick={retry}>Restart helper</button>
-  {#if ready}<Books />{:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
+  {#if ready}<Books /><JobsTray />{:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
 </main>
 
 <style>

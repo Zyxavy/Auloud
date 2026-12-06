@@ -165,6 +165,12 @@ pub fn helper_connection(host: tauri::State<'_, Arc<Host>>) -> Connection {
     host.connection()
 }
 
+/// Quit after the frontend's guard (it asks first when jobs are live). Exit runs the host shutdown.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
     host.restart();
