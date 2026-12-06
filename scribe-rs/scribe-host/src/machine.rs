@@ -78,10 +78,11 @@ pub enum Action {
 /// Pure transition: `(next state, action)` for `(state, event)`.
 pub fn transition(state: &State, event: &Event) -> (State, Action) {
     match (state, event) {
-        (State::Starting { .. }, Event::Connected { base_url }) => (
+        (State::Starting { attempt }, Event::Connected { base_url }) => (
             State::Running {
                 base_url: base_url.clone(),
-                restarts: 0,
+                // Carry the crash-restart count across respawns (0 on first start or user retry).
+                restarts: *attempt,
             },
             Action::Nothing,
         ),
@@ -150,6 +151,23 @@ mod tests {
                 restarts: 0
             }
         );
+        assert_eq!(action, Action::Nothing);
+    }
+
+    #[test]
+    fn dying_after_every_connect_ends_crashed() {
+        let url = "http://127.0.0.1:1".to_owned();
+        let mut state = State::Starting { attempt: 0 };
+        for _ in 0..MAX_AUTO_RESTARTS {
+            state = transition(&state, &Event::Connected { base_url: url.clone() }).0;
+            let (next, action) = transition(&state, &Event::ChildDied);
+            assert!(matches!(next, State::Starting { .. }));
+            assert_eq!(action, Action::Spawn);
+            state = next;
+        }
+        state = transition(&state, &Event::Connected { base_url: url }).0;
+        let (state, action) = transition(&state, &Event::ChildDied);
+        assert!(matches!(state, State::Crashed { .. }));
         assert_eq!(action, Action::Nothing);
     }
 
