@@ -153,7 +153,7 @@ Each parity task follows the same pattern: read the named egui function in `scri
 |---|---|---|---|---|
 | TS2 | routine | Helper halt screens and retry (`halt_ui`, `machine.rs` states) | none (states come from `helper-state` events) | Users must see why the helper did not start and how to fix it |
 | TS3 | routine | Jobs screen and always-visible jobs tray (`jobs_ui`, `tray_ui`, `job_row`) plus the quit guard (`quit_intercept`; Tauri `CloseRequested` event) | `progress.rs` | Long renders: pause, resume, cancel and a warning before quitting with live jobs |
-| TS4 | routine | Book detail stepper (`stepper_ui`) | `books.rs` `stepper` | Shows where each book is in draft, cast, render, validate, send |
+| TS4 | routine | Book detail stepper (`stepper_ui`), plus the Books row select, Cancel draft and Remove with its confirm (left out of TS1e; Cancel needs `progress.rs` `can_cancel` from TS3) | `books.rs` `stepper` | Shows where each book is in draft, cast, render, validate, send |
 | TS5 | routine | Cast table (`cast_ui`): voice per character, speed, first person, audition | `cast.rs` (not `decode_wav`: play the fetched WAV blob in an `<audio>` element) | Daily editing screen; must handle 150 rows smoothly (plain table, CSS `content-visibility`; no virtualization dependency) |
 | TS6 | routine | Overrides (`quotes_ui`) with paging | `cast.rs` `page_window`, `speaker_options` | Fixes for single quotes; foundation for the review screen (TS16) |
 | TS7 | routine | Cast report (`report_ui`) | none | Shows rule and confidence counts from the API |

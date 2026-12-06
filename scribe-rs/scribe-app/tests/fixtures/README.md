@@ -6,6 +6,7 @@ Copied unchanged from `scribe-rs/scribe-client/tests/data/` (recorded from a rea
 |---|---|
 | `health.json`, `version.json` | 7 |
 | `books-empty.json`, `book-detail.json`, `upload.json`, `delete.json` | 3 |
+| `books-list.json` (hand-made: three books, rendering, valid bundle, failed draft, null metadata; same shape as the recorded rows) | 3 |
 | `build-queued.json`, `plan.json` | 3 |
 | `build-job.json`, `draft-job.json`, `job-paused.json`, `job-resumed.json`, `jobs-empty.json`, `sample-job.json` | 4 |
 | `events-sample.txt` (SSE, 27 events) | 4 |

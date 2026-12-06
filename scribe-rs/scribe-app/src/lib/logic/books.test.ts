@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { BookSummary, Job } from "../api/types.ts";
+import { bookStatus, bookStatusTone, draftProgress, jobBookTitle, shortTitle } from "./books.ts";
+
+const job = (over: Partial<Job>): Job => ({ id: "", book_id: "", kind: "build", state: "queued", summary: { cached: 0, rendered: 0, audio_ms: 0, wall_s: 0 }, ...over }) as Job;
+const book = (over: Partial<BookSummary>): BookSummary => ({ id: "", title: "", draft_status: "none", rendering: false, rendering_percent: null, ...over }) as BookSummary;
+
+test("draft_progress_names_state_and_count", () => {
+  const running = job({ book_id: "b1", kind: "draft", state: "running", summary: { rendered: 40, cached: 10, audio_ms: 0, wall_s: 0 } });
+  assert.equal(draftProgress([running], "b1"), "running: 50 sentences");
+  assert.equal(draftProgress([running], "b2"), null);
+  assert.equal(draftProgress([{ ...running, state: "done" }], "b1"), null);
+  assert.equal(draftProgress([], "b1"), null);
+});
+
+test("null_metadata_fields_parse", () => {
+  // Fresh PDF upload with no readable metadata: null fields must not break the row helpers.
+  const row = JSON.parse(`{"id": "book-1", "title": "Kent Andrew Parejas-1", "author": null, "source_file": null,
+    "source_type": null, "chapters": 0, "sentences": 0, "drafted": false, "cast_edited": false, "rendering": false,
+    "rendering_percent": null, "draft_status": "drafting", "bundles": 0, "valid": false, "on_tablet": false}`) as BookSummary;
+  assert.equal(row.author, null);
+  assert.equal(row.source_file, null);
+  assert.equal(row.source_type, null);
+  assert.equal(shortTitle(row.title), "Kent Andrew Parejas-1");
+  assert.equal(bookStatus(row), "draft: drafting");
+});
+
+test("long_titles_truncate_on_char_boundaries", () => {
+  assert.equal(shortTitle("Short"), "Short");
+  const short = shortTitle("A".repeat(200));
+  assert.equal([...short].length, 60);
+  assert.ok(short.endsWith("…"));
+  // Astral characters are one code point each, never split.
+  assert.equal([...shortTitle("😀".repeat(200))].length, 60);
+  assert.equal([...shortTitle("é".repeat(200))].length, 60);
+});
+
+test("job_titles_prefer_short_book_titles", () => {
+  const books = [book({ id: "b1", title: "A Title" })];
+  assert.equal(jobBookTitle(books, job({ book_id: "b1", kind: "build" })), "A Title");
+  assert.equal(jobBookTitle(books, job({ book_id: "gone", kind: "build" })), "gone");
+  assert.equal(jobBookTitle([], job({ kind: "voices-sample" })), "voices-sample");
+});
+
+test("status_chip_prefers_rendering", () => {
+  const b = book({ draft_status: "done", rendering: true, rendering_percent: 42 });
+  assert.equal(bookStatus(b), "rendering 42%");
+  b.rendering_percent = null;
+  assert.equal(bookStatus(b), "rendering");
+  b.rendering = false;
+  assert.equal(bookStatus(b), "draft: done");
+});
+
+test("only_a_failed_or_cancelled_draft_warns", () => {
+  const b = book({ draft_status: "failed" });
+  assert.equal(bookStatusTone(b), "warn");
+  b.draft_status = "cancelled";
+  assert.equal(bookStatusTone(b), "warn");
+  // A render in flight reads neutral even when a past draft failed.
+  b.rendering = true;
+  assert.equal(bookStatusTone(b), "neutral");
+  for (const state of ["done", "drafting", "queued", ""]) {
+    b.rendering = false;
+    b.draft_status = state as BookSummary["draft_status"];
+    assert.equal(bookStatusTone(b), "neutral", state);
+  }
+});

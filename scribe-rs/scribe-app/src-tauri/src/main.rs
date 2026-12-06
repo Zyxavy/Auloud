@@ -12,7 +12,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::helper_connection,
-            commands::restart_helper
+            commands::restart_helper,
+            commands::pick_book
         ])
         .setup(|app| {
             let host = commands::Host::start(app.handle().clone());

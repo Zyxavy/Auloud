@@ -15,6 +15,7 @@ use scribe_host::machine::{transition, Action, Event, State};
 use scribe_host::settings::Settings;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_dialog::DialogExt;
 
 /// What the frontend sees. `token` is set only while the helper runs.
 #[derive(Serialize, PartialEq)]
@@ -169,9 +170,95 @@ pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
     host.restart();
 }
 
+/// Upload cap of the helper (api.md section 3); checked here so a huge file is never read.
+const MAX_BOOK_BYTES: u64 = 100 * 1024 * 1024;
+
+/// Bytes of a picked book. Only .epub and .pdf files up to `cap` are read.
+/// Errors name no path.
+fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    if !matches!(ext.as_deref(), Some("epub" | "pdf")) {
+        return Err("only .epub and .pdf files can be added".to_owned());
+    }
+    let len = std::fs::metadata(path).map_err(|_| "could not read the file".to_owned())?.len();
+    if len > cap {
+        return Err("file is larger than 100 MiB".to_owned());
+    }
+    std::fs::read(path).map_err(|_| "could not read the file".to_owned())
+}
+
+/// Wire format of `pick_book`: 4-byte big-endian name length, the UTF-8 file
+/// name, then the file bytes. Raw bytes avoid a JSON array for a 100 MiB file.
+fn frame(name: &str, bytes: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + name.len() + bytes.len());
+    out.extend_from_slice(&(name.len() as u32).to_be_bytes());
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(&bytes);
+    out
+}
+
+/// Opens the native picker (EPUB and PDF) and reads only the picked file.
+/// An empty response means the user cancelled. The blocking pick and read
+/// run off the main thread.
+#[tauri::command]
+pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .add_filter("Books", &["epub", "pdf"])
+            .blocking_pick_file()
+        else {
+            return Ok(Vec::new());
+        };
+        let path = picked.into_path().map_err(|_| "could not read the file".to_owned())?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("book")
+            .to_owned();
+        read_book(&path, MAX_BOOK_BYTES).map(|bytes| frame(&name, bytes))
+    })
+    .await
+    .map_err(|_| "could not read the file".to_owned())?
+    .map(tauri::ipc::Response::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_puts_the_name_before_the_bytes() {
+        let out = frame("a.pdf", b"xyz".to_vec());
+        assert_eq!(&out[..4], &[0, 0, 0, 5]);
+        assert_eq!(&out[4..9], b"a.pdf");
+        assert_eq!(&out[9..], b"xyz");
+    }
+
+    #[test]
+    fn read_book_accepts_only_book_files() {
+        let dir = std::env::temp_dir().join(format!("auloud-readbook-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let epub = dir.join("a.EPUB");
+        std::fs::write(&epub, b"bytes").unwrap();
+        let txt = dir.join("notes.txt");
+        std::fs::write(&txt, b"secret").unwrap();
+        let bare = dir.join("noext");
+        std::fs::write(&bare, b"x").unwrap();
+        assert_eq!(read_book(&epub, 100).unwrap(), b"bytes");
+        assert!(read_book(&txt, 100).is_err());
+        assert!(read_book(&bare, 100).is_err());
+        assert!(read_book(&dir.join("missing.pdf"), 100).is_err());
+        // Oversize is refused before reading.
+        let err = read_book(&epub, 4).unwrap_err();
+        assert!(!err.contains("auloud-readbook"), "{err}");
+        assert!(read_book(&epub, 5).is_ok());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn running() -> State {
         State::Running {

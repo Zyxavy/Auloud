@@ -152,7 +152,7 @@ Nothing below is in a shipped build. Each row is verified from the package itsel
 | --- | --- | --- | --- |
 | Tauri 2 crates: `tauri` 2.13.0, `tauri-build` 2.8.0 (tauri 2.13 requires `^2.8`, D-227 said 2.13) | Apache-2.0 OR MIT (crates.io) | Added in TS1c (`scribe-rs/scribe-app/src-tauri`). Webview stack brings MPL-2.0 file-level copyleft crates (D-144). `cargo deny check` must stay green. | [x] |
 | `@tauri-apps/api` 2.13.0 (also `@tauri-apps/cli` 2.13.0, dev only) | Apache-2.0 OR MIT (npm) | Frontend bindings for Tauri commands; added in TS1c. | [x] |
-| `tauri-plugin-dialog` 2.9.0 (crate) and `@tauri-apps/plugin-dialog` 2.9.0 (npm) | Apache-2.0 OR MIT (crate), MIT OR Apache-2.0 (npm) | File and folder pickers; added in TS1c. | [x] |
+| `tauri-plugin-dialog` 2.9.0 (crate only; the npm package `@tauri-apps/plugin-dialog` is not used) | Apache-2.0 OR MIT | Native file picker, called from Rust in the `pick_book` command; added in TS1c. | [x] |
 | Svelte 5.60.2, `@sveltejs/vite-plugin-svelte` 7.3.3, `svelte-check` 4.7.9 (dev only) | MIT | Frontend framework, bundled into the app; added in TS1c. | [x] |
 | Vite 8.4.1 | MIT | Frontend build tool; output is bundled, the tool is not shipped. Added in TS1c. | [x] |
 | TypeScript 6.0.3 (pinned below 7 until svelte-check accepts it) | Apache-2.0 | Compiler, build time only. Added in TS1c. | [x] |
