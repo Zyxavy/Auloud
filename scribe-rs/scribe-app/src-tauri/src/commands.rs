@@ -122,6 +122,10 @@ impl Host {
         shape(&shared.state, &shared.token)
     }
 
+    pub fn workspace(&self) -> &Path {
+        &self.workspace
+    }
+
     /// Same as the egui Retry button: only Missing, Crashed and
     /// VersionMismatch respawn; a running helper is left alone.
     pub fn restart(&self) {

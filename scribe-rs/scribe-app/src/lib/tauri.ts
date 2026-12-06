@@ -18,6 +18,18 @@ export async function sendBundle(bundle: string, address: string, code: string, 
   return tauriInvoke<string>("send_bundle", { bundle, address, code, progress: new Channel(onProgress) });
 }
 
+export type ModelRequest = { action: "verify" } | { action: "download" | "sideload" | "delete"; index: number };
+export type ModelProgress = { downloaded: number; total: number | null };
+export type ModelFile = { name: string; size: number } & (
+  { status: "missing" } | { status: "pinned" } | { status: "unpinned"; actual_size: number }
+);
+export type ModelReport = { folder: string; license: string; files: ModelFile[]; note: string; error: string | null };
+
+export async function runModels(request: ModelRequest, onProgress: (progress: ModelProgress) => void) {
+  if (!inShell()) return (await import("./tauri-mock.ts")).mockModels(request, onProgress);
+  return tauriInvoke<ModelReport | null>("models_run", { request, progress: new Channel(onProgress) });
+}
+
 export async function listen(event: string, handler: () => void): Promise<UnlistenFn> {
   return inShell() ? tauriListen(event, handler) : () => {};
 }

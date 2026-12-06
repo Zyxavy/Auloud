@@ -5,12 +5,14 @@
   import Books from "./screens/Books.svelte";
   import JobsTray from "./screens/JobsTray.svelte";
   import HaltScreen from "./screens/Halt.svelte";
+  import Models from "./screens/Models.svelte";
 
   let status = $state("Starting the helper");
   let ready = $state(false);
   // Screens in nav order (egui Screen::all); later tasks append entries here.
-  const screens = ["Books", "Jobs"] as const;
+  const screens = ["Books", "Jobs", "Models"] as const;
   let screen = $state<(typeof screens)[number]>("Books");
+  let modelsVisited = $state(false);
   let halt = $state<Halt | null>(null);
 
   async function refresh() {
@@ -54,12 +56,18 @@
   {#if ready}
     <nav aria-label="Screens">
       {#each screens as name (name)}
-        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => (screen = name)}>{name}</button>
+        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => {
+          screen = name;
+          if (name === "Models") modelsVisited = true;
+        }}>{name}</button>
       {/each}
     </nav>
     {#if screen === "Books"}<Books />{/if}
     <JobsTray expanded={screen === "Jobs"} />
   {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
+  {#if modelsVisited}
+    <div hidden={!ready || screen !== "Models"}><Models /></div>
+  {/if}
 </main>
 
 <style>

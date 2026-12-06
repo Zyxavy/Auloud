@@ -1,5 +1,6 @@
 // Browser stand-in for the Tauri commands (Playwright and `npm run dev` without the shell).
 import type { HelperConnection } from "./helper.ts";
+import type { ModelFile, ModelProgress, ModelReport, ModelRequest } from "./tauri.ts";
 
 // `?helper=missing|crashed|version_mismatch` starts halted; restart_helper then recovers.
 let halted = new URLSearchParams(globalThis.location?.search).get("helper");
@@ -12,6 +13,9 @@ const MOCK_DETAIL: Record<string, string> = {
 
 export function mockInvoke(cmd: string): unknown {
   switch (cmd) {
+    case "models_cancel":
+      mockModelCancelled = true;
+      return null;
     case "restart_helper":
       halted = null;
       return null;
@@ -27,4 +31,39 @@ export function mockInvoke(cmd: string): unknown {
     default:
       return null;
   }
+}
+
+let mockModelCancelled = false;
+const mockModelFiles: ModelFile[] = [
+  { name: "kokoro-v1.0.onnx", size: 325505369, status: "missing" },
+  { name: "voices-v1.0.bin", size: 28214398, status: "unpinned", actual_size: 10 },
+];
+
+export async function mockModels(request: ModelRequest, onProgress: (progress: ModelProgress) => void): Promise<ModelReport | null> {
+  let note = "";
+  if (request.action !== "verify") {
+    const file = mockModelFiles[request.index];
+    if (request.action === "sideload") return null;
+    if (request.action === "download") {
+      mockModelCancelled = false;
+      onProgress({ downloaded: file.size / 2, total: file.size });
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      if (mockModelCancelled) {
+        note = "Download cancelled";
+      } else {
+        mockModelFiles[request.index] = { name: file.name, size: file.size, status: "pinned" };
+        note = file.name + " ready (pinned)";
+      }
+    } else {
+      mockModelFiles[request.index] = { name: file.name, size: file.size, status: "missing" };
+      note = file.name + " deleted";
+    }
+  }
+  return {
+    folder: "Demo workspace/models",
+    license: "Models: Apache-2.0 (https://huggingface.co/hexgrad/Kokoro-82M)",
+    files: [...mockModelFiles],
+    note,
+    error: null,
+  };
 }

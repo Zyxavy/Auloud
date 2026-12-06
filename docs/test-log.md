@@ -909,3 +909,9 @@ The Tauri screen sends a valid bundle through the existing Rust Wi-Fi sender or 
 Automated checks passed: 56 frontend unit tests, Svelte checks, Vite production build, 55 Playwright tests, 44 Rust unit tests, and the Tauri and egui debug builds. Playwright covered keyboard submission and pairing-field clearing with a mock Wi-Fi receiver, plus removable-drive selection, the copy request, byte progress, and verified completion with a mock helper.
 
 Needs device test: send a real bundle over Wi-Fi and open it in the tablet library.
+
+## 2026-12-06: TS11, Models manager
+
+The Models screen reports the state of each Kokoro file and supports verification, download with byte progress and cancellation, sideload, and confirmed deletion. The Rust host checks the exact pinned size and SHA-256 before replacing a model in the workspace.
+
+Both desktop debug builds and Svelte and Vite checks passed. 56 frontend unit tests, 94 Rust unit tests, and 58 Playwright tests passed. The Rust tests used a loopback server for downloads and checked that cancelling or failing verification preserves the installed file and removes the partial download. Playwright tested keyboard access, progress, cancelling after changing screens, and delete confirmation with the shell mock. No full-size model download was run. Cancellation takes effect after the current blocking read returns.

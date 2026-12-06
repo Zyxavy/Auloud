@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod model_commands;
 
 use std::sync::Arc;
 
@@ -18,11 +19,14 @@ fn main() {
             commands::restart_helper,
             commands::quit_app,
             commands::pick_book,
-            commands::send_bundle
+            commands::send_bundle,
+            model_commands::models_run,
+            model_commands::models_cancel
         ])
         .setup(|app| {
             let host = commands::Host::start(app.handle().clone());
             app.manage(host);
+            app.manage(model_commands::ModelTask::default());
             Ok(())
         })
         .build(tauri::generate_context!())
