@@ -4,7 +4,7 @@
   import { emptyForm, finishedLines, setPages, setRange, SPEEDS, toggle, toSelection } from "../lib/logic/render.ts";
 
   // Parent keys this component by book, so the form resets on book switch.
-  let { bookId, detail, isPdf }: { bookId: string; detail: BookDetail; isPdf: boolean } = $props();
+  let { bookId, detail, isPdf, device }: { bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"] } = $props();
 
   const DEVICES = ["auto", "cpu", "cuda"];
   let form = $state(emptyForm());
@@ -38,7 +38,7 @@
   async function checkPlan() {
     const mine = ++seq;
     try {
-      const result = await post<PlanResult>(`${base}/plan`, toSelection(form, settings?.device ?? "auto"));
+      const result = await post<PlanResult>(`${base}/plan`, toSelection(form, device));
       if (!alive || mine !== seq) return;
       plan = result;
       note = "";
@@ -55,7 +55,7 @@
     }
     starting = true;
     try {
-      const done = await post<BuildResult>(`${base}/build`, toSelection(form, settings?.device ?? "auto"));
+      const done = await post<BuildResult>(`${base}/build`, toSelection(form, device));
       if (!alive) return;
       note = `render queued (${done.job_id}): watch the tray`;
       plan = null;
@@ -114,7 +114,7 @@
     {/if}
     <fieldset>
       <legend>Device</legend>
-      <label><input type="radio" name="device" checked={form.deviceOverride === null} onchange={() => (form.deviceOverride = null)} /> App default ({settings?.device ?? "auto"})</label>
+      <label><input type="radio" name="device" checked={form.deviceOverride === null} onchange={() => (form.deviceOverride = null)} /> App default ({device})</label>
       {#each DEVICES as device (device)}
         <label><input type="radio" name="device" checked={form.deviceOverride === device} onchange={() => (form.deviceOverride = device)} /> {device}</label>
       {/each}

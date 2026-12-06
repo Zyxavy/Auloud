@@ -176,6 +176,8 @@ pub fn parse_ready_port(line: &str) -> Option<u16> {
 pub enum WorkerCmd {
     /// Resolve + spawn + verify (ignored while a child lives).
     Spawn,
+    /// Settings to use for the next spawn, leaving a running helper alone.
+    Configure(Settings),
     /// Kill the child (if any) and stop the thread.
     Shutdown,
     /// Refresh the book list (needs a verified helper; ignored before).
@@ -516,7 +518,7 @@ pub fn spawn_worker(
 }
 
 fn worker_loop(
-    settings: Settings,
+    mut settings: Settings,
     commands: Receiver<WorkerCmd>,
     events: Sender<WorkerEvent>,
     stop: Arc<AtomicBool>,
@@ -529,6 +531,8 @@ fn worker_loop(
     loop {
         match commands.recv_timeout(WATCH_POLL) {
             Ok(WorkerCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(WorkerCmd::Configure(next)) if child.is_none() => settings = next,
+            Ok(WorkerCmd::Configure(_)) => {}
             Ok(WorkerCmd::Spawn) => {
                 if child.is_some() {
                     continue;

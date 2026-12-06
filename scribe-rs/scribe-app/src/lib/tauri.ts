@@ -5,9 +5,11 @@ import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 
 const inShell = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export type ShellSettings = { workspace: string; device: "auto" | "cpu" | "cuda"; helper_path: string };
+
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (inShell()) return tauriInvoke<T>(cmd, args);
-  return (await import("./tauri-mock.ts")).mockInvoke(cmd) as T;
+  return (await import("./tauri-mock.ts")).mockInvoke(cmd, args) as T;
 }
 
 export async function sendBundle(bundle: string, address: string, code: string, onProgress: (phase: string) => void) {

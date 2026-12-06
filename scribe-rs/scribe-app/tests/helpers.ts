@@ -3,6 +3,24 @@ import type { Page } from "@playwright/test";
 
 const API = "http://127.0.0.1:8137";
 
+/** Two seconds of silence, long enough to exercise the playback controls. */
+export function silentWav(): Buffer {
+  const wav = Buffer.alloc(44 + 32000);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + 32000, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(32000, 40);
+  return wav;
+}
+
 /** A fixture file name, or an inline answer. Error fixtures ({status, body}) set the status. */
 export type Answer = string | { status?: number; body: unknown };
 

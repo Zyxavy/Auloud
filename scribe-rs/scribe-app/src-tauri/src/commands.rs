@@ -15,7 +15,7 @@ use scribe_host::helper::{self, WorkerCmd, WorkerEvent};
 use scribe_host::machine::{transition, Action, Event, State};
 use scribe_host::send::{self, SendOutcome};
 use scribe_host::settings::Settings;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_dialog::DialogExt;
 
@@ -87,6 +87,7 @@ fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
 struct Shared {
     state: State,
     token: String,
+    workspace: PathBuf,
 }
 
 /// Handle on the helper worker and the current lifecycle state.
@@ -94,7 +95,6 @@ pub struct Host {
     shared: Mutex<Shared>,
     commands: Sender<WorkerCmd>,
     stop: Arc<AtomicBool>,
-    workspace: PathBuf,
 }
 
 impl Host {
@@ -107,10 +107,10 @@ impl Host {
             shared: Mutex::new(Shared {
                 state: State::Starting { attempt: 0 },
                 token: String::new(),
+                workspace,
             }),
             commands,
             stop,
-            workspace,
         });
         let pump = host.clone();
         std::thread::spawn(move || pump.pump(&app, &events));
@@ -122,8 +122,8 @@ impl Host {
         shape(&shared.state, &shared.token)
     }
 
-    pub fn workspace(&self) -> &Path {
-        &self.workspace
+    pub fn workspace(&self) -> PathBuf {
+        self.shared.lock().expect("host lock").workspace.clone()
     }
 
     /// Same as the egui Retry button: only Missing, Crashed and
@@ -142,6 +142,11 @@ impl Host {
     fn apply(&self, event: Event, token: Option<String>) -> bool {
         let mut shared = self.shared.lock().expect("host lock");
         let (state, action) = transition(&shared.state, &event);
+        if action == Action::Spawn && matches!(event, Event::RetryRequested) {
+            let settings = Settings::load();
+            shared.workspace = settings.workspace.clone();
+            self.commands.send(WorkerCmd::Configure(settings)).ok();
+        }
         let changed = state != shared.state;
         shared.state = state;
         // A token never outlives its Running state.
@@ -200,7 +205,7 @@ pub async fn send_bundle(
     code: String,
     progress: tauri::ipc::Channel<String>,
 ) -> Result<String, String> {
-    let workspace = host.workspace.clone();
+    let workspace = host.workspace();
     tauri::async_runtime::spawn_blocking(move || {
         let _send = WIFI_SEND
             .try_lock()
@@ -238,6 +243,56 @@ pub fn quit_app(app: AppHandle) {
 #[tauri::command]
 pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
     host.restart();
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ShellSettings {
+    workspace: String,
+    device: String,
+    helper_path: String,
+}
+
+impl ShellSettings {
+    fn into_settings(self) -> Result<Settings, String> {
+        let workspace = self.workspace.trim();
+        let helper = self.helper_path.trim();
+        if workspace.is_empty() {
+            return Err("Workspace must not be empty".to_owned());
+        }
+        if !scribe_host::settings::DEVICES.contains(&self.device.as_str()) {
+            return Err("Choose auto, cpu or cuda".to_owned());
+        }
+        if [workspace, helper].iter().any(|value| value.contains(['\r', '\n', '\0'])) {
+            return Err("Paths must be on a single line".to_owned());
+        }
+        Ok(Settings {
+            workspace: workspace.into(),
+            device: self.device,
+            helper_path: (!helper.is_empty()).then(|| helper.into()),
+        })
+    }
+}
+
+impl From<Settings> for ShellSettings {
+    fn from(settings: Settings) -> Self {
+        Self {
+            workspace: settings.workspace.to_string_lossy().into_owned(),
+            device: settings.device,
+            helper_path: settings.helper_path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+        }
+    }
+}
+
+#[tauri::command]
+pub fn shell_settings() -> ShellSettings {
+    Settings::load().into()
+}
+
+#[tauri::command]
+pub fn save_shell_settings(input: ShellSettings) -> Result<ShellSettings, String> {
+    let settings = input.into_settings()?;
+    settings.save().map_err(|err| format!("Could not save settings: {err}"))?;
+    Ok(settings.into())
 }
 
 /// Upload cap of the helper (api.md section 3); checked here so a huge file is never read.
@@ -300,6 +355,38 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_settings_trim_paths_and_allow_helper_discovery() {
+        let settings = ShellSettings {
+            workspace: "  books  ".to_owned(),
+            device: "cpu".to_owned(),
+            helper_path: " ".to_owned(),
+        }
+        .into_settings()
+        .unwrap();
+        assert_eq!(settings.workspace, Path::new("books"));
+        assert_eq!(settings.device, "cpu");
+        assert_eq!(settings.helper_path, None);
+    }
+
+    #[test]
+    fn shell_settings_refuse_values_that_cannot_round_trip() {
+        for (workspace, device, helper_path) in [
+            (" ", "auto", ""),
+            ("books", "gpu", ""),
+            ("books\nversion=2", "auto", ""),
+            ("books", "auto", "helper.exe\rworkspace=other"),
+        ] {
+            assert!(ShellSettings {
+                workspace: workspace.to_owned(),
+                device: device.to_owned(),
+                helper_path: helper_path.to_owned(),
+            }
+            .into_settings()
+            .is_err());
+        }
+    }
 
     #[test]
     fn send_source_must_be_a_bundle_in_the_workspace() {

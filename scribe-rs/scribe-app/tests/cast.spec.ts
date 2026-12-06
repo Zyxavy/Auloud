@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { installApi } from "./helpers.ts";
+import { installApi, silentWav } from "./helpers.ts";
 
 const API = "http://127.0.0.1:8137";
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -12,23 +12,6 @@ const overrides = {
   "GET /api/books/book-alice/quotes": "quotes.json",
   "GET /api/cast/voices": "voices-kokoro.json",
 };
-
-function silentWav(): Buffer {
-  const wav = Buffer.alloc(44 + 32000);
-  wav.write("RIFF", 0);
-  wav.writeUInt32LE(36 + 32000, 4);
-  wav.write("WAVEfmt ", 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(8000, 24);
-  wav.writeUInt32LE(16000, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write("data", 36);
-  wav.writeUInt32LE(32000, 40);
-  return wav;
-}
 
 const castStatus = (page: Page) => page.getByRole("region", { name: "Cast" }).getByRole("status");
 

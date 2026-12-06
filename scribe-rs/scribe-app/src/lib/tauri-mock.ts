@@ -1,6 +1,6 @@
 // Browser stand-in for the Tauri commands (Playwright and `npm run dev` without the shell).
 import type { HelperConnection } from "./helper.ts";
-import type { ModelFile, ModelProgress, ModelReport, ModelRequest } from "./tauri.ts";
+import type { ModelFile, ModelProgress, ModelReport, ModelRequest, ShellSettings } from "./tauri.ts";
 
 // `?helper=missing|crashed|version_mismatch` starts halted; restart_helper then recovers.
 let halted = new URLSearchParams(globalThis.location?.search).get("helper");
@@ -11,8 +11,15 @@ const MOCK_DETAIL: Record<string, string> = {
   version_mismatch: "helper speaks api 2, app needs 1",
 };
 
-export function mockInvoke(cmd: string): unknown {
+let shellSettings: ShellSettings = { workspace: "Demo workspace", device: "auto", helper_path: "" };
+
+export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
+    case "shell_settings":
+      return shellSettings;
+    case "save_shell_settings":
+      shellSettings = { ...args?.input as ShellSettings };
+      return shellSettings;
     case "models_cancel":
       mockModelCancelled = true;
       return null;

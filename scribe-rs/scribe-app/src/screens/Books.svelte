@@ -3,12 +3,14 @@
   import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
   import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
   import { pickBook } from "../lib/dialog.ts";
+  import type { ShellSettings } from "../lib/tauri.ts";
   import Cast from "./Cast.svelte";
   import Render from "./Render.svelte";
   import Send from "./Send.svelte";
   import Validate from "./Validate.svelte";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle, stepper } from "../lib/logic/books.ts";
 
+  let { device }: { device: ShellSettings["device"] } = $props();
   let books = $state<BookSummary[]>([]);
   let jobs = $state<Job[]>([]);
   let loaded = $state(false);
@@ -225,7 +227,7 @@
         {:else}
           <p>cast appears after drafting</p>
         {/if}
-        {#key selected}<Render bookId={selected} {detail} isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"} />{/key}
+        {#key selected}<Render bookId={selected} {detail} {device} isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"} />{/key}
         {#key selected}<Validate bookId={selected} {detail} />{/key}
         {#key selected}<Send {detail} {jobs} />{/key}
       {/if}

@@ -20,6 +20,8 @@ fn main() {
             commands::quit_app,
             commands::pick_book,
             commands::send_bundle,
+            commands::shell_settings,
+            commands::save_shell_settings,
             model_commands::models_run,
             model_commands::models_cancel
         ])

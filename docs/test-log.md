@@ -915,3 +915,11 @@ Needs device test: send a real bundle over Wi-Fi and open it in the tablet libra
 The Models screen reports the state of each Kokoro file and supports verification, download with byte progress and cancellation, sideload, and confirmed deletion. The Rust host checks the exact pinned size and SHA-256 before replacing a model in the workspace.
 
 Both desktop debug builds and Svelte and Vite checks passed. 56 frontend unit tests, 94 Rust unit tests, and 58 Playwright tests passed. The Rust tests used a loopback server for downloads and checked that cancelling or failing verification preserves the installed file and removes the partial download. Playwright tested keyboard access, progress, cancelling after changing screens, and delete confirmation with the shell mock. No full-size model download was run. Cancellation takes effect after the current blocking read returns.
+
+## 2026-12-06: TS12, Voices and Settings
+
+Voices lists the Kokoro and Piper catalogs and reuses Cast's authenticated sample playback. Desktop settings persist workspace, helper path, and default render device through the Rust shell. Keep-awake uses the helper API. Retry loads the saved paths when the helper is halted. When a helper is already running, reopen Scribe to apply path changes.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 62 Playwright tests passed. A Cast screenshot failed at ten Playwright workers and passed when the full suite ran with four. The new browser tests covered cached WAV playback and Stop with a silent fixture, sample queuing for Piper, the desktop device reaching the render plan, the keep-awake request, and editing settings before retrying a missing helper.
+
+Owner check: listen to a real generated audition clip.

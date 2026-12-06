@@ -114,7 +114,7 @@ pub async fn models_run(
             cancel: cancel.clone(),
         });
     }
-    let workspace = host.workspace().to_owned();
+    let workspace = host.workspace();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let dir = model_dir(&workspace)?;
         let op = match request {
