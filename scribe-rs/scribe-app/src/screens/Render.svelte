@@ -11,6 +11,7 @@
   let plan = $state<PlanResult | null>(null);
   let note = $state("");
   let settings = $state<Settings | null>(null);
+  let starting = $state(false);
   let alive = true;
   let seq = 0;
 
@@ -18,7 +19,10 @@
   const finished = $derived(finishedLines(detail.bundles));
 
   $effect(() => {
-    get<Settings>("/api/settings").then((s) => alive && (settings = s), () => {});
+    get<Settings>("/api/settings").then(
+      (s) => alive && (settings = s),
+      (err) => alive && (note = err instanceof Error ? `Could not load settings: ${err.message}` : "Could not load settings"),
+    );
     return () => {
       alive = false;
     };
@@ -44,10 +48,12 @@
   }
 
   async function start() {
+    if (starting) return;
     if (!plan) {
       note = "check the plan first";
       return;
     }
+    starting = true;
     try {
       const done = await post<BuildResult>(`${base}/build`, toSelection(form, settings?.device ?? "auto"));
       if (!alive) return;
@@ -55,6 +61,8 @@
       plan = null;
     } catch (err) {
       if (alive) note = err instanceof Error ? err.message : "Could not start the render";
+    } finally {
+      starting = false;
     }
   }
 
@@ -120,12 +128,12 @@
     </fieldset>
     {#if settings}
       <label><input type="checkbox" checked={settings.keep_awake} onchange={setKeepAwake} /> Keep awake during renders</label>
-    {:else}
+    {:else if !note}
       <p>keep-awake: loading…</p>
     {/if}
     <p>
       <button type="button" onclick={checkPlan}>Check plan</button>
-      <button type="button" onclick={start}>Start render</button>
+      <button type="button" aria-disabled={starting} onclick={start}>Start render</button>
     </p>
     {#if plan}
       <div class="plan" aria-label="Plan">

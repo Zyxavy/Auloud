@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { installApi } from "./helpers.ts";
+import { installApi, type Answer } from "./helpers.ts";
 
 const overrides = {
   "GET /api/books": "books-list.json",
@@ -11,7 +11,7 @@ const overrides = {
   "POST /api/books/book-alice/build": "build-queued.json",
 };
 
-async function open(page: Page, extra: Record<string, never | string> = {}) {
+async function open(page: Page, extra: Record<string, Answer> = {}) {
   await installApi(page, { ...overrides, ...extra });
   await page.goto("/");
   await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
@@ -60,4 +60,41 @@ test("typing a range clears the boxes and the plan", async ({ page }) => {
 test("the Pages field shows only for a PDF", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("textbox", { name: "Pages" })).toBeHidden();
+});
+
+test("a double click on Start render posts one build", async ({ page }) => {
+  let builds = 0;
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/build")) builds++;
+  });
+  await open(page);
+  const render = page.getByRole("region", { name: "Render" });
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  await render.getByRole("button", { name: "Start render" }).dblclick();
+  await expect(render.getByRole("status")).toContainText("render queued");
+  expect(builds).toBe(1);
+});
+
+test("a failed settings load shows an error instead of loading forever", async ({ page }) => {
+  await open(page, { "GET /api/settings": { status: 500, body: { file: "settings", rule: "boom", message: "no settings" } } });
+  const render = page.getByRole("region", { name: "Render" });
+  await expect(render.getByRole("status")).toContainText("Could not load settings");
+  await expect(render.getByText("keep-awake: loading")).toBeHidden();
+});
+
+test("a PDF book shows Pages and sends pages", async ({ page }) => {
+  let body = "";
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/plan")) body = req.postData() ?? "";
+  });
+  await installApi(page, { ...overrides, "GET /api/books/book-moby": "book-detail.json", "POST /api/books/book-moby/plan": "plan.json" });
+  await page.goto("/");
+  await page.getByRole("radio", { name: /Moby/ }).focus();
+  await page.keyboard.press("Space");
+  const render = page.getByRole("region", { name: "Render" });
+  await render.getByRole("textbox", { name: "Pages" }).fill("5-6");
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  expect(JSON.parse(body)).toEqual({ device: "auto", pages: "5-6" });
 });

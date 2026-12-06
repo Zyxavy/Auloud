@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { PlanResult } from "../api/types.ts";
 import type { BundleEntry } from "../api/types.ts";
 import { chaptersArg, emptyForm, finishedLines, setPages, setRange, toggle, toSelection } from "./render.ts";
 
@@ -56,4 +58,12 @@ test("finished lines name bundles and the next step", () => {
     "Next: copy the bundle folder to the tablet",
   ]);
   assert.deepEqual(finishedLines([bundle("b9", 2, false)]), ["b9: 2 chapters, invalid (bundles/b9)", "Next: fix the errors and re-render"]);
+});
+
+test("recorded plan pins the preflight shape", () => {
+  const plan = JSON.parse(readFileSync(new URL("../../../tests/fixtures/plan.json", import.meta.url), "utf8")) as PlanResult;
+  assert.deepEqual(plan.selected_chapters, [1]);
+  assert.equal(plan.is_range, true);
+  assert.equal(plan.to_render_sentences, 25);
+  assert.notEqual(plan.message, "");
 });
