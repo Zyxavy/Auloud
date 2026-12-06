@@ -1,20 +1,24 @@
 <script lang="ts">
   import { invoke, listen } from "./lib/tauri.ts";
-  import { describeState, type HelperConnection } from "./lib/helper.ts";
+  import { describeState, haltView, type Halt, type HelperConnection } from "./lib/helper.ts";
   import { configure } from "./lib/api/client.ts";
   import Books from "./screens/Books.svelte";
+  import HaltScreen from "./screens/Halt.svelte";
 
   let status = $state("Starting the helper");
   let ready = $state(false);
+  let halt = $state<Halt | null>(null);
 
   async function refresh() {
     try {
       const conn = await invoke<HelperConnection>("helper_connection");
       status = describeState(conn);
       ready = conn.state === "running";
+      halt = haltView(conn);
       if (ready) configure(conn);
     } catch {
       ready = false;
+      halt = null;
       // The error text is dropped on purpose: it could echo connection data.
       status = "Could not read the helper state";
     }
@@ -23,6 +27,7 @@
   async function retry() {
     try {
       await invoke("restart_helper");
+      await refresh();
     } catch {
       ready = false;
       status = "Could not read the helper state";
@@ -42,7 +47,7 @@
   <h1>Auloud Scribe</h1>
   <p role="status">{status}</p>
   <button type="button" onclick={retry}>Restart helper</button>
-  {#if ready}<Books />{/if}
+  {#if ready}<Books />{:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
 </main>
 
 <style>
