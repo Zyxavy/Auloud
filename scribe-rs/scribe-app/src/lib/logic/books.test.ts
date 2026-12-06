@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BookSummary, Job } from "../api/types.ts";
-import { bookStatus, bookStatusTone, draftProgress, jobBookTitle, shortTitle } from "./books.ts";
+import { bookStatus, cancellableDraft, bookStatusTone, draftProgress, jobBookTitle, shortTitle } from "./books.ts";
 
 const job = (over: Partial<Job>): Job => ({ id: "", book_id: "", kind: "build", state: "queued", summary: { cached: 0, rendered: 0, audio_ms: 0, wall_s: 0 }, ...over }) as Job;
 const book = (over: Partial<BookSummary>): BookSummary => ({ id: "", title: "", draft_status: "none", rendering: false, rendering_percent: null, ...over }) as BookSummary;
@@ -12,6 +12,16 @@ test("draft_progress_names_state_and_count", () => {
   assert.equal(draftProgress([running], "b2"), null);
   assert.equal(draftProgress([{ ...running, state: "done" }], "b1"), null);
   assert.equal(draftProgress([], "b1"), null);
+});
+
+test("cancel_draft_only_for_cancellable_draft_jobs", () => {
+  const draft = (state: Job["state"], id = "j1") => job({ id, book_id: "b1", kind: "draft", state });
+  assert.equal(cancellableDraft([draft("running")], "b1")?.id, "j1");
+  assert.equal(cancellableDraft([draft("queued")], "b1")?.id, "j1");
+  assert.equal(cancellableDraft([draft("interrupted")], "b1"), null);
+  assert.equal(cancellableDraft([draft("done")], "b1"), null);
+  assert.equal(cancellableDraft([job({ book_id: "b1", kind: "build", state: "running" })], "b1"), null);
+  assert.equal(cancellableDraft([draft("running")], "b2"), null);
 });
 
 test("null_metadata_fields_parse", () => {

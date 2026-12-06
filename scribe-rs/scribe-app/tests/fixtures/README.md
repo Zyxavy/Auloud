@@ -10,6 +10,7 @@ Copied unchanged from `scribe-rs/scribe-client/tests/data/` (recorded from a rea
 | `build-queued.json`, `plan.json` | 3 |
 | `build-job.json`, `draft-job.json`, `job-paused.json`, `job-resumed.json`, `jobs-empty.json`, `sample-job.json` | 4 |
 | `events-sample.txt` (SSE, 27 events) | 4 |
+| `jobs-draft-running.json`, `job-cancelled.json` (hand-made from `draft-job.json`: a running draft for `book-draft` in `books-list.json`, and the cancel answer) | 4 |
 | `settings.json` | 5 |
 | `cast.json`, `patch-result.json`, `cast-report.json`, `quotes.json` | 6 |
 | `voices-kokoro.json`, `sample-cached.json`, `sample-initial.json`, `validate.json` | 7 |

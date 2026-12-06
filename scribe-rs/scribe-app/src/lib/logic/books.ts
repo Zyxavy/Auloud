@@ -1,5 +1,6 @@
 // Book list helpers ported from scribe-ui/src/books.rs (the stepper moves with TS4).
 import type { BookSummary, Job } from "../api/types.ts";
+import { canCancel, isTerminal } from "./progress.ts";
 
 export type Tone = "neutral" | "warn";
 
@@ -14,9 +15,15 @@ export function shortTitle(title: string): string {
 /** Newest non-terminal draft job for a book (the jobs list is newest first). */
 export function draftJob(jobs: Job[], bookId: string): Job | null {
   return (
-    jobs.find((j) => j.book_id === bookId && j.kind === "draft" && !["done", "failed", "cancelled"].includes(j.state)) ??
+    jobs.find((j) => j.book_id === bookId && j.kind === "draft" && !isTerminal(j.state)) ??
     null
   );
+}
+
+/** The draft job Cancel draft would act on, or null (an interrupted draft offers Resume instead). */
+export function cancellableDraft(jobs: Job[], bookId: string): Job | null {
+  const job = draftJob(jobs, bookId);
+  return job && canCancel(job.state) ? job : null;
 }
 
 /** Draft progress line, or null when no draft runs. */
