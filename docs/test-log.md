@@ -882,3 +882,22 @@ Open issues from the review (not fixed):
 - "observed Mary, who..." (P&P 5.21): an extraction fix is ready (the verb parses as a modifier of the name) but not landed; it turns 5.21 into a right-gender default and does not raise the high-confidence score because Mary is not in the cast.
 
 Arcana pipeline check (local only, 130-quote sample): explicit 6, alternation 1, fallback 123; high 6, medium 1, low 123 (CA9-1: explicit 2, fallback 128).
+
+## 2026-12-06: TS1 gate, Tauri Scribe app (agent-measured)
+
+Build: `npm run tauri build` in `scribe-rs/scribe-app` (release, 1m 08s compile), `target/release/scribe-app.exe`. Bundles produced: MSI 3.42 MiB, NSIS setup 2.28 MiB. Machine: the owner's Windows 11 laptop, empty workspace (no books).
+
+Method: PowerShell script (Start-Process, UI Automation poll for the "Add book" button, then 60 s idle, then `Win32_PerfFormattedData_PerfProc_Process` for `scribe-app.exe` and its `msedgewebview2.exe` descendants; the Python helper is excluded).
+
+| Measure | Run 1 (first launch after build) | Run 2 |
+|---|---|---|
+| Window shown | not taken | 0.11 s |
+| Books screen ("Add book" in the UIA tree) | 5.86 s | 1.55 s |
+| Idle private working set, app + WebView2 (7 processes) | 97.3 MB | 98.8 MB |
+| Idle working set incl. shared pages (double-counts shared DLLs) | not taken | 374.0 MB |
+
+Reference: egui 282 MB idle (D-159; the metric used then is not recorded). The Task Manager "Memory" column is the private working set, so 99 MB is the comparable number; on that reading RAM is well under egui. The 5.9 s first launch includes a cold WebView2 and the helper start.
+
+Accessibility proxy: the UIA tree names the heading "Books", the button "Add book", "Restart helper", the helper status text and the empty-state text. This is not a Narrator test.
+
+Owner still to check: Windows Narrator reading the book rows and status chips with a real book list (the workspace was empty, so no rows existed), and whether the first-launch time feels slow.
