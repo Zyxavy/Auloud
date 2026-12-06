@@ -8,6 +8,9 @@
 
   let status = $state("Starting the helper");
   let ready = $state(false);
+  // Screens in nav order (egui Screen::all); later tasks append entries here.
+  const screens = ["Books", "Jobs"] as const;
+  let screen = $state<(typeof screens)[number]>("Books");
   let halt = $state<Halt | null>(null);
 
   async function refresh() {
@@ -48,12 +51,29 @@
   <h1>Auloud Scribe</h1>
   <p role="status">{status}</p>
   <button type="button" onclick={retry}>Restart helper</button>
-  {#if ready}<Books /><JobsTray />{:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
+  {#if ready}
+    <nav aria-label="Screens">
+      {#each screens as name (name)}
+        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => (screen = name)}>{name}</button>
+      {/each}
+    </nav>
+    {#if screen === "Books"}<Books />{/if}
+    <JobsTray expanded={screen === "Jobs"} />
+  {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
 </main>
 
 <style>
   main {
     padding: calc(var(--space) * 3);
+  }
+  nav {
+    display: flex;
+    gap: var(--space);
+    margin-block: var(--space);
+  }
+  button[aria-current="page"] {
+    background: var(--oxblood);
+    color: var(--paper);
   }
   button {
     padding: var(--space) calc(var(--space) * 2);

@@ -35,6 +35,8 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.keyboard.press("Tab"); // Restart helper
+  await page.keyboard.press("Tab"); // nav: Books
+  await page.keyboard.press("Tab"); // nav: Jobs
   await page.keyboard.press("Tab"); // Add book
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
   await page.keyboard.press("Enter");

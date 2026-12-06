@@ -17,7 +17,12 @@
     splitJobs,
   } from "../lib/logic/progress.ts";
 
+  /** Jobs screen: live rows plus the full history, no toggle. The tray (default) folds history away. */
+  let { expanded = false }: { expanded?: boolean } = $props();
+
   let jobs = $state<Job[]>([]);
+  let unavailable = $state(false);
+  let dialog = $state<HTMLDialogElement>();
   let books = $state<BookSummary[]>([]);
   let showHistory = $state(false);
   let note = $state("");
@@ -29,7 +34,7 @@
 
   const split = $derived(splitJobs(jobs));
 
-  /** Newest request wins, like the Books poll. A failed poll keeps the last list (Books reports load errors). */
+  /** Newest request wins, like the Books poll. */
   async function refresh() {
     const mine = ++generation;
     inflight++;
@@ -41,8 +46,9 @@
       if (mine !== generation) return;
       jobs = j;
       books = b;
+      unavailable = false;
     } catch {
-      // Intentionally quiet: see above.
+      if (mine === generation) unavailable = true; // rows would be stale (the helper may be gone)
     } finally {
       inflight--;
     }
@@ -74,6 +80,12 @@
 
   const quit = () => invoke("quit_app");
 
+  // Native modal: focus stays inside and the browser keeps it on screen. Esc takes the safe choice (Stay).
+  $effect(() => {
+    if (quitOpen && dialog && !dialog.open) dialog.showModal();
+    else if (!quitOpen && dialog?.open) dialog.close();
+  });
+
   $effect(() => {
     refresh();
     const timer = setInterval(() => {
@@ -93,22 +105,19 @@
         quit();
       }
     });
+    off.catch(() => {}); // outside a working shell the guard is simply absent
     return () => {
-      off.then((fn) => fn());
+      off.then((fn) => fn()).catch(() => {});
     };
   });
 
-  function onKey(event: KeyboardEvent) {
-    if (quitOpen && event.key === "Escape") stay(); // Esc takes the safe choice so the dialog is no keyboard trap.
-  }
 </script>
 
-<svelte:window onkeydown={onKey} />
-
-<section id="jobs-tray" tabindex="-1" aria-labelledby="jobs-heading">
+<section id="jobs-tray" tabindex="-1" aria-labelledby="jobs-heading" class:expanded>
   <h2 id="jobs-heading">Jobs ({split.live.length})</h2>
   {#if note}<p role="status">{note}</p>{/if}
-  {#if split.history.length > 0}
+  {#if unavailable}<p role="status">Jobs unavailable</p>{/if}
+  {#if !expanded && split.history.length > 0}
     <button type="button" aria-expanded={showHistory} onclick={() => (showHistory = !showHistory)}>
       {showHistory ? `Hide history (${split.history.length})` : `History (${split.history.length})`}
     </button>
@@ -149,18 +158,21 @@
     </li>
   {/snippet}
 
-  {#if split.live.length === 0}<p>No running jobs.</p>{/if}
-  <ul aria-label="Running jobs">
-    {#each split.live as job (job.id)}{@render row(job)}{/each}
-  </ul>
-  {#if showHistory}
-    <ul aria-label="Job history" class="history">
-      {#each split.history as job (job.id)}{@render row(job)}{/each}
+  {#if !unavailable}
+    {#if split.live.length === 0}<p>No running jobs.</p>{/if}
+    <ul aria-label="Running jobs">
+      {#each split.live as job (job.id)}{@render row(job)}{/each}
     </ul>
+    {#if expanded && split.history.length === 0}<p>No settled jobs yet.</p>{/if}
+    {#if expanded || showHistory}
+      <ul aria-label="Job history" class="history">
+        {#each split.history as job (job.id)}{@render row(job)}{/each}
+      </ul>
+    {/if}
   {/if}
 
-  {#if quitOpen}
-    <div role="alertdialog" aria-labelledby="quit-heading" aria-describedby="quit-body">
+  <dialog bind:this={dialog} aria-labelledby="quit-heading" aria-describedby="quit-body" oncancel={(e) => { e.preventDefault(); stay(); }}>
+    {#if quitOpen}
       <h3 id="quit-heading">Quit with running jobs?</h3>
       <div id="quit-body">
         {#if split.live.length === 0}
@@ -176,8 +188,8 @@
       </div>
       <button type="button" onclick={quit}>Quit</button>
       <button type="button" id="quit-stay" onclick={stay}>Stay</button>
-    </div>
-  {/if}
+    {/if}
+  </dialog>
 </section>
 
 <style>
@@ -225,7 +237,7 @@
     border-color: var(--oxblood);
     color: var(--oxblood);
   }
-  [role="alertdialog"] {
+  dialog {
     padding: calc(var(--space) * 2);
     border: 2px solid var(--oxblood);
     border-radius: var(--radius);

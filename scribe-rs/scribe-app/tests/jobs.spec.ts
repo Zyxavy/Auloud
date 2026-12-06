@@ -75,7 +75,7 @@ test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
   await closeRequest(page);
-  const dialog = page.getByRole("alertdialog", { name: "Quit with running jobs?" });
+  const dialog = page.getByRole("dialog", { name: "Quit with running jobs?" });
   await expect(dialog).toContainText("continue detached and reattach on relaunch");
   await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
   await page.screenshot({ path: "tests/screenshots/jobs-quit.png" });
@@ -97,5 +97,59 @@ test("quit guard: no live jobs quits at once", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Jobs (0)" })).toBeVisible();
   await closeRequest(page);
   await expect.poll(() => quits(page)).toBe(1);
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("navigation: Tab order reaches Jobs, Enter opens the full list", async ({ page }) => {
+  await installApi(page, {
+    "GET /api/books": "books-list.json",
+    "GET /api/jobs": jobsAnswer(job("job-run", "running"), job("job-old", "done")),
+  });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await expect(nav.getByRole("button", { name: "Books" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Restart helper" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("button", { name: "Books" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("button", { name: "Jobs" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(nav.getByRole("button", { name: "Jobs" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("list", { name: "Books" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Running jobs" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Job history" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^History/ })).toHaveCount(0);
+  await page.screenshot({ path: "tests/screenshots/jobs-screen.png" });
+});
+
+test("a failed poll shows Jobs unavailable instead of stale rows, then recovers", async ({ page }) => {
+  let fail = false;
+  await installApi(page);
+  await page.route("http://127.0.0.1:8137/api/jobs", async (route) => {
+    const cors = { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" };
+    if (fail) return route.fulfill({ status: 500, headers: cors, contentType: "application/json", body: JSON.stringify({ detail: "down" }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ jobs: [job("job-run", "running")] }) });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Running jobs" }).getByRole("listitem")).toHaveCount(1);
+  fail = true;
+  await expect(page.getByRole("status").filter({ hasText: "Jobs unavailable" })).toBeVisible({ timeout: 6000 });
+  await expect(page.getByRole("list", { name: "Running jobs" })).toHaveCount(0);
+  fail = false;
+  await expect(page.getByRole("status").filter({ hasText: "Jobs unavailable" })).toHaveCount(0, { timeout: 6000 });
+  await expect(page.getByRole("list", { name: "Running jobs" }).getByRole("listitem")).toHaveCount(1);
+});
+
+test("quit dialog is modal: Tab stays inside it", async ({ page }) => {
+  await installApi(page, { "GET /api/jobs": jobsAnswer(job("job-run", "running")) });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
+  await closeRequest(page);
+  const dialog = page.getByRole("dialog", { name: "Quit with running jobs?" });
+  await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    // Focus may leave to the browser chrome (body), but never lands on a control behind the modal.
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("dialog"))).toBe(true);
+  }
 });
