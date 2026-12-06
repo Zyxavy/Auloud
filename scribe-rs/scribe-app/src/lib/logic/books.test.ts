@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BookSummary, Job } from "../api/types.ts";
-import { bookStatus, cancellableDraft, bookStatusTone, draftProgress, jobBookTitle, shortTitle } from "./books.ts";
+import { readFileSync } from "node:fs";
+import type { BookDetail, BookSummary, Job } from "../api/types.ts";
+import { bookStatus, cancellableDraft, bookStatusTone, draftProgress, jobBookTitle, shortTitle, stepper } from "./books.ts";
 
 const job = (over: Partial<Job>): Job => ({ id: "", book_id: "", kind: "build", state: "queued", summary: { cached: 0, rendered: 0, audio_ms: 0, wall_s: 0 }, ...over }) as Job;
 const book = (over: Partial<BookSummary>): BookSummary => ({ id: "", title: "", draft_status: "none", rendering: false, rendering_percent: null, ...over }) as BookSummary;
@@ -75,4 +76,45 @@ test("only_a_failed_or_cancelled_draft_warns", () => {
     b.draft_status = state as BookSummary["draft_status"];
     assert.equal(bookStatusTone(b), "neutral", state);
   }
+});
+
+const detail = (over: Partial<BookDetail>): BookDetail =>
+  ({ id: "b", draft_status: "none", chapters: [], total_sentences: 0, cast: {}, bundles: [], valid: false, validation: [], on_tablet: false, ...over }) as BookDetail;
+const stateOf = (steps: ReturnType<typeof stepper>, label: string) => steps.find((s) => s.label === label)?.status;
+const bundle = (valid: boolean) => ({ id: "b1", path: "bundles/b1", chapters: 1, duration_ms: 60000, valid, errors: [] });
+
+test("recorded_drafted_book_steps_truthfully", () => {
+  const recorded = JSON.parse(readFileSync(new URL("../../../tests/fixtures/book-detail.json", import.meta.url), "utf8")) as BookDetail;
+  assert.equal(recorded.drafted, true);
+  const steps = stepper(recorded, false);
+  assert.deepEqual(
+    ["extract", "draft", "cast", "render", "validate", "transfer"].map((l) => stateOf(steps, l)),
+    ["done", "done", "done", "pending", "pending", "pending"],
+  );
+});
+
+test("fresh_book_is_all_pending", () => {
+  assert.ok(stepper(detail({}), false).every((s) => s.status === "pending"));
+});
+
+test("full_book_with_stale_cast_steps_truthfully", () => {
+  const full = detail({
+    draft_status: "done",
+    chapters: [{ index: 1, title: "Ch 1", sentences: 10, est_seconds: 60 }],
+    total_sentences: 10,
+    cast: { has_narrator: true } as BookDetail["cast"],
+    bundles: [bundle(true)] as BookDetail["bundles"],
+    valid: true,
+    on_tablet: true,
+  });
+  const steps = stepper(full, true);
+  assert.ok(steps.every((s) => s.status === "done"));
+  assert.match(steps.find((s) => s.label === "cast")!.note, /edited since draft/);
+});
+
+test("failed_draft_and_invalid_bundle_flag", () => {
+  const steps = stepper(detail({ draft_status: "failed", bundles: [bundle(false)] as BookDetail["bundles"] }), false);
+  assert.equal(stateOf(steps, "draft"), "failed");
+  assert.equal(stateOf(steps, "validate"), "failed");
+  assert.equal(stateOf(steps, "render"), "done");
 });

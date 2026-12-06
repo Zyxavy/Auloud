@@ -189,3 +189,19 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   expect(deletes).toBe(1);
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
 });
+
+test("keyboard: selecting a book shows its detail stepper", async ({ page }) => {
+  await installApi(page, { "GET /api/books": "books-list.json", "GET /api/books/book-alice": "book-detail.json" });
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Book steps" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("heading", { name: "Detail: EPUB2 Minimal" })).toBeVisible();
+  const steps = page.getByRole("list", { name: "Book steps" }).getByRole("listitem");
+  await expect(steps).toHaveCount(6);
+  await expect(steps.nth(1)).toContainText("done");
+  await expect(steps.nth(1)).toContainText("2 chapters");
+  await expect(steps.nth(3)).toContainText("pending");
+  await expect(steps.nth(3)).toContainText("no bundles");
+  await page.screenshot({ path: "tests/screenshots/books-stepper.png" });
+});

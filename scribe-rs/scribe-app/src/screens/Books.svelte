@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
-  import type { BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
+  import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
   import { pickBook } from "../lib/dialog.ts";
-  import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle } from "../lib/logic/books.ts";
+  import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle, stepper } from "../lib/logic/books.ts";
 
   let books = $state<BookSummary[]>([]);
   let jobs = $state<Job[]>([]);
@@ -13,6 +13,8 @@
   let adding = $state(false);
   let selected = $state<string | null>(null);
   let pendingRemove = $state<string | null>(null);
+  let detail = $state<BookDetail | null>(null);
+  let detailNote = $state("");
   let acting = false;
   let inflight = 0;
   let generation = 0;
@@ -45,11 +47,26 @@
       }
       loaded = true;
       loadError = "";
+      loadDetail();
     } catch (err) {
       if (mine !== generation) return;
       loadError = err instanceof Error ? `Could not load books: ${err.message}` : "Could not load books";
     } finally {
       inflight--;
+    }
+  }
+
+  /** Fetch the selected book's detail; an answer for a book no longer selected is dropped. */
+  async function loadDetail() {
+    const id = selected;
+    if (!id) return;
+    try {
+      const d = await get<BookDetail>(`/api/books/${encodeURIComponent(id)}`);
+      if (selected !== id) return;
+      detail = d;
+      detailNote = "";
+    } catch (err) {
+      if (selected === id) detailNote = err instanceof Error ? `Could not load detail: ${err.message}` : "Could not load detail";
     }
   }
 
@@ -122,6 +139,13 @@
   }
 
   $effect(() => {
+    selected;
+    detail = null;
+    detailNote = "";
+    loadDetail();
+  });
+
+  $effect(() => {
     refresh();
     const timer = setInterval(poll, 3000);
     return () => clearInterval(timer);
@@ -173,6 +197,26 @@
       {/each}
     </ul>
   {/if}
+
+  {#if selected}
+    <section class="detail" aria-labelledby="detail-heading">
+      <h3 id="detail-heading">{detail?.title ? `Detail: ${detail.title}` : "Detail"}</h3>
+      {#if detailNote}<p role="alert">{detailNote}</p>{/if}
+      {#if detail}
+        <ol aria-label="Book steps">
+          {#each stepper(detail, books.find((b) => b.id === selected)?.cast_edited ?? false) as step (step.label)}
+            <li class="step">
+              <span class="chip" class:warn={step.status === "failed"}>{step.status === "failed" ? "FAILED" : step.status}</span>
+              <strong>{step.label}</strong>
+              <span>{step.note}</span>
+            </li>
+          {/each}
+        </ol>
+      {:else if !detailNote}
+        <p>Loading detail…</p>
+      {/if}
+    </section>
+  {/if}
 </section>
 
 <style>
@@ -186,21 +230,22 @@
     background: transparent;
     color: var(--oxblood);
   }
-  ul {
+  ul,
+  ol {
     list-style: none;
     padding: 0;
   }
-  li {
+  ul > li {
     margin-block: var(--space);
     padding: var(--space) calc(var(--space) * 2);
     border: 1px solid var(--sage);
     border-radius: var(--radius);
   }
-  li.selected {
+  ul > li.selected {
     border-color: var(--oxblood);
     border-width: 2px;
   }
-  li:focus-within {
+  ul > li:focus-within {
     outline: 2px solid var(--oxblood);
     outline-offset: 2px;
   }
@@ -219,6 +264,12 @@
   }
   .meta {
     font-size: 0.9em;
+  }
+  .step {
+    display: flex;
+    gap: var(--space);
+    align-items: center;
+    margin-block: var(--space);
   }
   .chip {
     padding: 0 var(--space);

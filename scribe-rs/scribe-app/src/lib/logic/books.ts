@@ -1,5 +1,5 @@
-// Book list helpers ported from scribe-ui/src/books.rs (the stepper moves with TS4).
-import type { BookSummary, Job } from "../api/types.ts";
+// Book list helpers and the detail stepper, ported from scribe-ui/src/books.rs.
+import type { BookDetail, BookSummary, Job } from "../api/types.ts";
 import { canCancel, isTerminal } from "./progress.ts";
 
 export type Tone = "neutral" | "warn";
@@ -48,4 +48,52 @@ export function bookStatus(book: BookSummary): string {
 /** A failed or cancelled draft is the only bad news; a render in flight reads neutral. */
 export function bookStatusTone(book: BookSummary): Tone {
   return !book.rendering && ["failed", "cancelled"].includes(book.draft_status) ? "warn" : "neutral";
+}
+
+export type StepStatus = "done" | "pending" | "failed";
+
+/** One stepper row (extract, draft, cast, render, validate, transfer). */
+export interface StepState {
+  label: string;
+  status: StepStatus;
+  note: string;
+}
+
+/** Read-only stepper from a book detail plus the list's cast-edited flag (the detail document does not carry it). */
+export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
+  const ok = (b: boolean): StepStatus => (b ? "done" : "pending");
+  let draft: [StepStatus, string];
+  switch (detail.draft_status) {
+    case "done":
+      draft = ["done", `${detail.chapters.length} chapters`];
+      break;
+    case "failed":
+    case "cancelled":
+      draft = ["failed", `draft ${detail.draft_status}`];
+      break;
+    case "drafting":
+      draft = ["pending", "drafting…"];
+      break;
+    default:
+      draft = ["pending", "not drafted"];
+  }
+  const hasNarrator = detail.cast?.has_narrator === true;
+  const noBundles = detail.bundles.length === 0;
+  const validate: [StepStatus, string] = detail.valid
+    ? ["done", "bundle validates"]
+    : noBundles
+      ? ["pending", "nothing to validate"]
+      : ["failed", "bundle invalid"];
+  return [
+    { label: "extract", status: ok(detail.total_sentences > 0), note: `${detail.total_sentences} sentences` },
+    { label: "draft", status: draft[0], note: draft[1] },
+    {
+      label: "cast",
+      status: ok(hasNarrator),
+      note: castEdited && hasNarrator ? "edited since draft: re-render to apply" : hasNarrator ? "narrator assigned" : "no cast yet",
+    },
+    { label: "render", status: ok(!noBundles), note: noBundles ? "no bundles" : `${detail.bundles.length} bundles` },
+    { label: "validate", status: validate[0], note: validate[1] },
+    { label: "transfer", status: ok(detail.on_tablet), note: detail.on_tablet ? "on tablet" : "not transferred" },
+  ];
 }
