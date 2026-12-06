@@ -3,6 +3,7 @@
   import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
   import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
   import { pickBook } from "../lib/dialog.ts";
+  import Cast from "./Cast.svelte";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, shortTitle, stepper } from "../lib/logic/books.ts";
 
   let books = $state<BookSummary[]>([]);
@@ -214,6 +215,13 @@
         </ol>
       {:else if !detailNote}
         <p>Loading detail…</p>
+      {/if}
+      {#if detail}
+        {#if detail.drafted}
+          {#key selected}<Cast bookId={selected} />{/key}
+        {:else}
+          <p>cast appears after drafting</p>
+        {/if}
       {/if}
     </section>
   {/if}

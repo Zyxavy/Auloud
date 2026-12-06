@@ -1,0 +1,213 @@
+<script lang="ts">
+  import { ApiError, get, patch } from "../lib/api/client.ts";
+  import type { CastPayload, PatchResult, VoicesResponse } from "../lib/api/types.ts";
+  import { loadClip, playBlob } from "../lib/audition.ts";
+  import { AUDITION_ENGINE, mergeVoiceOptions, parseSpeed, speakerOptions } from "../lib/logic/cast.ts";
+
+  // Parent keys this component by book, so one instance serves one book.
+  let { bookId }: { bookId: string } = $props();
+
+  let cast = $state<CastPayload | null>(null);
+  let voices = $state<string[]>([]);
+  let note = $state("");
+  let conflict = $state(false);
+  let showMinor = $state(false);
+  let speedEdits = $state<Record<string, string>>({});
+  let playing = $state<{ voice: string; stop: () => void } | null>(null);
+  let alive = true;
+  let writes: Promise<void> = Promise.resolve();
+
+  const base = $derived(`/api/books/${encodeURIComponent(bookId)}/cast`);
+  const options = $derived(cast ? mergeVoiceOptions(cast.stats.map((s) => s.voice), voices) : []);
+
+  function adopt(next: CastPayload) {
+    cast = next;
+    speedEdits = Object.fromEntries(next.stats.map((s) => [s.character, String(s.speed)]));
+  }
+
+  async function load() {
+    note = "";
+    conflict = false;
+    try {
+      const next = await get<CastPayload>(base);
+      if (!alive) return;
+      adopt(next);
+      // Dropdown options are best effort: the table renders from the cast alone.
+      get<VoicesResponse>(`/api/cast/voices?engine=${AUDITION_ENGINE}`).then((r) => alive && (voices = r.voices), () => {});
+    } catch (err) {
+      if (alive) note = err instanceof Error ? err.message : "Could not load the cast";
+    }
+  }
+
+  $effect(() => {
+    load();
+    return () => {
+      alive = false;
+      playing?.stop();
+    };
+  });
+
+  /** One atomic PATCH. Writes queue so each sends the newest mtime; a stale mtime is a conflict, not a failure. */
+  function send(op: unknown): Promise<void> {
+    writes = writes.then(async () => {
+      if (!alive || !cast) return;
+      try {
+        const done = await patch<PatchResult>(base, { ops: [op], expected_mtime: cast.mtime });
+        if (!alive) return;
+        adopt(done);
+        const quotes = done.affected?.quotes;
+        note = quotes === undefined ? `${done.applied} ops applied` : `${done.applied} ops applied, ${quotes} quotes need re-render`;
+        conflict = false;
+      } catch (err) {
+        if (!alive) return;
+        note = err instanceof Error ? err.message : "Could not save the cast";
+        // Typed speed edits stay on screen; Reload is explicit.
+        conflict = err instanceof ApiError && err.rule === "conflict";
+      }
+    });
+    return writes;
+  }
+
+  async function setVoice(character: string, event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    await send({ op: "set_voice", character, voice: select.value });
+    // A failed write leaves the old voice in the cast: show it, not the rejected pick.
+    select.value = cast?.stats.find((s) => s.character === character)?.voice ?? select.value;
+  }
+
+  function commitSpeed(character: string, current: number) {
+    const parsed = parseSpeed(speedEdits[character] ?? "");
+    if (!parsed.ok) note = parsed.error;
+    else if (parsed.value !== current) send({ op: "set_speed", character, speed: parsed.value });
+  }
+
+  async function setFirstPerson(event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    await send({ op: "set_first_person", value: select.value });
+    select.value = cast?.first_person ?? select.value;
+  }
+
+  async function audition(voice: string) {
+    playing?.stop();
+    note = "";
+    try {
+      const clip = await loadClip(voice, AUDITION_ENGINE);
+      if (!alive) return;
+      if (clip.kind === "queued") {
+        note = `sample queued (${clip.jobId}): press Play again when the tray shows it done`;
+        return;
+      }
+      const player = playBlob(clip.blob, () => (playing = null));
+      playing = { voice, stop: player.stop };
+      await player.started;
+    } catch (err) {
+      if (alive) note = err instanceof Error ? `Could not play ${voice}: ${err.message}` : `Could not play ${voice}`;
+    }
+  }
+</script>
+
+<section class="cast" aria-labelledby="cast-heading">
+  <h3 id="cast-heading">Cast</h3>
+  {#if note}<p role="status">{note}</p>{/if}
+  {#if conflict}<button type="button" onclick={load}>Reload their version</button>{/if}
+  {#if playing}
+    <p>playing {playing.voice} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
+  {/if}
+
+  {#if !cast}
+    {#if note}<button type="button" onclick={load}>Retry</button>{:else}<p>Loading cast…</p>{/if}
+  {:else}
+    <div role="table" aria-label="Cast">
+      <div role="row" class="row head">
+        <span role="columnheader">Character</span>
+        <span role="columnheader">Voice</span>
+        <span role="columnheader">Speed</span>
+        <span role="columnheader">Lines</span>
+        <span role="columnheader">Audition</span>
+      </div>
+      {#each cast.stats as stat (stat.character)}
+        <div role="row" class="row">
+          <span role="cell">{stat.character} [{stat.kind}]</span>
+          <span role="cell">
+            <select aria-label={`Voice for ${stat.character}`} value={stat.voice} onchange={(e) => setVoice(stat.character, e)}>
+              {#each options as voice (voice)}<option value={voice}>{voice}</option>{/each}
+            </select>
+          </span>
+          <span role="cell">
+            <input
+              aria-label={`Speed for ${stat.character}`}
+              bind:value={speedEdits[stat.character]}
+              onblur={() => commitSpeed(stat.character, stat.speed)}
+              onkeydown={(e) => e.key === "Enter" && commitSpeed(stat.character, stat.speed)}
+            />
+          </span>
+          <span role="cell">{stat.lines} lines, {stat.minutes} min{stat.low > 0 ? `, ${stat.low} low` : ""}</span>
+          <span role="cell">
+            <button type="button" aria-label={`Play ${stat.voice} for ${stat.character}`} onclick={() => audition(stat.voice)}>Play</button>
+          </span>
+        </div>
+      {/each}
+    </div>
+
+    <p class="first">
+      <label>
+        First person
+        <select aria-label="First person" value={cast.first_person} onchange={setFirstPerson}>
+          {#each speakerOptions(cast.stats) as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
+        </select>
+      </label>
+    </p>
+    {#if cast.comment_warning}<p>{cast.comment_warning}</p>{/if}
+    {#each cast.validation as finding (finding.rule + finding.message)}
+      <p>{finding.rule}: {finding.message}</p>
+    {/each}
+    {#if cast.minor.length > 0}
+      <button type="button" aria-expanded={showMinor} onclick={() => (showMinor = !showMinor)}>
+        {showMinor ? "Hide minor" : `Minor (${cast.minor.length})`}
+      </button>
+      {#if showMinor}
+        <ul aria-label="Minor speakers">
+          {#each cast.minor as entry (entry.speaker)}
+            <li>{entry.speaker}: {entry.lines} lines, resolves to {entry.resolved}</li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+</section>
+
+<style>
+  h3 {
+    color: var(--oxblood);
+  }
+  button {
+    padding: var(--space) calc(var(--space) * 2);
+    border: 1px solid var(--oxblood);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--oxblood);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 2fr 2fr 1fr 2fr 1fr;
+    gap: var(--space);
+    align-items: center;
+    padding-block: calc(var(--space) / 2);
+    border-bottom: 1px solid var(--sage);
+  }
+  /* 150 rows stay cheap: off-screen rows skip layout and paint. */
+  .row:not(.head) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 2.75rem;
+  }
+  .head {
+    font-weight: 600;
+  }
+  input {
+    width: 5em;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+</style>
