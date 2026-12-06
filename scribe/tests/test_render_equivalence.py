@@ -1,4 +1,4 @@
-# Auloud Scribe — render equivalence + safety tests (Task 1).
+# Auloud Scribe: render equivalence + safety tests (Task 1).
 #
 # Gates every later optimization task: a refactor is only acceptable if it
 # reproduces the sequential baseline's sentence order, cache keys, decoded

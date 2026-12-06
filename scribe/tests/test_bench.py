@@ -1,4 +1,4 @@
-# Auloud Scribe — tests for the `scribe bench` CLI command.
+# Auloud Scribe: tests for the `scribe bench` CLI command.
 
 from __future__ import annotations
 

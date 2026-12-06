@@ -1,4 +1,4 @@
-# Auloud Scribe — turns ebooks into multi-voice audiobooks (PC tool).
+# Auloud Scribe: turns ebooks into multi-voice audiobooks (PC tool).
 # Copyright (C) 2026 Zyxavy
 #
 # This program is free software: you can redistribute it and/or modify

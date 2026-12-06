@@ -1,4 +1,4 @@
-# Auloud Scribe — Task 6 throughput: inference concurrency + IO binding.
+# Auloud Scribe: Task 6 throughput: inference concurrency + IO binding.
 #
 # Fast tests (no model) cover the IOBindingSession fallback contract and the
 # env opt-in. GPU tests are skipped unless the Kokoro models are present and
