@@ -26,7 +26,7 @@ test("lists quotes with the window label and speaker choices", async ({ page }) 
   await expect(page.getByText("1-2 of 2")).toBeVisible();
   await expect(page.getByText("1.8.1: Run!")).toBeVisible();
   await expect(page.getByText("was default_female").first()).toBeVisible();
-  await expect(page.getByLabel("Speaker for 1.8.1").locator("option")).toHaveText(["narrator"]);
+  await expect(page.getByLabel("Speaker for 1.8.1").locator("option")).toHaveText(["default_female", "narrator"]);
   await page.screenshot({ path: "tests/screenshots/overrides.png" });
 });
 
@@ -79,4 +79,42 @@ test("a failed load offers Retry", async ({ page }) => {
   await installApi(page, { ...overrides, "GET /api/books/book-alice/quotes": { status: 404, body: { file: "script.json", rule: "draft-missing", message: "no script" } } });
   await openOverrides(page);
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("Override without touching the select sends the speaker the select shows", async ({ page }) => {
+  await installApi(page, overrides);
+  const ops: unknown[] = [];
+  page.on("request", (req) => req.method() === "PATCH" && ops.push(req.postDataJSON().ops));
+  await openOverrides(page);
+  await expect(page.getByLabel("Speaker for 1.8.1")).toHaveValue("default_female");
+  await page.getByRole("button", { name: "Override 1.8.1" }).click();
+  await expect.poll(() => ops).toEqual([[{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "default_female" }]]);
+});
+
+test("a failed refetch keeps the old page and offers Retry", async ({ page }) => {
+  await installApi(page, overrides);
+  await openOverrides(page);
+  await page.route("http://127.0.0.1:8137/api/books/book-alice/quotes?*", (route) =>
+    route.fulfill({ status: 500, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "application/json", body: JSON.stringify({ file: "", rule: "boom", message: "boom" }) }),
+  );
+  await page.getByLabel("Low confidence only").check();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByText("1.8.1: Run!")).toBeVisible();
+});
+
+test("a Clear that empties the last page steps back to the last non-empty page", async ({ page }) => {
+  await installApi(page, overrides);
+  const q = fixture("quotes.json");
+  let total = 101;
+  await page.route("http://127.0.0.1:8137/api/books/book-alice/quotes?*", (route) => {
+    const n = Number(new URL(route.request().url()).searchParams.get("page"));
+    const body = { ...q, total, page: n, per_page: 100, quotes: n * 100 - 99 > total ? [] : q.quotes };
+    return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await openOverrides(page);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("101-101 of 101")).toBeVisible();
+  total = 100; // the Clear drops the only quote on page 2
+  await page.getByRole("button", { name: "Clear 1.8.1" }).click();
+  await expect(page.getByText("1-100 of 100")).toBeVisible();
 });

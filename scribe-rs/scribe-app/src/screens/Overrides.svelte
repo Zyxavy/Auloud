@@ -10,6 +10,7 @@
   let page = $state(1);
   let quotes = $state<QuotesPage | null>(null);
   let note = $state("");
+  let failed = $state(false); // the last page fetch failed (quotes may still show an older page)
   let picks = $state<Record<string, string>>({}); // keyed "chapter.block.quote"
   let matchText = $state("");
   let matchSpeaker = $state("");
@@ -23,10 +24,18 @@
     try {
       const next = await get<QuotesPage>(url);
       if (mine !== seq) return;
+      // A Clear can empty the last page: step back to the last non-empty one.
+      if (next.quotes.length === 0 && next.total > 0 && page > 1) {
+        page = Math.max(1, Math.ceil(next.total / next.per_page));
+        return;
+      }
       quotes = next;
+      failed = false;
       note = "";
     } catch (err) {
-      if (mine === seq) note = err instanceof Error ? err.message : "Could not load the quotes";
+      if (mine !== seq) return;
+      failed = true;
+      note = err instanceof Error ? err.message : "Could not load the quotes";
     }
   }
 
@@ -68,8 +77,9 @@
     {#if quotes}<span>{pageWindow(quotes.total, quotes.page, quotes.per_page)}</span>{/if}
   </p>
   {#if note}<p role="status">{note}</p>{/if}
+  {#if failed}<button type="button" onclick={load}>Retry</button>{/if}
   {#if !quotes}
-    {#if note}<button type="button" onclick={load}>Retry</button>{:else}<p>Loading quotes…</p>{/if}
+    {#if !failed}<p>Loading quotes…</p>{/if}
   {:else}
     <p>
       <button type="button" disabled={page <= 1} onclick={() => page--}>Prev</button>
@@ -82,7 +92,7 @@
           <p>{key(q)}: {q.text}</p>
           <span>was {was}</span>
           <select aria-label={`Speaker for ${key(q)}`} value={picks[key(q)] ?? was} onchange={(e) => (picks[key(q)] = e.currentTarget.value)}>
-            {#each speakers as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
+            {#each speakers.includes(picks[key(q)] ?? was) ? speakers : [picks[key(q)] ?? was, ...speakers] as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
           </select>
           <button type="button" aria-label={`Override ${key(q)}`} onclick={() => override(q, picks[key(q)] ?? was)}>Override</button>
           <button type="button" aria-label={`Clear ${key(q)}`} onclick={() => clear(q)}>Clear</button>
