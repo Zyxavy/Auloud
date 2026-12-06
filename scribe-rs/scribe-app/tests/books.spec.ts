@@ -154,6 +154,8 @@ test("a failed remove shows the API error and keeps the row", async ({ page }) =
 
 test("a poll in flight during Remove cannot bring the removed row back", async ({ page }) => {
   await installApi(page, { "GET /api/books": "books-list.json", "DELETE /api/books/book-alice": "delete.json" });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   const full = JSON.parse(readFileSync(new URL("./fixtures/books-list.json", import.meta.url), "utf8"));
   let removed = false;
   let gets = 0;
@@ -171,7 +173,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.route("http://127.0.0.1:8137/api/books", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const n = ++gets;
-    const stale = n === 2; // the first poll after the initial load, answered with the pre-delete list
+    // Both screens load once. The tray polls at 2 s, then Books polls at 3 s.
+    const stale = n === 4;
     if (stale) {
       held();
       await gate;
@@ -183,12 +186,17 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.goto("/");
   const alice = page.getByRole("listitem").filter({ hasText: "Alice's Adventures" });
   await alice.getByRole("button", { name: /^Remove/ }).click();
+  await expect.poll(() => gets).toBe(2);
+  await page.clock.runFor(2100);
+  await expect.poll(() => gets).toBe(3);
+  await page.clock.runFor(1000);
   await heldSeen;
   await alice.getByRole("button", { name: /^Confirm remove/ }).click();
   await expect.poll(() => deletes).toBe(1);
+  await expect(alice).toHaveCount(0);
   release();
-  await page.waitForTimeout(500); // well under the 3 s poll: only the post-action refresh can have run
-  await expect(alice).toHaveCount(0, { timeout: 200 });
+  await page.clock.runFor(200); // keep the next poll from masking a stale overwrite
+  await expect(alice).toHaveCount(0);
   expect(deletes).toBe(1);
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
 });

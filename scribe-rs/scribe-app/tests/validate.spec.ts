@@ -48,3 +48,19 @@ test("no bundles names the next action", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Validate" })).toContainText("Render a bundle first");
   await expect(page.getByRole("region", { name: "Validate" }).getByRole("button")).toHaveCount(0);
 });
+
+test("queueing another render clears validation from the earlier bundle", async ({ page }) => {
+  await open(page, {
+    "POST /api/books/book-alice/plan": "plan.json",
+    "POST /api/books/book-alice/build": "build-queued.json",
+  });
+  const section = page.getByRole("region", { name: "Validate" });
+  await section.getByRole("button", { name: "Validate" }).click();
+  await expect(section.getByRole("list", { name: "Validation results" })).toBeVisible();
+  const render = page.getByRole("region", { name: "Render" });
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  await render.getByRole("button", { name: "Start render" }).click();
+  await expect(section.getByRole("list", { name: "Validation results" })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Validate", exact: true })).toBeVisible();
+});

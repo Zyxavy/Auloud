@@ -18,6 +18,9 @@
   let note = $state("");
   let adding = $state(false);
   let selected = $state<string | null>(null);
+  let tabletAddress = $state("");
+  let wifiSending = $state(false);
+  let validationRevision = $state(0);
   let pendingRemove = $state<string | null>(null);
   let detail = $state<BookDetail | null>(null);
   let detailNote = $state("");
@@ -227,9 +230,11 @@
         {:else}
           <p>cast appears after drafting</p>
         {/if}
-        {#key selected}<Render bookId={selected} {detail} {device} isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"} />{/key}
-        {#key selected}<Validate bookId={selected} {detail} />{/key}
-        {#key selected}<Send {detail} {jobs} />{/key}
+        {#key selected}<Render bookId={selected} {detail} {device}
+          isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"}
+          onqueued={() => validationRevision++} />{/key}
+        {#key [selected, validationRevision]}<Validate bookId={selected} {detail} />{/key}
+        {#key selected}<Send {detail} {jobs} bind:address={tabletAddress} bind:sending={wifiSending} />{/key}
       {/if}
     </section>
   {/if}

@@ -929,3 +929,9 @@ Owner check: listen to a real generated audition clip.
 First run checks whether either Kokoro file is missing. The welcome flow uses the shared Models screen for verified downloads and sideloading and saves the default render device. Settings can reopen the wizard and can open Licenses even when the helper is down. Both desktop apps use the same reader for the license documents beside the executable.
 
 Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 65 Playwright tests passed. Browser tests covered keyboard setup and device saving, leaving a download running when skipping the wizard, and displaying license text while the helper is down. The license reader's filesystem tests covered missing and present files. Installed license packaging remains part of the installer work.
+
+## 2026-12-06: TS14, Desktop parity and egui retirement
+
+The [screen comparison](plans/V4-TauriShell.md#ts14-parity-check-and-egui-retirement-owner-gate-then-routine) records the gaps closed in this pass. Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 69 Playwright tests passed. The regression cases cover retaining the selected book and render plan on tab switches, remembering the tablet address with a fresh pairing field, starting Overrides with the low-confidence filter, clearing stale reports after a cast write, and clearing validation after a new render is queued.
+
+The first browser run exposed a timing assumption in the Remove test, which was holding an initial list request. The rerun uses the browser clock to hold the Books poll specifically, then releases the stale response after the row disappears. Windows Narrator, the native quit prompt during a live render, audible sample playback, and display scaling remain owner checks.

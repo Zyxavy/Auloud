@@ -1,5 +1,9 @@
 # Validation rule reference and Python/Rust parity notes
 
+> **ABANDONED: the egui desktop UI (`scribe-ui`).** Tauri `scribe-app`
+> is the active desktop UI (D-223). The egui crate stays buildable in the
+> workspace for v3 history. See the [current runbook](ui-runbook.md).
+
 The generated rule table below is the reference for every `BundleValidator`
 rule, and `scribe/dev/export_expected.py --render-docs` regenerates it. The
 parity notes explain how the Rust validator stays identical to the Python one.
@@ -14,7 +18,7 @@ parity notes explain how the Rust validator stays identical to the Python one.
 - `scribe-cli`: binary `scribe-rs`; human output and exit codes match the
   Python CLI, plus `--json` (harness-only extra; the Python CLI is untouched).
 - `scribe-client`: typed client for the helper's localhost API (`docs/api.md`).
-- `scribe-ui`: the egui desktop app, the shipped UI (v3.0.0). It stays buildable until the planned Tauri 2 app (`scribe-app`, with shell library `scribe-host`) reaches parity, then it is retired (D-222, D-223). The full-logic Rust rewrite is cancelled
+- `scribe-app` and `scribe-host`: the active Tauri desktop app and shell library. The full-logic Rust rewrite is cancelled
   (D-147): the UI drives the packaged Python Scribe, which stays canonical.
 
 Python is canonical: never change Python validator behavior to match Rust. A

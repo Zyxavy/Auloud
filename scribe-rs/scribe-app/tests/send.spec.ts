@@ -32,6 +32,17 @@ test("send from the keyboard and clear the pairing code", async ({ page }) => {
   await send.screenshot({ path: "tests/screenshots/send.png" });
 });
 
+test("another book reuses the tablet address with a blank pairing code", async ({ page }) => {
+  const send = await open(page, {
+    "GET /api/books/book-moby": { body: { ...fixture("book-detail.json"), id: "book-moby", bundles: [bundle] } },
+  });
+  await send.getByLabel("Tablet address").fill("192.168.1.5");
+  await send.getByLabel("Pairing code").fill("012345");
+  await page.getByRole("radio", { name: /Moby-Dick/ }).check();
+  await expect(send.getByLabel("Tablet address")).toHaveValue("192.168.1.5");
+  await expect(send.getByLabel("Pairing code")).toHaveValue("");
+});
+
 test("copy uses the selected bundle and reports verified completion", async ({ page }) => {
   const send = await open(page, {
     "GET /api/drives": { body: { drives: [{ path: "E:\\", removable: true }] } },

@@ -57,6 +57,21 @@ test("typing a range clears the boxes and the plan", async ({ page }) => {
   await expect(render.getByRole("textbox", { name: "Chapters (range)" })).toHaveValue("");
 });
 
+test("switching tabs keeps the book and render plan; a device change clears the plan", async ({ page }) => {
+  await open(page);
+  const render = page.getByRole("region", { name: "Render" });
+  await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await expect(render).toBeHidden();
+  await page.getByRole("button", { name: "Books", exact: true }).click();
+  await expect(render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ })).toBeChecked();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  await render.getByRole("radio", { name: "cpu", exact: true }).check();
+  await expect(render.getByLabel("Plan")).toBeHidden();
+});
+
 test("the Pages field shows only for a PDF", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("textbox", { name: "Pages" })).toBeHidden();

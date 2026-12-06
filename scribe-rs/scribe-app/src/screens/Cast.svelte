@@ -14,6 +14,7 @@
   let note = $state("");
   let conflict = $state(false);
   let showMinor = $state(false);
+  let reportRevision = $state(0);
   let speedEdits = $state<Record<string, string>>({});
   let playing = $state<{ voice: string; stop: () => void } | null>(null);
   let alive = true;
@@ -59,6 +60,7 @@
         const done = await patch<PatchResult>(base, { ops: [op], expected_mtime: cast.mtime });
         if (!alive) return;
         adopt(done);
+        reportRevision++;
         const quotes = done.affected?.quotes;
         note = quotes === undefined ? `${done.applied} ops applied` : `${done.applied} ops applied, ${quotes} quotes need re-render`;
         conflict = false;
@@ -187,7 +189,7 @@
       {/if}
     {/if}
     <Overrides {bookId} speakers={speakerOptions(cast.stats)} mtime={cast.mtime} {send} />
-    <Report {bookId} />
+    {#key reportRevision}<Report {bookId} />{/key}
   {/if}
 </section>
 

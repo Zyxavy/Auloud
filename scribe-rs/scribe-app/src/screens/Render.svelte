@@ -4,7 +4,9 @@
   import { emptyForm, finishedLines, setPages, setRange, SPEEDS, toggle, toSelection } from "../lib/logic/render.ts";
 
   // Parent keys this component by book, so the form resets on book switch.
-  let { bookId, detail, isPdf, device }: { bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"] } = $props();
+  let { bookId, detail, isPdf, device, onqueued }: {
+    bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"]; onqueued: () => void;
+  } = $props();
 
   const DEVICES = ["auto", "cpu", "cuda"];
   let form = $state(emptyForm());
@@ -28,6 +30,12 @@
     };
   });
 
+  $effect(() => {
+    device; // The default can change while this book stays open in another tab.
+    plan = null;
+    seq++;
+  });
+
   /** Any picker edit makes the plan describe the old selection. */
   function edit(next: typeof form) {
     form = next;
@@ -37,6 +45,7 @@
 
   async function checkPlan() {
     const mine = ++seq;
+    plan = null;
     try {
       const result = await post<PlanResult>(`${base}/plan`, toSelection(form, device));
       if (!alive || mine !== seq) return;
@@ -59,6 +68,7 @@
       if (!alive) return;
       note = `render queued (${done.job_id}): watch the tray`;
       plan = null;
+      onqueued();
     } catch (err) {
       if (alive) note = err instanceof Error ? err.message : "Could not start the render";
     } finally {
@@ -114,16 +124,16 @@
     {/if}
     <fieldset>
       <legend>Device</legend>
-      <label><input type="radio" name="device" checked={form.deviceOverride === null} onchange={() => (form.deviceOverride = null)} /> App default ({device})</label>
+      <label><input type="radio" name="device" checked={form.deviceOverride === null} onchange={() => edit({ ...form, deviceOverride: null })} /> App default ({device})</label>
       {#each DEVICES as device (device)}
-        <label><input type="radio" name="device" checked={form.deviceOverride === device} onchange={() => (form.deviceOverride = device)} /> {device}</label>
+        <label><input type="radio" name="device" checked={form.deviceOverride === device} onchange={() => edit({ ...form, deviceOverride: device })} /> {device}</label>
       {/each}
     </fieldset>
     <fieldset>
       <legend>Render speed</legend>
-      <label><input type="radio" name="speed" checked={form.speedOverride === null} onchange={() => (form.speedOverride = null)} /> App default (balanced)</label>
+      <label><input type="radio" name="speed" checked={form.speedOverride === null} onchange={() => edit({ ...form, speedOverride: null })} /> App default (balanced)</label>
       {#each SPEEDS as speed (speed)}
-        <label><input type="radio" name="speed" checked={form.speedOverride === speed} onchange={() => (form.speedOverride = speed)} /> {speed}</label>
+        <label><input type="radio" name="speed" checked={form.speedOverride === speed} onchange={() => edit({ ...form, speedOverride: speed })} /> {speed}</label>
       {/each}
     </fieldset>
     {#if settings}

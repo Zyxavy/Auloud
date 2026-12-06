@@ -44,15 +44,14 @@ uv run scribe validate bundles\<book-id>
 
 ### Scribe desktop app
 
-The desktop app is `scribe-ui`, an egui app in `scribe-rs/`. It starts the Python helper and talks to it over a local API.
+The current desktop app is `scribe-app`, a Tauri app in `scribe-rs/` that starts the Python helper and talks to it over a local API. After setting up the source dependencies in the runbook, launch it with:
 
 ```powershell
-cd scribe-rs
-cargo build --release
-.\target\release\scribe-ui.exe
+cd scribe-rs/scribe-app
+npm.cmd run tauri dev
 ```
 
-[docs/ui-runbook.md](docs/ui-runbook.md) covers first-run setup and troubleshooting. A Tauri 2 app will replace `scribe-ui`. That work is planned in [docs/plans/V4-TauriShell.md](docs/plans/V4-TauriShell.md) and has not started.
+[The current runbook](docs/ui-runbook.md) covers first-run setup and troubleshooting. For the shipped v3.0.0 portable release, see the [archived egui runbook](docs/archive/v3/ui-runbook.md).
 
 `uv run scribe ui` serves a browser UI. It is a development test page, not the product app.
 

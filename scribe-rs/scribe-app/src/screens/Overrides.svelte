@@ -6,7 +6,7 @@
   // `send` is the cast screen's queued PATCH; `mtime` changes after each write, which refetches the page.
   let { bookId, speakers, mtime, send }: { bookId: string; speakers: string[]; mtime: number; send: (op: unknown) => Promise<void> } = $props();
 
-  let lowOnly = $state(false);
+  let lowOnly = $state(true);
   let page = $state(1);
   let quotes = $state<QuotesPage | null>(null);
   let note = $state("");

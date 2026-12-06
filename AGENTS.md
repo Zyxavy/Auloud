@@ -9,6 +9,7 @@ Test device (since 2026-11-30, D-221): Samsung Galaxy Tab A7 10.4 (SM-T500), And
 - `docs/04-Roadmap.md`: the current slice and its checklist.
 - `docs/archive/v3/10-V3Roadmap.md`: the v3 plan (shipped as v3.0.0 with the egui app; history).
 - Current plans: `docs/plans/V4-TauriShell.md`, `docs/plans/V4-Installer.md`, `docs/plans/V4-Casting.md`.
+- Scribe setup and troubleshooting, or Player UI checks: `docs/ui-runbook.md`.
 - `docs/plans/` holds the slice plans (`docs/archive/v1/plans/` for v1, `docs/archive/v2/plans/` for v2).
 - `docs/06-PlayerDesign.md`, `docs/05-ScribeDesign.md`: design for each side.
 - `docs/DECISIONS.md`: past decisions. Do not contradict them without asking.
@@ -17,7 +18,7 @@ Test device (since 2026-11-30, D-221): Samsung Galaxy Tab A7 10.4 (SM-T500), And
 ```
 player/   Android app (Kotlin, Compose, Media3, Room). Core flavor: Apache-2.0; full flavor: GPL-3.0 (see player/NOTICE).
 scribe/   Python CLI + library. License: AGPL-3.0-or-later
-scribe-rs/  Tauri 2 app scribe-app (planned) and its shell library scribe-host (planned), typed API client scribe-client, egui app scribe-ui (retired at Tauri parity, D-223). Python stays canonical. License: AGPL-3.0-or-later
+scribe-rs/  Tauri 2 app scribe-app, shell library scribe-host, typed API client scribe-client, retired egui app scribe-ui (D-223). License: AGPL-3.0-or-later
 parity/   Python-vs-Rust parity harness (stdlib-only driver, expected files under parity/expected/)
 spec/     bundle spec and shared test fixtures
 docs/     PRD, architecture, designs, roadmap, test plan, decisions
@@ -33,7 +34,7 @@ docs/     PRD, architecture, designs, roadmap, test plan, decisions
 
 **Scribe**
 - Python 3.11+, Windows 11 first. Library holds the logic; the CLI is a thin wrapper.
-- Desktop UI in `scribe-rs/`: a Tauri 2 app (`scribe-app`, Svelte 5 + TypeScript frontend, planned) with shell library `scribe-host` (planned), typed client `scribe-client`, and the egui app `scribe-ui` (retired at Tauri parity, D-223). The Python Scribe is the packaged backend and stays canonical: never reimplement cast, attribution, spec or validation logic in Rust or TypeScript. The UI talks to the helper only over the documented localhost API (`docs/api.md`), or through `scribe-host` commands for shell jobs.
+- Desktop UI: use `scribe-app` (Tauri 2, Svelte 5, TypeScript). Python Scribe owns cast, attribution, spec and validation logic. The UI calls the helper's documented localhost API (`docs/api.md`) and uses `scribe-host` commands for shell jobs. Keep `scribe-ui` buildable for v3 history.
 - ffmpeg is run as a separate process, never linked.
 
 **Both**
@@ -52,8 +53,9 @@ docs/     PRD, architecture, designs, roadmap, test plan, decisions
 | Scribe tests | `uv run pytest` (in `scribe/`) |
 | Validate a bundle | `uv run scribe validate <bundle-dir>` |
 | Rust build/test | `cargo build`, `cargo test` (in `scribe-rs/`) |
-| Frontend dev and tests (planned, V4-TauriShell) | `npm run dev`, `npm test`, `npx playwright test` (in `scribe-rs/scribe-app`) |
-| Tauri build (planned, V4-TauriShell) | `npm run tauri build` (in `scribe-rs/scribe-app`) |
+| Desktop dev and build | `npm.cmd run tauri dev`, `npm.cmd run tauri build` (in `scribe-rs/scribe-app`) |
+| Desktop frontend checks | `npm.cmd run check`, `npm.cmd test`, `npx.cmd playwright test` (in `scribe-rs/scribe-app`) |
+| Desktop Rust tests | `cargo test -p scribe-app -p scribe-host` (in `scribe-rs/`) |
 | Rust lints/licenses | `cargo clippy --workspace --all-targets -D warnings`, `cargo deny check` (in `scribe-rs/`) |
 
 ## How to work

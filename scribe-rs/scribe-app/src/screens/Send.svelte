@@ -3,14 +3,14 @@
   import type { BookDetail, Job } from "../lib/api/types.ts";
   import { sendBundle } from "../lib/tauri.ts";
 
-  let { detail, jobs }: { detail: BookDetail; jobs: Job[] } = $props();
+  let { detail, jobs, address = $bindable(), sending = $bindable() }: {
+    detail: BookDetail; jobs: Job[]; address: string; sending: boolean;
+  } = $props();
   let valid = $derived(detail.bundles.filter((bundle) => bundle.valid));
   let selection = $state("");
   let bundle = $derived(valid.find((item) => item.path === selection) ?? valid[0]);
   let bookPath = $derived(`/api/books/${encodeURIComponent(detail.id)}`);
-  let address = $state("");
   let code = $state("");
-  let sending = $state(false);
   let wifiNote = $state("");
   let destination = $state("");
   let force = $state(false);
@@ -89,10 +89,10 @@
     <p>On the tablet, open Receive. Enter the address and code shown there.</p>
     <form onsubmit={wifi}>
       <label>Tablet address <input bind:value={address} required /></label>
-      <label>Pairing code <input type="password" bind:value={code} inputmode="numeric" autocomplete="off" pattern={"[0-9]{6}"} maxlength="6" required /></label>
+      <label>Pairing code <input type="password" bind:value={code} readonly={sending} inputmode="numeric" autocomplete="off" pattern={"[0-9]{6}"} maxlength="6" required /></label>
       <button type="submit" aria-disabled={sending}>Send over Wi-Fi</button>
     </form>
-    <p role="status">{wifiNote}</p>
+    <p role="status">{sending && !wifiNote ? "A Wi-Fi send is in progress…" : wifiNote}</p>
     <h4>USB or folder</h4>
     <p>Copy to a drive or folder, then import the bundle in Player or put it in the tablet's /Auloud watch folder.</p>
     <button type="button" onclick={findDrives}>Find removable drives</button>

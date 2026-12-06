@@ -1891,10 +1891,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 
 ### D-223: The egui UI is retired when the Tauri app reaches parity
 - Date: 2026-11-30
-- Status: Accepted (takes effect at TS14 of `docs/plans/V4-TauriShell.md`)
+- Status: In effect (2026-12-06, TS14 of `docs/plans/V4-TauriShell.md`)
 - Decision: `scribe-rs/scribe-ui` (egui) stays in the workspace and buildable until the Tauri app reaches parity. Then it is marked ABANDONED: code and history stay, and removing it from the workspace members is a separate decision. V4-Redesign RD12 and RD13 (the egui restyle) are superseded by the Tauri plan. An earlier draft of this entry marked egui abandoned on 2026-11-30; that is withdrawn.
 - Why: users keep a working app while the port happens, and the parity checklist needs the egui screens as the reference.
-- Consequences / revisit when: TS14 ticks parity, then this entry's status becomes "In effect" and `docs/rust-port.md` gets the banner.
+- Consequences / revisit when: TS14 checked the egui workflows and closed the functional gaps recorded in the Tauri plan. Tauri is the active desktop app. The v3 portable artifacts and instructions stay archived. The remaining Windows owner checks and installer acceptance are tracked in `docs/ui-runbook.md`.
 
 ### D-224: Player stays Kotlin/Android; an iOS/iPadOS Player is planned as native Swift
 - Date: 2026-11-30

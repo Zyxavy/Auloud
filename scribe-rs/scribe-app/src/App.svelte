@@ -17,6 +17,8 @@
   let screen = $state<(typeof screens)[number] | "Wizard" | "Licenses">("Books");
   let device = $state<ShellSettings["device"]>("auto");
   let origin = $state<string | null>(null);
+  let booksVisited = $state(false);
+  let voicesVisited = $state(false);
   let setupKey = $state(0);
   let wizardPending = false;
   let initialized = false;
@@ -71,6 +73,16 @@
       unlisten.then((off) => off());
     };
   });
+  $effect(() => {
+    if (!ready) {
+      booksVisited = false;
+      voicesVisited = false;
+    } else if (screen === "Books") {
+      booksVisited = true;
+    } else if (screen === "Voices") {
+      voicesVisited = true;
+    }
+  });
 </script>
 
 <main>
@@ -83,8 +95,8 @@
         <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => (screen = name)}>{name}</button>
       {/each}
     </nav>
-    {#if screen === "Books"}<Books {device} />{/if}
-    {#if screen === "Voices"}<Voices />{/if}
+    {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} /></div>{/if}
+    {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
     <JobsTray expanded={screen === "Jobs"} />
   {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
   {#if !ready && screen !== "Settings" && screen !== "Licenses"}

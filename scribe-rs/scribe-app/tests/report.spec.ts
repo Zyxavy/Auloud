@@ -36,3 +36,17 @@ test("a missing report shows the error and keeps Load report", async ({ page }) 
   await expect(page.getByRole("region", { name: "Report" }).getByRole("status")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load report" })).toBeVisible();
 });
+
+test("a saved cast change clears the old report", async ({ page }) => {
+  await installApi(page, { ...overrides, "PATCH /api/books/book-alice/cast": "patch-result.json" });
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "Load report" }).click();
+  await expect(page.getByLabel("Report text")).toBeVisible();
+  await page.getByLabel("Voice for narrator").selectOption("am_adam");
+  await expect(page.getByLabel("Report text")).toHaveCount(0);
+  const fresh = page.waitForRequest((request) => request.url().endsWith("/cast/report"));
+  await page.getByRole("button", { name: "Load report" }).click();
+  await fresh;
+  await expect(page.getByLabel("Report text")).toBeVisible();
+});

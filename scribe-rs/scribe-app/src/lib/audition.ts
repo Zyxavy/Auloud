@@ -22,18 +22,24 @@ export async function loadClip(voice: string, engine: string): Promise<Clip> {
   return { kind: "queued", jobId: sample.job_id ?? "" };
 }
 
-/** Play a blob; `stop()` ends it early. The URL is revoked once playback ends, fails or is stopped; `onEnd(true)` means it failed. */
+let stopActiveClip: (() => void) | undefined;
+
+/** Play one sample across Cast and Voices. Revoke the URL on stop, completion or failure. */
 export function playBlob(blob: Blob, onEnd: (failed: boolean) => void): { stop: () => void; started: Promise<void> } {
+  stopActiveClip?.();
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   let done = false;
   const finish = (failed: boolean) => {
     if (done) return;
     done = true;
+    if (stopActiveClip === stop) stopActiveClip = undefined;
     audio.pause();
     URL.revokeObjectURL(url);
     onEnd(failed);
   };
+  const stop = () => finish(false);
+  stopActiveClip = stop;
   audio.onended = () => finish(false);
   audio.onerror = () => finish(true);
   const started = audio.play().catch((err) => {
@@ -42,5 +48,5 @@ export function playBlob(blob: Blob, onEnd: (failed: boolean) => void): { stop: 
     finish(true);
     throw err;
   });
-  return { stop: () => finish(false), started };
+  return { stop, started };
 }

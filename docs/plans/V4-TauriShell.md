@@ -1,6 +1,6 @@
 # V4 Tauri Shell: Scribe desktop app on Tauri 2 and Svelte 5
 
-Status: approved plan (owner, 2026-11-30), not started. Decisions: D-222 (Tauri 2 + Svelte 5), D-223 (egui retired at parity), D-227 (dependencies). Contract: `docs/api.md` section 1 (CORS bullet). Run with `/tiered-build docs/plans/V4-TauriShell.md`.
+Status: TS14 complete, styling and installer work follow. Decisions: D-222 (Tauri 2 + Svelte 5), D-223 (egui retired at parity), D-227 (dependencies). Contract: `docs/api.md` section 1 (CORS bullet).
 
 **Goal:** replace the egui Scribe app (`scribe-rs/scribe-ui`) with a Tauri 2 app whose screens are Svelte 5 components, without moving any product logic out of the Python helper, and keep the egui app working until the new one reaches parity.
 
@@ -169,6 +169,21 @@ Each parity task follows the same pattern: read the named egui function in `scri
 **Why:** D-223 retires egui only when nothing is lost.
 
 **Steps:** an Opus reviewer compares every egui screen function in `scribe-ui/src/main.rs` with the Tauri screens and lists the gaps. Each gap becomes a task. When the list is empty and the owner signs off: set D-223 to "In effect", add the ABANDONED banner to `docs/rust-port.md`, write `docs/ui-runbook.md` for the Tauri app (the old one moves to `docs/archive/v3/`), and update AGENTS.md commands.
+
+**Parity review (2026-12-06):** Compared the egui screen functions and their state transitions with the corresponding Tauri screens. Closed the gaps below and applied the owner's instruction to retire egui once the parity list was empty.
+
+| egui reference | Tauri coverage and findings |
+|---|---|
+| `halt_ui`, `retry`, `settings_ui` | Halt and Retry, device and path settings, plus keep-awake through the helper. Settings and Licenses remain reachable when the helper is down. |
+| `books_ui`, `add_book`, `stepper_ui` | Native ebook upload, draft cancellation, confirmed removal, and all six stepper rows. Fixed the selected book and render form resetting on a tab switch. |
+| `jobs_ui`, `tray_ui`, `job_row`, `quit_intercept` | Live and historical jobs, counts, timing, scan progress, controls, and the quit prompt. Running is labeled in the row. |
+| `render_ui`, `validate_ui` | Chapter and PDF page selection, device, speed, plan, queueing, and findings. Fixed the previous validation staying visible after a new build was queued. A device or speed change also invalidates the plan. |
+| `cast_ui`, `quotes_ui`, `report_ui` | Cast editing, conflict recovery, quote and regex overrides, and report. Fixed the default low-confidence filter and cleared the loaded report after a cast write. The egui Cast and Validate top-level tabs were placeholders for sections under Books. |
+| `send_ui` | Wi-Fi sends with progress and USB copies that the helper verifies. Fixed the tablet address resetting across books. The pairing code remains scoped to the send form under TS10. |
+| `voices_ui`, `ensure_audio` | Kokoro and Piper catalogs, sample generation, playback and Stop. Kept playback available when changing tabs and limited the app to one playing sample. |
+| `models_ui`, `wizard_ui`, `licenses_ui` | Verified downloads, sideload, deletion, first-run setup and the shared license reader. |
+
+Automated results are in [the test log](../test-log.md). The [runbook](../ui-runbook.md) lists the remaining hands-on Windows checks and installer acceptance work.
 
 ## TS15: Apply DESIGN.md (blocked until the owner approves V4-Redesign RD0)
 

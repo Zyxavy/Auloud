@@ -52,7 +52,7 @@ test("keyboard only: pick a speaker, Override, Clear, Add match", async ({ page 
   expect(ops[2]).toEqual([{ op: "add_override", match: "^Run", speaker: "narrator" }]);
 });
 
-test("Next and Prev page the quotes; low-only resets to page 1", async ({ page }) => {
+test("starts with low confidence, and changing the filter resets paging", async ({ page }) => {
   const asked: string[] = [];
   await installApi(page, overrides);
   const q = fixture("quotes.json");
@@ -63,16 +63,18 @@ test("Next and Prev page the quotes; low-only resets to page 1", async ({ page }
     return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "application/json", body: JSON.stringify(body) });
   });
   await openOverrides(page);
+  await expect(page.getByLabel("Low confidence only")).toBeChecked();
   await expect(page.getByText("1-100 of 250")).toBeVisible();
+  expect(asked[0]).toBe("?confidence=low&page=1");
   await expect(page.getByRole("button", { name: "Prev" })).toBeDisabled();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("101-200 of 250")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("201-250 of 250")).toBeVisible();
   await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
-  await page.getByLabel("Low confidence only").check();
+  await page.getByLabel("Low confidence only").uncheck();
   await expect(page.getByText("1-100 of 250")).toBeVisible();
-  expect(asked.at(-1)).toBe("?confidence=low&page=1");
+  expect(asked.at(-1)).toBe("?confidence=all&page=1");
 });
 
 test("a failed load offers Retry", async ({ page }) => {
@@ -97,7 +99,7 @@ test("a failed refetch keeps the old page and offers Retry", async ({ page }) =>
   await page.route("http://127.0.0.1:8137/api/books/book-alice/quotes?*", (route) =>
     route.fulfill({ status: 500, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "application/json", body: JSON.stringify({ file: "", rule: "boom", message: "boom" }) }),
   );
-  await page.getByLabel("Low confidence only").check();
+  await page.getByLabel("Low confidence only").uncheck();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(page.getByText("1.8.1: Run!")).toBeVisible();
 });
