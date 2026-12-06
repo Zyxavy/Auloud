@@ -23,7 +23,7 @@ test("tray lists live jobs with counts and RTF, history behind a toggle", async 
   await tray.getByRole("button", { name: "History (2)" }).click();
   const hist = tray.getByRole("list", { name: "Job history" });
   await expect(hist.getByRole("listitem")).toHaveCount(2);
-  await expect(hist).toContainText("error render: boom");
+  await expect(hist.getByRole("alert")).toContainText("Error render: boom");
   await expect(hist.getByRole("button", { name: /^Pause|^Cancel job/ })).toHaveCount(0);
   await expect(hist.getByRole("button", { name: /^Resume/ })).toHaveCount(1); // only the failed job resumes
   await page.screenshot({ path: "tests/screenshots/jobs.png" });
@@ -76,7 +76,7 @@ test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits
   await expect(page.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
   await closeRequest(page);
   const dialog = page.getByRole("dialog", { name: "Quit with running jobs?" });
-  await expect(dialog).toContainText("continue detached and reattach on relaunch");
+  await expect(dialog).toContainText("Audio jobs keep running after Scribe closes");
   await expect(dialog.getByRole("button", { name: "Stay" })).toBeFocused();
   await page.screenshot({ path: "tests/screenshots/jobs-quit.png" });
   expect(await quits(page)).toBe(0);
@@ -111,6 +111,10 @@ test("navigation: Tab order reaches Jobs, Enter opens the full list", async ({ p
   await page.getByRole("button", { name: "Restart helper" }).focus();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("button", { name: "Books" })).toBeFocused();
+  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+    await page.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("button", { name: "Jobs" })).toBeFocused();
   await page.keyboard.press("Enter");

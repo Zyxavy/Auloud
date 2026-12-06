@@ -201,7 +201,7 @@ Tauri shell (D-222, D-223, D-227; plan: `docs/plans/V4-TauriShell.md`):
 - [ ] TS1 walking skeleton (Tauri 2 shell, Svelte 5 frontend, Books screen) with the owner gate on idle RAM, cold start and Narrator
 - [x] Screen parity with the egui app, one screen per task
 - [x] Shell library `scribe-host` (helper lifecycle, models download, Wi-Fi send, settings) moved out of `scribe-ui` with its tests
-- [ ] Styling task after the owner approves DESIGN.md (V4-Redesign RD0)
+- [x] Scribe styling from the approved DESIGN.md, with system light and dark themes (TS15)
 - [x] egui retirement at parity (TS14): `scribe-ui` marked abandoned, code and history kept
 
 Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):

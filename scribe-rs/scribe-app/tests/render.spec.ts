@@ -16,7 +16,7 @@ async function open(page: Page, extra: Record<string, Answer> = {}) {
   await page.goto("/");
   await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
   await page.keyboard.press("Space");
-  await expect(page.getByRole("region", { name: "Render" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Make audio" })).toBeVisible();
 }
 
 test("keyboard only: pick a chapter, check the plan, start the render", async ({ page }) => {
@@ -25,8 +25,8 @@ test("keyboard only: pick a chapter, check the plan, start the render", async ({
     if (req.method() === "POST" && /\/(plan|build)$/.test(req.url())) bodies[req.url().split("/").pop()!] = req.postData() ?? "";
   });
   await open(page);
-  const render = page.getByRole("region", { name: "Render" });
-  await render.getByRole("button", { name: "Start render" }).focus();
+  const render = page.getByRole("region", { name: "Make audio" });
+  await render.getByRole("button", { name: "Make audio" }).focus();
   await page.keyboard.press("Enter");
   await expect(render.getByRole("status")).toHaveText("check the plan first");
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).focus();
@@ -34,10 +34,10 @@ test("keyboard only: pick a chapter, check the plan, start the render", async ({
   await render.getByRole("button", { name: "Check plan" }).focus();
   await page.keyboard.press("Enter");
   await expect(render.getByLabel("Plan")).toContainText("chapters cached: 0, to render: 1");
-  await page.screenshot({ path: "tests/screenshots/render.png" });
-  await render.getByRole("button", { name: "Start render" }).focus();
+  await render.screenshot({ path: "tests/screenshots/render.png" });
+  await render.getByRole("button", { name: "Make audio" }).focus();
   await page.keyboard.press("Enter");
-  await expect(render.getByRole("status")).toContainText("render queued (job-1277fdfd42e1)");
+  await expect(render.getByRole("status")).toContainText("Audio queued (job-1277fdfd42e1)");
   await expect(render.getByLabel("Plan")).toBeHidden();
   expect(JSON.parse(bodies.plan)).toEqual({ device: "auto", chapters: "1" });
   expect(JSON.parse(bodies.build)).toEqual({ device: "auto", chapters: "1" });
@@ -45,7 +45,7 @@ test("keyboard only: pick a chapter, check the plan, start the render", async ({
 
 test("typing a range clears the boxes and the plan", async ({ page }) => {
   await open(page);
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   const box = render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ });
   await box.check();
   await render.getByRole("button", { name: "Check plan" }).click();
@@ -59,7 +59,7 @@ test("typing a range clears the boxes and the plan", async ({ page }) => {
 
 test("switching tabs keeps the book and render plan; a device change clears the plan", async ({ page }) => {
   await open(page);
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
   await render.getByRole("button", { name: "Check plan" }).click();
   await expect(render.getByLabel("Plan")).toBeVisible();
@@ -77,23 +77,23 @@ test("the Pages field shows only for a PDF", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Pages" })).toBeHidden();
 });
 
-test("a double click on Start render posts one build", async ({ page }) => {
+test("a double click on Make audio posts one build", async ({ page }) => {
   let builds = 0;
   page.on("request", (req) => {
     if (req.method() === "POST" && req.url().endsWith("/build")) builds++;
   });
   await open(page);
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("button", { name: "Check plan" }).click();
   await expect(render.getByLabel("Plan")).toBeVisible();
-  await render.getByRole("button", { name: "Start render" }).dblclick();
-  await expect(render.getByRole("status")).toContainText("render queued");
+  await render.getByRole("button", { name: "Make audio" }).dblclick();
+  await expect(render.getByRole("status")).toContainText("Audio queued");
   expect(builds).toBe(1);
 });
 
 test("a failed settings load shows an error instead of loading forever", async ({ page }) => {
   await open(page, { "GET /api/settings": { status: 500, body: { file: "settings", rule: "boom", message: "no settings" } } });
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await expect(render.getByRole("status")).toContainText("Could not load settings");
   await expect(render.getByText("keep-awake: loading")).toBeHidden();
 });
@@ -107,7 +107,7 @@ test("a PDF book shows Pages and sends pages", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("radio", { name: /Moby/ }).focus();
   await page.keyboard.press("Space");
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("textbox", { name: "Pages" }).fill("5-6");
   await render.getByRole("button", { name: "Check plan" }).click();
   await expect(render.getByLabel("Plan")).toBeVisible();

@@ -76,7 +76,7 @@
             <span>Present, does not match the pinned release ({file.actual_size.toLocaleString()} bytes)</span>
           {/if}
           <div class="actions">
-            <button type="button" aria-label={`Download ${file.name}`} aria-disabled={!!operation}
+            <button type="button" class:primary={file.status === "missing"} aria-label={`Download ${file.name}`} aria-disabled={!!operation}
               onclick={() => run({ action: "download", index })}>Download</button>
             {#if file.status === "missing"}
               <button type="button" aria-label={`Sideload ${file.name}`} aria-disabled={!!operation}
@@ -117,16 +117,8 @@
 </section>
 
 <style>
-  h2 { color: var(--oxblood); }
   ul { list-style: none; padding: 0; }
-  li { margin-block: var(--space); padding: var(--space); border: 1px solid var(--sage); border-radius: var(--radius); }
+  li { margin-block: var(--space); padding: var(--space-md); border: 1px solid var(--outline); border-radius: var(--radius); background: var(--surface); }
   li span { margin-inline-start: var(--space); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space); margin-block-start: var(--space); }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
 </style>

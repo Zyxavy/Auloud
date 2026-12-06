@@ -24,6 +24,7 @@
 
   const base = $derived(`/api/books/${encodeURIComponent(bookId)}/cast`);
   const options = $derived(cast ? mergeVoiceOptions(cast.stats.map((s) => s.voice), voices) : []);
+  const castRows = $derived([...(cast?.stats ?? [])].sort((a, b) => Number(b.kind === "narrator") - Number(a.kind === "narrator")));
 
   function adopt(next: CastPayload) {
     cast = next;
@@ -62,7 +63,7 @@
         adopt(done);
         reportRevision++;
         const quotes = done.affected?.quotes;
-        note = quotes === undefined ? `${done.applied} ops applied` : `${done.applied} ops applied, ${quotes} quotes need re-render`;
+        note = quotes === undefined ? "Cast changes saved." : `Cast changes saved. Make audio again for ${quotes} affected ${quotes === 1 ? "quote" : "quotes"}.`;
         conflict = false;
       } catch (err) {
         if (!alive) return;
@@ -122,11 +123,11 @@
 </script>
 
 <section class="cast" aria-labelledby="cast-heading">
-  <h3 id="cast-heading">Cast</h3>
+  <h3 id="cast-heading" tabindex="-1">Cast</h3>
   {#if note}<p role="status">{note}</p>{/if}
   {#if conflict}<button type="button" onclick={load}>Reload their version</button>{/if}
   {#if playing}
-    <p>playing {playing.voice} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
+    <p><span class="on-air">On air</span> playing {playing.voice} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
   {/if}
 
   {#if !cast}
@@ -140,9 +141,9 @@
         <span role="columnheader">Lines</span>
         <span role="columnheader">Audition</span>
       </div>
-      {#each cast.stats as stat (stat.character)}
+      {#each castRows as stat (stat.character)}
         <div role="row" class="row">
-          <span role="cell">{stat.character} [{stat.kind}]</span>
+          <span role="cell" class="cue">{stat.character} [{stat.kind}]</span>
           <span role="cell">
             <select aria-label={`Voice for ${stat.character}`} value={stat.voice} onchange={(e) => setVoice(stat.character, e)}>
               {#each options as voice (voice)}<option value={voice}>{voice}</option>{/each}
@@ -158,7 +159,7 @@
           </span>
           <span role="cell">{stat.lines} lines, {stat.minutes} min{stat.low > 0 ? `, ${stat.low} low` : ""}</span>
           <span role="cell">
-            <button type="button" aria-label={`Play ${stat.voice} for ${stat.character}`} onclick={() => audition(stat.voice)}>Play</button>
+            <button type="button" aria-label={`Play ${stat.voice} for ${stat.character}`} onclick={() => audition(stat.voice)}>Play sample</button>
           </span>
         </div>
       {/each}
@@ -194,23 +195,13 @@
 </section>
 
 <style>
-  h3 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
   .row {
     display: grid;
-    grid-template-columns: 2fr 2fr 1fr 2fr 1fr;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr);
     gap: var(--space);
     align-items: center;
     padding-block: calc(var(--space) / 2);
-    border-bottom: 1px solid var(--sage);
+    border-bottom: 1px solid var(--surface-variant);
   }
   /* 150 rows stay cheap: off-screen rows skip layout and paint. */
   .row:not(.head) {
@@ -218,7 +209,10 @@
     contain-intrinsic-size: auto 2.75rem;
   }
   .head {
-    font-weight: 600;
+    background: var(--surface-container);
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
+    font-weight: 500;
   }
   input {
     width: 5em;

@@ -19,7 +19,7 @@ test("keyboard only: Load report, then Hide and Show it", async ({ page }) => {
   await load.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Report text")).toContainText("Low confidence: 1");
-  await page.screenshot({ path: "tests/screenshots/report.png" });
+  await page.getByRole("region", { name: "Report" }).screenshot({ path: "tests/screenshots/report.png" });
   await page.keyboard.press("Enter"); // focus stays on the toggle
   await expect(page.getByLabel("Report text")).toBeHidden();
   await expect(page.getByRole("button", { name: "Show report" })).toBeFocused();

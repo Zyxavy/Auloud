@@ -52,7 +52,7 @@ test("copy uses the selected bundle and reports verified completion", async ({ p
   await send.getByLabel("Removable drive").selectOption("E:\\");
   await expect(send.getByLabel("Destination folder")).toHaveValue("E:\\");
   const request = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/transfer"));
-  await send.getByRole("button", { name: "Copy bundle" }).click();
+  await send.getByRole("button", { name: "Copy audiobook" }).click();
   expect((await request).postDataJSON()).toEqual({ destination: "E:\\", bundle: bundle.path, force: false });
   await expect(send).toContainText("Starting copy");
 

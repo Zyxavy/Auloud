@@ -84,7 +84,7 @@
   {#if loadError}<p role="alert">{loadError}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
   {#if playing}
-    <p>Playing {playing.name} <button type="button" onclick={stop}>Stop</button></p>
+    <p><span class="on-air">On air</span> Playing {playing.name} <button type="button" onclick={stop}>Stop</button></p>
   {/if}
   {#if listing}
     {#if listing.sample_text}<p>Sample: {listing.sample_text}</p>{/if}
@@ -93,8 +93,8 @@
       <ul aria-label="Available voices">
         {#each listing.details as voice (voice.name)}
           <li>
-            <strong>{voice.name}</strong> <span>{voice.locale} {voice.gender}</span>
-            <button type="button" aria-label={`Play ${voice.name}`} onclick={() => audition(voice.name)}>Play</button>
+            <strong class="cue">{voice.name}</strong> <span>{voice.locale} {voice.gender}</span>
+            <button type="button" aria-label={`Play ${voice.name}`} onclick={() => audition(voice.name)}>Play sample</button>
           </li>
         {/each}
       </ul>
@@ -105,14 +105,15 @@
 </section>
 
 <style>
-  h2 { color: var(--oxblood); }
   ul { list-style: none; padding: 0; }
-  li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); margin-block: var(--space); }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-md);
+    min-block-size: 3.5rem;
+    padding: var(--space) var(--space-md);
+    border-bottom: 1px solid var(--surface-variant);
   }
+  li span { color: var(--on-surface-variant); }
 </style>

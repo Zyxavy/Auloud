@@ -55,9 +55,9 @@ test("finished lines name bundles and the next step", () => {
   assert.deepEqual(finishedLines([bundle("b1", 3, true), bundle("b2", 1, false)]), [
     "b1: 3 chapters, valid (bundles/b1)",
     "b2: 1 chapters, invalid (bundles/b2)",
-    "Next: copy the bundle folder to the tablet",
+    "Next: send the audiobook to the tablet",
   ]);
-  assert.deepEqual(finishedLines([bundle("b9", 2, false)]), ["b9: 2 chapters, invalid (bundles/b9)", "Next: fix the errors and re-render"]);
+  assert.deepEqual(finishedLines([bundle("b9", 2, false)]), ["b9: 2 chapters, invalid (bundles/b9)", "Next: fix the errors and make audio again"]);
 });
 
 test("recorded plan pins the preflight shape", () => {

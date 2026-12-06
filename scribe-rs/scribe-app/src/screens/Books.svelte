@@ -27,6 +27,9 @@
   let acting = false;
   let inflight = 0;
   let generation = 0;
+  const stepLabels: Record<string, string> = {
+    extract: "Read text", draft: "Draft", cast: "Cast", render: "Make audio", validate: "Check audio", transfer: "Send",
+  };
 
   /** Focus the first of these ids that exists (a button the user was on may have vanished). */
   async function focusFirst(...ids: string[]) {
@@ -163,31 +166,32 @@
 
 <section aria-labelledby="books-heading">
   <h2 id="books-heading">Books</h2>
-  <button id="add-book" type="button" onclick={addBook} aria-disabled={adding}>Add book</button>
+  <button id="add-book" class="primary" type="button" onclick={addBook} aria-disabled={adding}>Add book</button>
   {#if loadError}<p role="alert">{loadError}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
 
   {#if loaded && books.length === 0}
     <p>No books yet. Add book to draft your first.</p>
   {:else}
-    <ul aria-label="Books">
+    <ul id="book-list" aria-label="Books">
       {#each books as book (book.id)}
         {@const progress = draftProgress(jobs, book.id)}
         {@const title = book.title === "" ? book.id : shortTitle(book.title)}
         {@const cancelable = cancellableDraft(jobs, book.id)}
+        {@const tone = bookStatusTone(book)}
         <li class:selected={selected === book.id}>
           <div class="head">
             <label>
               <input type="radio" name="book" value={book.id} bind:group={selected} />
               <strong>{title}</strong>
             </label>
-            <span class="chip" class:warn={bookStatusTone(book) === "warn"}>{bookStatus(book)}</span>
+            <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
             {#if progress}<span>{progress}</span>{/if}
           </div>
           <div class="meta">
             <span>{book.sentences} sentences, {book.chapters} chapters</span>
             {#if book.bundles > 0}
-              <span>{book.valid ? `${book.bundles} bundles, valid` : `${book.bundles} bundles`}</span>
+              <span>{book.bundles} {book.bundles === 1 ? "audiobook" : "audiobooks"}</span>
             {/if}
             {#if book.cast_edited}<span>cast edited</span>{/if}
           </div>
@@ -215,8 +219,8 @@
         <ol aria-label="Book steps">
           {#each stepper(detail, books.find((b) => b.id === selected)?.cast_edited ?? false) as step (step.label)}
             <li class="step">
-              <span class="chip" class:warn={step.status === "failed"}>{step.status === "failed" ? "FAILED" : step.status}</span>
-              <strong>{step.label}</strong>
+              <span class="chip" class:warn={step.status === "failed"} class:ready={step.status === "done"}>{step.status === "failed" ? "Failed" : step.status}</span>
+              <strong>{stepLabels[step.label]}</strong>
               <span>{step.note}</span>
             </li>
           {/each}
@@ -228,7 +232,8 @@
         {#if detail.drafted}
           {#key selected}<Cast bookId={selected} />{/key}
         {:else}
-          <p>cast appears after drafting</p>
+          <h3 id="cast-heading" tabindex="-1">Cast</h3>
+          <p>Cast appears after drafting.</p>
         {/if}
         {#key selected}<Render bookId={selected} {detail} {device}
           isPdf={books.find((b) => b.id === selected)?.source_type === "pdf"}
@@ -241,16 +246,6 @@
 </section>
 
 <style>
-  h2 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
   ul,
   ol {
     list-style: none;
@@ -258,17 +253,14 @@
   }
   ul > li {
     margin-block: var(--space);
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--sage);
+    padding: var(--space);
+    border: 1px solid var(--outline);
     border-radius: var(--radius);
+    background: var(--surface);
   }
   ul > li.selected {
-    border-color: var(--oxblood);
-    border-width: 2px;
-  }
-  ul > li:focus-within {
-    outline: 2px solid var(--oxblood);
-    outline-offset: 2px;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
   }
   label {
     display: inline-flex;
@@ -284,22 +276,17 @@
     align-items: center;
   }
   .meta {
-    font-size: 0.9em;
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
+    margin-block: var(--space);
   }
+  li.selected .meta { color: var(--on-primary-container); }
+  .detail { margin-block-start: var(--space-xl); }
   .step {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space);
     align-items: center;
     margin-block: var(--space);
-  }
-  .chip {
-    padding: 0 var(--space);
-    border: 1px solid var(--sage);
-    border-radius: var(--radius);
-  }
-  .chip.warn {
-    border-color: var(--oxblood);
-    color: var(--oxblood);
-    font-weight: 600;
   }
 </style>

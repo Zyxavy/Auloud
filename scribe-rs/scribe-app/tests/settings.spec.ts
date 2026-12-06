@@ -16,11 +16,11 @@ test("desktop device feeds Render and keep-awake uses only the helper", async ({
   const settings = page.getByRole("region", { name: "Settings" });
   await settings.getByLabel("Workspace").fill("D:\\Audiobooks");
   await settings.getByLabel("Helper path").fill("D:\\Scribe\\helper.exe");
-  await settings.getByLabel("Default render device").selectOption("cpu");
+  await settings.getByLabel("Default device").selectOption("cpu");
   await settings.getByRole("button", { name: "Save desktop settings" }).click();
   await expect(settings).toContainText("Reopen Scribe");
   const wake = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/api/settings"));
-  await settings.getByRole("checkbox", { name: "Keep awake during renders" }).uncheck();
+  await settings.getByRole("checkbox", { name: "Keep awake while making audio" }).uncheck();
   const wakeRequest = await wake;
   expect(wakeRequest.postDataJSON()).toEqual({ keep_awake: false });
   expect(wakeRequest.headers()["x-auloud-token"]).toBe("test-token");
@@ -28,7 +28,7 @@ test("desktop device feeds Render and keep-awake uses only the helper", async ({
 
   await page.getByRole("button", { name: "Books", exact: true }).click();
   await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await expect(render.getByLabel("App default (cpu)")).toBeChecked();
   const plan = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/plan"));
   await render.getByRole("button", { name: "Check plan" }).click();
@@ -48,5 +48,5 @@ test("a missing helper leaves its path editable and Retry usable", async ({ page
   await settings.getByRole("button", { name: "Save desktop settings" }).click();
   await expect(settings).toContainText("Select Retry to start the helper");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(settings.getByRole("checkbox", { name: "Keep awake during renders" })).toBeVisible();
+  await expect(settings.getByRole("checkbox", { name: "Keep awake while making audio" })).toBeVisible();
 });

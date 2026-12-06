@@ -8,11 +8,11 @@ test("books list shows each book with its status chip", async ({ page }) => {
   const list = page.getByRole("list", { name: "Books" });
   await expect(list.getByRole("listitem")).toHaveCount(3);
   await expect(list.getByText("Alice's Adventures in Wonderland")).toBeVisible();
-  await expect(list.getByText("draft: done")).toBeVisible();
-  await expect(list.getByText("1 bundles, valid")).toBeVisible();
+  await expect(list.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(list.getByText("1 audiobook")).toBeVisible();
   await expect(list.getByText("cast edited")).toBeVisible();
-  await expect(list.getByText("rendering 42%")).toBeVisible();
-  await expect(list.getByText("draft: failed")).toBeVisible();
+  await expect(list.getByText("Making audio 42%")).toBeVisible();
+  await expect(list.getByText("Draft failed")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add book" })).toBeEnabled();
   await page.screenshot({ path: "tests/screenshots/books.png" });
 });
@@ -36,6 +36,10 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.keyboard.press("Tab"); // Restart helper
   await page.keyboard.press("Tab"); // nav: Books
+  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press("Tab"); // nav: Jobs
   await page.keyboard.press("Tab"); // nav: Models
   await page.keyboard.press("Tab"); // nav: Voices
@@ -213,6 +217,6 @@ test("keyboard: selecting a book shows its detail stepper", async ({ page }) => 
   await expect(steps.nth(1)).toContainText("done");
   await expect(steps.nth(1)).toContainText("2 chapters");
   await expect(steps.nth(3)).toContainText("pending");
-  await expect(steps.nth(3)).toContainText("no bundles");
+  await expect(steps.nth(3)).toContainText("no audio yet");
   await page.screenshot({ path: "tests/screenshots/books-stepper.png" });
 });

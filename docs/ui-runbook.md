@@ -39,9 +39,9 @@ tracks packaging the helper and the notices for a clean Windows machine.
 3. In **Books**, choose **Add book** and pick an EPUB or PDF. Wait for the
    draft in **Jobs**, then select the book. Review the cast and any
    low-confidence quotes. **Voices** lets you play sample clips.
-4. In **Render**, choose chapters or a PDF page range. Use **Check plan**,
-   then **Start render**. Watch the Jobs tray. After it finishes, use
-   **Validate** to check the bundle and see any file-level findings.
+4. In **Make audio**, choose chapters or a PDF page range. Use **Check plan**,
+   then **Make audio**. Watch the Jobs tray. After it finishes, use
+   **Check audio** to verify the audiobook and see any file-level findings.
 5. For Wi-Fi, put the PC and tablet on the same network. Open **Receive**
    in Player and use the displayed address and pairing code in Scribe's
    **Send to tablet** section. Open the book from the tablet library.
@@ -71,6 +71,11 @@ a live render, audible playback of a generated sample, and layout at
 substitute for these. TS10's Wi-Fi send and playback were confirmed by
 the owner on the Galaxy Tab A7. Clean Windows installation is an
 installer acceptance check.
+
+Scribe follows the Windows light or dark preference. Browser regression
+runs use light by default. To check dark from PowerShell, set
+`$env:AULOUD_TEST_THEME = 'dark'` before `npx.cmd playwright test --workers=4`
+in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 
 ## Player UI runbook (tablet)
 

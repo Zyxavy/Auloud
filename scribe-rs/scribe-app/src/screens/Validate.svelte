@@ -15,7 +15,7 @@
     const mine = ++seq;
     busy = true;
     result = null;
-    note = "Validating...";
+    note = "Checking audio…";
     try {
       const r = await post<ValidateResult>(`/api/books/${encodeURIComponent(bookId)}/validate`);
       if (mine !== seq) return;
@@ -23,7 +23,7 @@
       note = "";
     } catch (err) {
       if (mine !== seq) return;
-      note = err instanceof Error ? `Could not validate: ${err.message}` : "Could not validate";
+      note = err instanceof Error ? `Could not check audio: ${err.message}` : "Could not check audio";
     } finally {
       if (mine === seq) busy = false;
     }
@@ -33,7 +33,7 @@
 </script>
 
 <section aria-labelledby="validate-heading">
-  <h3 id="validate-heading">Validate</h3>
+  <h3 id="validate-heading" tabindex="-1">Check audio</h3>
   {#if note}<p role="status">{note}</p>{/if}
   {#if result}
     <ul aria-label="Validation results">
@@ -41,23 +41,13 @@
     </ul>
   {/if}
   {#if detail.bundles.length === 0}
-    <p>Render a bundle first, then validate it.</p>
+    <p>Make an audiobook before checking the audio.</p>
   {:else}
-    <button type="button" aria-disabled={busy} onclick={run}>{result ? "Re-validate" : "Validate"}</button>
+    <button type="button" class="primary" aria-disabled={busy} onclick={run}>{result ? "Check again" : "Check audio"}</button>
   {/if}
 </section>
 
 <style>
-  h3 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
   ul {
     list-style: none;
     padding: 0;

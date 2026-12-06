@@ -52,6 +52,6 @@ export function toSelection(form: Form, appDevice: string): BuildRequest {
 export function finishedLines(bundles: BundleEntry[]): string[] {
   if (bundles.length === 0) return [];
   const lines = bundles.map((b) => `${b.id}: ${b.chapters} chapters, ${b.valid ? "valid" : "invalid"} (${b.path})`);
-  lines.push(bundles.some((b) => b.valid) ? "Next: copy the bundle folder to the tablet" : "Next: fix the errors and re-render");
+  lines.push(bundles.some((b) => b.valid) ? "Next: send the audiobook to the tablet" : "Next: fix the errors and make audio again");
   return lines;
 }

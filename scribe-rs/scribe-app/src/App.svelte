@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { invoke, listen, type ShellSettings } from "./lib/tauri.ts";
   import { describeState, haltView, type Halt, type HelperConnection } from "./lib/helper.ts";
   import { configure } from "./lib/api/client.ts";
@@ -12,9 +13,14 @@
 
   let status = $state("Starting the helper");
   let ready = $state(false);
-  // Screens in nav order (egui Screen::all); later tasks append entries here.
-  const screens = ["Books", "Jobs", "Models", "Voices", "Settings"] as const;
-  let screen = $state<(typeof screens)[number] | "Wizard" | "Licenses">("Books");
+  const tools = ["Jobs", "Models", "Voices", "Settings"] as const;
+  const workflow = [
+    ["Cast", "cast-heading"],
+    ["Make audio", "render-heading"],
+    ["Check audio", "validate-heading"],
+    ["Send to tablet", "send-heading"],
+  ] as const;
+  let screen = $state<"Books" | (typeof tools)[number] | "Wizard" | "Licenses">("Books");
   let device = $state<ShellSettings["device"]>("auto");
   let origin = $state<string | null>(null);
   let booksVisited = $state(false);
@@ -58,6 +64,23 @@
     }
   }
 
+  function show(name: "Books" | (typeof tools)[number]) {
+    if (screen === name) return;
+    screen = name;
+    window.scrollTo(0, 0);
+  }
+
+  async function goToBookSection(event: MouseEvent, id: string) {
+    event.preventDefault();
+    screen = "Books";
+    await tick();
+    const target = document.getElementById(id)
+      ?? document.querySelector<HTMLElement>('#book-list input[type="radio"]')
+      ?? document.getElementById("add-book");
+    target?.scrollIntoView({ block: "nearest" });
+    target?.focus({ preventScroll: true });
+  }
+
   $effect(() => {
     const unlisten = listen("helper-state", refresh);
     Promise.allSettled([
@@ -85,56 +108,116 @@
   });
 </script>
 
-<main>
+<header class="app-bar">
   <h1>Auloud Scribe</h1>
-  <p role="status">{status}</p>
-  <button type="button" onclick={retry}>Restart helper</button>
+  <div class="helper">
+    <p role="status">{status}</p>
+    <button type="button" onclick={retry}>Restart helper</button>
+  </div>
+</header>
+<div class="shell" class:with-rail={ready}>
   {#if ready}
     <nav aria-label="Screens">
-      {#each screens as name (name)}
-        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => (screen = name)}>{name}</button>
+      <button type="button" aria-current={screen === "Books" ? "page" : undefined} onclick={() => show("Books")}>Books</button>
+      {#each workflow as [label, id] (id)}
+        <a href={`#${id}`} onclick={(event) => goToBookSection(event, id)}>{label}</a>
+      {/each}
+      <hr />
+      {#each tools as name (name)}
+        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => show(name)}>{name}</button>
       {/each}
     </nav>
-    {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} /></div>{/if}
-    {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
-    <JobsTray expanded={screen === "Jobs"} />
-  {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
-  {#if !ready && screen !== "Settings" && screen !== "Licenses"}
-    <button type="button" onclick={() => (screen = "Settings")}>Settings</button>
   {/if}
-  {#if screen === "Settings" || screen === "Licenses"}
-    <div hidden={screen !== "Settings"}>
-      <Settings helperOrigin={ready ? origin : null} onsaved={(saved) => (device = saved.device)}
-        onwizard={() => (screen = "Wizard")} onlicenses={() => (screen = "Licenses")} />
-    </div>
-  {/if}
-  {#if screen === "Licenses"}
-    <Licenses onback={() => (screen = "Settings")} />
-  {/if}
-  {#key setupKey}
-    <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device}
-      onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
-  {/key}
-</main>
+  <main>
+    {#if ready}
+      {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} /></div>{/if}
+      {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
+    {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
+    {#if !ready && screen !== "Settings" && screen !== "Licenses"}
+      <button type="button" onclick={() => (screen = "Settings")}>Settings</button>
+    {/if}
+    {#if screen === "Settings" || screen === "Licenses"}
+      <div hidden={screen !== "Settings"}>
+        <Settings helperOrigin={ready ? origin : null} onsaved={(saved) => (device = saved.device)}
+          onwizard={() => (screen = "Wizard")} onlicenses={() => (screen = "Licenses")} />
+      </div>
+    {/if}
+    {#if screen === "Licenses"}
+      <Licenses onback={() => (screen = "Settings")} />
+    {/if}
+    {#key setupKey}
+      <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device}
+        onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
+    {/key}
+    {#if ready}<JobsTray expanded={screen === "Jobs"} />{/if}
+  </main>
+</div>
 
 <style>
-  main {
-    padding: calc(var(--space) * 3);
-  }
-  nav {
+  .app-bar {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: var(--space);
-    margin-block: var(--space);
+    min-block-size: 4rem;
+    padding: var(--space) var(--space-lg);
+    background: var(--background);
+    border-bottom: 1px solid var(--surface-variant);
   }
-  button[aria-current="page"] {
-    background: var(--oxblood);
-    color: var(--paper);
+  .app-bar h1, .helper p { margin: 0; }
+  .helper {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space);
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
   }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
+  .shell {
+    display: grid;
+    align-items: start;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+  }
+  .shell.with-rail { grid-template-columns: 11rem minmax(0, 1fr); }
+  main { min-inline-size: 0; max-inline-size: 85rem; }
+  nav {
+    position: sticky;
+    top: var(--space-md);
+    display: grid;
+    gap: var(--space-xs);
+    max-block-size: calc(100dvh - var(--space-xl));
+    overflow-y: auto;
+    padding: var(--space);
+    border: 1px solid var(--surface-variant);
     border-radius: var(--radius);
+    background: var(--surface);
+  }
+  nav button, nav a {
+    display: flex;
+    align-items: center;
+    min-block-size: 2.5rem;
+    padding: var(--space-xs) var(--space);
+    border: 1px solid transparent;
+    border-radius: var(--control-radius);
     background: transparent;
-    color: var(--oxblood);
+    color: var(--on-surface-variant);
+    font: 500 0.875rem/1.25rem var(--body-font);
+    text-align: start;
+    text-decoration: none;
+  }
+  nav a { padding-inline-start: var(--space-md); }
+  nav :is(button, a):hover { background: var(--surface-container-high); }
+  nav button[aria-current="page"] {
+    color: var(--on-primary-container);
+    background: var(--primary-container);
+  }
+  nav hr { width: 100%; margin: var(--space) 0; border: 0; border-top: 1px solid var(--surface-variant); }
+  @media (max-width: 50rem) {
+    .shell.with-rail { grid-template-columns: minmax(0, 1fr); }
+    nav { position: static; display: flex; flex-wrap: wrap; overflow: visible; max-block-size: none; }
+    nav a { padding-inline-start: var(--space); }
+    nav hr { display: none; }
   }
 </style>

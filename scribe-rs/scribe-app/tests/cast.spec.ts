@@ -31,7 +31,7 @@ test("cast table lists each character with voice, speed and lines", async ({ pag
   await expect(page.getByLabel("Speed for narrator")).toHaveValue("1");
   await expect(page.getByText("50 lines, 0 min")).toBeVisible();
   await expect(page.getByLabel("First person")).toHaveValue("narrator");
-  await page.screenshot({ path: "tests/screenshots/cast.png" });
+  await page.getByRole("region", { name: "Cast", exact: true }).screenshot({ path: "tests/screenshots/cast.png" });
 });
 
 test("150 rows render", async ({ page }) => {
@@ -52,7 +52,7 @@ test("keyboard: change a voice and a speed, each sends one PATCH with the mtime 
   const voice = page.getByLabel("Voice for narrator");
   await voice.focus();
   await voice.selectOption("am_adam");
-  await expect(page.getByRole("status").filter({ hasText: "ops applied" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Cast changes saved" })).toBeVisible();
   const speed = page.getByLabel("Speed for narrator");
   await speed.focus();
   await page.keyboard.press("Control+A");
@@ -150,7 +150,7 @@ test("an undrafted book says the cast appears after drafting", async ({ page }) 
   await page.goto("/");
   await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
   await page.keyboard.press("Space");
-  await expect(page.getByText("cast appears after drafting")).toBeVisible();
+  await expect(page.getByText("Cast appears after drafting.")).toBeVisible();
   await expect(page.getByRole("table", { name: "Cast" })).toHaveCount(0);
 });
 

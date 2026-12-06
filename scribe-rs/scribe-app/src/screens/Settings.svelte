@@ -53,7 +53,7 @@
       const saved = await get<HelperSettings>("/api/settings");
       if (helperOrigin === origin) helper = saved;
     } catch (err) {
-      if (helperOrigin === origin) helperError = err instanceof Error ? err.message : "Could not read render settings";
+      if (helperOrigin === origin) helperError = err instanceof Error ? err.message : "Could not read audio settings";
     }
   }
 
@@ -91,7 +91,7 @@
       <fieldset disabled={saving}>
         <legend>Desktop</legend>
         <label>Workspace <input bind:value={form.workspace} required /></label>
-        <label>Default render device
+        <label>Default device
           <select bind:value={form.device}>
             <option value="auto">auto</option>
             <option value="cpu">cpu</option>
@@ -99,7 +99,7 @@
           </select>
         </label>
         <label>Helper path <input bind:value={form.helper_path} placeholder="Discover automatically" /></label>
-        <button type="submit">Save desktop settings</button>
+        <button type="submit" class="primary">Save desktop settings</button>
       </fieldset>
     </form>
   {:else if shellError}
@@ -110,13 +110,13 @@
   {#if shellError}<p role="alert">{shellError}</p>{/if}
   {#if shellNote}<p role="status">{shellNote}</p>{/if}
   <fieldset>
-    <legend>Rendering</legend>
+    <legend>Making audio</legend>
     {#if helper}
-      <label><input type="checkbox" checked={helper.keep_awake} disabled={updating} onchange={keepAwake} /> Keep awake during renders</label>
+      <label><input type="checkbox" checked={helper.keep_awake} disabled={updating} onchange={keepAwake} /> Keep awake while making audio</label>
     {:else if helperOrigin && helperError}
-      <button type="button" onclick={() => helperOrigin && loadHelper(helperOrigin)}>Reload render settings</button>
+      <button type="button" onclick={() => helperOrigin && loadHelper(helperOrigin)}>Reload audio settings</button>
     {:else if helperOrigin}
-      <p>Loading render settings…</p>
+      <p>Loading audio settings…</p>
     {:else}
       <p>Keep-awake is available when the helper is running.</p>
     {/if}
@@ -127,14 +127,6 @@
 </section>
 
 <style>
-  h2 { color: var(--oxblood); }
-  fieldset { margin-block: var(--space); }
+  fieldset { margin-block: var(--space-md); padding: var(--space-md); background: var(--surface); }
   label { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; margin-block: var(--space); }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
 </style>

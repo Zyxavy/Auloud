@@ -66,11 +66,11 @@
     try {
       const done = await post<BuildResult>(`${base}/build`, toSelection(form, device));
       if (!alive) return;
-      note = `render queued (${done.job_id}): watch the tray`;
+      note = `Audio queued (${done.job_id}). Watch Jobs for progress.`;
       plan = null;
       onqueued();
     } catch (err) {
-      if (alive) note = err instanceof Error ? err.message : "Could not start the render";
+      if (alive) note = err instanceof Error ? err.message : "Could not start making audio";
     } finally {
       starting = false;
     }
@@ -89,15 +89,15 @@
 </script>
 
 <section aria-labelledby="render-heading">
-  <h3 id="render-heading">Render</h3>
+  <h3 id="render-heading" tabindex="-1">Make audio</h3>
   {#if note}<p role="status">{note}</p>{/if}
   {#if finished.length > 0}
-    <ul aria-label="Finished bundles">
+    <ul aria-label="Finished audiobooks">
       {#each finished as line (line)}<li>{line}</li>{/each}
     </ul>
   {/if}
   {#if detail.chapters.length === 0}
-    <p>nothing to render (no chapters yet)</p>
+    <p>Draft the book before making audio.</p>
   {:else}
     <fieldset class="chapters">
       <legend>Chapters</legend>
@@ -130,20 +130,20 @@
       {/each}
     </fieldset>
     <fieldset>
-      <legend>Render speed</legend>
+      <legend>Speed</legend>
       <label><input type="radio" name="speed" checked={form.speedOverride === null} onchange={() => edit({ ...form, speedOverride: null })} /> App default (balanced)</label>
       {#each SPEEDS as speed (speed)}
         <label><input type="radio" name="speed" checked={form.speedOverride === speed} onchange={() => edit({ ...form, speedOverride: speed })} /> {speed}</label>
       {/each}
     </fieldset>
     {#if settings}
-      <label><input type="checkbox" checked={settings.keep_awake} onchange={setKeepAwake} /> Keep awake during renders</label>
+      <label><input type="checkbox" checked={settings.keep_awake} onchange={setKeepAwake} /> Keep awake while making audio</label>
     {:else if !note}
       <p>keep-awake: loading…</p>
     {/if}
     <p>
       <button type="button" onclick={checkPlan}>Check plan</button>
-      <button type="button" aria-disabled={starting} onclick={start}>Start render</button>
+      <button type="button" class="primary" aria-disabled={starting} onclick={start}>Make audio</button>
     </p>
     {#if plan}
       <div class="plan" aria-label="Plan">
@@ -155,16 +155,6 @@
 </section>
 
 <style>
-  h3 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
   .chapters {
     max-height: 11rem;
     overflow-y: auto;
@@ -178,5 +168,11 @@
   }
   pre {
     white-space: pre-wrap;
+  }
+  .plan {
+    margin-block: var(--space-md);
+    padding: var(--space-md);
+    border-radius: var(--radius);
+    background: var(--surface-container);
   }
 </style>

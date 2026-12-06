@@ -27,7 +27,7 @@ test("lists quotes with the window label and speaker choices", async ({ page }) 
   await expect(page.getByText("1.8.1: Run!")).toBeVisible();
   await expect(page.getByText("was default_female").first()).toBeVisible();
   await expect(page.getByLabel("Speaker for 1.8.1").locator("option")).toHaveText(["default_female", "narrator"]);
-  await page.screenshot({ path: "tests/screenshots/overrides.png" });
+  await page.getByRole("region", { name: "Overrides" }).screenshot({ path: "tests/screenshots/overrides.png" });
 });
 
 test("keyboard only: pick a speaker, Override, Clear, Add match", async ({ page }) => {

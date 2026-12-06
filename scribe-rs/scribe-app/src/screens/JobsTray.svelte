@@ -131,7 +131,7 @@
     <li>
       <div class="line">
         <strong>{label}: {title}</strong>
-        <span class="chip" class:warn={job.state === "failed"}>{job.state}</span>
+        <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{job.state}</span>
         <span>{doneSentences(job.summary)} sentences ({job.summary.cached} cached)</span>
       </div>
       <div class="line">
@@ -143,7 +143,7 @@
           <span>scan {scan}%</span>
         {/if}
       </div>
-      {#if job.error}<p class="error">error {job.error.rule}: {job.error.message}</p>{/if}
+      {#if job.error}<p role="alert">Error {job.error.rule}: {job.error.message}</p>{/if}
       <div class="line">
         {#if canPause(job.state)}
           <button type="button" id={`job-pause-${job.id}`} aria-label={`Pause job ${label} of ${title}`} onclick={() => control(job, "pause", "Pausing at the next sentence")}>Pause</button>
@@ -178,7 +178,7 @@
         {#if split.live.length === 0}
           <p>No running jobs anymore. Quitting is safe.</p>
         {:else}
-          <p>These renders continue detached and reattach on relaunch:</p>
+          <p>Audio jobs keep running after Scribe closes. Other jobs may stop.</p>
           <ul>
             {#each split.live as job (job.id)}
               <li>{jobLabel(job)}: {jobBookTitle(books, job)} ({doneSentences(job.summary)} sentences)</li>
@@ -194,19 +194,11 @@
 
 <style>
   section {
-    margin-top: calc(var(--space) * 3);
-    border-top: 1px solid var(--sage);
+    margin-block-start: var(--space-lg);
+    padding-block-start: var(--space-md);
+    border-top: 1px solid var(--surface-variant);
   }
-  h2 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
+  section:not(.expanded) h2 { font: 500 1.25rem/1.4 var(--body-font); }
   ul {
     list-style: none;
     padding: 0;
@@ -218,29 +210,14 @@
   li {
     margin-block: var(--space);
     padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--sage);
+    border: 1px solid var(--outline);
     border-radius: var(--radius);
+    background: var(--surface);
   }
   .line {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space);
     align-items: center;
-  }
-  .chip {
-    padding: 0 var(--space);
-    border: 1px solid var(--sage);
-    border-radius: var(--radius);
-  }
-  .chip.warn,
-  .error {
-    border-color: var(--oxblood);
-    color: var(--oxblood);
-  }
-  dialog {
-    padding: calc(var(--space) * 2);
-    border: 2px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: var(--paper);
   }
 </style>

@@ -37,19 +37,13 @@
 </section>
 
 <style>
-  h3 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
   pre {
     max-height: 15rem;
     overflow-y: auto;
     white-space: pre-wrap;
+    margin-block-start: var(--space);
+    padding: var(--space-md);
+    border-radius: var(--radius);
+    background: var(--surface-container);
   }
 </style>

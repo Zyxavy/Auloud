@@ -156,6 +156,8 @@ Nothing below is in a shipped build. Each row is verified from the package itsel
 | Svelte 5.60.2, `@sveltejs/vite-plugin-svelte` 7.3.3, `svelte-check` 4.7.9 (dev only) | MIT | Frontend framework, bundled into the app; added in TS1c. | [x] |
 | Vite 8.4.1 | MIT | Frontend build tool; output is bundled, the tool is not shipped. Added in TS1c. | [x] |
 | TypeScript 6.0.3 (pinned below 7 until svelte-check accepts it) | Apache-2.0 | Compiler, build time only. Added in TS1c. | [x] |
+| Source Serif 4 Semibold 4.005R | OFL-1.1 | TS15 reuses the unmodified Player font and Adobe notice. Both are under `scribe-rs/scribe-app/public/fonts/` and are copied into `dist/fonts/`. | [x] |
+| Roboto Condensed variable 3.008 | OFL-1.1 | TS15 vendors the unmodified upright [Google Fonts file](https://github.com/google/fonts/tree/main/ofl/robotocondensed) with its OFL notice in `public/fonts/`. Font SHA-256: `dace262afcee68a5276f200d8026c57221735c0118ab5fda8c2c0d3dc409a8d0`. | [x] |
 | Playwright | Apache-2.0 (to confirm) | Dev only (screenshot and flow tests with `invoke` mocked). Not shipped. | [ ] |
 | Node LTS | MIT (to confirm) | Build tool only. Not shipped. | [ ] |
 | WebView2 runtime | Microsoft redistributable terms (to confirm) | Installed by the WebView2 bootstrapper at install time. | [ ] |

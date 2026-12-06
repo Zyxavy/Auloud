@@ -34,7 +34,7 @@ test("null_metadata_fields_parse", () => {
   assert.equal(row.source_file, null);
   assert.equal(row.source_type, null);
   assert.equal(shortTitle(row.title), "Kent Andrew Parejas-1");
-  assert.equal(bookStatus(row), "draft: drafting");
+  assert.equal(bookStatus(row), "Drafting");
 });
 
 test("long_titles_truncate_on_char_boundaries", () => {
@@ -56,11 +56,11 @@ test("job_titles_prefer_short_book_titles", () => {
 
 test("status_chip_prefers_rendering", () => {
   const b = book({ draft_status: "done", rendering: true, rendering_percent: 42 });
-  assert.equal(bookStatus(b), "rendering 42%");
+  assert.equal(bookStatus(b), "Making audio 42%");
   b.rendering_percent = null;
-  assert.equal(bookStatus(b), "rendering");
+  assert.equal(bookStatus(b), "Making audio");
   b.rendering = false;
-  assert.equal(bookStatus(b), "draft: done");
+  assert.equal(bookStatus(b), "Draft ready");
 });
 
 test("only_a_failed_or_cancelled_draft_warns", () => {
@@ -109,7 +109,7 @@ test("full_book_with_stale_cast_steps_truthfully", () => {
   });
   const steps = stepper(full, true);
   assert.ok(steps.every((s) => s.status === "done"));
-  assert.match(steps.find((s) => s.label === "cast")!.note, /edited since draft/);
+  assert.match(steps.find((s) => s.label === "cast")!.note, /cast changed/);
 });
 
 test("failed_draft_and_invalid_bundle_flag", () => {

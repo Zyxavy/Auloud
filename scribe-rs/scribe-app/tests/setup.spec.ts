@@ -13,19 +13,19 @@ test("first run works by keyboard and saves the chosen render device", async ({ 
   await setup.screenshot({ path: "tests/screenshots/setup.png" });
   await setup.getByRole("button", { name: "Next", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(setup.getByRole("heading", { name: "Choose a render device" })).toBeFocused();
+  await expect(setup.getByRole("heading", { name: "Choose a device" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(setup.getByLabel("Default render device")).toBeFocused();
+  await expect(setup.getByLabel("Default device")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(setup.getByLabel("Default render device")).toHaveValue("cpu");
+  await expect(setup.getByLabel("Default device")).toHaveValue("cpu");
   await setup.getByRole("button", { name: "Back", exact: true }).click();
   await setup.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(setup.getByLabel("Default render device")).toHaveValue("cpu");
+  await expect(setup.getByLabel("Default device")).toHaveValue("cpu");
   await setup.getByRole("button", { name: "Finish" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Settings" }).getByLabel("Default render device")).toHaveValue("cpu");
+  await expect(page.getByRole("region", { name: "Settings" }).getByLabel("Default device")).toHaveValue("cpu");
 });
 
 test("Skip leaves an active wizard download accessible through Models", async ({ page }) => {

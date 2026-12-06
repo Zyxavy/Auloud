@@ -20,33 +20,33 @@ async function open(page: import("@playwright/test").Page, extra: Record<string,
   await page.goto("/");
   await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
   await page.keyboard.press("Space");
-  await expect(page.getByRole("region", { name: "Validate" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Check audio" })).toBeVisible();
 }
 
 test("keyboard only: Validate shows a tick, then Re-validate", async ({ page }) => {
   await open(page);
-  const section = page.getByRole("region", { name: "Validate" });
-  await section.getByRole("button", { name: "Validate" }).focus();
+  const section = page.getByRole("region", { name: "Check audio" });
+  await section.getByRole("button", { name: "Check audio" }).focus();
   await page.keyboard.press("Enter");
   await expect(section.getByRole("list", { name: "Validation results" })).toContainText(`${bundle.id}: valid`);
   await expect(section).toContainText("book validates");
-  await page.screenshot({ path: "tests/screenshots/validate.png" });
-  await expect(section.getByRole("button", { name: "Re-validate" })).toBeVisible();
+  await section.screenshot({ path: "tests/screenshots/validate.png" });
+  await expect(section.getByRole("button", { name: "Check again" })).toBeVisible();
 });
 
 test("findings are listed per file and rule", async ({ page }) => {
   const bad = { ...fixture("validate.json"), valid: false, validation: [{ file: "manifest.json", rule: "bad-shape", message: "no id" }], bundles: [{ ...bundle, valid: false, errors: [{ file: "audio/ch001.mp3", rule: "missing-audio", message: "gone" }] }] };
   await open(page, { "POST /api/books/book-alice/validate": { body: bad } });
-  const section = page.getByRole("region", { name: "Validate" });
-  await section.getByRole("button", { name: "Validate" }).click();
+  const section = page.getByRole("region", { name: "Check audio" });
+  await section.getByRole("button", { name: "Check audio" }).click();
   await expect(section).toContainText("audio/ch001.mp3: missing-audio: gone");
   await expect(section).toContainText("manifest.json: bad-shape: no id");
 });
 
 test("no bundles names the next action", async ({ page }) => {
   await open(page, { "GET /api/books/book-alice": "book-detail.json" });
-  await expect(page.getByRole("region", { name: "Validate" })).toContainText("Render a bundle first");
-  await expect(page.getByRole("region", { name: "Validate" }).getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Check audio" })).toContainText("Make an audiobook before checking the audio");
+  await expect(page.getByRole("region", { name: "Check audio" }).getByRole("button")).toHaveCount(0);
 });
 
 test("queueing another render clears validation from the earlier bundle", async ({ page }) => {
@@ -54,13 +54,13 @@ test("queueing another render clears validation from the earlier bundle", async 
     "POST /api/books/book-alice/plan": "plan.json",
     "POST /api/books/book-alice/build": "build-queued.json",
   });
-  const section = page.getByRole("region", { name: "Validate" });
-  await section.getByRole("button", { name: "Validate" }).click();
+  const section = page.getByRole("region", { name: "Check audio" });
+  await section.getByRole("button", { name: "Check audio" }).click();
   await expect(section.getByRole("list", { name: "Validation results" })).toBeVisible();
-  const render = page.getByRole("region", { name: "Render" });
+  const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("button", { name: "Check plan" }).click();
   await expect(render.getByLabel("Plan")).toBeVisible();
-  await render.getByRole("button", { name: "Start render" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
   await expect(section.getByRole("list", { name: "Validation results" })).toHaveCount(0);
-  await expect(section.getByRole("button", { name: "Validate", exact: true })).toBeVisible();
+  await expect(section.getByRole("button", { name: "Check audio", exact: true })).toBeVisible();
 });

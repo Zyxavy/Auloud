@@ -39,13 +39,12 @@
 </section>
 
 <style>
-  h2 { color: var(--oxblood); }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    padding: var(--space-md);
     border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
+    background: var(--surface);
   }
 </style>

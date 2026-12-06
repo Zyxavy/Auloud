@@ -935,3 +935,9 @@ Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests
 The [screen comparison](plans/V4-TauriShell.md#ts14-parity-check-and-egui-retirement-owner-gate-then-routine) records the gaps closed in this pass. Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 69 Playwright tests passed. The regression cases cover retaining the selected book and render plan on tab switches, remembering the tablet address with a fresh pairing field, starting Overrides with the low-confidence filter, clearing stale reports after a cast write, and clearing validation after a new render is queued.
 
 The first browser run exposed a timing assumption in the Remove test, which was holding an initial list request. The rerun uses the browser clock to hold the Books poll specifically, then releases the stale response after the row disappears. Windows Narrator, the native quit prompt during a live render, audible sample playback, and display scaling remain owner checks.
+
+## 2026-12-06: TS15, Scribe On Air styling
+
+Applied the approved colors, type, spacing, shapes, workflow rail, and speaking cue styles in the Tauri app. Source Serif 4 and Roboto Condensed load from local assets with their OFL notices. Screen captures were regenerated under `scribe-rs/scribe-app/tests/screenshots/light/` and `dark/` (22 per theme, ignored by Git). Reviewed Books in both themes, the Cast table in light, and the quit dialog in dark.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and all 71 Playwright tests in each theme passed. The browser checks exercise system theme changes, local font loading, reduced motion, and keyboard navigation at 130% text size in a 900 by 600 viewport without horizontal overflow. Windows Narrator and native 125% and 150% scaling remain owner checks.

@@ -74,11 +74,11 @@
 </script>
 
 <section aria-labelledby="send-heading">
-  <h3 id="send-heading">Send to tablet</h3>
+  <h3 id="send-heading" tabindex="-1">Send to tablet</h3>
   {#if !bundle}
-    <p>{detail.bundles.length ? "No valid bundle. Check the Validate section." : "Render a bundle first, then send it."}</p>
+    <p>{detail.bundles.length ? "No audiobook passed its checks. Open Check audio for details." : "Make an audiobook first, then send it."}</p>
   {:else}
-    <label>Bundle
+    <label>Audiobook
       <select value={bundle.path} onchange={(event) => { selection = event.currentTarget.value; }}>
         {#each valid as item (item.path)}
           <option value={item.path}>{item.path} ({item.chapters} {item.chapters === 1 ? "chapter" : "chapters"})</option>
@@ -90,11 +90,11 @@
     <form onsubmit={wifi}>
       <label>Tablet address <input bind:value={address} required /></label>
       <label>Pairing code <input type="password" bind:value={code} readonly={sending} inputmode="numeric" autocomplete="off" pattern={"[0-9]{6}"} maxlength="6" required /></label>
-      <button type="submit" aria-disabled={sending}>Send over Wi-Fi</button>
+      <button type="submit" class="primary" aria-disabled={sending}>Send over Wi-Fi</button>
     </form>
     <p role="status">{sending && !wifiNote ? "A Wi-Fi send is in progress…" : wifiNote}</p>
     <h4>USB or folder</h4>
-    <p>Copy to a drive or folder, then import the bundle in Player or put it in the tablet's /Auloud watch folder.</p>
+    <p>Copy to a drive or folder, then import the audiobook in Player or put its folder in the tablet's /Auloud watch folder.</p>
     <button type="button" onclick={findDrives}>Find removable drives</button>
     {#if drives.length}
       <label>Removable drive
@@ -107,7 +107,7 @@
     <form onsubmit={copyBundle}>
       <label>Destination folder <input bind:value={destination} required /></label>
       <label><input type="checkbox" bind:checked={force} /> Replace an existing copy at this destination</label>
-      <button type="submit" aria-disabled={copyBusy}>Copy bundle</button>
+      <button type="submit" aria-disabled={copyBusy}>Copy audiobook</button>
     </form>
     <p role="status">
       {#if usbNote}{usbNote}
@@ -128,14 +128,6 @@
 </section>
 
 <style>
-  h3 { color: var(--oxblood); }
   form { display: flex; flex-wrap: wrap; gap: var(--space); margin-block: var(--space); }
   label { display: inline-flex; align-items: center; gap: var(--space); }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
 </style>

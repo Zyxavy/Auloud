@@ -72,7 +72,7 @@
 
 <section class="overrides" aria-labelledby="overrides-heading">
   <h3 id="overrides-heading">Overrides</h3>
-  <p>
+  <p class="filter">
     <label><input type="checkbox" checked={lowOnly} onchange={setLowOnly} /> Low confidence only</label>
     {#if quotes}<span>{pageWindow(quotes.total, quotes.page, quotes.per_page)}</span>{/if}
   </p>
@@ -110,19 +110,8 @@
 </section>
 
 <style>
-  h3 {
-    color: var(--oxblood);
-  }
-  button {
-    padding: var(--space) calc(var(--space) * 2);
-    border: 1px solid var(--oxblood);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--oxblood);
-  }
-  button:disabled {
-    opacity: 0.5;
-  }
+  .filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+  .filter span { color: var(--on-surface-variant); }
   .quotes {
     list-style: none;
     padding: 0;
@@ -130,7 +119,7 @@
     overflow-y: auto;
   }
   li {
-    border-bottom: 1px solid var(--sage);
+    border-bottom: 1px solid var(--surface-variant);
     padding-block: var(--space);
   }
 </style>
