@@ -161,7 +161,14 @@ Record the installer size, build time, install time, and installed file count in
 
 **Done when:** the owner has submitted the application or decided not to.
 
-**Status:** [Application pack](../signpath.md) prepared. The public Scribe release contains portable ZIPs. The owner can ask the Foundation whether those qualify, or publish the unsigned NSIS installer before applying. Submission and the Foundation's response are pending.
+**Status:** Deferred by the owner. The [application draft](../signpath.md#draft-for-signpath) is ready. Windows releases can ship unsigned with the SmartScreen note in the [release checklist](../release.md#release-notes-template).
+
+When the owner resumes IN8:
+
+- [ ] Ask SignPath whether the public Scribe ZIPs satisfy the prior-release requirement for NSIS and whether the two Player license flavors qualify.
+- [ ] Publish an unsigned NSIS release first if SignPath requires the matching format.
+- [ ] Publish the signing policy, submit the application, and record the response.
+- [ ] After acceptance, add the GitHub Actions signing workflow and verify a signed Windows installer.
 
 ## Owner checks
 

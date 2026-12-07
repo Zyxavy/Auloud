@@ -210,7 +210,7 @@ Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):
 - [ ] First-run Kokoro model download with the pinned size and sha256 checks
 - [x] GPU opt-in through a `gpu-setup` helper job and an overlay folder
 - [ ] GitHub Releases with the installer and the Player APK, and sideload steps
-- [ ] SignPath Foundation application (unsigned with a SmartScreen note until accepted)
+- [ ] SignPath Foundation application deferred. [IN8 follow-up tasks](plans/V4-Installer.md#in8-signpath-foundation-application-pack-routine-haiku-prepares-owner-applies)
 - [ ] Clean Windows 11 machine install test
 
 Casting (D-226; plan: `docs/plans/V4-Casting.md`):

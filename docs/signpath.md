@@ -1,5 +1,7 @@
 # SignPath Foundation application
 
+Application deferred by the owner. The draft below is ready to use when [IN8 resumes](plans/V4-Installer.md#in8-signpath-foundation-application-pack-routine-haiku-prepares-owner-applies).
+
 Auloud seeks Windows signing for the x64 Tauri NSIS installer and the first-party Scribe executable. The repository and signing approver are under the [Zyxavy GitHub account](https://github.com/Zyxavy). The Android APKs use the separate [Player signing process](ReleaseSigning.md).
 
 ## Eligibility and evidence
