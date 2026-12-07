@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,11 @@ def _nvidia_dll_dirs() -> list[str]:
     if os.name != "nt":
         return []
     try:
-        root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+        spec = find_spec("onnxruntime")
+        if spec and spec.origin:
+            root = Path(spec.origin).parent.parent / "nvidia"
+        else:
+            root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
         if not root.is_dir():
             return []
         found = [str(d) for d in (root / pkg / "bin" for pkg in os.listdir(root)) if d.is_dir()]

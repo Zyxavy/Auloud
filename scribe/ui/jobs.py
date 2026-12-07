@@ -75,6 +75,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from gpu_overlay import GpuOverlay
+
 from .security import safe_join
 
 #: Job folders live directly under the workspace (skipped by the book scan).
@@ -113,6 +115,7 @@ VOICES_ACTIVE = frozenset({"queued", "running", "paused"})
 #: outside the workspace), queue on the same global FIFO, support
 #: cancel/resume but never pause (copies finish in seconds).
 TRANSFER_KIND = "transfer"
+GPU_SETUP_KIND = "gpu-setup"
 
 #: Suffix of the sibling folder holding the old destination bundle during a
 #: swap. Kept out of the stray-temp prefix so a mid-swap crash never lets the
@@ -425,10 +428,12 @@ class JobManager:
         *,
         spawn_fn: SpawnFn | None = None,
         pid_alive_fn: Callable[[Any], bool] | None = None,
+        gpu_overlay: GpuOverlay | None = None,
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self._spawn = spawn_fn or self._spawn_detached
         self._pid_alive = pid_alive_fn or _default_pid_alive
+        self.gpu_overlay = gpu_overlay
         # RLock: _pump_queue holds it across _start_job (which takes it too)
         # so two pumps cannot both claim the same queued job.
         self._mu = threading.RLock()
@@ -868,6 +873,48 @@ class JobManager:
         loaded = self._load(job_id)
         return self._public(loaded or job)
 
+    def create_gpu_setup(self) -> dict[str, Any]:
+        with self._mu:
+            overlay = self.gpu_overlay
+            if overlay is None:
+                raise ValueError("gpu: no-overlay-dir: The helper has no GPU overlay directory")
+            pending = any(
+                job["kind"] == GPU_SETUP_KIND and job["state"] in {"queued", "running"}
+                for job in self.list_jobs()
+            )
+            if pending or overlay.partial.exists():
+                raise ValueError("gpu: gpu-setup-running: GPU setup is already queued or running")
+            if overlay.enabled_at_start():
+                raise ValueError(
+                    "gpu: gpu-restart-required: Remove GPU support and restart before reinstalling"
+                )
+            try:
+                overlay.pins()
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    "gpu: gpu-requirements-missing: Use the packaged CPU helper "
+                    "to set up GPU support"
+                ) from exc
+            job_id = self._new_id()
+            job = {"id": job_id, "kind": GPU_SETUP_KIND, "state": "queued", "created": _now_iso()}
+            self._save(job)
+            self._pump_queue()
+            return self.get_job(job_id)
+
+    def remove_gpu_overlay(self) -> None:
+        with self._mu:
+            overlay = self.gpu_overlay
+            if any(job["state"] in {"queued", "running"} for job in self.list_jobs()):
+                raise ValueError("gpu: busy: Wait for active jobs before removing GPU support")
+            if overlay is None:
+                return
+            if overlay.partial.exists():
+                raise ValueError("gpu: busy: Wait for GPU setup before removing GPU support")
+            try:
+                overlay.remove()
+            except OSError as exc:
+                raise ValueError(f"gpu: gpu-remove-failed: {exc}") from exc
+
     # -- queue pump ----------------------------------------------------------
 
     def _running_id(self) -> str | None:
@@ -935,9 +982,19 @@ class JobManager:
             return
         if job.get("kind") == "draft":
             self._write_draft_event(job, folder, "draft_start")
+        overlay = self.gpu_overlay if job.get("kind") == GPU_SETUP_KIND else None
         try:
+            if job.get("kind") == GPU_SETUP_KIND:
+                if overlay is None:
+                    raise ValueError("The helper has no GPU overlay directory")
+                overlay.prepare(job_id)
+                self._write_gpu_event(folder, "gpu_download")
             proc = self._spawn(dict(job), folder)
         except Exception as exc:  # spawn failure fails the job, never crashes pump
+            if job.get("kind") == GPU_SETUP_KIND:
+                self._fail_gpu(job, folder, -1, str(exc))
+                self._pump_queue()
+                return
             job["state"] = "failed"
             job["pid"] = None
             job["exit"] = -1
@@ -973,6 +1030,9 @@ class JobManager:
 
     def _spawn_detached(self, job: dict[str, Any], folder: Path) -> Any:
         """Production spawner: detached ``scribe build``/``draft``/``voices``."""
+        if job.get("kind") == GPU_SETUP_KIND:
+            assert self.gpu_overlay is not None
+            return _detached_popen(self.gpu_overlay.pip_argv(), folder / LOG_FILENAME)
         from .books import BUNDLES_DIRNAME, WORK_DIRNAME
         from .cast import resolve_models_dir
 
@@ -1387,6 +1447,49 @@ class JobManager:
         except (OSError, ValueError):
             pass
 
+    @staticmethod
+    def _write_gpu_event(folder: Path, phase: str, **extra: Any) -> None:
+        line = {"event": phase, "chapter": 0, "sid": None, "cached": 0, "rendered": 0,
+                "audio_ms": 0, "wall_s": 0, **extra}
+        try:
+            with (folder / EVENTS_FILENAME).open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(line) + "\n")
+        except OSError:
+            pass
+
+    def _discard_gpu_partial(self, job_id: str) -> None:
+        if self.gpu_overlay is not None:
+            self.gpu_overlay.discard_partial(job_id)
+
+    def _fail_gpu(self, job: dict[str, Any], folder: Path, code: int, message: str) -> None:
+        try:
+            self._discard_gpu_partial(job["id"])
+        except OSError as exc:
+            message = f"{message}. Could not clear staging: {exc}"
+        error = {"file": "gpu", "rule": "gpu-failed", "message": message}
+        self._write_gpu_event(folder, "gpu_failed", error=error)
+        self._finish_failed(job, folder, exit_code=code, error=error)
+
+    def _finalize_gpu(self, job: dict[str, Any], code: int, cancelling: bool) -> None:
+        job_id = job["id"]
+        folder = job_dir(self.workspace, job_id)
+        try:
+            if cancelling:
+                self._discard_gpu_partial(job_id)
+                self._finish_cancelled(job, folder, code)
+            elif code == 0 and self.gpu_overlay is not None:
+                self._write_gpu_event(folder, "gpu_install")
+                self.gpu_overlay.finish(job_id)
+                self._write_gpu_event(folder, "gpu_done", restart_required=True)
+                self._finish_done(job, folder, None)
+            else:
+                self._fail_gpu(
+                    job, folder, code, f"GPU package installation exited with code {code}"
+                )
+        except (OSError, ValueError) as exc:
+            self._fail_gpu(job, folder, -1, str(exc))
+        self._pump_queue()
+
     # -- monitor -----------------------------------------------------------------
 
     def _monitor(self, job_id: str) -> None:
@@ -1431,6 +1534,9 @@ class JobManager:
         job = self._load(job_id)
         if job is None or job.get("state") != "running":
             return
+        if job.get("kind") == GPU_SETUP_KIND:
+            self._finalize(job_id, -1)
+            return
         folder = job_dir(self.workspace, job_id)
         tail = _tail_event(folder / EVENTS_FILENAME)
         done_events = {"build_done", "draft_done"}
@@ -1454,7 +1560,10 @@ class JobManager:
             pausing = job_id in self._pausing
             self._cancelling.discard(job_id)
             self._pausing.discard(job_id)
-        job = self._load(job_id)
+            job = self._load(job_id)
+            if job and job.get("kind") == GPU_SETUP_KIND and job.get("state") == "running":
+                self._finalize_gpu(job, exit_code if isinstance(exit_code, int) else -1, cancelling)
+                return
         if job is None:
             self._release_awake()
             self._pump_queue()
@@ -1608,6 +1717,8 @@ class JobManager:
         job = self._load(job_id)
         if job is None:
             raise KeyError(f"{job_id}: job-not-found: no such job")
+        if job.get("kind") == GPU_SETUP_KIND:
+            raise ValueError(f"{job_id}: bad-state: GPU setup cannot pause")
         if job.get("kind") == VOICES_KIND:
             raise ValueError(
                 f"{job_id}: bad-state: voices-sample jobs cannot pause "
@@ -1645,6 +1756,8 @@ class JobManager:
         job = self._load(job_id)
         if job is None:
             raise KeyError(f"{job_id}: job-not-found: no such job")
+        if job.get("kind") == GPU_SETUP_KIND:
+            raise ValueError(f"{job_id}: bad-state: Start GPU setup again to retry")
         if job.get("state") not in RESUMABLE:
             raise ValueError(
                 f"{job_id}: bad-state: only paused, interrupted, failed or cancelled resume"
@@ -1707,21 +1820,18 @@ class JobManager:
     def cancel(self, job_id: str) -> dict[str, Any]:
         """Cancel a queued/paused/running job (terminate + partial cleanup)."""
         check_job_id(job_id)
-        job = self._load(job_id)
-        if job is None:
-            raise KeyError(f"{job_id}: job-not-found: no such job")
-        state = job.get("state")
-        folder = job_dir(self.workspace, job_id)
-        if state == "queued":
-            self._finish_cancelled(job, folder, -1)
-            return self._public(job)
-        if state == "paused":
-            prev = job.get("exit") if isinstance(job.get("exit"), int) else -1
-            self._finish_cancelled(job, folder, prev)
-            return self._public(job)
-        if state != "running":
-            raise ValueError(f"{job_id}: bad-state: only queued, running or paused jobs cancel")
         with self._mu:
+            job = self._load(job_id)
+            if job is None:
+                raise KeyError(f"{job_id}: job-not-found: no such job")
+            state = job.get("state")
+            folder = job_dir(self.workspace, job_id)
+            if state in {"queued", "paused"}:
+                prev = job.get("exit") if state == "paused" else -1
+                self._finish_cancelled(job, folder, prev if isinstance(prev, int) else -1)
+                return self._public(job)
+            if state != "running":
+                raise ValueError(f"{job_id}: bad-state: only queued, running or paused jobs cancel")
             self._cancelling.add(job_id)
             self._pausing.discard(job_id)
             proc = self._live.get(job_id)
@@ -1831,6 +1941,11 @@ class JobManager:
             if alive and isinstance(pid, int):
                 reattach.append((job_id, pid))
             else:
+                if data.get("kind") == GPU_SETUP_KIND:
+                    try:
+                        self._discard_gpu_partial(job_id)
+                    except OSError:
+                        pass
                 data["state"] = "interrupted"
                 data["pid"] = None
                 data["summary"] = _summary_from_tail(_tail_event(folder / EVENTS_FILENAME))

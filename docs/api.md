@@ -168,6 +168,10 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   numbers can go up and down, the cumulative `cached`/`rendered`/`audio_ms`
   totals only ever grow, and a chapter's own events stay in order. Key jobs
   and progress by chapter number, never by arrival order.
+- `gpu-setup` jobs have `book_id: null` and join the same FIFO. They emit
+  `gpu_download`, `gpu_install`, `gpu_done {restart_required: true}` and
+  `gpu_failed {error}`. Cancel stops pip and clears its partial directory.
+  Pause and resume return `409 bad-state`. To retry, start setup again.
 
 ## 5. Settings
 
@@ -208,6 +212,36 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
 
 ## 7. Voices, validate, misc
 
+### GPU opt-in
+
+The Windows installer ships a CPU helper. The shell passes its dedicated
+`--gpu-overlay <dir>` path (`%LOCALAPPDATA%\Auloud\gpu-overlay`). On restart
+it places `<dir>/site-packages` first on the helper's Python import path when
+the overlay manifest is valid and removal is clear.
+
+- `GET /api/gpu` -> `200 {detected, name, overlay, overlay_dir, active,
+  restart_required, license_url}`.
+  `detected` reports a readable `nvidia-smi -L` response. `name` is its first
+  line or null. `overlay` is `none`, `installed`, or `broken` when the manifest
+  is missing or mismatches the packaged pins. `overlay_dir` is a string or
+  null. `active` reports whether this helper has imported the overlay's
+  `onnxruntime`. `restart_required` reports an install or removal waiting
+  for a new helper process.
+- `POST /api/gpu/setup` (token required, body `{accept_license: true}`)
+  -> `202` with the `gpu-setup` job. `400 license-not-accepted` for missing or
+  false acceptance. `409 gpu-not-detected | gpu-setup-running | no-overlay-dir |
+  gpu-requirements-missing | gpu-restart-required`.
+  The job passes the packaged `gpu-requirements.txt` to pip with
+  `--require-hashes --no-deps --only-binary :all: --target <dir>.partial`.
+  It verifies the staged versions, writes `overlay-manifest.json`, and
+  renames staging into place. The helper keeps using its original imports
+  until restart.
+- `DELETE /api/gpu` (token required) -> `200 {overlay: "none"}` or `409 busy`
+  while jobs are queued or running. If this helper started with the overlay,
+  it marks removal for restart so Windows can release the DLLs before the
+  next helper clears the files. Otherwise it removes the directory immediately.
+  `409 gpu-remove-failed` reports a failed removal.
+
 - `GET /api/cast/voices?engine=` (default `kokoro`; must be a supported
   engine) -> `200 {voices, source: "engine"|"palette", engine,
   engine_version (package metadata, model never loaded), sample_text,
@@ -247,50 +281,3 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
 - `docs/api.md` changes in the same commit as the code it documents. The
   bundle format is a separate contract (`spec/bundle.md`) and never changes
   silently with this one.
-
-## 9. Planned additions (not implemented)
-
-Status: contract written first (D-222, D-225). Nothing in this section is
-served yet. The task that implements an item moves its text into sections 1
-to 7 in the same commit as the code, and deletes it here. The item is
-additive, so `api` stays `1` (section 8).
-
-### 9.2 GPU opt-in (V4-Installer IN5)
-
-Why: the installer ships the CPU helper only (D-225). A user with an NVIDIA
-GPU opts in after install. The CUDA 12 stack installs into an overlay folder
-outside the helper's own `site-packages`, because Windows locks DLLs that a
-running process has loaded and because the CPU `onnxruntime` and
-`onnxruntime-gpu` own the same module (D-185).
-
-- The shell passes `--gpu-overlay <dir>` when it starts the helper (on
-  Windows `%LOCALAPPDATA%\Auloud\gpu-overlay`). The helper never guesses the
-  folder. When `<dir>/overlay-manifest.json` is valid, the shell also sets
-  `PYTHONPATH=<dir>/site-packages` for the child so the overlay wins imports.
-- `GET /api/gpu` -> `200 {detected (bool: nvidia-smi found and readable),
-  name (string|null, first nvidia-smi -L line), overlay ("none" | "installed"
-  | "broken"), overlay_dir (string|null), active (bool: this helper process
-  imported onnxruntime from the overlay), license_url (string)}`.
-  `broken` means the folder exists but the manifest is missing or does not
-  match the pinned versions.
-- `POST /api/gpu/setup` (token required; body `{accept_license: true}`)
-  -> `202` job shape with kind `gpu-setup`. Errors: `400
-  license-not-accepted` when the flag is missing or false; `409
-  gpu-not-detected`; `409 gpu-setup-running`; `409 no-overlay-dir` when the
-  helper was started without `--gpu-overlay`. The job takes no book lock and
-  joins the global FIFO.
-- The job installs the hash-pinned requirements file shipped in the helper
-  bundle (`gpu-requirements.txt`, generated from the lock's `GPU_PACKAGES`
-  at packaging time) with `pip install --require-hashes --no-deps
-  --only-binary :all: --target <dir>.partial`, `onnxruntime-gpu` from the
-  ONNX Runtime CUDA 12 feed (D-185). Hash pinning is what stops PyPI's
-  same-numbered CUDA 13 build from being installed. On success it writes
-  `overlay-manifest.json` and renames `<dir>.partial` to `<dir>` (an
-  existing `<dir>` is removed first). Events: `gpu_download`,
-  `gpu_install`, `gpu_done`, `gpu_failed` (with the error shape). Cancel
-  kills pip and deletes `<dir>.partial`. Pause is `409 bad-state`.
-- The new overlay takes effect only after the shell restarts the helper;
-  `gpu_done` carries `restart_required: true`.
-- `DELETE /api/gpu` (token required) -> `200 {overlay: "none"}` after
-  deleting the overlay folder. `409 busy` while any job is queued or
-  running. Takes effect after a helper restart (back to CPU).
