@@ -497,7 +497,9 @@ fun PartialBookScreen(
                 // Estimate word counts fill only while the panel shows: book
                 // open (reader-first) never pays for them, and every manifest
                 // reload refires the effect for a fresh fill.
-                LaunchedEffect(map) { panelVm.ensureWordCounts() }
+                LaunchedEffect(map, panelState.isLoading) {
+                    if (!panelState.isLoading) panelVm.ensureWordCounts()
+                }
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     RenderPanel(
                         state = panelState,

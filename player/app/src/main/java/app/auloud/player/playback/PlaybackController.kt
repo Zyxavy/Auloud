@@ -268,8 +268,8 @@ class PlaybackController(
      * RA7: the single Play/Pause entry for every screen. Finished books
      * restart ([restartBook]); otherwise this toggles like before.
      */
-    fun playOrRestart(state: PlaybackState) {
-        if (isFinishedBook(state)) {
+    fun playOrRestart() {
+        if (isFinishedBook(state.value)) {
             restartBook()
         } else {
             togglePlayPause()

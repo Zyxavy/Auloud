@@ -882,3 +882,109 @@ Open issues from the review (not fixed):
 - "observed Mary, who..." (P&P 5.21): an extraction fix is ready (the verb parses as a modifier of the name) but not landed; it turns 5.21 into a right-gender default and does not raise the high-confidence score because Mary is not in the cast.
 
 Arcana pipeline check (local only, 130-quote sample): explicit 6, alternation 1, fallback 123; high 6, medium 1, low 123 (CA9-1: explicit 2, fallback 128).
+
+## 2026-12-06: TS1 gate, Tauri Scribe app (agent-measured)
+
+Build: `npm run tauri build` in `scribe-rs/scribe-app` (release, 1m 08s compile), `target/release/scribe-app.exe`. Bundles produced: MSI 3.42 MiB, NSIS setup 2.28 MiB. Machine: the owner's Windows 11 laptop, empty workspace (no books).
+
+Method: PowerShell script (Start-Process, UI Automation poll for the "Add book" button, then 60 s idle, then `Win32_PerfFormattedData_PerfProc_Process` for `scribe-app.exe` and its `msedgewebview2.exe` descendants; the Python helper is excluded).
+
+| Measure | Run 1 (first launch after build) | Run 2 |
+|---|---|---|
+| Window shown | not taken | 0.11 s |
+| Books screen ("Add book" in the UIA tree) | 5.86 s | 1.55 s |
+| Idle private working set, app + WebView2 (7 processes) | 97.3 MB | 98.8 MB |
+| Idle working set incl. shared pages (double-counts shared DLLs) | not taken | 374.0 MB |
+
+Reference: egui 282 MB idle (D-159; the metric used then is not recorded). The Task Manager "Memory" column is the private working set, so 99 MB is the comparable number; on that reading RAM is well under egui. The 5.9 s first launch includes a cold WebView2 and the helper start.
+
+Accessibility proxy: the UIA tree names the heading "Books", the button "Add book", "Restart helper", the helper status text and the empty-state text. This is not a Narrator test.
+
+Owner still to check: Windows Narrator reading the book rows and status chips with a real book list (the workspace was empty, so no rows existed), and whether the first-launch time feels slow.
+
+## 2026-12-06: TS10, Send to tablet
+
+The Tauri screen sends a valid bundle through the existing Rust Wi-Fi sender or starts a verified copy through the helper. The Wi-Fi path clears the pairing field on submission, strips the code from returned text, and disables HTTP proxies and redirects for the upload. The helper's USB copy record still drives the On-tablet step.
+
+Automated checks passed: 56 frontend unit tests, Svelte checks, Vite production build, 55 Playwright tests, 44 Rust unit tests, and the Tauri and egui debug builds. Playwright covered keyboard submission and pairing-field clearing with a mock Wi-Fi receiver, plus removable-drive selection, the copy request, byte progress, and verified completion with a mock helper.
+
+Needs device test: send a real bundle over Wi-Fi and open it in the tablet library.
+
+## 2026-12-06: TS11, Models manager
+
+The Models screen reports the state of each Kokoro file and supports verification, download with byte progress and cancellation, sideload, and confirmed deletion. The Rust host checks the exact pinned size and SHA-256 before replacing a model in the workspace.
+
+Both desktop debug builds and Svelte and Vite checks passed. 56 frontend unit tests, 94 Rust unit tests, and 58 Playwright tests passed. The Rust tests used a loopback server for downloads and checked that cancelling or failing verification preserves the installed file and removes the partial download. Playwright tested keyboard access, progress, cancelling after changing screens, and delete confirmation with the shell mock. No full-size model download was run. Cancellation takes effect after the current blocking read returns.
+
+## 2026-12-06: TS12, Voices and Settings
+
+Voices lists the Kokoro and Piper catalogs and reuses Cast's authenticated sample playback. Desktop settings persist workspace, helper path, and default render device through the Rust shell. Keep-awake uses the helper API. Retry loads the saved paths when the helper is halted. When a helper is already running, reopen Scribe to apply path changes.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 62 Playwright tests passed. A Cast screenshot failed at ten Playwright workers and passed when the full suite ran with four. The new browser tests covered cached WAV playback and Stop with a silent fixture, sample queuing for Piper, the desktop device reaching the render plan, the keep-awake request, and editing settings before retrying a missing helper.
+
+Owner check: listen to a real generated audition clip.
+
+## 2026-12-06: TS13, First-run wizard and Licenses
+
+First run checks whether either Kokoro file is missing. The welcome flow uses the shared Models screen for verified downloads and sideloading and saves the default render device. Settings can reopen the wizard and can open Licenses even when the helper is down. Both desktop apps use the same reader for the license documents beside the executable.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 65 Playwright tests passed. Browser tests covered keyboard setup and device saving, leaving a download running when skipping the wizard, and displaying license text while the helper is down. The license reader's filesystem tests covered missing and present files. Installed license packaging remains part of the installer work.
+
+## 2026-12-06: TS14, Desktop parity and egui retirement
+
+The [screen comparison](plans/V4-TauriShell.md#ts14-parity-check-and-egui-retirement-owner-gate-then-routine) records the gaps closed in this pass. Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and 69 Playwright tests passed. The regression cases cover retaining the selected book and render plan on tab switches, remembering the tablet address with a fresh pairing field, starting Overrides with the low-confidence filter, clearing stale reports after a cast write, and clearing validation after a new render is queued.
+
+The first browser run exposed a timing assumption in the Remove test, which was holding an initial list request. The rerun uses the browser clock to hold the Books poll specifically, then releases the stale response after the row disappears. Windows Narrator, the native quit prompt during a live render, audible sample playback, and display scaling remain owner checks.
+
+## 2026-12-06: TS15, Scribe On Air styling
+
+Applied the approved colors, type, spacing, shapes, workflow rail, and speaking cue styles in the Tauri app. Source Serif 4 and Roboto Condensed load from local assets with their OFL notices. Screen captures were regenerated under `scribe-rs/scribe-app/tests/screenshots/light/` and `dark/` (22 per theme, ignored by Git). Reviewed Books in both themes, the Cast table in light, and the quit dialog in dark.
+
+Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and all 71 Playwright tests in each theme passed. The browser checks exercise system theme changes, local font loading, reduced motion, and keyboard navigation at 130% text size in a 900 by 600 viewport without horizontal overflow. Windows Narrator and native 125% and 150% scaling remain owner checks.
+
+## 2026-12-07: IN2, Windows installer packaging
+
+The CPU helper stage contains 11,272 files, including the manifest. The payload is 762 MiB before compression. The staged helper emitted its ready line and answered an authenticated `GET /api/health` request. The NSIS debug build completed in 5m 52s and produced a 191.13 MiB installer with WebView2 setup skipped for the packaging test.
+
+The x64 NSIS release build completed in 5m 44s and produced `Auloud Scribe_0.1.0_x64-setup.exe` (190.48 MiB). The generated script maps every staged file under `helper/`, requests current-user privileges, displays the AGPL license, creates the Start menu shortcut, offers a desktop shortcut, and runs Microsoft's Evergreen bootstrapper silently when WebView2 is missing.
+
+The 12 helper packaging tests, 52 Rust app and host tests, 56 frontend tests, Ruff checks, Svelte checks, and Vite build passed. Install time, installed file count, the UAC check, and first launch remain owner checks. Automatic discovery of the installed helper is IN3.
+
+## 2026-12-07: IN3, bundled helper discovery
+
+Tested resource precedence over the portable layout, explicit-path precedence and error reporting, fallback when resources are absent, and the existing missing-helper message. The 44 host tests, 11 Tauri tests, 44 egui tests, and workspace Clippy passed. The existing egui performance probe stays opt-in.
+
+A headless host worker started and verified the staged Python helper with no explicit helper path and with the parent `PATH` restricted to Windows System32. The workspace lock identified the running process, and its executable path matched the staged interpreter. The x64 NSIS release installer rebuilt in 5m 01s (190.49 MiB) with all 11,272 helper resources. The installed app's first launch and audio rendering remain owner checks.
+
+## 2026-12-07: IN4, Windows uninstall data rules
+
+An isolated NSIS harness passed with the delete-app-data box checked and unchecked, update mode enabled, corrupted settings, and a workspace inside the install directory. The finish text preserved a Unicode workspace path. The release executable also passed relative-workspace checks with and without an install ancestor matching the saved directory name. Windows unit tests covered workspace overlap, older book data, junctions into and out of cleanup folders, and a failed attempt to rename a guarded parent. The 19 Tauri tests, 44 host tests, and workspace Clippy passed.
+
+An independent review using the available reviewer model covered Tauri's fixed application-file deletes, its two recursive app-data commands disabled by the hook, and the Rust recursive cleanup of the four fixed Auloud directories. Tauri's stock section still removes empty directories belonging to its install tree. The preflight protects the configured workspace and checks existing links before that section runs. An empty historical workspace whose path is unavailable cannot be identified.
+
+The x64 NSIS release was rebuilt in 4m 48s (190.48 MiB). The generated script includes both hooks and all 11,272 helper resources.
+
+Both uninstall checks passed on the Windows 11 development PC using the actual x64 release installer and a disposable install directory and app-data folders. The installed uninstaller ran silently, with `/DELETEAPPDATA` for the checked case. Each installation contained 11,274 files. Both runs removed the application and both GPU overlay folders, and the test book's SHA-256 was unchanged. The unchecked run kept settings and logs. The checked run removed them.
+
+| Delete app data | Install time | Uninstall time |
+|---|---:|---:|
+| Unchecked | 28.0 s | 9.9 s |
+| Checked | 27.4 s | 13.1 s |
+
+## 2026-12-07: IN5 and IN6, CUDA opt-in
+
+The 111 focused Python tests passed with zero skips. Fake pip jobs exercised license acceptance, GPU detection, FIFO behavior, cancellation, failed installations, manifest validation, and removal. The Python wheel built and the CPU helper was restaged with the packaged requirements and pip. The initial full suite exposed a regression in the regular Windows DLL lookup. The overlay takes precedence now only when ONNX Runtime is imported from a directory with an overlay manifest. The focused GPU and DLL regression run passed all 14 selected tests. The full Python rerun passed 1,253 tests with two skips. The skips require a local Piper model and Windows symlink privileges, respectively.
+
+Svelte checks, all 56 frontend unit tests, and all 75 Playwright tests passed. The four GPU browser checks also passed in dark mode. The targeted Rust tests and workspace Clippy passed. The staged Windows helper reported GPU status and rejected setup without license acceptance. A native smoke check used the packaged helper to refuse a restart while a GPU job was running and to establish a fresh connection after an idle restart. The x64 NSIS release build took 7m 35s and produced a 190.51 MiB installer.
+
+The hardware check passed on the RTX 4050 Laptop GPU with NVIDIA driver 576.88 after the owner accepted the CUDA and cuDNN terms. The first job downloaded and installed all five hash-pinned packages from their public feeds. The test script stopped draining the helper's output and had to restart it before it could promote the overlay. The retry used local copies of the same wheels and passed the normal setup job's hash checks and promotion. The wheels total 1,729,738,930 bytes, and the installed overlay occupied 2,677,001,802 bytes. A fresh helper launched through the native host found the overlay, and the build job reported `device: cuda`. Scribe rendered and validated a 93-second chapter from the synthetic Golden Bundle EPUB in 9.8 seconds. The test used a disposable workspace and left the normal app profile alone.
+
+## 2026-12-07: IN7, release rehearsal
+
+The npm license inventory listed 51 installed packages with declared licenses. Both Player flavors assembled. The manifest checks, APK license scan, and both debug unit-test tasks passed. Android SDK `apksigner` verified both APKs and identified the Android Debug certificate. The release key is absent from this machine's Player properties, so the APKs are rehearsal artifacts. Tablet smoke tests remain pending.
+
+The initial `cargo deny check` flagged RUSTSEC-2026-0592. After the approved two-package update, the locked advisory, ban, license, and source checks passed. The desktop and host passed 65 Rust tests. The license generator and helper packaging passed 27 Python tests. Svelte checks, 56 frontend unit tests, and four GPU Playwright tests passed. The GPU panel now distinguishes the 1.73 GB download from the 2.7 GB installed footprint.
+
+The Windows staging command generated notices for 327 components, 15 license texts, and 553 component license files. All 572 entries in the generated checksum manifest verified. The NSIS recipe includes all 573 files in the staged license folder, including the checksum manifest. The source offer points to the Tauri installer build in the release checklist.
+
+The x64 NSIS release build produced a 190.60 MiB installer. The checksum rehearsal wrote and independently verified SHA-256 sums for the installer and both debug-signed APKs. The rehearsal also opened the Scribe license archive and verified that it contains the source offer.

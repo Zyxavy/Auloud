@@ -1891,10 +1891,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 
 ### D-223: The egui UI is retired when the Tauri app reaches parity
 - Date: 2026-11-30
-- Status: Accepted (takes effect at TS14 of `docs/plans/V4-TauriShell.md`)
+- Status: In effect (2026-12-06, TS14 of `docs/plans/V4-TauriShell.md`)
 - Decision: `scribe-rs/scribe-ui` (egui) stays in the workspace and buildable until the Tauri app reaches parity. Then it is marked ABANDONED: code and history stay, and removing it from the workspace members is a separate decision. V4-Redesign RD12 and RD13 (the egui restyle) are superseded by the Tauri plan. An earlier draft of this entry marked egui abandoned on 2026-11-30; that is withdrawn.
 - Why: users keep a working app while the port happens, and the parity checklist needs the egui screens as the reference.
-- Consequences / revisit when: TS14 ticks parity, then this entry's status becomes "In effect" and `docs/rust-port.md` gets the banner.
+- Consequences / revisit when: TS14 checked the egui workflows and closed the functional gaps recorded in the Tauri plan. Tauri is the active desktop app. The v3 portable artifacts and instructions stay archived. The remaining Windows owner checks and installer acceptance are tracked in `docs/ui-runbook.md`.
 
 ### D-224: Player stays Kotlin/Android; an iOS/iPadOS Player is planned as native Swift
 - Date: 2026-11-30
@@ -1918,6 +1918,14 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Why: one toolchain for the app and the installer; per-user install needs no admin rights, which the GPU opt-in also needs. The overlay exists because Windows locks DLLs a running process has loaded, and because the CPU `onnxruntime` and `onnxruntime-gpu` own the same module (D-185), so the two must shadow rather than mix. The GPU stack (about 2.7 GB) stays out of the installer: it exceeds GitHub's 2 GB per-file limit, Tauri issue #7372 reports NSIS and WiX failing above 2 GB, and detecting the GPU is more reliable inside the app. Signing: Azure Artifact Signing does not accept individuals outside the USA and Canada.
 - Licenses: ffmpeg (GPL-3.0-or-later build) and espeak-ng (inside `espeakng_loader`) already ship in the helper bundle with their notices (`docs/08-Licenses.md` section 8, `docs/archive/v3/packaging.md`). New rows needed: Tauri, WebView2 (Microsoft redistributable, bootstrapper), the NSIS bundler output, and the CUDA wheels (NVIDIA license, downloaded by the user at GPU opt-in, not redistributed by us).
 - Consequences / revisit when: needs a clean Windows 11 machine test; the user may see SmartScreen until signing lands. Plan: `docs/plans/V4-Installer.md`.
+- IN2 packaging finding (2026-12-07): the build machine's Python 3.13 cannot compile parts of the bundled Python 3.14 standard library. The helper packager now runs `compileall` with the bundled interpreter so the staged bytecode matches the shipped runtime.
+- IN2 WebView2 decision (owner, 2026-12-07): use Tauri's `downloadBootstrapper` mode with silent installation. Microsoft's free Evergreen bootstrapper runs when WebView2 is missing and requires internet access in that case. The bootstrapper and its runtime download are the only exceptions to the installer plan's SHA-256 pinning rule. [Microsoft WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#online-only-deployment)
+- IN3 packaging finding (2026-12-07): Scribe's audio code finds ffmpeg and ffprobe on `PATH`. When the shell starts the resource helper, it prepends the shipped `helper/ffmpeg` directory to that process's `PATH` so rendering can use the installer copies.
+- IN4 uninstall policy (owner confirmed, 2026-12-07): workspace preservation takes precedence over clearing runtime files or app data. The hook disables Tauri's recursive deletion of bundle-identifier data directories and limits custom cleanup to fixed Auloud directories. If an app-data folder overlaps the workspace or cannot be verified, keep that folder and continue uninstalling. The uninstaller stops before stock removal when it cannot verify the install tree itself. Windows update maintenance skips app-data cleanup.
+- IN5 and IN6 implementation (2026-12-07): GPU setup uses the packaged lock export and the helper's bundled pip. Installation verifies staging before replacing the overlay. If the helper started with the overlay, removal marks the directory for cleanup on restart so Windows can release its DLLs. The shell skips overlays marked for removal and restarts the helper only when the job queue is idle.
+- IN6 hardware measurement (2026-12-07): the five pinned Windows wheels total 1.73 GB and the installed overlay occupied 2.68 GB. A chapter rendered on the RTX 4050 laptop with the restarted helper and validated successfully.
+- IN7 release check (2026-12-07): the owner approved `url` 2.5.9 for RUSTSEC-2026-0592 and its required `form_urlencoded` 1.2.3 update. The Windows installer stages the dependency notices and source offer using the Tauri crate graph and the bundled CPU helper.
+- IN8 application finding: SignPath requires a prior public release in the format proposed for signing. Auloud has published Scribe as portable ZIPs. The application pack asks whether those qualify for the new NSIS installer and whether the free Player flavors satisfy the licensing terms. [Foundation terms](https://signpath.org/terms) · [Scribe v3.0.0 release](https://github.com/Zyxavy/Auloud/releases/tag/v3.0.0) · [Application pack](signpath.md)
 
 ### D-226: Rule-based casting improves by measurement
 - Date: 2026-11-30
@@ -1968,3 +1976,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: Book screen: Read along switch replaces the three reading modes; silent reading is Read along plus pause. The switch maps to the saved modes Listen (off) and Read + listen (on); a saved Read opens as Read + listen without pausing or playing.
 - Why: one listen-first screen with one controller, so flipping the switch never reconnects or stops audio.
 - Consequences / revisit when: `ReaderMode.Read` and `shouldPauseForMode` stay in code for now; remove them when nothing needs the old value.
+
+### D-233: Player book opening and repeated work
+- Date: 2026-12-07
+- Status: Implemented. Needs device timing on the Galaxy Tab A7.
+- Decision: Publish partial-book controls before scanning rendered chapters for voice badges. Classify each chapter once per scan. Keep up to 8,192 chapter role entries in the library ViewModel, keyed by path and checked against file modification time and size. Entries with unknown metadata or failed reads are read again on the next scan.
+- Why: A slow voice scan used to hold up basic book controls, and a library rescan reread chapter JSON even when validation already skipped it. The reader now builds paragraph layouts as rows compose and drops measurements when rows leave composition. The library mini player observes connection, play state and chapter title.
+- Needs device test: Open a long partial book and check chapter actions while voice badges load. Compare read-along frame timing on the same chapter and check returning to an offscreen sentence in a long paragraph. Scroll the library during rendered and live playback.

@@ -8,6 +8,28 @@ export interface HelperConnection {
   detail: string | null;
 }
 
+export interface Halt {
+  title: string;
+  reason: string;
+}
+
+/** Title and reason for the screens shown while the helper is not running (titles match the egui halt screens). */
+export function haltView(conn: HelperConnection): Halt | null {
+  switch (conn.state) {
+    case "missing":
+      return { title: "No helper connected.", reason: conn.detail ?? "unknown reason" };
+    case "crashed":
+      return { title: "Helper crashed.", reason: conn.detail ?? "unknown reason" };
+    case "version_mismatch":
+      return {
+        title: "Helper speaks a contract this app does not know.",
+        reason: `${conn.detail ?? "versions differ"}: upgrade one side so both agree (docs/api.md), then Retry`,
+      };
+    default:
+      return null;
+  }
+}
+
 /** Text for the status line. Never includes the token. */
 export function describeState(conn: HelperConnection): string {
   switch (conn.state) {

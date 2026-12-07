@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -349,9 +350,6 @@ private fun ChapterContent(
     val listState = rememberLazyListState()
     // Timed or not: unrendered sentences have no start_ms, SentenceIndex skips them.
     val locations = remember(chapter) { blockLocations(chapter.blocks) }
-    // Paragraph layouts computed once per chapter (shared by the items and
-    // the auto-scroll below — no per-frame allocation).
-    val layouts = remember(chapter) { chapter.blocks.map { layoutParagraph(it) } }
     // Stable reference: items read .value only inside derivedStateOf, so the
     // highlight change recomposes just the flipped blocks (RA0 pattern).
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
@@ -364,9 +362,7 @@ private fun ChapterContent(
     // exactly as before.
     // Sepia is a light page even in the dark app theme, so it takes the light accent.
     val dialogueColor = colors.dialogue
-    // Latest text-layout result per block id. Written from onTextLayout
-    // (layout phase, never composition), read by the auto-scroll only.
-    val layoutResults = remember(chapter) { mutableMapOf<Int, TextLayoutResult>() }
+    val paragraphs = remember(chapter) { mutableMapOf<Int, ComposedParagraph>() }
     // Visible block range, tracked off the composition path. The same flow
     // also reports the top visible sentence (RA7 Read-mode position): the
     // layout hit test at the top edge resolves the sentence, so long
@@ -388,24 +384,22 @@ private fun ChapterContent(
                 listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
             }.collect { (blockIndex, scrollPx) ->
                 val block = chapter.blocks.getOrNull(blockIndex) ?: return@collect
-                val layout = layouts.getOrNull(blockIndex) ?: return@collect
-                if (block.type != "para" && block.type != "quote") {
+                val paragraph = paragraphs[block.id]
+                if (paragraph == null) {
                     block.sentences.firstOrNull()?.let { onTopVisibleSentence(it.sid) }
                     return@collect
                 }
-                val offset = layoutResults[block.id]?.let { result ->
+                val offset = paragraph.textLayout?.let { result ->
                     try {
                         result.getOffsetForPosition(Offset(100f, scrollPx + 4f))
                     } catch (_: Exception) {
                         0
                     }
                 } ?: 0
-                sidAtOffset(layout.sentences, offset)?.let { onTopVisibleSentence(it) }
+                sidAtOffset(paragraph.layout.sentences, offset)?.let { onTopVisibleSentence(it) }
             }
         }
     }
-    // Stable across recompositions so paragraphs are not handed a new lambda.
-    val onTextLayout = remember(layoutResults) { { id: Int, r: TextLayoutResult -> layoutResults[id] = r } }
     // Drag source only: finger drags detach, programmatic auto-scrolls never
     // do, so no flag and no jitter loop.
     val dragDetector = remember(onUserScroll) {
@@ -434,22 +428,28 @@ private fun ChapterContent(
             val info = listState.layoutInfo
             if (location.blockIndex !in 0 until info.totalItemsCount) return@collect
             val block = chapter.blocks[location.blockIndex]
-            val sentenceStart = layouts[location.blockIndex].sentences
-                .getOrNull(location.indexInBlock)?.start ?: 0
-            val lineTop = layoutResults[block.id]?.let { result ->
-                try {
-                    result.getLineTop(result.getLineForOffset(sentenceStart))
-                } catch (_: Exception) {
-                    0f
-                }
-            }
+            val lineTop = paragraphs[block.id]?.lineTop(location.indexInBlock)
             val blockTop = info.visibleItemsInfo.firstOrNull { it.index == location.blockIndex }?.offset
             val target = autoScrollTarget(location.blockIndex, blockTop, lineTop, info.viewportSize.height)
                 ?: return@collect
             if (job?.isActive == true && !shouldRestartAutoScroll(jobTarget, target)) return@collect
             job?.cancel()
             jobTarget = target
-            job = launch { listState.animateScrollToItem(target.blockIndex, target.offsetPx) }
+            job = launch {
+                listState.animateScrollToItem(target.blockIndex, target.offsetPx)
+                if (lineTop != null) return@launch
+                // An offscreen paragraph may only be measured after the first scroll.
+                val latest = highlightSid.value?.let(locations::get) ?: return@launch
+                if (latest.blockIndex != target.blockIndex) return@launch
+                val measuredLineTop = paragraphs[block.id]?.lineTop(latest.indexInBlock) ?: return@launch
+                val layout = listState.layoutInfo
+                val measuredBlockTop = layout.visibleItemsInfo.firstOrNull { it.index == latest.blockIndex }?.offset
+                val correction = autoScrollTarget(
+                    latest.blockIndex, measuredBlockTop, measuredLineTop, layout.viewportSize.height
+                ) ?: return@launch
+                jobTarget = correction
+                listState.animateScrollToItem(correction.blockIndex, correction.offsetPx)
+            }
         }
     }
     // Read inside derivedStateOf: only the button's visibility change recomposes.
@@ -481,21 +481,27 @@ private fun ChapterContent(
                 val block = chapter.blocks[itemIndex]
                 when (block.type) {
                     "heading" -> HeadingBlock(block = block, fontSize = fontSize, color = colors.onSurface)
-                    "para", "quote" -> ParagraphBlock(
-                        block = block,
-                        layout = layouts[itemIndex],
-                        highlightSid = highlightSid,
-                        colors = colors,
-                        lineSpacing = lineSpacing,
-                        dialogueColor = dialogueColor,
-                        dialogueMarking = dialogueMarking,
-                        showCues = showCues,
-                        wideCues = wideCues,
-                        indented = block.type == "quote",
-                        fontSize = fontSize,
-                        onTextLayout = onTextLayout,
-                        onSentenceTap = onSentenceTap
-                    )
+                    "para", "quote" -> {
+                        val paragraph = remember(block) { ComposedParagraph(layoutParagraph(block)) }
+                        DisposableEffect(paragraphs, block.id, paragraph) {
+                            paragraphs[block.id] = paragraph
+                            onDispose { paragraphs.remove(block.id, paragraph) }
+                        }
+                        ParagraphBlock(
+                            block = block,
+                            paragraph = paragraph,
+                            highlightSid = highlightSid,
+                            colors = colors,
+                            lineSpacing = lineSpacing,
+                            dialogueColor = dialogueColor,
+                            dialogueMarking = dialogueMarking,
+                            showCues = showCues,
+                            wideCues = wideCues,
+                            indented = block.type == "quote",
+                            fontSize = fontSize,
+                            onSentenceTap = onSentenceTap
+                        )
+                    }
                     else -> BreakBlock()
                 }
             }
@@ -560,10 +566,20 @@ private fun HeadingBlock(
     )
 }
 
+private class ComposedParagraph(val layout: ParagraphLayout) {
+    var textLayout: TextLayoutResult? = null
+
+    fun lineTop(sentenceIndex: Int): Float? {
+        val result = textLayout ?: return null
+        val offset = layout.sentences.getOrNull(sentenceIndex)?.start ?: return null
+        return result.getLineTop(result.getLineForOffset(offset))
+    }
+}
+
 @Composable
 private fun ParagraphBlock(
     block: Block,
-    layout: ParagraphLayout,
+    paragraph: ComposedParagraph,
     highlightSid: State<Int?>,
     colors: ReaderColors,
     lineSpacing: ReaderLineSpacing,
@@ -573,16 +589,11 @@ private fun ParagraphBlock(
     wideCues: Boolean,
     indented: Boolean,
     fontSize: ReaderFontSize,
-    onTextLayout: (Int, TextLayoutResult) -> Unit,
     onSentenceTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val layout = paragraph.layout
     if (layout.text.isBlank()) return
-    // Retained for tap hit-testing (the auto-scroll keeps its own copy in
-    // the results map; this one never triggers recomposition on write).
-    // A plain holder, not state: a write must not recompose the paragraph, and
-    // draw always runs after the layout that fills it.
-    val hitLayout = remember(block) { arrayOfNulls<TextLayoutResult>(1) }
     // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
         derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
@@ -607,14 +618,11 @@ private fun ParagraphBlock(
         }
     }
     // Stable lambda: a new one per recomposition made Text re-register its layout callback.
-    val layoutCallback = remember(block.id, onTextLayout) {
-        { r: TextLayoutResult ->
-            hitLayout[0] = r
-            onTextLayout(block.id, r)
-        }
+    val layoutCallback = remember(paragraph) {
+        { result: TextLayoutResult -> paragraph.textLayout = result }
     }
     val cue = if (showCues) blockCue(block) else null
-    val paragraph: @Composable (Modifier) -> Unit = { textModifier -> Text(
+    val paragraphText: @Composable (Modifier) -> Unit = { textModifier -> Text(
         text = annotated,
         style = ReaderTextStyle.copy(
             color = colors.onSurface,
@@ -623,7 +631,7 @@ private fun ParagraphBlock(
         ),
         onTextLayout = layoutCallback,
         modifier = textModifier
-            .tapToSentence(layout = layout, layoutResult = { hitLayout[0] }, onSentenceTap = onSentenceTap)
+            .tapToSentence(layout = layout, layoutResult = { paragraph.textLayout }, onSentenceTap = onSentenceTap)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
                 bottom = 6.dp
@@ -634,7 +642,7 @@ private fun ParagraphBlock(
                 // Rects rebuilt only when the range or the layout changes:
                 // one per line, 8 dp x 4 dp padding, 4 dp corners (DESIGN.md).
                 val range = highlightRange
-                val result = hitLayout[0]
+                val result = paragraph.textLayout
                 val padX = 8.dp.toPx()
                 val padY = 4.dp.toPx()
                 val rects = if (range != null && result != null) {
@@ -651,7 +659,7 @@ private fun ParagraphBlock(
             }
     ) }
     if (!showCues) {
-        paragraph(modifier.fillMaxWidth())
+        paragraphText(modifier.fillMaxWidth())
         return
     }
     // Read like highlightRange so only this block recomposes when the highlight enters or leaves it.
@@ -664,12 +672,12 @@ private fun ParagraphBlock(
             Box(modifier = Modifier.width(112.dp).padding(top = topPad, end = 8.dp)) {
                 if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
             }
-            paragraph(Modifier.weight(1f))
+            paragraphText(Modifier.weight(1f))
         }
     } else {
         Column(modifier = modifier.fillMaxWidth()) {
             if (cue != null) Text(cue, style = CueTextStyle, color = cueColor)
-            paragraph(Modifier.fillMaxWidth())
+            paragraphText(Modifier.fillMaxWidth())
         }
     }
 }

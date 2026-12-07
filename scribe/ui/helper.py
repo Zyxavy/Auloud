@@ -107,7 +107,8 @@ def parent_gone(
 
 
 def build_helper_app(
-    workspace: Path | str, token: str, dev_origin: str | None = None
+    workspace: Path | str, token: str, dev_origin: str | None = None,
+    gpu_overlay_dir: Path | None = None,
 ) -> Any:
     """The UI app with token required on every request (helper mode)."""
     from ui.app import create_app
@@ -116,7 +117,8 @@ def build_helper_app(
         raise HelperError("missing token: set AULOUD_HELPER_TOKEN (never empty)")
     origins = ALLOWED_ORIGINS | ({parse_dev_origin(dev_origin)} if dev_origin else set())
     return create_app(
-        workspace, token=token, token_methods=ALL_METHODS, allowed_origins=frozenset(origins)
+        workspace, token=token, token_methods=ALL_METHODS, allowed_origins=frozenset(origins),
+        gpu_overlay_dir=gpu_overlay_dir,
     )
 
 
@@ -160,6 +162,7 @@ def run_helper(
     parent_pid: int | None,
     token: str | None,
     dev_origin: str | None = None,
+    gpu_overlay_dir: Path | None = None,
     serve_fn: Callable[..., None] | None = None,
     watchdog_poll_s: float = WATCHDOG_POLL_S,
 ) -> None:
@@ -180,7 +183,13 @@ def run_helper(
     logging.getLogger().addHandler(handler)
     sock: socket.socket | None = None
     try:
-        app = build_helper_app(folder, token or "", dev_origin)
+        if gpu_overlay_dir is None:
+            app = build_helper_app(folder, token or "", dev_origin)
+        else:
+            try:
+                app = build_helper_app(folder, token or "", dev_origin, gpu_overlay_dir)
+            except ValueError as exc:
+                raise HelperError(str(exc)) from exc
         sock = listen_socket(port)
         picked = int(sock.getsockname()[1])
         print(format_ready(picked, helper_versions()), flush=True)

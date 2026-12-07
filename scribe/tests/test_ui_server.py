@@ -295,6 +295,8 @@ def test_skeleton_routes_are_minimal(tmp_path: Path) -> None:
         "/api/cast/voices",
         "/api/drives",
         "/api/echo",
+        "/api/gpu",
+        "/api/gpu/setup",
         "/api/health",
         "/api/jobs",
         "/api/jobs/{job_id}",

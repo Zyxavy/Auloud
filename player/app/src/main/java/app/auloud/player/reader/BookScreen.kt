@@ -207,25 +207,7 @@ fun BookScreen(
         // VS5: stale scan for complete books only (the same effect keeps
         // one manifest read; hub books own their scan in the panel VM).
         staleData = if (parsed != null && parsed.renderState == "complete") {
-            withContext(Dispatchers.IO) {
-                try {
-                    val root = book.bundleDir.trimEnd('/')
-                    StaleBookScan.scan(
-                        manifest = parsed,
-                        readChapterText = { rel ->
-                            try {
-                                storage.readText("$root/$rel")
-                            } catch (_: Exception) {
-                                null
-                            }
-                        },
-                        globals = voiceGlobals,
-                        versionOf = staleVersionOf
-                    )
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            StaleBookScan.scanStored(parsed, storage, book.bundleDir, voiceGlobals, staleVersionOf)
         } else {
             null
         }
@@ -456,7 +438,7 @@ private fun ReaderSession(
                                 ) {
                                     showBatteryDialog = true
                                 }
-                                controller.playOrRestart(playbackState)
+                                controller.playOrRestart()
                             },
                             onForward30 = { controller.seekTo(skipTarget(playbackState, 30_000L)) },
                             onNext = controller::nextChapter,

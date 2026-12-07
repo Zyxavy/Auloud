@@ -1,6 +1,6 @@
 # V4 Installer: one Windows installer, first-run setup, GPU opt-in
 
-Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
+Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed and clean-machine and first-launch checks are pending. IN3 and IN4 are complete. Both uninstall runs passed on the development PC. IN5 and IN6 passed their automated checks and the RTX 4050 CUDA render. IN7's checklist is in [release.md](../release.md). Release signing, the final owner walkthrough, and publication are pending. Decision: D-225. Contract: `docs/api.md` sections 4 and 7. Depends on: `docs/plans/V4-TauriShell.md`. Run with `/tiered-build docs/plans/V4-Installer.md`.
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
@@ -8,14 +8,14 @@ Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contrac
 
 **Architecture:**
 - The installer is Tauri's NSIS bundler output for `scribe-rs/scribe-app`. It installs per-user (`currentUser`), carries the CPU helper bundle as resources, and installs WebView2 through the bootstrapper.
-- GPU is not in the installer. A `gpu-setup` helper job installs the pinned CUDA 12 stack into an overlay folder (`%LOCALAPPDATA%\Auloud\gpu-overlay`). The shell adds the overlay folder to the helper's import path on the next start (api.md 9.2).
-- On uninstall, always remove the app files and the GPU overlay, because they are runtime files, not user data. Remove the settings folder (`%APPDATA%\Auloud`) and logs only when the user ticks "delete app data". Never remove the workspace (books, renders, `<workspace>/models`). The user chose that folder and it may hold their own files, so the uninstaller shows its path instead.
+- GPU is not in the installer. A `gpu-setup` helper job installs the pinned CUDA 12 stack into an overlay folder (`%LOCALAPPDATA%\Auloud\gpu-overlay`). The shell adds the overlay folder to the helper's import path on the next start (`docs/api.md` section 7).
+- On uninstall, remove the app files and the GPU overlay after the workspace safety checks. Remove the settings folder (`%APPDATA%\Auloud`) and logs only when the user ticks "delete app data". Keep the workspace, including books, renders, and `<workspace>/models`, and show its path when available.
 
 ## Global constraints (every task)
 
 - No new dependency beyond D-227. Inno Setup is allowed only through IN2's fallback rule, and then needs an owner yes.
-- Never write outside the install folder, `%APPDATA%\Auloud`, `%LOCALAPPDATA%\Auloud` and the workspace.
-- Hash-pin every download. Models use the existing pins, and GPU packages use the lock hashes. A download with no hash is a bug.
+- Store Auloud files in the install folder, `%APPDATA%\Auloud`, `%LOCALAPPDATA%\Auloud` or the workspace. NSIS uses the standard Windows shortcut and registry locations and stages the WebView2 bootstrapper in Windows temporary storage.
+- Hash-pin downloads. Models use the existing pins, and GPU packages use the lock hashes. The only exception is Microsoft's Evergreen WebView2 bootstrapper and its runtime download during Windows setup (D-225).
 - No em-dashes and no arrow characters. One commit per task, `INn: short summary`, with no attribution lines. Stage only your files.
 - Publishing a release, pushing tags and applying to SignPath are owner actions. Agents prepare files and checklists only.
 - Test commands are the same as in `V4-TauriShell.md`. Python UI tests need `uv run --extra ui pytest ... -rs` with 0 skipped.
@@ -27,7 +27,7 @@ Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contrac
 **Why:** the uninstall data rules and the per-user mode depend on exact bundler behavior. A guess can delete the wrong folder.
 
 **Steps:** from the Tauri 2 docs (Context7 or tauri.app), record these facts with URLs in "Pinned facts" below:
-- the `bundle.windows.nsis` keys for `installMode` and `webviewInstallMode`;
+- the `bundle.windows` settings for `nsis.installMode` and `webviewInstallMode`;
 - how `bundle.resources` copies a directory and where it lands at runtime (`resource_dir`);
 - what the built-in "delete app data" checkbox removes (expected: folders named after the bundle identifier, not our folders);
 - the NSIS hook mechanism (`installerHooks`, macro names such as `NSIS_HOOK_POSTUNINSTALL`) and the variable that holds the checkbox state;
@@ -53,13 +53,20 @@ Status: approved plan (owner, 2026-11-30), not started. Decision: D-225. Contrac
 
 **Files:** Modify `scribe-rs/scribe-app/src-tauri/tauri.conf.json`:
 - set `bundle.targets: ["nsis"]`;
-- in `bundle.resources`, map the staged helper folder to `helper/`;
+- in the installer-only `tauri.installer.conf.json`, enable bundling and map the staged helper folder to `helper/` under `bundle.resources` so source builds work without a staged helper;
 - set `bundle.windows.nsis.installMode: "currentUser"`;
 - add the WebView2 bootstrapper, Start-menu and desktop shortcuts, the license file, and the version from `package.json`.
 
 Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python dev/package_helper.py --variant cpu --out <scribe-app>/src-tauri/resources/helper` from `scribe/`. The output folder is gitignored.
 
-**Steps:** stage the helper and run `npm run tauri build`. Record these values in `docs/test-log.md`: installer size, build time, install time, installed file count.
+**Steps:** run these commands from `scribe-rs/scribe-app` to stage the helper and build the installer.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stage-helper.ps1
+npm.cmd run tauri build -- --config src-tauri/tauri.installer.conf.json
+```
+
+Record the installer size, build time, install time, and installed file count in `docs/test-log.md`.
 
 **Fallback rule:** if the build fails because of the resources, or installing takes over 5 minutes on the dev machine, stop and report. The owner then decides whether to switch to Inno Setup 7 (D-225 item 1). That switch becomes task IN2b.
 
@@ -84,15 +91,16 @@ Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python d
 
 **Why:** deleting the wrong folder destroys a user's books. Keeping a 2.7 GB overlay wastes their disk.
 
-**Files:** Create `scribe-rs/scribe-app/src-tauri/windows/hooks.nsh` with the hook from IN0. Modify `tauri.conf.json` to include it.
+**Files:** `scribe-rs/scribe-app/src-tauri/windows/hooks.nsh` captures the checkbox, disables Tauri's automatic app-data cleanup, and calls the installed app's Windows cleanup code from a temporary copy. `tauri.conf.json` enables the hook.
 
 **Rules:**
-- Always delete `%LOCALAPPDATA%\Auloud\gpu-overlay` and `%LOCALAPPDATA%\Auloud\gpu-overlay.partial`.
+- During a normal uninstall, check `%LOCALAPPDATA%\Auloud\gpu-overlay` and `%LOCALAPPDATA%\Auloud\gpu-overlay.partial` separately and remove each folder that passes the safety checks.
 - Only when the delete-app-data checkbox is ticked, delete `%APPDATA%\Auloud` and `%LOCALAPPDATA%\Auloud\logs`.
 - Never delete the workspace or anything under it, whatever the checkbox says.
 - If the hook can read the settings file, show the workspace path from it in the uninstall finish text. Otherwise show "Your books folder was kept".
+- Keep any app-data cleanup folder that overlaps the workspace, contains links or book data, or cannot be verified. If the install tree itself overlaps the workspace, contains links, or cannot be verified, stop before Tauri removes application files. Update mode skips app-data cleanup.
 
-**Steps:** write the hook. Build every path from the two environment roots and a fixed subfolder name. No delete command may use a variable from settings. For review, Sonnet at high effort reads every `RMDir` and `Delete` line against these rules.
+**Steps:** build every cleanup path from the two environment roots and fixed subfolder names. Use the workspace from settings only to protect directories and show the finish text. For review, Sonnet at high effort reads every stock `RMDir` and `Delete` line and the Rust recursive removal against these rules.
 
 **Done when:** the owner runs the install, creates a workspace with one book, and uninstalls twice: first with the box unticked, then after a reinstall with the box ticked. The owner records which folders remain in `docs/test-log.md`.
 
@@ -102,7 +110,7 @@ Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python d
 
 **Files:**
 - Modify `scribe/ui/jobs.py`. Add the new kind `GPU_SETUP_KIND = "gpu-setup"` with no book lock and a global FIFO queue. Cancel deletes `<dir>.partial`, and pause returns `409 bad-state`.
-- Modify `scribe/ui/app.py` to add the routes from api.md 9.2.
+- Modify `scribe/ui/app.py` to add the GPU routes in `docs/api.md` section 7.
 - Modify `scribe/cli.py` to add `helper --gpu-overlay DIR`.
 - Create `scribe/gpu_overlay.py` with the manifest read and validation, the overlay status, and the pip command line builder.
 - Create `scribe/tests/test_gpu_overlay.py` and `scribe/tests/test_ui_gpu.py`.
@@ -153,20 +161,32 @@ Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python d
 
 **Done when:** the owner has submitted the application or decided not to.
 
+**Status:** Deferred by the owner. The [application draft](../signpath.md#draft-for-signpath) is ready. Windows releases can ship unsigned with the SmartScreen note in the [release checklist](../release.md#release-notes-template).
+
+When the owner resumes IN8:
+
+- [ ] Ask SignPath whether the public Scribe ZIPs satisfy the prior-release requirement for NSIS and whether the two Player license flavors qualify.
+- [ ] Publish an unsigned NSIS release first if SignPath requires the matching format.
+- [ ] Publish the signing policy, submit the application, and record the response.
+- [ ] After acceptance, add the GitHub Actions signing workflow and verify a signed Windows installer.
+
 ## Owner checks
 
 - Clean-machine install: Windows 11 Home has no Windows Sandbox, so use a VM or a second PC with no Python on PATH.
 - SmartScreen behavior of the unsigned installer.
-- GPU opt-in on the NVIDIA laptop (IN6).
-- Uninstall folder rules (IN4).
+- GPU opt-in and a CUDA chapter render passed on the development laptop (IN6). See the [test log](../test-log.md) for the download retry.
+- Uninstall folder rules (IN4) passed on the development PC using a disposable installation and workspace.
 
 ## Pinned facts (IN0 fills this)
 
 | Fact | Value | Source URL |
 |---|---|---|
-| `nsis.installMode` value for per-user | | |
-| `webviewInstallMode` default and options | | |
-| `bundle.resources` directory copy and runtime path | | |
-| What the delete-app-data checkbox removes | | |
-| NSIS hook macro names and checkbox variable | | |
-| pip inside python-build-standalone `install_only` | | |
+| `bundle.windows.nsis.installMode` value for per-user | `"currentUser"` (the default). NSIS requests user privileges, defaults to an install directory under `%LOCALAPPDATA%`, and stores install metadata in HKCU. | [Tauri NSIS configuration](https://v2.tauri.app/reference/config/#nsisconfig), [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi) |
+| `bundle.windows.webviewInstallMode` default and options | The default is `{"type":"downloadBootstrapper","silent":true}`, which needs internet when WebView2 is missing. Supported types are `skip`, `downloadBootstrapper`, `embedBootstrapper`, `offlineInstaller`, and `fixedRuntime`. The three installer types accept `silent`. `fixedRuntime` takes a `path`. | [Tauri Windows configuration](https://v2.tauri.app/reference/config/#windowsconfig), [WebView2 installation modes](https://v2.tauri.app/reference/config/#webviewinstallmode) |
+| `bundle.resources` directory copy and runtime path | The directory mapping `{"resources/helper/":"helper/"}` copies the contents recursively and preserves the directory structure. With `tauri::Manager` in scope, resolve the helper as `app.path().resource_dir()?.join("helper")`. On Windows the resource directory is the directory containing the installed executable. | [Tauri resource configuration](https://v2.tauri.app/develop/resources/#configuration), [Tauri 2.13.0 resource directory](https://docs.rs/tauri/2.13.0/tauri/path/struct.PathResolver.html#method.resource_dir) |
+| What the delete-app-data checkbox removes | When selected outside update mode, Tauri recursively removes the per-user directories `%APPDATA%\app.auloud.scribe` and `%LOCALAPPDATA%\app.auloud.scribe`, using Auloud's bundle identifier. | [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi#L599-L618) |
+| NSIS hook macro names and checkbox variable | Set `bundle.windows.nsis.installerHooks` to the hook file, for example `"./windows/hooks.nsh"`. The install and uninstall section hooks are `NSIS_HOOK_PREINSTALL`, `NSIS_HOOK_POSTINSTALL`, `NSIS_HOOK_PREUNINSTALL`, and `NSIS_HOOK_POSTUNINSTALL`. The post-uninstall hook runs after Tauri's data removal. `$DeleteAppDataCheckboxState = 1` selects data removal, including when set by `/DELETEAPPDATA`. `$UpdateMode = 1` identifies an update. | [Extending the Tauri installer](https://v2.tauri.app/distribute/windows-installer/#extending-the-installer), [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi) |
+| pip inside python-build-standalone `install_only` | Verified the Windows x64 CPython 3.14.8 archive from release `20261009` against the SHA-256 in `scribe/dev/package_helper.py`. It contains `python/Lib/site-packages/pip/__main__.py` and the `ensurepip` wheel for pip 26.2.1. Packaging can invoke `python -m pip` directly. | [Pinned Python release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261009) |
+
+- IN2 uses `downloadBootstrapper` in silent mode. Windows setup needs internet access when WebView2 is missing. [Tauri WebView2 installation options](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
+- IN4 must account for a workspace chosen inside a cleanup directory, including the two directories Tauri removes itself. Check Windows path aliases and directory junctions before enabling recursive removal. Additional cleanup must also respect update mode.

@@ -1,0 +1,71 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { installApi, type Answer } from "./helpers.ts";
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL("./fixtures/" + name, import.meta.url), "utf8"));
+const bundle = fixture("validate.json").bundles[0];
+
+async function open(page: Page, extra: Record<string, Answer> = {}) {
+  await installApi(page, {
+    "GET /api/books": "books-list.json",
+    "GET /api/books/book-alice": { body: { ...fixture("book-detail.json"), id: "book-alice", bundles: [bundle] } },
+    ...extra,
+  });
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.keyboard.press("Space");
+  return page.getByRole("region", { name: "Send to tablet" });
+}
+
+test("send from the keyboard and clear the pairing code", async ({ page }) => {
+  const send = await open(page);
+  await send.getByLabel("Tablet address").focus();
+  await page.keyboard.type("192.168.1.5");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("012345");
+  expect(await send.getByLabel("Pairing code").evaluate((input: HTMLInputElement) => input.validationMessage)).toBe("");
+  await page.keyboard.press("Tab");
+  await expect(send.getByRole("button", { name: "Send over Wi-Fi" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(send).toContainText("Sent demo bundle");
+  await expect(send.getByLabel("Pairing code")).toHaveValue("");
+  await send.screenshot({ path: "tests/screenshots/send.png" });
+});
+
+test("another book reuses the tablet address with a blank pairing code", async ({ page }) => {
+  const send = await open(page, {
+    "GET /api/books/book-moby": { body: { ...fixture("book-detail.json"), id: "book-moby", bundles: [bundle] } },
+  });
+  await send.getByLabel("Tablet address").fill("192.168.1.5");
+  await send.getByLabel("Pairing code").fill("012345");
+  await page.getByRole("radio", { name: /Moby-Dick/ }).check();
+  await expect(send.getByLabel("Tablet address")).toHaveValue("192.168.1.5");
+  await expect(send.getByLabel("Pairing code")).toHaveValue("");
+});
+
+test("copy uses the selected bundle and reports verified completion", async ({ page }) => {
+  const send = await open(page, {
+    "GET /api/drives": { body: { drives: [{ path: "E:\\", removable: true }] } },
+    "POST /api/books/book-alice/transfer": { status: 202, body: { job_id: "copy-1" } },
+  });
+  await send.getByRole("button", { name: "Find removable drives" }).click();
+  await send.getByLabel("Removable drive").selectOption("E:\\");
+  await expect(send.getByLabel("Destination folder")).toHaveValue("E:\\");
+  const request = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/transfer"));
+  await send.getByRole("button", { name: "Copy audiobook" }).click();
+  expect((await request).postDataJSON()).toEqual({ destination: "E:\\", bundle: bundle.path, force: false });
+  await expect(send).toContainText("Starting copy");
+
+  let state = "running";
+  await page.route("**/api/jobs", (route) => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": "*" },
+    json: { jobs: [{
+      id: "copy-1", book_id: "book-alice", kind: "transfer", state,
+      bytes_total: 256, bytes_copied: state === "running" ? 128 : 256,
+      summary: { cached: 0, rendered: 0, audio_ms: 0, wall_s: 1 },
+    }] },
+  }));
+  await expect(send).toContainText("128 of 256 bytes copied", { timeout: 7000 });
+  state = "done";
+  await expect(send).toContainText("Copy verified", { timeout: 7000 });
+});

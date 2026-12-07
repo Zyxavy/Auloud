@@ -6,15 +6,17 @@
 //! error strings.
 
 use std::fmt;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use scribe_host::helper::{self, WorkerCmd, WorkerEvent};
 use scribe_host::machine::{transition, Action, Event, State};
+use scribe_host::send::{self, SendOutcome};
 use scribe_host::settings::Settings;
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 /// What the frontend sees. `token` is set only while the helper runs.
@@ -78,6 +80,7 @@ fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
         WorkerEvent::Failed { message } => Some((Event::Failed { message }, None)),
         WorkerEvent::VersionWrong { have, want } => Some((Event::VersionWrong { have, want }, None)),
         WorkerEvent::ChildDied => Some((Event::ChildDied, None)),
+        WorkerEvent::Restarting => Some((Event::Restarting, None)),
         _ => None,
     }
 }
@@ -85,6 +88,7 @@ fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
 struct Shared {
     state: State,
     token: String,
+    workspace: PathBuf,
 }
 
 /// Handle on the helper worker and the current lifecycle state.
@@ -96,12 +100,16 @@ pub struct Host {
 
 impl Host {
     pub fn start(app: AppHandle) -> Arc<Self> {
-        let (commands, events, stop) = helper::spawn_worker(Settings::load());
+        let settings = Settings::load();
+        let workspace = settings.workspace.clone();
+        let resource_dir = app.path().resource_dir().ok();
+        let (commands, events, stop) = helper::spawn_worker_with_resources(settings, resource_dir);
         commands.send(WorkerCmd::Spawn).ok();
         let host = Arc::new(Host {
             shared: Mutex::new(Shared {
                 state: State::Starting { attempt: 0 },
                 token: String::new(),
+                workspace,
             }),
             commands,
             stop,
@@ -114,6 +122,10 @@ impl Host {
     pub fn connection(&self) -> Connection {
         let shared = self.shared.lock().expect("host lock");
         shape(&shared.state, &shared.token)
+    }
+
+    pub fn workspace(&self) -> PathBuf {
+        self.shared.lock().expect("host lock").workspace.clone()
     }
 
     /// Same as the egui Retry button: only Missing, Crashed and
@@ -132,6 +144,11 @@ impl Host {
     fn apply(&self, event: Event, token: Option<String>) -> bool {
         let mut shared = self.shared.lock().expect("host lock");
         let (state, action) = transition(&shared.state, &event);
+        if action == Action::Spawn && matches!(event, Event::RetryRequested) {
+            let settings = Settings::load();
+            shared.workspace = settings.workspace.clone();
+            self.commands.send(WorkerCmd::Configure(settings)).ok();
+        }
         let changed = state != shared.state;
         shared.state = state;
         // A token never outlives its Running state.
@@ -160,14 +177,162 @@ impl Host {
     }
 }
 
+fn bundle_dir(workspace: &Path, bundle: &str) -> Result<PathBuf, String> {
+    let invalid = || "bundle is missing or outside the workspace".to_owned();
+    let mut parts = Path::new(bundle).components();
+    let (Some(Component::Normal(root)), Some(Component::Normal(name)), None) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    if root != "bundles" {
+        return Err(invalid());
+    }
+    let workspace = workspace.canonicalize().map_err(|_| invalid())?;
+    let bundles = workspace.join(root);
+    let dir = bundles.join(name).canonicalize().map_err(|_| invalid())?;
+    if dir.parent() != Some(bundles.as_path()) || !dir.join("manifest.json").is_file() {
+        return Err(invalid());
+    }
+    Ok(dir)
+}
+
+static WIFI_SEND: Mutex<()> = Mutex::new(());
+
+#[tauri::command]
+pub async fn send_bundle(
+    host: tauri::State<'_, Arc<Host>>,
+    bundle: String,
+    address: String,
+    code: String,
+    progress: tauri::ipc::Channel<String>,
+) -> Result<String, String> {
+    let workspace = host.workspace();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _send = WIFI_SEND
+            .try_lock()
+            .map_err(|_| "A Wi-Fi send is already in progress")?;
+        let dir = bundle_dir(&workspace, &bundle)?;
+        match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
+            progress.send(phase).ok();
+        }) {
+            SendOutcome::Sent {
+                title,
+                duplicate: true,
+                ..
+            } => Ok(format!("Already on tablet: {title}")),
+            SendOutcome::Sent { title, .. } => {
+                Ok(format!("Sent {title}. Open it in the tablet library."))
+            }
+            SendOutcome::Failed(message) => Err(message),
+        }
+    })
+    .await
+    .map_err(|_| "Wi-Fi send could not finish".to_owned())?
+}
+
 #[tauri::command]
 pub fn helper_connection(host: tauri::State<'_, Arc<Host>>) -> Connection {
     host.connection()
 }
 
+/// Quit after the frontend's guard (it asks first when jobs are live). Exit runs the host shutdown.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
     host.restart();
+}
+
+#[tauri::command]
+pub async fn restart_gpu_helper(host: tauri::State<'_, Arc<Host>>) -> Result<(), String> {
+    let (reply, result) = std::sync::mpsc::channel();
+    host.commands.send(WorkerCmd::Restart(reply))
+        .map_err(|_| "The helper worker is unavailable".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || result.recv().map_err(|_| "The helper worker stopped".to_owned())?)
+        .await.map_err(|_| "Could not restart the helper".to_owned())?
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ShellSettings {
+    workspace: String,
+    device: String,
+    helper_path: String,
+}
+
+impl ShellSettings {
+    fn into_settings(self) -> Result<Settings, String> {
+        let workspace = self.workspace.trim();
+        let helper = self.helper_path.trim();
+        if workspace.is_empty() {
+            return Err("Workspace must not be empty".to_owned());
+        }
+        if !scribe_host::settings::DEVICES.contains(&self.device.as_str()) {
+            return Err("Choose auto, cpu or cuda".to_owned());
+        }
+        if [workspace, helper].iter().any(|value| value.contains(['\r', '\n', '\0'])) {
+            return Err("Paths must be on a single line".to_owned());
+        }
+        Ok(Settings {
+            workspace: workspace.into(),
+            device: self.device,
+            helper_path: (!helper.is_empty()).then(|| helper.into()),
+        })
+    }
+}
+
+impl From<Settings> for ShellSettings {
+    fn from(settings: Settings) -> Self {
+        Self {
+            workspace: settings.workspace.to_string_lossy().into_owned(),
+            device: settings.device,
+            helper_path: settings.helper_path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+        }
+    }
+}
+
+#[tauri::command]
+pub fn shell_settings() -> ShellSettings {
+    Settings::load().into()
+}
+
+#[tauri::command]
+pub fn save_shell_settings(input: ShellSettings) -> Result<ShellSettings, String> {
+    let settings = input.into_settings()?;
+    settings.save().map_err(|err| format!("Could not save settings: {err}"))?;
+    Ok(settings.into())
+}
+
+#[tauri::command]
+pub fn setup_needed(host: tauri::State<'_, Arc<Host>>) -> bool {
+    let dir = scribe_host::models::models_dir(&host.workspace());
+    scribe_host::models::setup_needed(&dir)
+}
+
+#[derive(Serialize)]
+pub struct Licenses {
+    folder: String,
+    texts: Vec<String>,
+    documents: Vec<scribe_host::licenses::Document>,
+}
+
+#[tauri::command]
+pub async fn licenses() -> Result<Licenses, String> {
+    use scribe_host::licenses::{dir_for, load, texts};
+    tauri::async_runtime::spawn_blocking(|| {
+        let exe = std::env::current_exe().map_err(|_| "Could not locate the Scribe executable")?;
+        let dir = dir_for(&exe);
+        Ok(Licenses {
+            folder: dir.display().to_string(),
+            texts: texts(&dir),
+            documents: load(&dir),
+        })
+    })
+    .await
+    .map_err(|_| "Could not read licenses".to_owned())?
 }
 
 /// Upload cap of the helper (api.md section 3); checked here so a huge file is never read.
@@ -230,6 +395,56 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_settings_trim_paths_and_allow_helper_discovery() {
+        let settings = ShellSettings {
+            workspace: "  books  ".to_owned(),
+            device: "cpu".to_owned(),
+            helper_path: " ".to_owned(),
+        }
+        .into_settings()
+        .unwrap();
+        assert_eq!(settings.workspace, Path::new("books"));
+        assert_eq!(settings.device, "cpu");
+        assert_eq!(settings.helper_path, None);
+    }
+
+    #[test]
+    fn shell_settings_refuse_values_that_cannot_round_trip() {
+        for (workspace, device, helper_path) in [
+            (" ", "auto", ""),
+            ("books", "gpu", ""),
+            ("books\nversion=2", "auto", ""),
+            ("books", "auto", "helper.exe\rworkspace=other"),
+        ] {
+            assert!(ShellSettings {
+                workspace: workspace.to_owned(),
+                device: device.to_owned(),
+                helper_path: helper_path.to_owned(),
+            }
+            .into_settings()
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn send_source_must_be_a_bundle_in_the_workspace() {
+        let root = std::env::temp_dir().join(format!("auloud-send-source-{}", std::process::id()));
+        let bundle = root.join("bundles/book");
+        std::fs::create_dir_all(&bundle).unwrap();
+        assert!(bundle_dir(&root, "bundles/book").is_err());
+        std::fs::write(bundle.join("manifest.json"), "{}").unwrap();
+        assert_eq!(
+            bundle_dir(&root, "bundles/book").unwrap(),
+            bundle.canonicalize().unwrap()
+        );
+        for path in ["bundles", "bundles/../book", "elsewhere/book", "bundles/book/text"] {
+            assert!(bundle_dir(&root, path).is_err(), "{path}");
+        }
+        assert!(bundle_dir(&root, bundle.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn frame_puts_the_name_before_the_bytes() {

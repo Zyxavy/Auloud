@@ -64,6 +64,8 @@ pub enum Event {
     ChildDied,
     /// Retry button pressed.
     RetryRequested,
+    /// An idle helper was stopped to pick up changed GPU support.
+    Restarting,
 }
 
 /// What the UI must do after a transition (spawning stays in `main.rs`).
@@ -127,6 +129,9 @@ pub fn transition(state: &State, event: &Event) -> (State, Action) {
             State::Missing { .. } | State::Crashed { .. } | State::VersionMismatch { .. },
             Event::RetryRequested,
         ) => (State::Starting { attempt: 0 }, Action::Spawn),
+        (State::Running { .. }, Event::Restarting) => {
+            (State::Starting { attempt: 0 }, Action::Spawn)
+        }
         // Idempotent: repeats and out-of-order events change nothing.
         _ => (state.clone(), Action::Nothing),
     }
@@ -135,6 +140,18 @@ pub fn transition(state: &State, event: &Event) -> (State, Action) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requested_gpu_restart_resets_the_crash_counter() {
+        let running = State::Running {
+            base_url: "http://127.0.0.1:8".to_owned(),
+            restarts: 2,
+        };
+        assert_eq!(
+            transition(&running, &Event::Restarting),
+            (State::Starting { attempt: 0 }, Action::Spawn)
+        );
+    }
 
     #[test]
     fn connect_beats_start() {
@@ -159,7 +176,13 @@ mod tests {
         let url = "http://127.0.0.1:1".to_owned();
         let mut state = State::Starting { attempt: 0 };
         for _ in 0..MAX_AUTO_RESTARTS {
-            state = transition(&state, &Event::Connected { base_url: url.clone() }).0;
+            state = transition(
+                &state,
+                &Event::Connected {
+                    base_url: url.clone(),
+                },
+            )
+            .0;
             let (next, action) = transition(&state, &Event::ChildDied);
             assert!(matches!(next, State::Starting { .. }));
             assert_eq!(action, Action::Spawn);

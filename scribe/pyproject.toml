@@ -80,6 +80,7 @@ packages = []
 "progress.py" = "scribe/progress.py"
 "selection.py" = "scribe/selection.py"
 "device.py" = "scribe/device.py"
+"gpu_overlay.py" = "scribe/gpu_overlay.py"
 "export_ingest.py" = "scribe/export_ingest.py"
 "export_render.py" = "scribe/export_render.py"
 "export_timing.py" = "scribe/export_timing.py"

@@ -89,7 +89,13 @@ impl Sender {
         self.rx = Some(rx);
         self.phase = Some("Zipping…".to_owned());
         self.outcome = None;
-        std::thread::spawn(move || run_send(bundle_dir, ip, port, code, tx));
+        std::thread::spawn(move || {
+            let outcome = send_bundle(&bundle_dir, &ip, port, &code, |phase| {
+                tx.send(SendEvent::Phase(phase)).ok();
+            });
+            drop(code);
+            tx.send(SendEvent::Done(outcome)).ok();
+        });
     }
 
     /// Drain finished events (call every frame; never blocks).
@@ -159,8 +165,9 @@ pub fn bundle_url(ip: &str, port: u16) -> Result<String, String> {
 ///
 /// Returns the `io` error when the walk, read or write fails.
 pub fn zip_bundle_dir(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    let src = src.canonicalize()?;
     let mut names = Vec::new();
-    collect_files(src, src, &mut names)?;
+    collect_files(&src, &src, &mut names)?;
     names.sort();
     let file = std::fs::File::create(dst)?;
     let mut zip = zip::ZipWriter::new(file);
@@ -187,6 +194,13 @@ fn collect_files(base: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Res
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
+        // Windows junctions can redirect a directory without being symlinks.
+        if path.canonicalize()? != path {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bundle contains a linked or escaping path",
+            ));
+        }
         if path.is_dir() {
             collect_files(base, &path, out)?;
         } else if path.is_file() {
@@ -276,57 +290,56 @@ fn snippet(body: &str) -> String {
     body.chars().take(200).collect()
 }
 
-fn run_send(
-    bundle_dir: PathBuf,
-    ip: String,
+/// Zip, hash and send on a blocking worker. Reports phases without credentials.
+pub fn send_bundle(
+    bundle_dir: &Path,
+    ip: &str,
     port: u16,
-    code: String,
-    tx: std::sync::mpsc::Sender<SendEvent>,
-) {
-    let send = |event: SendEvent| tx.send(event).ok();
-    let url = match bundle_url(&ip, port) {
+    code: &str,
+    phase: impl Fn(String),
+) -> SendOutcome {
+    let url = match bundle_url(ip, port) {
         Ok(url) => url,
-        Err(detail) => {
-            send(SendEvent::Done(SendOutcome::Failed(detail)));
-            return;
-        }
+        Err(detail) => return SendOutcome::Failed(detail),
     };
-    if code.trim().is_empty() {
-        send(SendEvent::Done(SendOutcome::Failed(
-            "pairing code is empty (read it off the tablet screen)".to_owned(),
-        )));
-        return;
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return SendOutcome::Failed("enter the six-digit pairing code from the tablet".to_owned());
     }
     let zip_path = std::env::temp_dir().join(format!(
-        "auloud-send-{}.zip",
+        "auloud-send-{}-{}.zip",
+        std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_millis())
+            .map(|elapsed| elapsed.as_nanos())
             .unwrap_or(0)
     ));
-    if let Err(err) = zip_bundle_dir(&bundle_dir, &zip_path) {
-        send(SendEvent::Done(SendOutcome::Failed(format!(
-            "cannot zip bundle: {err}"
-        ))));
-        return;
-    }
-    let bytes = std::fs::metadata(&zip_path)
-        .map(|meta| meta.len())
-        .unwrap_or(0);
-    send(SendEvent::Phase(format!("Sending {}…", human_bytes(bytes))));
-    let hex = match sha256_file(&zip_path) {
-        Ok(hex) => hex,
-        Err(err) => {
-            std::fs::remove_file(&zip_path).ok();
-            send(SendEvent::Done(SendOutcome::Failed(format!(
-                "cannot hash bundle: {err}"
-            ))));
-            return;
-        }
-    };
-    let outcome = push_zip(&url, &code, &hex, &zip_path);
+    phase("Zipping bundle…".to_owned());
+    let outcome = (|| {
+        let bytes = zip_bundle_dir(bundle_dir, &zip_path)
+            .map_err(|err| format!("cannot zip bundle: {err}"))?;
+        phase("Checking bundle hash…".to_owned());
+        let hex = sha256_file(&zip_path).map_err(|err| format!("cannot hash bundle: {err}"))?;
+        phase(format!("Sending {}…", human_bytes(bytes)));
+        Ok(push_zip(&url, code, &hex, &zip_path))
+    })();
     std::fs::remove_file(&zip_path).ok();
-    send(SendEvent::Done(outcome));
+    redact_code(outcome.unwrap_or_else(SendOutcome::Failed), code)
+}
+
+fn redact_code(outcome: SendOutcome, code: &str) -> SendOutcome {
+    let redact = |text: String| text.replace(code, "[redacted]");
+    match outcome {
+        SendOutcome::Failed(message) => SendOutcome::Failed(redact(message)),
+        SendOutcome::Sent {
+            book_id,
+            title,
+            duplicate,
+        } => SendOutcome::Sent {
+            book_id: redact(book_id),
+            title: redact(title),
+            duplicate,
+        },
+    }
 }
 
 fn push_zip(url: &str, code: &str, hex: &str, zip_path: &Path) -> SendOutcome {
@@ -334,7 +347,8 @@ fn push_zip(url: &str, code: &str, hex: &str, zip_path: &Path) -> SendOutcome {
         Ok(form) => form,
         Err(err) => return SendOutcome::Failed(format!("cannot stage upload: {err}")),
     };
-    let response = http_agent()
+    let agent = make_http_agent(true);
+    let response = agent
         .post(url)
         .header("X-Pairing-Code", code)
         .header("X-Sha256", hex)
@@ -343,6 +357,7 @@ fn push_zip(url: &str, code: &str, hex: &str, zip_path: &Path) -> SendOutcome {
         Ok(response) => {
             let status = response.status().as_u16();
             let body = response.into_body().read_to_string().unwrap_or_default();
+            let body = body.replace(code, "[redacted]");
             parse_send_response(status, &body)
         }
         Err(err) => SendOutcome::Failed(format!("cannot reach tablet: {err}")),
@@ -353,15 +368,24 @@ fn push_zip(url: &str, code: &str, hex: &str, zip_path: &Path) -> SendOutcome {
 /// thirty generous minutes, so true stalls fail loudly instead of
 /// hanging the worker thread — and its UI button — forever).
 pub fn http_agent() -> ureq::Agent {
+    make_http_agent(false)
+}
+
+fn make_http_agent(tablet: bool) -> ureq::Agent {
     let config = ureq::config::Config::builder()
         .http_status_as_error(false)
         .max_idle_age(std::time::Duration::from_secs(2))
         // No per-byte progress exists, so a stalled connection would hang
         // the send thread (and the Send button) forever. Generous ceiling:
         // slow hotspots still finish, true stalls fail loudly instead.
-        .timeout_global(Some(std::time::Duration::from_secs(30 * 60)))
-        .build();
-    ureq::Agent::new_with_config(config)
+        .timeout_global(Some(std::time::Duration::from_secs(30 * 60)));
+    // Never forward the pairing header through an HTTP proxy or redirect.
+    let config = if tablet {
+        config.proxy(None).max_redirects(0)
+    } else {
+        config
+    };
+    ureq::Agent::new_with_config(config.build())
 }
 
 /// `128 MB` style sizes for the sending phase (one decimal, no fake percent).
@@ -509,5 +533,32 @@ mod tests {
         assert_eq!(human_bytes(0), "0 B");
         assert_eq!(human_bytes(999), "999 B");
         assert_eq!(human_bytes(128 * 1024 * 1024), "128.0 MB");
+    }
+
+    #[test]
+    fn tablet_reply_cannot_echo_the_pairing_code_in_the_result() {
+        let outcome = parse_send_response(
+            200,
+            r#"{"ok":true,"bookId":"123456","title":"Title 123456"}"#,
+        );
+        assert_eq!(
+            redact_code(outcome, "123456"),
+            SendOutcome::Sent {
+                book_id: "[redacted]".to_owned(),
+                title: "Title [redacted]".to_owned(),
+                duplicate: false,
+            }
+        );
+        assert_eq!(
+            redact_code(SendOutcome::Failed("bad code 123456".to_owned()), "123456"),
+            SendOutcome::Failed("bad code [redacted]".to_owned())
+        );
+    }
+
+    #[test]
+    fn tablet_agent_disables_proxies_and_redirects() {
+        let agent = make_http_agent(true);
+        assert!(agent.config().proxy().is_none());
+        assert_eq!(agent.config().max_redirects(), 0);
     }
 }

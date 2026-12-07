@@ -15,6 +15,7 @@ import app.auloud.player.tts.BookVoices
 import app.auloud.player.tts.EngineRegistry
 import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +23,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -45,7 +49,7 @@ import kotlinx.coroutines.yield
  * [RenderEstimates] default and are counted as unknown (the panel says
  * the estimate is rough).
  *
- * VS5: the same load classifies every chapter through [StaleBookScan]
+ * VS5: a second pass classifies every chapter through [StaleBookScan]
  * (one rendered-chapter JSON at a time, flags only) into [staleStates]
  * plus [staleSummary] for the chapter-list badges, the mixed-voice
  * banner and the stale actions. [versionOf] supplies live engine
@@ -95,17 +99,15 @@ class RenderPanelViewModel(
     val state: kotlinx.coroutines.flow.StateFlow<RenderPanelState> = _state
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private var audioMsByChapter = HashMap<Int, Long?>()
+    private var audioMsByChapter: Map<Int, Long?> = emptyMap()
     /** Manifest identity behind the cached word counts (cleared on change). */
     private var cachedManifestId: String? = null
     /** Words-pass job (cancelled on reload; the scope owns the rest). */
     private var fillJob: Job? = null
+    private var reloadJob: Job? = null
     private var noSleep: (Long) -> Unit = {}
     /** VS5: error a bulk delete carries across the reload (reload freshens states first). */
     private var carriedError: String? = null
-    /** OPEN5: stage the guarded load last reached; named when it stalls. */
-    @Volatile
-    private var loadStage: String = STAGE_MANIFEST
     /** The manifest the load reads first (stage text and errors name it). */
     private val manifestPath: String get() = join(bundleDir, MANIFEST_FILE)
 
@@ -138,7 +140,7 @@ class RenderPanelViewModel(
     fun selectOption(option: RenderOption) {
         val current = _state.value
         if (current.option == option) return
-        _state.value = current.copy(option = option, error = null)
+        _state.update { it.copy(option = option, error = null) }
         recomputeEstimate()
     }
 
@@ -147,7 +149,7 @@ class RenderPanelViewModel(
         val current = _state.value
         val clamped = nextN.coerceIn(1, current.chapterCount.coerceAtLeast(1))
         if (current.nextN == clamped) return
-        _state.value = current.copy(nextN = clamped, error = null)
+        _state.update { it.copy(nextN = clamped, error = null) }
         recomputeEstimate()
     }
 
@@ -166,14 +168,16 @@ class RenderPanelViewModel(
         if (current.startRequested || current.jobState in ACTIVE_JOB_STATES) return
         val plan = currentPlan()
         if (plan.orderedChapters.isEmpty()) {
-            _state.value = current.copy(
-                error = renderErrorText(
-                    "Nothing to render: every planned chapter already has audio"
+            _state.update {
+                it.copy(
+                    error = renderErrorText(
+                        "Nothing to render: every planned chapter already has audio"
+                    )
                 )
-            )
+            }
             return
         }
-        _state.value = current.copy(error = null, startRequested = true)
+        _state.update { it.copy(error = null, startRequested = true) }
         val before = loadJob()?.updatedAt
         onStartRender(current.readingChapter, scopeName(current.option), current.nextN)
         reloadJobOnly()
@@ -192,11 +196,11 @@ class RenderPanelViewModel(
                     (job.state == RenderJobState.FAILED || job.state == RenderJobState.CANCELLED)
                 if (job?.state in ACTIVE_JOB_STATES || ended) {
                     reloadJobOnly()
-                    _state.value = _state.value.copy(startRequested = false)
+                    _state.update { it.copy(startRequested = false) }
                     return@launch
                 }
             }
-            _state.value = _state.value.copy(startRequested = false)
+            _state.update { it.copy(startRequested = false) }
         }
     }
 
@@ -205,7 +209,7 @@ class RenderPanelViewModel(
         val current = _state.value
         if (current.isLoading || current.manifestError != null) return
         if (chapterPos !in 0 until current.chapterCount) return
-        _state.value = current.copy(error = null)
+        _state.update { it.copy(error = null) }
         onStartRender(chapterPos, RenderService.SCOPE_NEXT_N, 1)
         reloadJobOnly()
     }
@@ -224,22 +228,24 @@ class RenderPanelViewModel(
         val current = _state.value
         if (current.isLoading || current.manifestError != null) return
         RerenderGuards.checkNotReadOnly(current.staleReadOnly).onFailure { e ->
-            _state.value = current.copy(error = e.message)
+            _state.update { it.copy(error = e.message) }
             return
         }
         val stale = current.staleSummary?.stale ?: 0
         if (stale <= 0) {
-            _state.value = current.copy(
-                error = "Every rendered chapter already matches the voices."
-            )
+            _state.update {
+                it.copy(
+                    error = "Every rendered chapter already matches the voices."
+                )
+            }
             return
         }
         val refused = guardRerender()
         if (refused != null) {
-            _state.value = current.copy(error = refused)
+            _state.update { it.copy(error = refused) }
             return
         }
-        _state.value = current.copy(error = null)
+        _state.update { it.copy(error = null) }
         onStartRerender(current.readingChapter, RerenderMode.STALE_ONLY)
         reloadJobOnly()
     }
@@ -259,22 +265,24 @@ class RenderPanelViewModel(
         if (current.isLoading || current.manifestError != null) return
         if (chapterPos !in 0 until current.chapterCount) return
         RerenderGuards.checkNotReadOnly(current.staleReadOnly).onFailure { e ->
-            _state.value = current.copy(error = e.message)
+            _state.update { it.copy(error = e.message) }
             return
         }
         val stale = current.staleSummary?.stale ?: 0
         if (stale <= 0) {
-            _state.value = current.copy(
-                error = "Every rendered chapter already matches the voices."
-            )
+            _state.update {
+                it.copy(
+                    error = "Every rendered chapter already matches the voices."
+                )
+            }
             return
         }
         val refused = guardRerender()
         if (refused != null) {
-            _state.value = current.copy(error = refused)
+            _state.update { it.copy(error = refused) }
             return
         }
-        _state.value = current.copy(error = null)
+        _state.update { it.copy(error = null) }
         onStartRerender(chapterPos, RerenderMode.STALE_ONLY)
         reloadJobOnly()
     }
@@ -376,7 +384,7 @@ class RenderPanelViewModel(
                 reload()
             },
             onFailure = { e ->
-                _state.value = _state.value.copy(error = renderErrorText(e.message))
+                _state.update { it.copy(error = renderErrorText(e.message)) }
             }
         )
     }
@@ -390,21 +398,21 @@ class RenderPanelViewModel(
                 reload()
             },
             onFailure = { e ->
-                _state.value = _state.value.copy(error = renderErrorText(e.message))
+                _state.update { it.copy(error = renderErrorText(e.message)) }
             }
         )
     }
 
     /** Dismisses the error line (tap or retry). */
     fun dismissError() {
-        _state.value = _state.value.copy(error = null)
+        _state.update { it.copy(error = null) }
     }
 
     private fun reload() {
+        reloadJob?.cancel()
         fillJob?.cancel()
-        val kept = _state.value
-        _state.value = kept.copy(isLoading = true)
-        scope.launch {
+        _state.update { it.copy(isLoading = true) }
+        reloadJob = scope.launch {
             // OPEN1/OPEN5: the whole load runs under the stall guard, so a
             // rogue throw or a blocked read anywhere inside it (manifest,
             // reading position, job file) surfaces as a named panel error
@@ -412,39 +420,59 @@ class RenderPanelViewModel(
             // spinner; OPEN5: `Preparing…` forever when the wedge was past
             // the manifest). Cancellation still propagates so screen
             // dispose stays clean.
-            val loaded = when (val outcome = guardedRead(stallTimeoutMs, readDispatcher) { loadBlocking() }) {
+            val loadStage = AtomicReference(STAGE_MANIFEST)
+            val loaded = when (val outcome = guardedRead(stallTimeoutMs, readDispatcher) {
+                loadBlocking(loadStage::set)
+            }) {
                 is ReadGuardOutcome.Ok -> outcome.value
                 is ReadGuardOutcome.Failed -> RenderPanelState(
                     isLoading = false,
-                    manifestError = renderErrorText(loadFailureText(outcome))
+                    manifestError = renderErrorText(loadFailureText(outcome, loadStage.get()))
                 )
             }
-            _state.value = loaded.copy(
-                option = _state.value.option,
-                nextN = _state.value.nextN,
-                // VS5: a bulk delete carries its error across the reload.
-                error = carriedError
-            )
+            ensureActive()
+            loaded.manifest?.let { manifest ->
+                val unrendered = loaded.unrenderedPositions.toSet()
+                audioMsByChapter = if (cachedManifestId == manifest.id) {
+                    audioMsByChapter.filterKeys { it in unrendered }
+                } else {
+                    emptyMap()
+                }
+                cachedManifestId = manifest.id
+            }
+            val error = carriedError
             carriedError = null
-            recomputeEstimate()
+            _state.update { current ->
+                withEstimate(loaded.copy(option = current.option, nextN = current.nextN, error = error))
+            }
+            val manifest = loaded.manifest ?: return@launch
+            val stale = StaleBookScan.scanStored(
+                manifest, storage, bundleDir, voices, versionOf, stallTimeoutMs, readDispatcher
+            ) ?: return@launch
+            ensureActive()
+            _state.update { current ->
+                if (current.isLoading || current.manifest !== manifest) current
+                else current.copy(staleStates = stale.states, staleSummary = stale.summary)
+            }
         }
     }
 
     private fun reloadJobOnly() {
         scope.launch {
             val job = loadJob()
-            val current = _state.value
-            val renderedSet = current.renderedPositions.toSet()
-            _state.value = current.copy(
-                jobState = job?.state,
-                jobDone = job?.completedChapters?.size ?: 0,
-                jobTotal = job?.plan?.orderedChapters?.size ?: 0,
-                jobError = job?.error,
-                jobCurrentNumber = job?.currentChapter?.let { current.sortedNumbers.getOrNull(it) },
-                chapterStates = current.sortedNumbers.indices.associateWith { pos ->
-                    chapterStateFor(pos, pos in renderedSet, job)
-                }
-            )
+            _state.update { current ->
+                val renderedSet = current.renderedPositions.toSet()
+                current.copy(
+                    jobState = job?.state,
+                    jobDone = job?.completedChapters?.size ?: 0,
+                    jobTotal = job?.plan?.orderedChapters?.size ?: 0,
+                    jobError = job?.error,
+                    jobCurrentNumber = job?.currentChapter?.let { current.sortedNumbers.getOrNull(it) },
+                    chapterStates = current.sortedNumbers.indices.associateWith { pos ->
+                        chapterStateFor(pos, pos in renderedSet, job)
+                    }
+                )
+            }
         }
     }
 
@@ -452,7 +480,7 @@ class RenderPanelViewModel(
      * OPEN3/OPEN5: plain-words text for a load that stalled or threw,
      * naming the stage it reached (the manifest keeps its own wording).
      */
-    private fun loadFailureText(failed: ReadGuardOutcome.Failed): String {
+    private fun loadFailureText(failed: ReadGuardOutcome.Failed, loadStage: String): String {
         val name = failed.cause?.javaClass?.simpleName ?: "unknown error"
         return when {
             failed.stalled && loadStage == STAGE_MANIFEST ->
@@ -466,11 +494,7 @@ class RenderPanelViewModel(
         }
     }
 
-    private suspend fun loadBlocking(): RenderPanelState {
-        // OPEN5: this whole method runs under the stall guard; [loadStage]
-        // names where a stall happened. The manifest read keeps its own
-        // wording (the stage comparison in [loadFailureText]).
-        loadStage = STAGE_MANIFEST
+    private suspend fun loadBlocking(setStage: (String) -> Unit): RenderPanelState {
         val rawManifest = try {
             storage.readText(manifestPath)
         } catch (e: CancellationException) {
@@ -494,7 +518,7 @@ class RenderPanelViewModel(
         for ((pos, chapter) in sorted.withIndex()) {
             if (PlaybackQueue.isRenderedChapter(chapter)) rendered.add(pos)
         }
-        loadStage = STAGE_PROGRESS
+        setStage(STAGE_PROGRESS)
         val saved = try {
             progress.load(bookId).getOrNull()
         } catch (_: Exception) {
@@ -505,49 +529,10 @@ class RenderPanelViewModel(
         } else {
             (saved?.chapterIndex ?: 0).coerceIn(0, sorted.size - 1)
         }
-        val audioMs = HashMap<Int, Long?>()
-        if (cachedManifestId != manifest.id) {
-            // New manifest identity (re-import under the same book):
-            // cached words may describe different text.
-            audioMsByChapter.clear()
-            cachedManifestId = manifest.id
-        }
-        for ((pos, chapter) in sorted.withIndex()) {
-            if (pos in rendered) {
-                audioMs[pos] = chapter.durationMs
-                continue
-            }
-            // Unrendered chapters keep cached words across reloads
-            // (text is immutable, so a cached count stays true) and
-            // start unknown otherwise; the words pass fills the gaps
-            // after first paint.
-            audioMs[pos] = audioMsByChapter[pos]
-        }
-        audioMsByChapter = audioMs
-        loadStage = STAGE_JOB
+        setStage(STAGE_JOB)
         val job = loadJob()
         val renderedSet = rendered.toSet()
-        // VS5: staleness over the same manifest (rendered chapters read
-        // one at a time, flags only; null for read-only books and books
-        // with nothing rendered, so those rows show no stale UI).
-        loadStage = STAGE_STALE
-        val stale = try {
-            StaleBookScan.scan(
-                manifest = manifest,
-                readChapterText = { rel ->
-                    try {
-                        storage.readText(join(bundleDir, rel))
-                    } catch (_: Exception) {
-                        null
-                    }
-                },
-                globals = voices,
-                versionOf = versionOf
-            )
-        } catch (_: Exception) {
-            null
-        }
-        loadStage = STAGE_VOICES
+        setStage(STAGE_VOICES)
         return RenderPanelState(
             isLoading = false,
             title = manifest.title,
@@ -559,8 +544,6 @@ class RenderPanelViewModel(
             chapterStates = sorted.indices.associateWith { pos ->
                 chapterStateFor(pos, pos in renderedSet, job)
             },
-            staleStates = stale?.states ?: emptyMap(),
-            staleSummary = stale?.summary,
             staleReadOnly = BookVoices.isReadOnly(manifest),
             readingChapter = readingChapter,
             manifest = manifest,
@@ -600,23 +583,19 @@ class RenderPanelViewModel(
      */
     private suspend fun fillWordCounts() {
         val current = _state.value
+        if (current.isLoading) return
         val manifest = current.manifest ?: return
-        val rendered = current.renderedPositions.toSet()
         val sorted = manifest.chapters.sortedBy { it.index }
-        if (sorted.indices.all { pos -> pos in rendered || audioMsByChapter[pos] != null }) return
+        val cached = audioMsByChapter
+        if (current.unrenderedPositions.all { cached[it] != null }) return
         val filled = HashMap<Int, Long?>()
-        for ((pos, chapter) in sorted.withIndex()) {
+        for (pos in current.unrenderedPositions) {
             // Cancellation point (also the scheduler seam the phasing
             // test observes: no chapter is touched before this yields).
             yield()
-            filled[pos] = if (pos in rendered) {
-                chapter.durationMs
-            } else {
-                // Cached words survive reloads; only true gaps pay for
-                // a read (refresh-after-read would re-read everything).
-                audioMsByChapter[pos] ?: wordsFor(chapter.text)?.let(::audioMsForWords)
-            }
+            filled[pos] = cached[pos] ?: wordsFor(sorted[pos].text)?.let(::audioMsForWords)
         }
+        currentCoroutineContext().ensureActive()
         audioMsByChapter = filled
         recomputeEstimate()
     }
@@ -630,8 +609,7 @@ class RenderPanelViewModel(
         }
     }
 
-    private fun currentPlan(): RenderPlan {
-        val current = _state.value
+    private fun currentPlan(current: RenderPanelState = _state.value): RenderPlan {
         return planForOption(
             bookId = bookId,
             chapterCount = current.chapterCount,
@@ -642,12 +620,13 @@ class RenderPanelViewModel(
         )
     }
 
-    private fun recomputeEstimate() {
-        val current = _state.value
-        if (current.isLoading || current.manifestError != null) return
-        val plan = currentPlan()
+    private fun recomputeEstimate() = _state.update(::withEstimate)
+
+    private fun withEstimate(current: RenderPanelState): RenderPanelState {
+        if (current.isLoading || current.manifestError != null) return current
+        val plan = currentPlan(current)
         val estimate = computeRenderEstimate(plan.orderedChapters, audioMsByChapter)
-        _state.value = current.copy(
+        return current.copy(
             estimate = estimate,
             planSize = plan.orderedChapters.size
         )
@@ -669,7 +648,6 @@ class RenderPanelViewModel(
         private const val STAGE_MANIFEST = "the manifest"
         private const val STAGE_PROGRESS = "your reading position"
         private const val STAGE_JOB = "the render job file"
-        private const val STAGE_STALE = "the chapter voice check"
         private const val STAGE_VOICES = "voice settings"
     }
 }

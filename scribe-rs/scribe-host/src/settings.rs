@@ -46,7 +46,14 @@ impl Settings {
 
     /// Load from an explicit path (tests use temp dirs).
     pub fn load_from(path: &Path) -> Self {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| Self::parse(&text))
+            .unwrap_or_else(Self::defaulted)
+    }
+
+    /// Parse settings with a recognized version so callers can distinguish invalid data.
+    pub fn parse(text: &str) -> Option<Self> {
         let mut settings = Self::defaulted();
         let mut version_ok = false;
         for line in text.lines() {
@@ -71,11 +78,7 @@ impl Settings {
                 _ => {}
             }
         }
-        if version_ok {
-            settings
-        } else {
-            Self::defaulted()
-        }
+        version_ok.then_some(settings)
     }
 
     /// Atomic save (temp file + rename) to the fixed path.

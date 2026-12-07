@@ -86,7 +86,7 @@ export interface BookDetail {
   valid: boolean;
   validation: ErrorBody[];
   on_tablet: boolean;
-  transfer: unknown;
+  transfer: { destination: string; dest_bundle: string; verified: boolean } | null;
 }
 
 export interface UploadResult {
@@ -131,7 +131,7 @@ export interface PlanResult {
 }
 
 export type JobState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled" | "interrupted";
-export type JobKind = "build" | "draft" | "voices-sample" | "transfer";
+export type JobKind = "build" | "draft" | "voices-sample" | "transfer" | "gpu-setup";
 
 export interface JobSummary {
   cached: number;
@@ -142,7 +142,7 @@ export interface JobSummary {
 
 export interface Job {
   id: string;
-  book_id: string;
+  book_id: string | null;
   kind: JobKind;
   state: JobState;
   created: string;
@@ -187,6 +187,16 @@ export interface JobEventData {
 export interface Settings {
   keep_awake: boolean;
   device: "auto" | "cpu" | "cuda";
+}
+
+export interface GpuStatus {
+  detected: boolean;
+  name: string | null;
+  overlay: "none" | "installed" | "broken";
+  overlay_dir: string | null;
+  active: boolean;
+  restart_required: boolean;
+  license_url: string;
 }
 
 export interface CastStat {

@@ -1,5 +1,5 @@
-// Book list helpers ported from scribe-ui/src/books.rs (the stepper moves with TS4).
-import type { BookSummary, Job } from "../api/types.ts";
+// Book list helpers and the detail stepper, ported from scribe-ui/src/books.rs.
+import type { BookDetail, BookSummary, Job } from "../api/types.ts";
 import { canCancel, isTerminal } from "./progress.ts";
 
 export type Tone = "neutral" | "warn";
@@ -35,17 +35,70 @@ export function draftProgress(jobs: Job[], bookId: string): string | null {
 /** Job row title: the book's short title, else the raw id (sample jobs carry no book). */
 export function jobBookTitle(books: BookSummary[], job: Job): string {
   const book = books.find((b) => b.id === job.book_id);
-  if (book) return book.title === "" ? job.book_id : shortTitle(book.title);
-  return job.book_id === "" ? job.kind : job.book_id;
+  if (book && book.title !== "") return shortTitle(book.title);
+  return job.book_id || job.kind;
 }
 
 /** One-line status chip (rendering wins over draft). */
 export function bookStatus(book: BookSummary): string {
-  if (!book.rendering) return `draft: ${book.draft_status}`;
-  return book.rendering_percent == null ? "rendering" : `rendering ${book.rendering_percent}%`;
+  if (book.rendering) return book.rendering_percent == null ? "Making audio" : `Making audio ${book.rendering_percent}%`;
+  if (book.draft_status === "failed") return "Draft failed";
+  if (book.draft_status === "cancelled") return "Draft cancelled";
+  if (book.draft_status === "drafting") return "Drafting";
+  if (book.valid) return "Ready";
+  if (book.bundles > 0) return "Audio needs checking";
+  return book.draft_status === "done" ? "Draft ready" : "Not made yet";
 }
 
 /** A failed or cancelled draft is the only bad news; a render in flight reads neutral. */
 export function bookStatusTone(book: BookSummary): Tone {
   return !book.rendering && ["failed", "cancelled"].includes(book.draft_status) ? "warn" : "neutral";
+}
+
+export type StepStatus = "done" | "pending" | "failed";
+
+/** One stepper row (extract, draft, cast, render, validate, transfer). */
+export interface StepState {
+  label: string;
+  status: StepStatus;
+  note: string;
+}
+
+/** Read-only stepper from a book detail plus the list's cast-edited flag (the detail document does not carry it). */
+export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
+  const ok = (b: boolean): StepStatus => (b ? "done" : "pending");
+  let draft: [StepStatus, string];
+  switch (detail.draft_status) {
+    case "done":
+      draft = ["done", `${detail.chapters.length} chapters`];
+      break;
+    case "failed":
+    case "cancelled":
+      draft = ["failed", `draft ${detail.draft_status}`];
+      break;
+    case "drafting":
+      draft = ["pending", "drafting…"];
+      break;
+    default:
+      draft = ["pending", "not drafted"];
+  }
+  const hasNarrator = detail.cast?.has_narrator === true;
+  const noBundles = detail.bundles.length === 0;
+  const validate: [StepStatus, string] = detail.valid
+    ? ["done", "audio checks passed"]
+    : noBundles
+      ? ["pending", "nothing to validate"]
+      : ["failed", "audio needs checking"];
+  return [
+    { label: "extract", status: ok(detail.total_sentences > 0), note: `${detail.total_sentences} sentences` },
+    { label: "draft", status: draft[0], note: draft[1] },
+    {
+      label: "cast",
+      status: ok(hasNarrator),
+      note: castEdited && hasNarrator ? "cast changed: make audio again to apply" : hasNarrator ? "narrator assigned" : "no cast yet",
+    },
+    { label: "render", status: ok(!noBundles), note: noBundles ? "no audio yet" : `${detail.bundles.length} ${detail.bundles.length === 1 ? "audiobook" : "audiobooks"}` },
+    { label: "validate", status: validate[0], note: validate[1] },
+    { label: "transfer", status: ok(detail.on_tablet), note: detail.on_tablet ? "on tablet" : "not transferred" },
+  ];
 }

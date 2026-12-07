@@ -3,6 +3,7 @@
 //! lifecycle state machine, model downloads, tablet send, app settings.
 
 pub mod helper;
+pub mod licenses;
 pub mod machine;
 pub mod models;
 pub mod send;

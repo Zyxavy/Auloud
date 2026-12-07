@@ -8,11 +8,11 @@ test("books list shows each book with its status chip", async ({ page }) => {
   const list = page.getByRole("list", { name: "Books" });
   await expect(list.getByRole("listitem")).toHaveCount(3);
   await expect(list.getByText("Alice's Adventures in Wonderland")).toBeVisible();
-  await expect(list.getByText("draft: done")).toBeVisible();
-  await expect(list.getByText("1 bundles, valid")).toBeVisible();
+  await expect(list.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(list.getByText("1 audiobook")).toBeVisible();
   await expect(list.getByText("cast edited")).toBeVisible();
-  await expect(list.getByText("rendering 42%")).toBeVisible();
-  await expect(list.getByText("draft: failed")).toBeVisible();
+  await expect(list.getByText("Making audio 42%")).toBeVisible();
+  await expect(list.getByText("Draft failed")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add book" })).toBeEnabled();
   await page.screenshot({ path: "tests/screenshots/books.png" });
 });
@@ -20,7 +20,8 @@ test("books list shows each book with its status chip", async ({ page }) => {
 test("empty library says how to start", async ({ page }) => {
   await installApi(page);
   await page.goto("/");
-  await expect(page.getByText("No books yet. Add book to draft your first.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No books yet." })).toBeVisible();
+  await expect(page.getByText("Use Add book to import an EPUB or PDF and start its draft.")).toBeVisible();
   await page.screenshot({ path: "tests/screenshots/books-empty.png" });
 });
 
@@ -34,7 +35,18 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await page.keyboard.press("Tab"); // Restart helper
+  await page.keyboard.press("Tab"); // nav: Books
+  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press("Tab"); // nav: Jobs
+  await page.keyboard.press("Tab"); // nav: Models
+  await page.keyboard.press("Tab"); // nav: Voices
+  await page.keyboard.press("Tab"); // nav: Settings
   await page.keyboard.press("Tab"); // Add book
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -46,7 +58,7 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   expect(uploads[0].body).toContain('filename="mock-book.epub"');
 });
 
-test("a load error clears on the next successful refresh", async ({ page }) => {
+test("retrying a library error restores focus to Add book", async ({ page }) => {
   let fail = true;
   await installApi(page);
   await page.route("http://127.0.0.1:8137/api/books", async (route) => {
@@ -58,8 +70,10 @@ test("a load error clears on the next successful refresh", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Could not load books");
   fail = false;
-  await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 8000 });
+  await page.getByRole("button", { name: "Retry loading books" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("No books yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
 });
 
 test("keyboard: arrow keys move the single selection between books", async ({ page }) => {
@@ -121,6 +135,9 @@ test("Remove asks first: Cancel keeps the book, Confirm deletes it", async ({ pa
 
   await alice.getByRole("button", { name: /^Remove/ }).click();
   await expect(alice.getByRole("button", { name: /^Confirm remove/ })).toBeFocused();
+  await expect(alice.getByRole("button", { name: /^Confirm remove/ })).toHaveAccessibleDescription(
+    "This removes the imported book, its draft, and its audiobooks from this workspace.",
+  );
   await page.screenshot({ path: "tests/screenshots/books-remove-confirm.png" });
   await alice.getByRole("button", { name: /^Cancel remove/ }).click();
   await expect(alice.getByRole("button", { name: /^Remove/ })).toBeFocused();
@@ -149,6 +166,8 @@ test("a failed remove shows the API error and keeps the row", async ({ page }) =
 
 test("a poll in flight during Remove cannot bring the removed row back", async ({ page }) => {
   await installApi(page, { "GET /api/books": "books-list.json", "DELETE /api/books/book-alice": "delete.json" });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   const full = JSON.parse(readFileSync(new URL("./fixtures/books-list.json", import.meta.url), "utf8"));
   let removed = false;
   let gets = 0;
@@ -166,7 +185,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.route("http://127.0.0.1:8137/api/books", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const n = ++gets;
-    const stale = n === 2; // the first poll after the initial load, answered with the pre-delete list
+    // Both screens load once. The tray polls at 2 s, then Books polls at 3 s.
+    const stale = n === 4;
     if (stale) {
       held();
       await gate;
@@ -178,12 +198,40 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.goto("/");
   const alice = page.getByRole("listitem").filter({ hasText: "Alice's Adventures" });
   await alice.getByRole("button", { name: /^Remove/ }).click();
+  await expect.poll(() => gets).toBe(2);
+  await page.clock.runFor(2100);
+  await expect.poll(() => gets).toBe(3);
+  await page.clock.runFor(1000);
   await heldSeen;
   await alice.getByRole("button", { name: /^Confirm remove/ }).click();
   await expect.poll(() => deletes).toBe(1);
+  await expect(alice).toHaveCount(0);
   release();
-  await page.waitForTimeout(500); // well under the 3 s poll: only the post-action refresh can have run
-  await expect(alice).toHaveCount(0, { timeout: 200 });
+  await page.clock.runFor(200); // keep the next poll from masking a stale overwrite
+  await expect(alice).toHaveCount(0);
   expect(deletes).toBe(1);
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
+});
+
+test("keyboard: selecting a book shows its detail stepper", async ({ page, colorScheme }) => {
+  await installApi(page, {
+    "GET /api/books": "books-list.json",
+    "GET /api/books/book-alice": "book-detail.json",
+    "GET /api/books/book-alice/cast": "cast.json",
+    "GET /api/books/book-alice/quotes": "quotes.json",
+    "GET /api/cast/voices": "voices-kokoro.json",
+  });
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Book steps" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("heading", { name: "EPUB2 Minimal" })).toBeVisible();
+  const steps = page.getByRole("list", { name: "Book steps" }).getByRole("listitem");
+  await expect(steps).toHaveCount(6);
+  await expect(steps.nth(1)).toContainText("Done");
+  await expect(steps.nth(1)).toContainText("2 chapters");
+  await expect(steps.nth(3)).toContainText("Pending");
+  await expect(steps.nth(3)).toContainText("no audio yet");
+  await expect(page.getByRole("heading", { name: "Cast", exact: true })).toBeVisible();
+  await page.screenshot({ path: `tests/screenshots/books-workspace-${colorScheme}.png` });
 });

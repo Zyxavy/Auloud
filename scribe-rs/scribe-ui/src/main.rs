@@ -459,6 +459,7 @@ impl App {
                     self.lifecycle(Event::VersionWrong { have, want });
                 }
                 WorkerEvent::ChildDied => self.lifecycle(Event::ChildDied),
+                WorkerEvent::Restarting => self.lifecycle(Event::Restarting),
             }
         }
         if matches!(self.machine, State::Running { .. })

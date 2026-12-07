@@ -247,6 +247,29 @@ def test_program_components_read_the_ffmpeg_licence_from_the_archive(tmp_path: P
         raise AssertionError("an ffmpeg build whose text is not GPL-3.0 must stop the build")
 
 
+def test_run_reads_utf8_metadata_on_windows(tmp_path: Path) -> None:
+    command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes([196, 129]))"]
+    assert gen_licenses.run(command, tmp_path) == "\u0101"
+
+
+def test_source_offer_names_the_build_for_each_artifact(tmp_path: Path) -> None:
+    manifest = {
+        "python": {"version": "3.14.8", "asset": "python.tar.gz"},
+        "ffmpeg": {"version": "9.0.2", "asset": "ffmpeg.zip"},
+    }
+    offer = tmp_path / "SOURCE_OFFER.txt"
+
+    gen_licenses.write_source_offer(tmp_path, "0.1.0", manifest, tauri=True)
+    text = offer.read_text(encoding="utf-8")
+    assert "docs/release.md" in text
+    assert "NSIS installer" in text
+
+    gen_licenses.write_source_offer(tmp_path, "3.0.0", manifest)
+    text = offer.read_text(encoding="utf-8")
+    assert "cargo build --release -p scribe-ui" in text
+    assert "scribe/dev/pack_portable.ps1" in text
+
+
 def test_writers_emit_the_notice_the_copies_and_the_sbom(tmp_path: Path) -> None:
     canonical = tmp_path / "canonical"
     canonical.mkdir()

@@ -28,6 +28,9 @@ class LibraryFactory(
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        val staleReader = LibraryStaleReader(
+            storage, PrefsTtsStore.fromContext(appContext), bookVoiceVersionOf(appContext)
+        )
         return LibraryViewModel(
             storage = storage,
             watchFolderStore = watchFolderStore,
@@ -43,15 +46,7 @@ class LibraryFactory(
             validationStamps = PrefsValidationStamps.fromContext(appContext, BuildConfig.VERSION_CODE),
             // VS5: stale chapter counts for the library chips
             // (`StaleBookScan` per book; best effort, never throws).
-            staleReader = { manifest, bundleDir ->
-                readStaleCount(
-                    manifest = manifest,
-                    bundleDir = bundleDir,
-                    readText = storage::readText,
-                    globals = PrefsTtsStore.fromContext(appContext),
-                    versionOf = bookVoiceVersionOf(appContext)
-                )
-            }
+            staleReader = staleReader::count
         ) as T
     }
 }

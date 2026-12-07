@@ -192,25 +192,25 @@ Embed the EPUB/PDF in the app so the device runs its own TTS (Kokoro or Piper).
 
 Scribe desktop app (D-133, amended by D-147): a native Rust UI (`scribe-rs/`, toolkit egui per D-159) drives the packaged Python Scribe over its documented localhost API, on Windows 11. The Python Scribe stays canonical, the full-logic Rust rewrite is cancelled (Tauri became the plan later, see the update below); the UI honors `spec/` unchanged. **Shipped as `v3.0.0` (2026-10-26, tag on `dev/v3`)**: Slices 14-22 closed, portable zips built, NOTICE/SBOM/licenses generated, soak run good. Windows only (D-190); clean machine documented setup only (D-157). Full plan: `docs/archive/v3/10-V3Roadmap.md`.
 
-**Update 2026-11-30 (D-222, D-223):** the Scribe desktop UI moves to a Tauri 2 shell with a Svelte 5 frontend (`scribe-rs/scribe-app`, shell library `scribe-rs/scribe-host`). The egui app (`scribe-rs/scribe-ui`) is still the shipped app and stays buildable. It is retired only when the Tauri app reaches parity (D-223). The text above describes what v3.0.0 shipped.
+**Update 2026-12-06 (D-222, D-223):** the active Scribe desktop UI is the Tauri 2 app (`scribe-rs/scribe-app`, shell library `scribe-rs/scribe-host`). TS14 closed the parity gaps and retired the egui app. Its crate stays buildable, and the text above describes the v3.0.0 release.
 
-### Planned after v3 (D-222 to D-227; none built, none verified)
+### V4 desktop work (D-222 to D-227)
 
 Tauri shell (D-222, D-223, D-227; plan: `docs/plans/V4-TauriShell.md`):
 
 - [ ] TS1 walking skeleton (Tauri 2 shell, Svelte 5 frontend, Books screen) with the owner gate on idle RAM, cold start and Narrator
-- [ ] Screen parity with the egui app, one screen per task
-- [ ] Shell library `scribe-host` (helper lifecycle, models download, Wi-Fi send, settings) moved out of `scribe-ui` with its tests
-- [ ] Styling task after the owner approves DESIGN.md (V4-Redesign RD0)
-- [ ] egui retirement at parity (TS14): `scribe-ui` marked abandoned, code and history kept
+- [x] Screen parity with the egui app, one screen per task
+- [x] Shell library `scribe-host` (helper lifecycle, models download, Wi-Fi send, settings) moved out of `scribe-ui` with its tests
+- [x] Scribe styling from the approved DESIGN.md, with system light and dark themes (TS15)
+- [x] egui retirement at parity (TS14): `scribe-ui` marked abandoned, code and history kept
 
 Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):
 
-- [ ] NSIS per-user installer built by Tauri, with the CPU helper bundle and the WebView2 bootstrapper
+- [x] NSIS per-user installer built by Tauri, with the CPU helper bundle and the WebView2 bootstrapper
 - [ ] First-run Kokoro model download with the pinned size and sha256 checks
-- [ ] GPU opt-in through a `gpu-setup` helper job and an overlay folder
+- [x] GPU opt-in through a `gpu-setup` helper job and an overlay folder
 - [ ] GitHub Releases with the installer and the Player APK, and sideload steps
-- [ ] SignPath Foundation application (unsigned with a SmartScreen note until accepted)
+- [ ] SignPath Foundation application deferred. [IN8 follow-up tasks](plans/V4-Installer.md#in8-signpath-foundation-application-pack-routine-haiku-prepares-owner-applies)
 - [ ] Clean Windows 11 machine install test
 
 Casting (D-226; plan: `docs/plans/V4-Casting.md`):

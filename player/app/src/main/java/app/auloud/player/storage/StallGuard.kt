@@ -72,6 +72,9 @@ internal suspend fun <T> guardedRead(
         throw e
     } catch (e: Throwable) {
         ReadGuardOutcome.Failed(stalled = false, cause = e)
+    } finally {
+        // Stop cooperative work between reads without waiting for blocked storage.
+        work.cancel()
     }
 }
 

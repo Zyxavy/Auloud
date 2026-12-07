@@ -36,11 +36,15 @@ export function formatWall(wallS: number): string {
 
 /** Split the newest-first server list into live rows and settled history (order preserved). */
 export function splitJobs(jobs: Job[]): { live: Job[]; history: Job[] } {
-  return { live: jobs.filter((j) => !isTerminal(j.state)), history: jobs.filter((j) => isTerminal(j.state)) };
+  const settled = (job: Job) => isTerminal(job.state) || job.kind === "gpu-setup" && job.state === "interrupted";
+  return { live: jobs.filter((j) => !settled(j)), history: jobs.filter(settled) };
 }
 
 /** Tray label: kind plus chapter range when the job carries one. */
-export const jobLabel = (job: Job): string => (job.chapters ? `${job.kind} ch ${job.chapters}` : job.kind);
+export const jobLabel = (job: Job): string => {
+  if (job.kind === "gpu-setup") return "GPU setup";
+  return job.chapters ? `${job.kind} ch ${job.chapters}` : job.kind;
+};
 
 /** Quit-intercept decision: cancel only a fresh request with live jobs and no open panel (else the user is trapped). */
 export const shouldCancelClose = (closeRequested: boolean, hasLiveJobs: boolean, panelOpen: boolean): boolean =>

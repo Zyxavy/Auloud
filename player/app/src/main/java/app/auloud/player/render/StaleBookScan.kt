@@ -4,8 +4,17 @@ import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.ingest.SPEAKER_DIALOGUE
 import app.auloud.player.ingest.SPEAKER_NARRATOR
+import app.auloud.player.storage.BundleStorage
+import app.auloud.player.storage.ReadGuardOutcome
+import app.auloud.player.storage.STALL_TIMEOUT_MS
+import app.auloud.player.storage.guardedRead
 import app.auloud.player.tts.BookVoices
 import app.auloud.player.tts.TtsVoiceStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * VS5: per-book staleness scan for badges, chips and banners (D-114, D-115).
@@ -47,6 +56,26 @@ data class StaleBookData(
 
 object StaleBookScan {
 
+    internal suspend fun scanStored(
+        manifest: Manifest,
+        storage: BundleStorage,
+        bundleDir: String,
+        globals: TtsVoiceStore,
+        versionOf: (namespace: String) -> String?,
+        timeoutMs: Long = STALL_TIMEOUT_MS,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): StaleBookData? {
+        val root = bundleDir.trimEnd('/')
+        val outcome = guardedRead(timeoutMs, dispatcher) {
+            val scanContext = currentCoroutineContext()
+            scan(manifest, { rel ->
+                scanContext.ensureActive()
+                storage.readText("$root/$rel")
+            }, globals, versionOf)
+        }
+        return (outcome as? ReadGuardOutcome.Ok)?.value
+    }
+
     /**
      * Scans one book. Returns null for read-only books and for books
      * with nothing rendered (see file KDoc); otherwise per-chapter
@@ -61,73 +90,57 @@ object StaleBookScan {
         readChapterText: (textRel: String) -> String?,
         globals: TtsVoiceStore,
         versionOf: (namespace: String) -> String?
+    ): StaleBookData? = scanRoles(manifest, globals, versionOf) { rel ->
+        readChapterRoles(rel, readChapterText)
+    }
+
+    internal fun scanRoles(
+        manifest: Manifest,
+        globals: TtsVoiceStore,
+        versionOf: (namespace: String) -> String?,
+        readRoles: (textRel: String) -> Set<String>?
     ): StaleBookData? {
         if (BookVoices.isReadOnly(manifest)) return null
         val sorted = manifest.chapters.sortedBy { it.index }
         if (sorted.none { it.durationMs != null }) return null
         val bookVoices = BookVoices.read(manifest, globals)
         val states = LinkedHashMap<Int, ChapterStaleState>(sorted.size)
-        val inputs = ArrayList<StaleChapterInput>(sorted.size)
+        val unknownRoles = setOf(SPEAKER_NARRATOR, SPEAKER_DIALOGUE)
+        val versions = mutableMapOf<String, String?>()
+        val scanVersionOf: (String) -> String? = { namespace ->
+            if (namespace !in versions) versions[namespace] = versionOf(namespace)
+            versions[namespace]
+        }
         for ((pos, entry) in sorted.withIndex()) {
             if (entry.durationMs == null) {
                 states[pos] = ChapterStaleState.NOT_RENDERED
-                inputs.add(
-                    StaleChapterInput(
-                        index = entry.index,
-                        durationMs = null,
-                        fingerprintJson = entry.renderFingerprint,
-                        hasDialogue = false,
-                        hasNarrator = true
-                    )
-                )
                 continue
             }
-            val roles = rolesFor(entry.text, readChapterText)
             states[pos] = RenderStaleness.classifyChapter(
                 durationMs = entry.durationMs,
                 storedJson = entry.renderFingerprint,
                 bookVoices = bookVoices,
-                versionOf = versionOf,
-                usedRoles = roles
-            )
-            inputs.add(
-                StaleChapterInput(
-                    index = entry.index,
-                    durationMs = entry.durationMs,
-                    fingerprintJson = entry.renderFingerprint,
-                    hasDialogue = SPEAKER_DIALOGUE in roles,
-                    hasNarrator = SPEAKER_NARRATOR in roles
-                )
+                versionOf = scanVersionOf,
+                usedRoles = readRoles(entry.text) ?: unknownRoles
             )
         }
-        val summary = RenderStaleness.summarizeChapters(inputs, bookVoices, versionOf)
+        val summary = RenderStaleness.summarizeClassified(sorted.asSequence().mapIndexed { pos, entry ->
+            states.getValue(pos) to entry.durationMs
+        })
         return StaleBookData(states = states, summary = summary)
     }
 
-    /**
-     * Used roles for one rendered chapter text rel. Parse success reads
-     * the exact VS2 roles; any failure (missing file, bad JSON) reads
-     * both roles so the chapter goes stale-ward (see file KDoc).
-     */
-    private fun rolesFor(
+    /** A failed read or parse yields no reusable role data. */
+    internal fun readChapterRoles(
         textRel: String,
         readChapterText: (textRel: String) -> String?
-    ): Set<String> {
-        val both = setOf(SPEAKER_NARRATOR, SPEAKER_DIALOGUE)
-        val raw = try {
-            readChapterText(textRel)
-        } catch (_: Exception) {
-            null
-        } ?: return both
-        val chapter = try {
-            ChapterTextLoader.parse(textRel, raw).getOrNull()
-        } catch (_: Exception) {
-            null
-        } ?: return both
-        return try {
-            RenderStaleness.rolesUsedInChapter(chapter)
-        } catch (_: Exception) {
-            both
+    ): Set<String>? = try {
+        readChapterText(textRel)?.let { raw ->
+            ChapterTextLoader.parse(textRel, raw).getOrNull()?.let(RenderStaleness::rolesUsedInChapter)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 }

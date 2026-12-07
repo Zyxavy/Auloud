@@ -6,7 +6,9 @@ import app.auloud.player.render.RenderFileIo
 import app.auloud.player.render.RenderJobProgress
 import app.auloud.player.render.RenderStateStore
 import app.auloud.player.render.StaleBookScan
+import app.auloud.player.storage.BundleStorage
 import app.auloud.player.tts.TtsVoiceStore
+import kotlinx.coroutines.CancellationException
 
 /**
  * RN9: render job progress for one bundle dir (library chips).
@@ -39,28 +41,46 @@ fun readRenderJobProgress(
  * rendered chapter texts stream one at a time through [readText]
  * (the routing storage: file and picked-folder books alike).
  */
-fun readStaleCount(
-    manifest: Manifest,
-    bundleDir: String,
-    readText: (path: String) -> String,
-    globals: TtsVoiceStore,
-    versionOf: (namespace: String) -> String?
-): Int? {
-    return try {
+internal class LibraryStaleReader(
+    private val storage: BundleStorage,
+    private val globals: TtsVoiceStore,
+    private val versionOf: (namespace: String) -> String?
+) {
+    private data class FileStamp(val modified: Long, val bytes: Long)
+    private data class CachedRoles(val stamp: FileStamp, val roles: Set<String>)
+
+    // Owned by one LibraryViewModel. Its scan mutex serializes access.
+    private val cache = object : LinkedHashMap<String, CachedRoles>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedRoles>): Boolean =
+            size > 8_192
+    }
+
+    fun count(manifest: Manifest, bundleDir: String): Int? = try {
         val root = bundleDir.trimEnd('/')
-        StaleBookScan.scan(
-            manifest = manifest,
-            readChapterText = { rel ->
-                try {
-                    readText("$root/$rel")
-                } catch (_: Exception) {
-                    null
+        StaleBookScan.scanRoles(manifest, globals, versionOf) { rel ->
+            val path = "$root/$rel"
+            val stamp = stamp(path)
+            val cached = cache[path]
+            if (stamp != null && cached?.stamp == stamp) {
+                cached.roles
+            } else {
+                cache.remove(path)
+                val roles = StaleBookScan.readChapterRoles(rel) { storage.readText(path) }
+                if (roles != null && stamp != null && stamp(path) == stamp) {
+                    cache[path] = CachedRoles(stamp, roles)
                 }
-            },
-            globals = globals,
-            versionOf = versionOf
-        )?.summary?.stale
+                roles
+            }
+        }?.summary?.stale
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
+    }
+
+    private fun stamp(path: String): FileStamp? {
+        val modified = storage.lastModified(path) ?: return null
+        val bytes = storage.sizeBytes(path) ?: return null
+        return FileStamp(modified, bytes)
     }
 }

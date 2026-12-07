@@ -13,6 +13,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
 /// One pinned model file (source: kokoro-onnx `model-files-v1.1`,
@@ -171,7 +172,12 @@ impl Manager {
         self.outcome = None;
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
-        std::thread::spawn(move || run_op(dir, op, tx));
+        std::thread::spawn(move || {
+            let outcome = run_op(&dir, op, &AtomicBool::new(false), |downloaded, total| {
+                tx.send(ModelEvent::Progress { downloaded, total }).ok();
+            });
+            tx.send(ModelEvent::Done(outcome)).ok();
+        });
     }
 
     /// Drain finished events (call every frame; never blocks).
@@ -199,34 +205,43 @@ impl Manager {
     }
 }
 
-/// Hash-verify `temp` against the pin, then atomically rename over `dest`.
-/// A mismatch deletes the temp (no half-installed models, ever).
-pub fn verify_and_place(temp: &Path, dest: &Path, pinned: &PinnedFile) -> Result<String, String> {
-    match crate::send::sha256_file(temp) {
-        Ok(hex) if hex == pinned.sha256 => {}
-        Ok(_) => {
-            std::fs::remove_file(temp).ok();
-            return Err(format!(
-                "checksum mismatch for {} (deleted the bad file; try again)",
-                pinned.name
-            ));
-        }
-        Err(err) => {
-            std::fs::remove_file(temp).ok();
-            return Err(format!("cannot hash download: {err}"));
-        }
+fn install(
+    temp: &Path,
+    dest: &Path,
+    pinned: &PinnedFile,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    check_cancel(cancel)?;
+    let info = std::fs::metadata(temp).map_err(|err| format!("cannot read model size: {err}"))?;
+    if info.len() != pinned.size {
+        return Err(format!("size mismatch for {}", pinned.name));
     }
+    let hash = crate::send::sha256_file(temp).map_err(|err| format!("cannot hash model: {err}"))?;
+    if hash != pinned.sha256 {
+        return Err(format!("checksum mismatch for {}", pinned.name));
+    }
+    check_cancel(cancel)?;
     std::fs::rename(temp, dest).map_err(|err| format!("cannot install {}: {err}", pinned.name))?;
     Ok(format!("{} ready (pinned)", pinned.name))
 }
 
-/// Stream `url` into `dst` with real byte progress (pure over the
-/// network; the caller picks the URL, tests use loopback).
-pub fn download_url(
+const CANCELLED: &str = "Download cancelled";
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(CANCELLED.to_owned());
+    }
+    Ok(())
+}
+
+fn stream_download(
     url: &str,
     dst: &Path,
+    expected: u64,
+    cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
+    check_cancel(cancel)?;
     let response = crate::send::http_agent()
         .get(url)
         .call()
@@ -240,23 +255,31 @@ pub fn download_url(
         .get("Content-Length")
         .and_then(|value| value.to_str().ok())
         .and_then(|text| text.trim().parse::<u64>().ok());
+    if total.is_some_and(|total| total != expected) {
+        return Err("server advertised the wrong model size".to_owned());
+    }
+    check_cancel(cancel)?;
     let mut input = response.into_body().into_reader();
     let mut output =
-        std::fs::File::create(dst).map_err(|err| format!("cannot write file: {err}"))?;
+        std::fs::File::create_new(dst).map_err(|err| format!("cannot write file: {err}"))?;
     let mut buffer = vec![0u8; 65536];
     let mut downloaded = 0u64;
     loop {
+        check_cancel(cancel)?;
         let read = input
             .read(&mut buffer)
             .map_err(|err| format!("download stalled: {err}"))?;
         if read == 0 {
             break;
         }
+        downloaded += read as u64;
+        if downloaded > expected {
+            return Err("download exceeded the pinned model size".to_owned());
+        }
         output
             .write_all(&buffer[..read])
             .map_err(|err| format!("cannot write file: {err}"))?;
-        downloaded += read as u64;
-        progress(downloaded, total);
+        progress(downloaded, Some(expected));
     }
     Ok(())
 }
@@ -285,15 +308,17 @@ fn sweep_parts(dir: &Path) {
     }
 }
 
-fn run_op(dir: PathBuf, op: ModelOp, tx: std::sync::mpsc::Sender<ModelEvent>) {
-    let send = |event: ModelEvent| tx.send(event).ok();
-    // Every arm ends here: fresh states plus one human note.
-    let settle = |note: String, error: Option<String>| {
-        send(ModelEvent::Done(Settlement {
-            note,
-            error,
-            states: refresh_states(&dir),
-        }));
+/// Run one operation off the UI thread. The caller serializes operations for the workspace.
+pub fn run_op(
+    dir: &Path,
+    op: ModelOp,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Settlement {
+    let settle = |note: String, error: Option<String>| Settlement {
+        note,
+        error,
+        states: refresh_states(dir),
     };
     let settle_installed = |index: usize, note: String| {
         // The installed file just passed its hash: mark it without
@@ -305,83 +330,80 @@ fn run_op(dir: PathBuf, op: ModelOp, tx: std::sync::mpsc::Sender<ModelEvent>) {
                 if i == index {
                     FileState::Pinned
                 } else {
-                    file_state(&dir, pinned)
+                    file_state(dir, pinned)
                 }
             })
             .collect();
-        send(ModelEvent::Done(Settlement {
+        Settlement {
             note,
             error: None,
             states,
-        }));
+        }
     };
     let fail = |detail: String| {
-        settle(String::new(), Some(detail));
+        if detail == CANCELLED {
+            settle(detail, None)
+        } else {
+            settle(String::new(), Some(detail))
+        }
     };
     match op {
-        ModelOp::Refresh => {
-            settle(String::new(), None);
-        }
-        ModelOp::Download(index) => {
+        ModelOp::Refresh => settle(String::new(), None),
+        ModelOp::Download(index) | ModelOp::Sideload(index, _) => {
             let Some(pinned) = PAIR.get(index) else {
-                fail("unknown model file".to_owned());
-                return;
+                return fail("unknown model file".to_owned());
             };
-            if let Err(err) = std::fs::create_dir_all(&dir) {
-                fail(format!("cannot create models dir: {err}"));
-                return;
-            }
-            sweep_parts(&dir);
-            let temp = temp_path(&dir);
-            let mut progress = |downloaded: u64, total: Option<u64>| {
-                send(ModelEvent::Progress { downloaded, total });
-            };
-            if let Err(detail) = download_url(pinned.url, &temp, &mut progress) {
-                std::fs::remove_file(&temp).ok();
-                fail(detail);
-                return;
-            }
-            let dest = dir.join(pinned.name);
-            match verify_and_place(&temp, &dest, pinned) {
-                Ok(note) => settle_installed(index, note),
-                Err(detail) => fail(detail),
-            }
-        }
-        ModelOp::Sideload(index, picked) => {
-            let Some(pinned) = PAIR.get(index) else {
-                fail("unknown model file".to_owned());
-                return;
-            };
-            if let Err(err) = std::fs::create_dir_all(&dir) {
-                fail(format!("cannot create models dir: {err}"));
-                return;
-            }
-            sweep_parts(&dir);
-            let temp = temp_path(&dir);
-            if let Err(err) = std::fs::copy(&picked, &temp) {
-                fail(format!("cannot copy picked file: {err}"));
-                return;
-            }
-            let dest = dir.join(pinned.name);
-            match verify_and_place(&temp, &dest, pinned) {
+            let result = stage_model(dir, pinned, cancel, |temp| match op {
+                ModelOp::Sideload(_, picked) => {
+                    let copy = || {
+                        let source = std::fs::File::open(picked)?;
+                        if !source.metadata()?.is_file() {
+                            return Err(std::io::Error::other("pick a regular model file"));
+                        }
+                        let mut output = std::fs::File::create_new(temp)?;
+                        std::io::copy(&mut source.take(pinned.size + 1), &mut output)
+                    };
+                    copy()
+                        .map(|_| ())
+                        .map_err(|err| format!("cannot copy picked file: {err}"))
+                }
+                _ => stream_download(pinned.url, temp, pinned.size, cancel, &mut progress),
+            });
+            match result {
                 Ok(note) => settle_installed(index, note),
                 Err(detail) => fail(detail),
             }
         }
         ModelOp::Delete(index) => {
             let Some(pinned) = PAIR.get(index) else {
-                fail("unknown model file".to_owned());
-                return;
+                return fail("unknown model file".to_owned());
             };
             match std::fs::remove_file(dir.join(pinned.name)) {
                 Ok(()) => settle(format!("{} deleted", pinned.name), None),
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                    settle("already gone".to_owned(), None);
+                    settle("already gone".to_owned(), None)
                 }
                 Err(err) => fail(format!("cannot delete {}: {err}", pinned.name)),
             }
         }
     }
+}
+
+fn stage_model(
+    dir: &Path,
+    pinned: &PinnedFile,
+    cancel: &AtomicBool,
+    stage: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<String, String> {
+    check_cancel(cancel)?;
+    std::fs::create_dir_all(dir).map_err(|err| format!("cannot create models dir: {err}"))?;
+    sweep_parts(dir);
+    let temp = temp_path(dir);
+    let result = stage(&temp).and_then(|()| install(&temp, &dir.join(pinned.name), pinned, cancel));
+    if result.is_err() {
+        std::fs::remove_file(&temp).ok();
+    }
+    result
 }
 
 #[cfg(test)]
@@ -429,15 +451,22 @@ mod tests {
     fn verify_places_good_and_rejects_bad() {
         let dir = sandbox("verify");
         let pin = pinned("tiny.bin", b"abc");
-        let temp = dir.join("dl.part");
-        std::fs::write(&temp, b"abc").unwrap();
-        let note = verify_and_place(&temp, &dir.join("tiny.bin"), &pin).unwrap();
+        let cancel = AtomicBool::new(false);
+        let place = |bytes: &[u8]| {
+            stage_model(&dir, &pin, &cancel, |temp| {
+                std::fs::write(temp, bytes).unwrap();
+                Ok(())
+            })
+        };
+        let note = place(b"abc").unwrap();
         assert!(note.contains("pinned"));
-        assert!(!temp.exists());
-        std::fs::write(&temp, b"xyz").unwrap();
-        let err = verify_and_place(&temp, &dir.join("tiny.bin"), &pin).expect_err("bad hash");
+        let err = place(b"xyz").expect_err("bad hash");
         assert!(err.contains("checksum mismatch"));
-        assert!(!temp.exists());
+        assert!(place(b"abcd")
+            .expect_err("wrong size")
+            .contains("size mismatch"));
+        assert_eq!(std::fs::read(dir.join(pin.name)).unwrap(), b"abc");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -493,10 +522,30 @@ mod tests {
         let mut seen: Vec<(u64, Option<u64>)> = Vec::new();
         {
             let mut record = |got: u64, total: Option<u64>| seen.push((got, total));
-            download_url(&url, &dst, &mut record).unwrap();
+            stream_download(&url, &dst, 3, &AtomicBool::new(false), &mut record).unwrap();
         }
         assert_eq!(std::fs::read(&dst).unwrap(), b"abc");
         assert_eq!(seen.last(), Some(&(3, Some(3))));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cancelling_a_download_discards_the_part_and_keeps_the_installed_model() {
+        let dir = sandbox("cancel");
+        let pin = pinned("tiny.bin", b"abc");
+        std::fs::write(dir.join(pin.name), b"old").unwrap();
+        let url = serve_once(b"abc".to_vec(), "200 OK");
+        let cancel = AtomicBool::new(false);
+        let mut stop = |downloaded, _| {
+            assert_eq!(downloaded, 3);
+            cancel.store(true, Ordering::Relaxed);
+        };
+        let result = stage_model(&dir, &pin, &cancel, |temp| {
+            stream_download(&url, temp, pin.size, &cancel, &mut stop)
+        });
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert_eq!(std::fs::read(dir.join(pin.name)).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -505,12 +554,16 @@ mod tests {
         let dir = sandbox("download-bad");
         let url = serve_once(b"nope".to_vec(), "404 Not Found");
         let mut ignore = |_: u64, _: Option<u64>| {};
-        let err = download_url(&url, &dir.join("out.bin"), &mut ignore).expect_err("404");
+        let cancel = AtomicBool::new(false);
+        let err =
+            stream_download(&url, &dir.join("out.bin"), 3, &cancel, &mut ignore).expect_err("404");
         assert!(err.contains("404"));
         assert!(!dir.join("out.bin").exists());
-        let err = download_url(
+        let err = stream_download(
             "http://127.0.0.1:1/closed",
             &dir.join("out.bin"),
+            3,
+            &cancel,
             &mut ignore,
         )
         .expect_err("refused");

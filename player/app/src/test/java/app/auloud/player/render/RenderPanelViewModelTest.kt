@@ -11,9 +11,13 @@ import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -669,6 +673,43 @@ class RenderPanelViewModelTest {
         val harness = Harness(staleFiles(dialogueVoice))
         harness.versionOf = { namespace -> if (namespace == "system") "v1" else null }
         return harness
+    }
+
+    @Test
+    fun chapterControlsAreReadyWhileVoiceScanWaits() = runBlocking {
+        val files = staleFiles()
+        val scanEntered = CountDownLatch(1)
+        val releaseScan = CountDownLatch(1)
+        val harness = Harness(
+            files,
+            readDispatcher = Dispatchers.IO,
+            readTextOverride = { path ->
+                if (path.endsWith("/ch001.json")) {
+                    scanEntered.countDown()
+                    check(releaseScan.await(10, TimeUnit.SECONDS))
+                }
+                files.getValue(path)
+            }
+        )
+        harness.versionOf = { "v1" }
+        val vm = harness.viewModel()
+        try {
+            assertTrue(scanEntered.await(5, TimeUnit.SECONDS))
+            val ready = vm.state.value
+            assertEquals(false, ready.isLoading)
+            assertEquals(3, ready.manifest?.chapters?.size)
+            assertEquals(listOf(0, 1), ready.renderedPositions)
+            assertNull(ready.staleSummary)
+
+            vm.selectOption(RenderOption.NEXT_N)
+            releaseScan.countDown()
+            val checked = withTimeout(5_000) { vm.state.first { it.staleSummary != null } }
+            assertEquals(1, checked.staleSummary?.stale)
+            assertEquals(RenderOption.NEXT_N, checked.option)
+        } finally {
+            releaseScan.countDown()
+            vm.clear()
+        }
     }
 
     @Test

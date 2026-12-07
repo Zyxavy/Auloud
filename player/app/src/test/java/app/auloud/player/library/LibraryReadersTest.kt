@@ -10,6 +10,8 @@ import app.auloud.player.render.RenderPlan
 import app.auloud.player.render.RenderScope
 import app.auloud.player.render.RenderStateStore
 import app.auloud.player.storage.FakeSharedPreferences
+import app.auloud.player.storage.BundleStorage
+import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.tts.PrefsTtsStore
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -17,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -75,11 +78,11 @@ class LibraryReadersTest {
         engineVersions = mapOf("system" to "v1")
     )
 
-    private fun manifest() = BundleParser.parseText(
+    private fun manifest(narrator: String = "narr") = BundleParser.parseText(
         """
         {"spec_version": "2.0", "id": "b1", "title": "T", "type": "epub",
          "render_state": "partial", "audio": {"format": "m4a"},
-         "voices": {"narrator": {"engine": "system", "voice": "narr", "speed": 1.0, "pitch": 1.0}},
+         "voices": {"narrator": {"engine": "system", "voice": "$narrator", "speed": 1.0, "pitch": 1.0}},
          "chapters": [{"index": 1, "title": "Ch 1", "audio": "audio/ch001.m4a",
            "text": "text/ch001.json", "duration_ms": 60000,
            "render_fingerprint": ${Json.encodeToString(JsonObject.serializer(), fp.toJsonObject())}}]}
@@ -89,26 +92,55 @@ class LibraryReadersTest {
     @Test
     fun staleCount_readsChapterTextUnderTrimmedBundleDir_andSurvivesUnreadableText() {
         val asked = mutableListOf<String>()
-        val count = readStaleCount(
-            manifest = manifest(),
-            bundleDir = "/books/b1/",
-            readText = { path -> asked += path; throw java.io.IOException("locked") },
-            globals = PrefsTtsStore(FakeSharedPreferences()),
-            versionOf = { "v1" }
-        )
+        val storage = object : BundleStorage by FileBundleStorage() {
+            override fun readText(path: String): String {
+                asked += path
+                throw java.io.IOException("locked")
+            }
+        }
+        val count = LibraryStaleReader(storage, PrefsTtsStore(FakeSharedPreferences())) { "v1" }
+            .count(manifest(), "/books/b1/")
         assertEquals(listOf("/books/b1/text/ch001.json"), asked)
         assertNotNull(count)
     }
 
     @Test
     fun staleCount_throwingGlobals_isNull() {
-        val count = readStaleCount(
-            manifest = manifest(),
-            bundleDir = "/books/b1",
-            readText = { "" },
-            globals = PrefsTtsStore(FakeSharedPreferences()),
-            versionOf = { error("boom") }
-        )
+        val count = LibraryStaleReader(FileBundleStorage(), PrefsTtsStore(FakeSharedPreferences())) {
+            error("boom")
+        }.count(manifest(), "/books/b1")
         assertNull(count)
+    }
+
+    @Test
+    fun unchangedTextReusesRolesButVoiceAndTextEditsReclassify() {
+        val chapter = File(tmp.newFolder("text"), "ch001.json")
+        fun writeRole(role: String) {
+            chapter.writeText(
+                """{"spec_version":"2.0","chapter":1,"title":"Ch 1","duration_ms":60000,
+                  "blocks":[{"id":1,"type":"para","sentences":[{"sid":1,"speaker":"$role",
+                  "start_ms":0,"end_ms":60000,"text":"Hello."}]}]}"""
+            )
+        }
+        writeRole("narrator")
+        val modified = chapter.lastModified()
+        val files = FileBundleStorage()
+        var reads = 0
+        val storage = object : BundleStorage by files {
+            override fun readText(path: String): String {
+                reads++
+                return files.readText(path)
+            }
+        }
+        val reader = LibraryStaleReader(storage, PrefsTtsStore(FakeSharedPreferences())) { "v1" }
+        val root = tmp.root.absolutePath
+        assertEquals(0, reader.count(manifest(), root))
+        assertEquals(1, reader.count(manifest("changed"), root))
+        assertEquals(1, reads)
+
+        writeRole("dialogue")
+        assertTrue(chapter.setLastModified(modified + 2_000L))
+        assertEquals(1, reader.count(manifest(), root))
+        assertEquals(2, reads)
     }
 }

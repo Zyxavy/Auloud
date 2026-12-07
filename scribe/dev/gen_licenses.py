@@ -354,7 +354,7 @@ def license_files(directory: Path) -> list[Path]:
 
 
 def run(command: list[str], cwd: Path) -> str:
-    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    completed = subprocess.run(command, cwd=cwd, capture_output=True, encoding="utf-8")
     if completed.returncode != 0:
         raise SystemExit(f"{' '.join(command)} failed: {completed.stderr.strip()[-400:]}")
     return completed.stdout
@@ -366,15 +366,16 @@ def cargo_allowed() -> set[str]:
     return set(config["licenses"]["allow"])
 
 
-def rust_components() -> list[Component]:
-    """The crates that link into ``scribe-ui.exe`` (normal and build edges)."""
+def rust_components(app: str = "scribe-ui") -> list[Component]:
+    """The app's Rust crates (normal and build edges)."""
     root = REPO_DIR / "scribe-rs"
     tree = run(
         [
             "cargo",
             "tree",
+            "--locked",
             "-p",
-            "scribe-ui",
+            app,
             "--edges",
             "normal,build",
             "--prefix",
@@ -384,7 +385,7 @@ def rust_components() -> list[Component]:
         ],
         root,
     )
-    metadata = json.loads(run(["cargo", "metadata", "--format-version", "1"], root))
+    metadata = json.loads(run(["cargo", "metadata", "--locked", "--format-version", "1"], root))
     dirs = {
         (package["name"], package["version"]): Path(package["manifest_path"]).parent
         for package in metadata["packages"]
@@ -715,7 +716,15 @@ operator's request, so their terms are shown before the download.
     (out / "NOTICE.txt").write_text(text, encoding="utf-8")
 
 
-def write_source_offer(out: Path, app_version: str, manifest: dict) -> None:
+def write_source_offer(out: Path, app_version: str, manifest: dict, *, tauri: bool = False) -> None:
+    build_steps = (
+        """3. Follow the Windows installer build in docs/release.md. It stages the
+   CPU helper and builds the Tauri app and the NSIS installer."""
+        if tauri
+        else """3. Build the app: cd scribe-rs && cargo build --release -p scribe-ui
+4. Assemble and zip the folder: powershell -ExecutionPolicy Bypass
+   -File scribe/dev/pack_portable.ps1 (it also re-runs this generator)."""
+    )
     text = f"""{APP_NAME} {app_version}: written offer of Corresponding Source
 (GPL-3.0 section 6b, AGPL-3.0 section 13).
 
@@ -739,14 +748,12 @@ To rebuild this build yourself from that source:
 1. Install Rust at the pinned toolchain (scribe-rs/rust-toolchain.toml) and
    Python 3.11 or newer with uv.
 2. Check out the tagged source named in the release notes.
-3. Build the app: cd scribe-rs && cargo build --release -p scribe-ui
-4. Build the helper: cd scribe && uv run python dev/package_helper.py --out <dir>
-   It downloads the pinned CPython {manifest['python']['version']}
-   ({manifest['python']['asset']}) and ffmpeg {manifest['ffmpeg']['version']}
-   ({manifest['ffmpeg']['asset']}), both checked against the sha256 in the
-   helper manifest, and installs the hash-pinned wheels from uv.lock.
-5. Assemble and zip the folder: powershell -ExecutionPolicy Bypass
-   -File scribe/dev/pack_portable.ps1 (it also re-runs this generator).
+{build_steps}
+
+The helper packager downloads pinned CPython {manifest['python']['version']}
+({manifest['python']['asset']}) and ffmpeg {manifest['ffmpeg']['version']}
+({manifest['ffmpeg']['asset']}), checks their SHA-256 hashes against the
+helper manifest, and installs the hash-pinned wheels from uv.lock.
 
 The texts for the copyleft parts (AGPL-3.0 for Scribe, GPL-3.0 for ffmpeg
 and espeak-ng, LGPL-2.1 for libsndfile) ship in this build under
@@ -834,6 +841,7 @@ def harvest_texts(components: list[Component], target: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate the artifact's license files.")
     parser.add_argument("--artifact", type=Path, default=None, help="Staged app folder.")
+    parser.add_argument("--tauri", action="store_true", help="Read a staged Tauri app.")
     parser.add_argument(
         "--site-packages",
         type=Path,
@@ -856,7 +864,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--app-version", default="3.0.0")
     args = parser.parse_args(argv)
 
-    embedded = args.artifact / "helper" / "embedded" if args.artifact else None
+    embedded = args.artifact / "helper" if args.artifact else None
+    if embedded is not None and not args.tauri:
+        embedded /= "embedded"
     site_packages = args.site_packages
     if site_packages is None and embedded is not None:
         site_packages = embedded / "python" / "Lib" / "site-packages"
@@ -868,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
             if value is None or not Path(value).exists():
                 parser.error(f"{what} is required and must exist: {value}")
 
-    crates = rust_components()
+    crates = rust_components("scribe-app" if args.tauri else "scribe-ui")
     wheels = python_components(Path(site_packages))
     natives = native_components(Path(site_packages), wheels)
     if args.harvest_texts is not None:
@@ -893,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         write_third_party(components, out, len(crates), len(wheels))
         write_notice(components, out, args.app_version, counts)
-        write_source_offer(out, args.app_version, manifest)
+        write_source_offer(out, args.app_version, manifest, tauri=args.tauri)
         write_sbom(components, out, args.app_version)
         write_manifest_hash(out)
 

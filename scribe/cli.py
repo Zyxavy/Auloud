@@ -430,20 +430,14 @@ def check_ui() -> CheckResult:
 
 def check_gpu() -> CheckResult:
     """Report NVIDIA/CUDA presence. Informational: CPU-only builds work (SW0)."""
-    nvidia_smi = shutil.which("nvidia-smi")
-    if nvidia_smi is None:
+    from gpu_overlay import detect_gpu
+
+    _, line = detect_gpu()
+    if line is None:
         return CheckResult(
             name="gpu",
             status=INFO,
-            detail="no NVIDIA GPU detected (nvidia-smi not found); "
-            "CPU-only build works - SW0 measured RTF 1.38 on CPU",
-        )
-    line = _run_version([nvidia_smi, "-L"])
-    if not line:
-        return CheckResult(
-            name="gpu",
-            status=INFO,
-            detail="nvidia-smi present but unreadable; assuming CPU-only build",
+            detail="no NVIDIA GPU detected; CPU rendering is available",
         )
     short = line if len(line) <= 100 else line[:97] + "..."
     return CheckResult(name="gpu", status=PASS, detail=short)
@@ -1224,6 +1218,9 @@ def helper(
         "--dev-origin",
         help="Dev only: one extra CORS origin, http://localhost:<port> or http://127.0.0.1:<port>.",
     ),
+    gpu_overlay_dir: Path | None = typer.Option(
+        None, "--gpu-overlay", help="Absolute directory for optional CUDA packages."
+    ),
 ) -> None:
     """Start the headless helper for the v3 native app (HP1, no browser).
 
@@ -1257,6 +1254,7 @@ def helper(
             parent_pid=parent_pid,
             token=os.environ.get(HELPER_ENV_TOKEN),
             dev_origin=dev_origin,
+            gpu_overlay_dir=gpu_overlay_dir,
         )
     except HelperError as exc:
         typer.echo(f"helper failed: {exc}", err=True)

@@ -23,8 +23,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
 import app.auloud.player.playback.PlaybackController
+import app.auloud.player.playback.PlaybackState
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.OnAirChip
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * RD4: which book the Now playing tab opens. A book route that is already
@@ -32,6 +36,19 @@ import app.auloud.player.ui.OnAirChip
  * the tab is disabled (nothing loaded, nothing open).
  */
 fun nowPlayingTarget(loadedBookId: String?, openBookId: String?): String? = openBookId ?: loadedBookId
+
+internal data class NowPlayingState(
+    val isConnected: Boolean = false,
+    val isPlaying: Boolean = false,
+    val chapterTitle: String = ""
+)
+
+internal fun Flow<PlaybackState>.nowPlayingState(): Flow<NowPlayingState> =
+    distinctUntilChanged { old, new ->
+        old.isConnected == new.isConnected &&
+            old.isPlaying == new.isPlaying &&
+            old.chapterTitle == new.chapterTitle
+    }.map { NowPlayingState(it.isConnected, it.isPlaying, it.chapterTitle) }
 
 /**
  * RD4: a controller for the bar, connected only while a book is loaded (the

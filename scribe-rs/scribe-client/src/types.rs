@@ -274,10 +274,10 @@ pub struct Job {
     /// Job id (`job-` plus hex).
     #[serde(default)]
     pub id: String,
-    /// Owning book (empty for voices jobs).
-    #[serde(default)]
+    /// Owning book (empty for jobs without a book).
+    #[serde(default, deserialize_with = "empty_when_null")]
     pub book_id: String,
-    /// `build | draft | voices-sample | transfer`.
+    /// `build | draft | voices-sample | transfer | gpu-setup`.
     #[serde(default)]
     pub kind: String,
     /// `queued | running | paused | done | failed | cancelled | interrupted`.
@@ -307,6 +307,10 @@ pub struct Job {
     /// Engine the sample job uses, if any.
     #[serde(default)]
     pub engine: Option<String>,
+}
+
+fn empty_when_null<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(input)?.unwrap_or_default())
 }
 
 /// `GET /api/settings` and `PUT /api/settings` answers.

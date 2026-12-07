@@ -40,11 +40,21 @@ pub struct ResolvedCommand {
     /// root (anywhere else it finds the stale installed copy, which lacks
     /// new routes and fails version checks with a confusing 404).
     pub work_dir: Option<PathBuf>,
+    /// Installer's ffmpeg and ffprobe directory, prepended to the child's PATH.
+    pub bundled_tools: Option<PathBuf>,
 }
 
 /// Resolve the helper command: explicit setting, bundled layouts (the
 /// `run_gate.ps1` layout), then the dev venv by walking up from the exe.
 pub fn resolve_command(settings: &Settings, exe_dir: &Path) -> Result<ResolvedCommand, String> {
+    resolve_command_with_resources(settings, exe_dir, None)
+}
+
+fn resolve_command_with_resources(
+    settings: &Settings,
+    exe_dir: &Path,
+    resource_dir: Option<&Path>,
+) -> Result<ResolvedCommand, String> {
     if let Some(path) = &settings.helper_path {
         if !path.is_file() {
             return Err(format!(
@@ -53,6 +63,15 @@ pub fn resolve_command(settings: &Settings, exe_dir: &Path) -> Result<ResolvedCo
             ));
         }
         return Ok(command_for(path));
+    }
+    if let Some(resource_dir) = resource_dir {
+        let helper = resource_dir.join("helper");
+        let python = helper.join("python").join(exe_python());
+        if python.is_file() {
+            let mut resolved = command_for(&python);
+            resolved.bundled_tools = Some(helper.join("ffmpeg"));
+            return Ok(resolved);
+        }
     }
     let bundled = [
         exe_dir
@@ -108,6 +127,7 @@ fn command_for(exe: &Path) -> ResolvedCommand {
         program: exe.to_path_buf(),
         args,
         work_dir: None,
+        bundled_tools: None,
     }
 }
 
@@ -176,6 +196,10 @@ pub fn parse_ready_port(line: &str) -> Option<u16> {
 pub enum WorkerCmd {
     /// Resolve + spawn + verify (ignored while a child lives).
     Spawn,
+    /// Stop an idle helper and ask the shell to spawn it with fresh imports.
+    Restart(Sender<Result<(), String>>),
+    /// Settings to use for the next spawn, leaving a running helper alone.
+    Configure(Settings),
     /// Kill the child (if any) and stop the thread.
     Shutdown,
     /// Refresh the book list (needs a verified helper; ignored before).
@@ -306,6 +330,8 @@ pub enum WorkerEvent {
         /// Token the helper was started with (for a webview client).
         token: Token,
     },
+    /// An idle helper stopped for a requested restart.
+    Restarting,
     /// Startup failed (message renders on the missing screen).
     Failed {
         /// Human reason.
@@ -507,16 +533,25 @@ pub enum WorkerEvent {
 pub fn spawn_worker(
     settings: Settings,
 ) -> (Sender<WorkerCmd>, Receiver<WorkerEvent>, Arc<AtomicBool>) {
+    spawn_worker_with_resources(settings, None)
+}
+
+/// Start the worker with the installer's resource directory, if available.
+pub fn spawn_worker_with_resources(
+    settings: Settings,
+    resource_dir: Option<PathBuf>,
+) -> (Sender<WorkerCmd>, Receiver<WorkerEvent>, Arc<AtomicBool>) {
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (event_tx, event_rx) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = stop.clone();
-    std::thread::spawn(move || worker_loop(settings, cmd_rx, event_tx, worker_stop));
+    std::thread::spawn(move || worker_loop(settings, resource_dir, cmd_rx, event_tx, worker_stop));
     (cmd_tx, event_rx, stop)
 }
 
 fn worker_loop(
-    settings: Settings,
+    mut settings: Settings,
+    resource_dir: Option<PathBuf>,
     commands: Receiver<WorkerCmd>,
     events: Sender<WorkerEvent>,
     stop: Arc<AtomicBool>,
@@ -529,12 +564,40 @@ fn worker_loop(
     loop {
         match commands.recv_timeout(WATCH_POLL) {
             Ok(WorkerCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(WorkerCmd::Configure(next)) if child.is_none() => settings = next,
+            Ok(WorkerCmd::Configure(_)) => {}
+            Ok(WorkerCmd::Restart(reply)) => {
+                let result = (|| {
+                    let verified = client.as_ref().ok_or("The helper is not running")?;
+                    let jobs = verified.list_jobs().map_err(|err| err.to_string())?;
+                    if jobs
+                        .iter()
+                        .any(|job| matches!(job.state.as_str(), "queued" | "running"))
+                    {
+                        return Err("Wait for active jobs before restarting the helper".to_owned());
+                    }
+                    let process = child.as_mut().ok_or("The helper is not running")?;
+                    process
+                        .kill()
+                        .map_err(|err| format!("Could not stop the helper: {err}"))?;
+                    process
+                        .wait()
+                        .map_err(|err| format!("Could not wait for the helper: {err}"))?;
+                    Ok(())
+                })();
+                if result.is_ok() {
+                    child = None;
+                    client = None;
+                    events.send(WorkerEvent::Restarting).ok();
+                }
+                reply.send(result).ok();
+            }
             Ok(WorkerCmd::Spawn) => {
                 if child.is_some() {
                     continue;
                 }
                 let token = generate_token();
-                match spawn_verified(&settings, &token, &stop) {
+                match spawn_verified(&settings, resource_dir.as_deref(), &token, &stop) {
                     Ok((process, verified)) => {
                         let base_url = verified.base_url().to_owned();
                         child = Some(process);
@@ -1038,10 +1101,90 @@ fn spawn_tail(workspace: &Path, dev_origin: Option<&str>) -> Vec<String> {
     tail
 }
 
+fn gpu_overlay_dir() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData/Local"))
+        });
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    base.filter(|path| path.is_absolute())
+        .map(|path| path.join("Auloud").join("gpu-overlay"))
+        .ok_or_else(|| "Could not locate the per-user GPU overlay directory".to_owned())
+}
+
+fn is_regular(path: &Path, directory: bool) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    }
+}
+
+fn configure_gpu_overlay(
+    command: &mut Command,
+    overlay: &Path,
+    workspace: &Path,
+    inherited: Option<&std::ffi::OsStr>,
+) -> Result<(), String> {
+    command.arg("--gpu-overlay").arg(overlay);
+    let site_packages = overlay.join("site-packages");
+    let manifest = overlay.join("overlay-manifest.json");
+    let workspace = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_owned());
+    let resolved_overlay = overlay
+        .canonicalize()
+        .unwrap_or_else(|_| overlay.to_owned());
+    if workspace.starts_with(&resolved_overlay)
+        || resolved_overlay.starts_with(&workspace)
+        || !is_regular(overlay, true)
+        || !is_regular(&site_packages, true)
+        || !is_regular(&manifest, false)
+        || std::fs::symlink_metadata(overlay.join(".remove-on-restart")).is_ok()
+    {
+        return Ok(());
+    }
+    let data = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if data
+        .as_ref()
+        .and_then(|data| data.get("packages"))
+        .and_then(|packages| packages.get("onnxruntime-gpu"))
+        .and_then(|version| version.as_str())
+        .is_some_and(|version| !version.is_empty())
+    {
+        let paths = std::iter::once(site_packages)
+            .chain(inherited.into_iter().flat_map(std::env::split_paths));
+        command.env(
+            "PYTHONPATH",
+            std::env::join_paths(paths).map_err(|err| err.to_string())?,
+        );
+    }
+    Ok(())
+}
+
 /// Spawn + wait-ready + health + version; the child and bound client.
 /// `stop` aborts a blocking startup wait (set alongside Shutdown).
 fn spawn_verified(
     settings: &Settings,
+    resource_dir: Option<&Path>,
     token: &str,
     stop: &AtomicBool,
 ) -> Result<(Child, scribe_client::Client), WorkerEvent> {
@@ -1049,8 +1192,8 @@ fn spawn_verified(
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
         .unwrap_or_default();
-    let resolved =
-        resolve_command(settings, &exe_dir).map_err(|message| WorkerEvent::Failed { message })?;
+    let resolved = resolve_command_with_resources(settings, &exe_dir, resource_dir)
+        .map_err(|message| WorkerEvent::Failed { message })?;
     let workspace = settings.workspace.clone();
     std::fs::create_dir_all(&workspace).map_err(|err| WorkerEvent::Failed {
         message: format!("cannot create workspace {}: {err}", workspace.display()),
@@ -1076,6 +1219,24 @@ fn spawn_verified(
     }
     if let Some(work_dir) = &resolved.work_dir {
         command.current_dir(work_dir);
+    }
+    let overlay = gpu_overlay_dir().map_err(|message| WorkerEvent::Failed { message })?;
+    configure_gpu_overlay(
+        &mut command,
+        &overlay,
+        &workspace,
+        std::env::var_os("PYTHONPATH").as_deref(),
+    )
+    .map_err(|message| WorkerEvent::Failed { message })?;
+    if let Some(tools) = &resolved.bundled_tools {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(std::iter::once(tools.clone()).chain(
+            std::env::split_paths(&inherited).filter(|directory| !directory.as_os_str().is_empty()),
+        ))
+        .map_err(|err| WorkerEvent::Failed {
+            message: format!("cannot add bundled ffmpeg to PATH: {err}"),
+        })?;
+        command.env("PATH", path);
     }
     let mut process = command.spawn().map_err(|err| WorkerEvent::Failed {
         message: format!(
@@ -1283,6 +1444,44 @@ mod tests {
     }
 
     #[test]
+    fn gpu_overlay_arg_is_always_set_and_only_ready_overlay_supplies_a_pythonpath() {
+        let root = std::env::temp_dir().join(format!("scribe-host-gpu-{}", std::process::id()));
+        let overlay = root.join("gpu-overlay");
+        let workspace = root.join("books");
+        let site = overlay.join("site-packages");
+        std::fs::create_dir_all(&site).expect("overlay");
+        let manifest = overlay.join("overlay-manifest.json");
+        let pythonpath = |cmd: &Command| {
+            cmd.get_envs()
+                .find(|(key, _)| *key == "PYTHONPATH")
+                .and_then(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
+        };
+        let prepare = || {
+            let mut cmd = Command::new(exe_python());
+            configure_gpu_overlay(&mut cmd, &overlay, &workspace, Some(workspace.as_os_str()))
+                .expect("configures GPU arguments");
+            let args: Vec<_> = cmd.get_args().collect();
+            assert_eq!(
+                args,
+                [std::ffi::OsStr::new("--gpu-overlay"), overlay.as_os_str()]
+            );
+            cmd
+        };
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::write(&manifest, "not json").expect("fixture");
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::write(&manifest, r#"{"packages":{"onnxruntime-gpu":"1.29.0"}}"#).expect("fixture");
+        let env = pythonpath(&prepare()).expect("GPU Python path");
+        assert_eq!(
+            std::env::split_paths(&env).collect::<Vec<_>>(),
+            [site, workspace.clone()]
+        );
+        std::fs::write(overlay.join(".remove-on-restart"), "").expect("removal marker");
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
     fn spawn_tail_adds_dev_origin_only_when_given() {
         let plain = spawn_tail(Path::new("C:\\ws"), None);
         assert!(!plain.iter().any(|arg| arg == "--dev-origin"));
@@ -1444,5 +1643,91 @@ mod tests {
         let err = resolve_command(&settings, &dir).expect_err("must fail");
         assert!(err.contains("Settings"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn fake_executable(path: PathBuf) -> PathBuf {
+        std::fs::create_dir_all(path.parent().expect("executable parent")).expect("dir");
+        std::fs::write(&path, b"fake").expect("write");
+        path
+    }
+
+    #[test]
+    fn resource_helper_wins_over_portable_layout() {
+        let root =
+            std::env::temp_dir().join(format!("scribe-host-resources-{}", std::process::id()));
+        let resources = root.join("resources");
+        let exe_dir = root.join("app");
+        let exe = fake_executable(resources.join("helper").join("python").join(exe_python()));
+        let portable = fake_executable(exe_dir.join("helper/embedded/python").join(exe_python()));
+        let settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: None,
+        };
+
+        let resolved = resolve_command_with_resources(&settings, &exe_dir, Some(&resources))
+            .expect("resource helper resolves");
+        assert_eq!(resolved.program, exe);
+        assert_eq!(resolved.args, ["-m", "scribe", "helper"]);
+        assert_eq!(resolved.work_dir, None);
+        assert_eq!(
+            resolved.bundled_tools,
+            Some(resources.join("helper/ffmpeg"))
+        );
+        let fallback = resolve_command_with_resources(&settings, &exe_dir, Some(&root))
+            .expect("portable helper resolves when resources are absent");
+        assert_eq!(fallback.program, portable);
+        assert_eq!(fallback.bundled_tools, None);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn explicit_helper_wins_over_resources() {
+        let root = std::env::temp_dir().join(format!(
+            "scribe-host-resources-{}-explicit",
+            std::process::id()
+        ));
+        let resources = root.join("resources");
+        fake_executable(resources.join("helper/python").join(exe_python()));
+        let explicit = fake_executable(root.join(exe_helper()));
+        let mut settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: Some(explicit.clone()),
+        };
+
+        let resolved = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect("explicit helper resolves");
+        assert_eq!(resolved.program, explicit);
+        assert_eq!(resolved.bundled_tools, None);
+        settings.helper_path = Some(root.join("missing.exe"));
+        let error = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect_err("an invalid explicit path is reported");
+        assert!(error.starts_with("helper path is not a file:"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn missing_resource_helper_preserves_the_missing_reason() {
+        let root = std::env::temp_dir().join(format!(
+            "scribe-host-resources-{}-empty",
+            std::process::id()
+        ));
+        let resources = root.join("resources");
+        std::fs::create_dir_all(&resources).expect("dir");
+        let settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: None,
+        };
+
+        let error = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect_err("missing helper");
+        assert_eq!(
+            error,
+            resolve_command(&settings, &root).expect_err("missing helper")
+        );
+        assert!(error.starts_with("no helper found:"));
+        std::fs::remove_dir_all(&root).ok();
     }
 }

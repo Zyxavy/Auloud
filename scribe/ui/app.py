@@ -330,6 +330,8 @@ def create_app(
     drives_fn: Any | None = None,
     open_fn: Any | None = None,
     allowed_origins: frozenset[str] = frozenset(),
+    gpu_overlay_dir: Path | None = None,
+    gpu_requirements_path: Path | None = None,
 ) -> FastAPI:
     """Build the UI8 app bound to ``workspace`` (confined root).
 
@@ -395,7 +397,23 @@ def create_app(
     # UI3 in-memory draft states (kept for readers that never went through
     # the job store); UI4 merges live draft-job states over them.
     app.state.draft_jobs = {}
-    manager = job_manager or JobManager(root, spawn_fn=spawn_fn, pid_alive_fn=pid_alive_fn)
+    import gpu_overlay
+
+    overlay = None
+    if gpu_overlay_dir is not None:
+        configured = gpu_overlay.GpuOverlay(
+            gpu_overlay_dir, gpu_requirements_path or gpu_overlay.requirements_path()
+        )
+        try:
+            configured.check_workspace(root)
+        except ValueError:
+            log.warning("GPU overlay disabled because it overlaps the workspace or Python runtime")
+        else:
+            overlay = configured
+            overlay.finish_pending_removal()
+    manager = job_manager or JobManager(
+        root, spawn_fn=spawn_fn, pid_alive_fn=pid_alive_fn, gpu_overlay=overlay
+    )
     app.state.jobs = manager
     app.state.plan_engine = plan_engine
     app.state.voices_version = voices_version
@@ -941,6 +959,48 @@ def create_app(
     async def _jobs_list() -> dict[str, Any]:
         """Job history (directory scan, newest first)."""
         return {"jobs": manager.list_jobs()}
+
+    @app.get("/api/gpu")
+    def _gpu_status() -> dict[str, Any]:
+        detected, name = gpu_overlay.detect_gpu()
+        status = overlay.status() if overlay else "none"
+        return {
+            "detected": detected, "name": name,
+            "overlay": status,
+            "overlay_dir": str(overlay.path) if overlay else None,
+            "active": bool(overlay and overlay.active()),
+            "restart_required": bool(overlay and overlay.restart_required(status)),
+            "license_url": gpu_overlay.LICENSE_URL,
+        }
+
+    @app.post("/api/gpu/setup")
+    def _gpu_setup(payload: dict[str, Any] | None = None) -> JSONResponse:
+        if not payload or payload.get("accept_license") is not True:
+            return JSONResponse(
+                {"file": "gpu", "rule": "license-not-accepted",
+                 "message": "Accept the NVIDIA license before installing"}, status_code=400,
+            )
+        if overlay is None:
+            return JSONResponse(
+                {"file": "gpu", "rule": "no-overlay-dir",
+                 "message": "The helper has no GPU overlay directory"}, status_code=409,
+            )
+        if not gpu_overlay.detect_gpu()[0]:
+            return JSONResponse({"file": "gpu", "rule": "gpu-not-detected",
+                                 "message": "No NVIDIA GPU was detected"}, status_code=409)
+        try:
+            return JSONResponse(manager.create_gpu_setup(), status_code=202)
+        except ValueError as exc:
+            return JSONResponse(_split_shaped(str(exc), "gpu", "gpu-setup-failed"), status_code=409)
+
+    @app.delete("/api/gpu")
+    def _gpu_remove() -> JSONResponse:
+        try:
+            manager.remove_gpu_overlay()
+        except ValueError as exc:
+            shaped = _split_shaped(str(exc), "gpu", "gpu-remove-failed")
+            return JSONResponse(shaped, status_code=409)
+        return JSONResponse({"overlay": "none"})
 
     @app.get("/api/jobs/{job_id}")
     async def _job_detail(job_id: str) -> JSONResponse:
