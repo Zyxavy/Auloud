@@ -51,6 +51,12 @@ kokoro-onnx==0.6.1 \\
 nvidia-cudnn-cu12==9.27.0.42 ; sys_platform == 'win32' \\
     --hash=sha256:cccc
     # via auloud-scribe
+nvidia-cublas-cu12==12.9.2.10 ; sys_platform == 'win32' \\
+    --hash=sha256:1111
+nvidia-cuda-runtime-cu12==12.9.79 ; sys_platform == 'win32' \\
+    --hash=sha256:2222
+nvidia-cuda-nvrtc-cu12==12.9.86 ; sys_platform == 'win32' \\
+    --hash=sha256:3333
 onnxruntime==1.30.0 ; sys_platform != 'win32' \\
     --hash=sha256:dddd
 onnxruntime-gpu==1.29.0 ; sys_platform == 'win32' \\
@@ -102,6 +108,51 @@ def test_locked_version_comes_from_the_lock() -> None:
     assert locked[0].isdigit()
     with pytest.raises(RuntimeError, match="not in uv.lock"):
         package_helper.locked_version("definitely-not-a-package")
+
+
+def test_gpu_requirements_keeps_only_the_locked_cuda_stack(tmp_path: Path) -> None:
+    exported = tmp_path / "requirements.txt"
+    exported.write_text(EXPORT, encoding="utf-8")
+    bundle = tmp_path / "helper"
+    bundle.mkdir()
+    target = bundle / "gpu-requirements.txt"
+
+    package_helper.write_gpu_requirements(exported, target)
+
+    expected = f"""\
+--extra-index-url {package_helper.ORT_CUDA_FEED}
+nvidia-cudnn-cu12==9.27.0.42 ; sys_platform == 'win32' \\
+    --hash=sha256:cccc
+nvidia-cublas-cu12==12.9.2.10 ; sys_platform == 'win32' \\
+    --hash=sha256:1111
+nvidia-cuda-runtime-cu12==12.9.79 ; sys_platform == 'win32' \\
+    --hash=sha256:2222
+nvidia-cuda-nvrtc-cu12==12.9.86 ; sys_platform == 'win32' \\
+    --hash=sha256:3333
+onnxruntime-gpu==1.29.0 ; sys_platform == 'win32' \\
+    --hash=sha256:eeee
+"""
+    assert target.read_text(encoding="utf-8") == expected
+
+    manifest = package_helper.write_manifest(bundle, {}, variant="cpu")
+    assert json.loads(manifest.read_text(encoding="utf-8"))["files"] == [
+        {
+            "path": target.name,
+            "sha256": package_helper.sha256_of(target),
+            "bytes": target.stat().st_size,
+        }
+    ]
+
+
+def test_gpu_requirements_rejects_an_unhashed_export(tmp_path: Path) -> None:
+    exported = tmp_path / "requirements.txt"
+    exported.write_text(EXPORT.replace(" \\\n    --hash=sha256:3333", ""), encoding="utf-8")
+    target = tmp_path / "gpu-requirements.txt"
+
+    with pytest.raises(RuntimeError, match="nvidia-cuda-nvrtc-cu12"):
+        package_helper.write_gpu_requirements(exported, target)
+
+    assert not target.exists()
 
 
 def test_cpu_requirement_is_hash_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
