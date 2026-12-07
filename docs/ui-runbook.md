@@ -101,3 +101,7 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
    **Make audiobook** to render a chapter, then play the saved audio.
    Import a scanned-only PDF and check that Player explains why there is
    no text to read aloud.
+8. In **Text options**, switch between **Scroll** and **Pages** in the
+   middle of a long paragraph. Turn pages in both directions, change the
+   text size, rotate, then reopen the book. During read-along, turn a page
+   yourself and use **Back to now** to resume following the audio.

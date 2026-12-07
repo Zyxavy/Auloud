@@ -50,6 +50,25 @@ fun autoScrollTarget(
     return AutoScrollTarget(blockIndex, scrollOffsetForLine(lineTopPx ?: 0f, viewportHeightPx))
 }
 
+internal fun pageFollowTarget(
+    blockIndex: Int,
+    blockTopPx: Int?,
+    lineTopPx: Float?,
+    pageBottomPx: Int
+): AutoScrollTarget? {
+    val lineTop = lineTopPx ?: 0f
+    if (blockTopPx != null && blockTopPx + lineTop >= 0 && blockTopPx + lineTop < pageBottomPx) {
+        return null
+    }
+    return AutoScrollTarget(blockIndex, lineTop.toInt().coerceAtLeast(0))
+}
+
+/** Hide a partially visible line and let it start the next page. */
+internal fun completeLinePageBottom(viewportBottom: Int, lineTop: Int, lineBottom: Int): Int =
+    if (lineTop in 1 until viewportBottom && lineBottom > viewportBottom) lineTop else viewportBottom
+
+internal data class ReaderPageAnchor(val chapterIndex: Int, val sid: Int, val offsetInSentence: Int)
+
 /**
  * A scroll already heading to the identical target is left alone (no
  * cancel-restart churn); the same block with another offset restarts, since

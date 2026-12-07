@@ -1000,3 +1000,9 @@ Needs device test on the Tab A7. Try repeated previous and next taps during spee
 The Add book menu names both EPUB and PDF. The PDF import regression test passed in Core and Full. It checks that sentences from an imported PDF reach both the live speech queue and the chapter renderer, using a fake PDF text source and test voices. The live reader displays voice and playback errors.
 
 Needs device test with a text-layer PDF and an installed offline Android voice. Use Listen now, then Make audiobook and play the rendered chapter. Verify that an image-only PDF shows the existing no-text message.
+
+## 2026-12-07 WP3 reader pages
+
+Both debug APKs built. Core passed 1,838 JVM tests and Full passed 1,867. The new tests cover page breaks at complete lines, read-along page turns, the saved layout, and per-book sentence anchors.
+
+Needs device test for the layout switch, page navigation at large font sizes, rotation, reopening in a long sentence, and leaving and resuming read-along follow.

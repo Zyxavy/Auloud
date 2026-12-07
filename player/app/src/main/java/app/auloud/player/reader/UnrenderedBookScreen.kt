@@ -397,6 +397,8 @@ private fun UnrenderedContent(
             lineSpacing = textOptions.lineSpacing,
             speakerNames = textOptions.speakerNames,
             sepia = textOptions.sepia,
+            paged = textOptions.paged,
+            pageBookId = book.id,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }

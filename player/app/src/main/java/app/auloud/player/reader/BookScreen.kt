@@ -582,6 +582,8 @@ private fun ReaderPane(
             lineSpacing = textOptions.lineSpacing,
             speakerNames = textOptions.speakerNames,
             sepia = textOptions.sepia,
+            paged = textOptions.paged,
+            pageBookId = book.id,
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

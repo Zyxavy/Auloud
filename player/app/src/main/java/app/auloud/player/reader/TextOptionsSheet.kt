@@ -45,12 +45,18 @@ class TextOptionsState(private val store: ReaderModeStore) {
         private set
     var dialogueMarking by mutableStateOf(store.dialogueMarking())
         private set
+    var paged by mutableStateOf(store.pagedReading())
+        private set
 
     fun updateFontSize(value: ReaderFontSize) { fontSize = value; store.setFontSize(value) }
     fun updateLineSpacing(value: ReaderLineSpacing) { lineSpacing = value; store.setLineSpacing(value) }
     fun updateSepia(value: Boolean) { sepia = value; store.setReaderSepia(value) }
     fun updateSpeakerNames(value: Boolean) { speakerNames = value; store.setSpeakerNames(value) }
     fun updateDialogueMarking(value: Boolean) { dialogueMarking = value; store.setDialogueMarking(value) }
+    fun updatePaged(value: Boolean) {
+        paged = value
+        store.setPagedReading(value)
+    }
 }
 
 @Composable
@@ -80,6 +86,19 @@ fun TextOptionsSheet(options: TextOptionsState, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text("Text options", style = MaterialTheme.typography.titleLarge)
+            Text("Reading layout", style = MaterialTheme.typography.labelLarge)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !options.paged,
+                    onClick = { options.updatePaged(false) },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)
+                ) { Text("Scroll") }
+                SegmentedButton(
+                    selected = options.paged,
+                    onClick = { options.updatePaged(true) },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)
+                ) { Text("Pages") }
+            }
             Text("Text size", style = MaterialTheme.typography.labelLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 fontSizeLabels.forEachIndexed { i, (value, label) ->
