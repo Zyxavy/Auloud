@@ -9,11 +9,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import app.auloud.player.ingest.MAX_PDF_BYTES
-import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 internal suspend fun openPdfPages(context: Context, storage: BundleStorage, path: String): PdfRenderer {
     val original = storage.openReadDescriptor(path) ?: throw IOException("PDF source unavailable")
@@ -35,28 +32,15 @@ internal suspend fun openPdfPages(context: Context, storage: BundleStorage, path
     }
 }
 
-private suspend fun copyPdfToSeekableFile(context: Context, original: ParcelFileDescriptor): ParcelFileDescriptor =
-    ParcelFileDescriptor.AutoCloseInputStream(original).use { input ->
-        val temp = File.createTempFile("pdf-view-", ".pdf", context.cacheDir)
-        try {
-            temp.outputStream().use { output ->
-                val buffer = ByteArray(8192)
-                var copied = 0L
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    copied += read
-                    if (copied > MAX_PDF_BYTES) throw IOException("PDF exceeds the temporary copy limit")
-                    output.write(buffer, 0, read)
-                }
-            }
-            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
-        } finally {
-            // The opened descriptor remains usable after Android unlinks its temporary file.
-            temp.delete()
-        }
+private suspend fun copyPdfToSeekableFile(context: Context, original: ParcelFileDescriptor): ParcelFileDescriptor {
+    val temp = cacheSourceFile(context, original, ".pdf", MAX_PDF_BYTES)
+    try {
+        return ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+    } finally {
+        // The opened descriptor remains usable after Android unlinks its temporary file.
+        temp.delete()
     }
+}
 
 internal fun PdfRenderer.renderPage(index: Int): Bitmap = openPage(index).use { page ->
     val scale = 1200f / maxOf(page.width, page.height)

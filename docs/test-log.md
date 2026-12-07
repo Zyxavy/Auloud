@@ -1018,3 +1018,9 @@ Needs device test for upgrade from a version 2 database, saving and opening mark
 Both debug APKs built and both JVM suites passed. PDF tests verify timed and legacy page follow, source-page lookup for live speech, and Player import preserving the source page on each sentence. Original PDF uses a bounded bitmap and one open page. Manual navigation works with older Player imports that have no source-page mapping.
 
 Needs device test for bitmap rendering, zoom, screen-off narration, and the temporary copy path for non-seekable document providers.
+
+## 2026-12-07 WP6 original EPUB layout
+
+Both debug APKs built. Core and Full passed the EPUB tests for rejecting external or escaping resource paths, retaining publisher styles while stripping active elements, and requiring a unique text match before following the corresponding section. The viewer keeps one spine document on screen and reads static resources from the archive.
+
+Needs device test with Wi-Fi off for packaged styles, images and fonts, fixed-layout fidelity, section navigation, and switching back to synced text during playback.

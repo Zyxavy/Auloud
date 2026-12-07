@@ -531,7 +531,7 @@ private fun ReaderPane(
     onBack: () -> Unit
 ) {
     var textPaths by remember(book.id) { mutableStateOf<List<String>?>(null) }
-    var originalSource by remember(book.id) { mutableStateOf<OriginalPdfSource?>(null) }
+    var sourceManifest by remember(book.id) { mutableStateOf<app.auloud.player.bundle.Manifest?>(null) }
     val viewModel = remember(book.id) {
         ReaderViewModel(
             playback = controller.state,
@@ -562,7 +562,7 @@ private fun ReaderPane(
             }
         }
         textPaths = manifest?.chapters.orEmpty().map { "$root/${it.text}" }
-        originalSource = originalPdfSource(storage, root, manifest)
+        sourceManifest = manifest
     }
     LaunchedEffect(textPaths) {
         if (textPaths != null) viewModel.retryCurrentChapter()
@@ -586,7 +586,8 @@ private fun ReaderPane(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = controller::seekToChapter,
-            originalPdf = originalSource,
+            originalPdf = originalPdfSource(storage, book.bundleDir, sourceManifest),
+            originalEpub = originalEpubSource(storage, book.bundleDir, sourceManifest),
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

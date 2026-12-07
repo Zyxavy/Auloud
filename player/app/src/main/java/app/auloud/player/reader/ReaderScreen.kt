@@ -186,9 +186,10 @@ fun ReaderScreen(
     paged: Boolean = false,
     pageBookId: String? = null,
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
-    originalPdf: OriginalPdfSource? = null
+    originalPdf: OriginalPdfSource? = null,
+    originalEpub: OriginalEpubSource? = null
 ) {
-    var showingOriginalPdf by remember(originalPdf) { mutableStateOf(false) }
+    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
     var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
     val marks = pageBookId?.let { rememberReaderMarks(it) }
     val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
@@ -210,9 +211,9 @@ fun ReaderScreen(
             }
         }
         manualPdfPage = null
-        showingOriginalPdf = false
+        showingOriginal = false
     }
-    BackHandler(enabled = showingOriginalPdf, onBack = ::returnToText)
+    BackHandler(enabled = showingOriginal, onBack = ::returnToText)
     val pendingMark = marks?.pendingOpen
     LaunchedEffect(pendingMark, chapter) {
         if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
@@ -228,7 +229,7 @@ fun ReaderScreen(
         val showMenu = onOpenRender != null || onSpeak != null
         if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
-            onBack = { if (showingOriginalPdf) returnToText() else onBack() },
+            onBack = { if (showingOriginal) returnToText() else onBack() },
             actions = {
                 if (onOpenTextOptions != null) {
                     AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
@@ -251,14 +252,18 @@ fun ReaderScreen(
                 }
             }
         )
-        if (originalPdf != null) {
+        if (originalPdf != null || originalEpub != null) {
             TextButton(onClick = {
-                if (showingOriginalPdf) returnToText() else showingOriginalPdf = true
+                if (showingOriginal) returnToText() else showingOriginal = true
             }, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(if (showingOriginalPdf) "Text view" else "Original PDF")
+                Text(when {
+                    showingOriginal -> "Text view"
+                    originalPdf != null -> "Original PDF"
+                    else -> "Original EPUB"
+                })
             }
         }
-        if (marks != null && !showingOriginalPdf) {
+        if (marks != null && !showingOriginal) {
             if (chapter != null) ReaderMarksBar(marks, Modifier.padding(horizontal = 16.dp))
             TransientNotice(message = marks.message, onDismiss = { marks.message = null })
             BackHandler(enabled = marks.selection != null) { marks.cancelSelection() }
@@ -278,7 +283,8 @@ fun ReaderScreen(
             }
         }
         when {
-            showingOriginalPdf && originalPdf != null -> {
+            showingOriginal && originalEpub != null -> OriginalEpubView(originalEpub, chapter)
+            showingOriginal && originalPdf != null -> {
                 OriginalPdfView(
                     originalPdf,
                     audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),

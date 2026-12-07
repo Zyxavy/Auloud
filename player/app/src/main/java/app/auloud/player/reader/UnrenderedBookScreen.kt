@@ -401,6 +401,7 @@ private fun UnrenderedContent(
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
+            originalEpub = originalEpubSource(storage, book.bundleDir, manifest),
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }

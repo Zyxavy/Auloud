@@ -115,3 +115,7 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     the original page follows the audio. Turn away manually, then use
     **Follow audio**. Check **Text view** and try a PDF on a picked storage
     folder as well as one in Player's local library.
+11. With Wi-Fi off, open **Original EPUB** on an illustrated book with
+    publisher fonts and styles. Navigate between sections and switch back
+    to **Text view** while audio plays. Try a range bundle and a fixed-layout
+    EPUB to check chapter matching and layout fidelity.
