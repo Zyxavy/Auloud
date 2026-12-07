@@ -35,8 +35,8 @@ export function draftProgress(jobs: Job[], bookId: string): string | null {
 /** Job row title: the book's short title, else the raw id (sample jobs carry no book). */
 export function jobBookTitle(books: BookSummary[], job: Job): string {
   const book = books.find((b) => b.id === job.book_id);
-  if (book) return book.title === "" ? job.book_id : shortTitle(book.title);
-  return job.book_id === "" ? job.kind : job.book_id;
+  if (book && book.title !== "") return shortTitle(book.title);
+  return job.book_id || job.kind;
 }
 
 /** One-line status chip (rendering wins over draft). */

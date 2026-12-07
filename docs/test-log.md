@@ -964,4 +964,17 @@ An independent review using the available reviewer model covered Tauri's fixed a
 
 The x64 NSIS release was rebuilt in 4m 48s (190.48 MiB). The generated script includes both hooks and all 11,272 helper resources.
 
-The owner still needs to install and uninstall twice with a workspace containing a test book. Verify removal of the GPU overlay folders after both runs, removal of settings and logs only on the checked run, and preservation of the workspace after both runs.
+Both uninstall checks passed on the Windows 11 development PC using the actual x64 release installer and a disposable install directory and app-data folders. The installed uninstaller ran silently, with `/DELETEAPPDATA` for the checked case. Each installation contained 11,274 files. Both runs removed the application and both GPU overlay folders, and the test book's SHA-256 was unchanged. The unchecked run kept settings and logs. The checked run removed them.
+
+| Delete app data | Install time | Uninstall time |
+|---|---:|---:|
+| Unchecked | 28.0 s | 9.9 s |
+| Checked | 27.4 s | 13.1 s |
+
+## 2026-12-07: IN5 and IN6, CUDA opt-in
+
+The 111 focused Python tests passed with zero skips. Fake pip jobs exercised license acceptance, GPU detection, FIFO behavior, cancellation, failed installations, manifest validation, and removal. The Python wheel built and the CPU helper was restaged with the packaged requirements and pip. The initial full suite exposed a regression in the regular Windows DLL lookup. The overlay takes precedence now only when ONNX Runtime is imported from a directory with an overlay manifest. The focused GPU and DLL regression run passed all 14 selected tests. The full Python rerun passed 1,253 tests with two skips. The skips require a local Piper model and Windows symlink privileges, respectively.
+
+Svelte checks, all 56 frontend unit tests, and all 75 Playwright tests passed. The four GPU browser checks also passed in dark mode. The targeted Rust tests and workspace Clippy passed. The staged Windows helper reported GPU status and rejected setup without license acceptance. A native smoke check used the packaged helper to refuse a restart while a GPU job was running and to establish a fresh connection after an idle restart. The x64 NSIS release build took 7m 35s and produced a 190.51 MiB installer.
+
+The real CUDA install and chapter render remain owner checks on the NVIDIA laptop after accepting the license in Settings.

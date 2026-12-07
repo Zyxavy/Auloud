@@ -2,10 +2,12 @@
   import { tick } from "svelte";
   import { invoke, type ShellSettings } from "../lib/tauri.ts";
   import Models from "./Models.svelte";
+  import GpuPanel from "./GpuPanel.svelte";
 
-  let { page, device, onsaved, onclose }: {
+  let { page, device, helperOrigin, onsaved, onclose }: {
     page: "Wizard" | "Models" | null;
     device: ShellSettings["device"];
+    helperOrigin: string | null;
     onsaved: (settings: ShellSettings) => void;
     onclose: () => void;
   } = $props();
@@ -72,6 +74,7 @@
           <option value="cuda">cuda</option>
         </select>
       </label>
+      <GpuPanel {helperOrigin} />
       {#if error}<p role="alert">{error}</p>{/if}
     {/if}
   {/if}

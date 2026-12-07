@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,6 +85,21 @@ def test_loaded_overlay_is_removed_after_restart(tmp_path: Path, monkeypatch) ->
     sys.path.remove(str(overlay.site_packages))
     overlay.finish_pending_removal()
     assert not overlay.path.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows wheel layout")
+def test_nvidia_dll_lookup_follows_the_imported_overlay(tmp_path: Path, monkeypatch) -> None:
+    import device
+    from gpu_overlay import MANIFEST
+
+    overlay = tmp_path / "gpu-overlay"
+    site = overlay / "site-packages"
+    bin_dir = site / "nvidia" / "cudnn" / "bin"
+    bin_dir.mkdir(parents=True)
+    (overlay / MANIFEST).touch()
+    origin = site / "onnxruntime" / "__init__.py"
+    monkeypatch.setattr(device, "find_spec", lambda _: SimpleNamespace(origin=str(origin)))
+    assert device._nvidia_dll_dirs() == [str(bin_dir)]
 
 
 @pytest.mark.parametrize(

@@ -80,6 +80,7 @@ fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
         WorkerEvent::Failed { message } => Some((Event::Failed { message }, None)),
         WorkerEvent::VersionWrong { have, want } => Some((Event::VersionWrong { have, want }, None)),
         WorkerEvent::ChildDied => Some((Event::ChildDied, None)),
+        WorkerEvent::Restarting => Some((Event::Restarting, None)),
         _ => None,
     }
 }
@@ -244,6 +245,15 @@ pub fn quit_app(app: AppHandle) {
 #[tauri::command]
 pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
     host.restart();
+}
+
+#[tauri::command]
+pub async fn restart_gpu_helper(host: tauri::State<'_, Arc<Host>>) -> Result<(), String> {
+    let (reply, result) = std::sync::mpsc::channel();
+    host.commands.send(WorkerCmd::Restart(reply))
+        .map_err(|_| "The helper worker is unavailable".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || result.recv().map_err(|_| "The helper worker stopped".to_owned())?)
+        .await.map_err(|_| "Could not restart the helper".to_owned())?
 }
 
 #[derive(Deserialize, Serialize)]

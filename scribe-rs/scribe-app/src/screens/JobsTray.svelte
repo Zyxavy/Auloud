@@ -126,15 +126,16 @@
   {#snippet row(job: Job)}
     {@const title = jobBookTitle(books, job)}
     {@const label = jobLabel(job)}
+    {@const gpu = job.kind === "gpu-setup"}
     {@const speed = rtf(job.summary)}
     {@const scan = books.find((b) => b.id === job.book_id)?.rendering_percent ?? null}
     <li>
       <div class="line">
-        <strong>{label}: {title}</strong>
+        <strong>{gpu ? label : `${label}: ${title}`}</strong>
         <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{job.state}</span>
-        <span>{doneSentences(job.summary)} sentences ({job.summary.cached} cached)</span>
+        {#if !gpu}<span>{doneSentences(job.summary)} sentences ({job.summary.cached} cached)</span>{/if}
       </div>
-      <div class="line">
+      {#if !gpu}<div class="line">
         {#if speed !== null}<span>RTF {formatRtf(speed)}</span>{/if}
         <span>wall {formatWall(job.summary.wall_s)}</span>
         {#if scan !== null}
@@ -142,13 +143,13 @@
           <progress max="100" value={scan} aria-label={`Book scan of ${title}`}></progress>
           <span>scan {scan}%</span>
         {/if}
-      </div>
+      </div>{/if}
       {#if job.error}<p role="alert">Error {job.error.rule}: {job.error.message}</p>{/if}
       <div class="line">
-        {#if canPause(job.state)}
+        {#if !gpu && canPause(job.state)}
           <button type="button" id={`job-pause-${job.id}`} aria-label={`Pause job ${label} of ${title}`} onclick={() => control(job, "pause", "Pausing at the next sentence")}>Pause</button>
         {/if}
-        {#if canResume(job.state)}
+        {#if !gpu && canResume(job.state)}
           <button type="button" id={`job-resume-${job.id}`} aria-label={`Resume job ${label} of ${title}`} onclick={() => control(job, "resume", "Resumed the job")}>Resume</button>
         {/if}
         {#if canCancel(job.state)}

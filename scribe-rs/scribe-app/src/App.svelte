@@ -146,7 +146,7 @@
       <Licenses onback={() => (screen = "Settings")} />
     {/if}
     {#key setupKey}
-      <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device}
+      <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device} helperOrigin={ready ? origin : null}
         onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
     {/key}
     {#if ready}<JobsTray expanded={screen === "Jobs"} />{/if}

@@ -39,6 +39,9 @@ export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown
     case "restart_helper":
       halted = null;
       return null;
+    case "restart_gpu_helper":
+      window.dispatchEvent(new Event("auloud:gpu-restarted"));
+      return null;
     case "quit_app":
       (globalThis as { __quitCalls?: number }).__quitCalls = ((globalThis as { __quitCalls?: number }).__quitCalls ?? 0) + 1;
       return null;

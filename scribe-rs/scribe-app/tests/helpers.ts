@@ -30,6 +30,10 @@ const defaults: Record<string, Answer> = {
   "GET /api/books": "books-empty.json",
   "GET /api/settings": "settings.json",
   "GET /api/jobs": "jobs-empty.json",
+  "GET /api/gpu": { body: {
+    detected: false, name: null, overlay: "none", overlay_dir: null, active: false,
+    restart_required: false, license_url: "https://docs.nvidia.com/cuda/eula/index.html",
+  } },
 };
 
 function load(answer: Answer): { status: number; body: unknown } {

@@ -1,6 +1,6 @@
 # V4 Installer: one Windows installer, first-run setup, GPU opt-in
 
-Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed and the owner install and first-launch checks are pending. IN3 complete. IN4's automated checks passed and the two owner uninstall runs are pending. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
+Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed and clean-machine and first-launch checks are pending. IN3 and IN4 are complete. Both uninstall runs passed on the development PC. IN5 and IN6 are implemented and their automated checks passed. The owner CUDA install and render check is pending. IN7 is the next work package. Decision: D-225. Contract: `docs/api.md` sections 4 and 7. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
@@ -8,7 +8,7 @@ Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer
 
 **Architecture:**
 - The installer is Tauri's NSIS bundler output for `scribe-rs/scribe-app`. It installs per-user (`currentUser`), carries the CPU helper bundle as resources, and installs WebView2 through the bootstrapper.
-- GPU is not in the installer. A `gpu-setup` helper job installs the pinned CUDA 12 stack into an overlay folder (`%LOCALAPPDATA%\Auloud\gpu-overlay`). The shell adds the overlay folder to the helper's import path on the next start (api.md 9.2).
+- GPU is not in the installer. A `gpu-setup` helper job installs the pinned CUDA 12 stack into an overlay folder (`%LOCALAPPDATA%\Auloud\gpu-overlay`). The shell adds the overlay folder to the helper's import path on the next start (`docs/api.md` section 7).
 - On uninstall, remove the app files and the GPU overlay after the workspace safety checks. Remove the settings folder (`%APPDATA%\Auloud`) and logs only when the user ticks "delete app data". Keep the workspace, including books, renders, and `<workspace>/models`, and show its path when available.
 
 ## Global constraints (every task)
@@ -110,7 +110,7 @@ Record the installer size, build time, install time, and installed file count in
 
 **Files:**
 - Modify `scribe/ui/jobs.py`. Add the new kind `GPU_SETUP_KIND = "gpu-setup"` with no book lock and a global FIFO queue. Cancel deletes `<dir>.partial`, and pause returns `409 bad-state`.
-- Modify `scribe/ui/app.py` to add the routes from api.md 9.2.
+- Modify `scribe/ui/app.py` to add the GPU routes in `docs/api.md` section 7.
 - Modify `scribe/cli.py` to add `helper --gpu-overlay DIR`.
 - Create `scribe/gpu_overlay.py` with the manifest read and validation, the overlay status, and the pip command line builder.
 - Create `scribe/tests/test_gpu_overlay.py` and `scribe/tests/test_ui_gpu.py`.
@@ -166,7 +166,7 @@ Record the installer size, build time, install time, and installed file count in
 - Clean-machine install: Windows 11 Home has no Windows Sandbox, so use a VM or a second PC with no Python on PATH.
 - SmartScreen behavior of the unsigned installer.
 - GPU opt-in on the NVIDIA laptop (IN6).
-- Uninstall folder rules (IN4).
+- Uninstall folder rules (IN4) passed on the development PC using a disposable installation and workspace.
 
 ## Pinned facts (IN0 fills this)
 

@@ -40,6 +40,8 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
+from gpu_overlay import MANIFEST
+
 #: Valid ``--device`` values (CLI ``Choice`` mirrors this tuple).
 DEVICE_CHOICES = ("auto", "cpu", "cuda")
 
@@ -91,11 +93,13 @@ def _nvidia_dll_dirs() -> list[str]:
     if os.name != "nt":
         return []
     try:
+        root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
         spec = find_spec("onnxruntime")
         if spec and spec.origin:
-            root = Path(spec.origin).parent.parent / "nvidia"
-        else:
-            root = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+            site = Path(spec.origin).parent.parent
+            # Only an installed overlay overrides the interpreter's normal wheel layout.
+            if (site.parent / MANIFEST).is_file():
+                root = site / "nvidia"
         if not root.is_dir():
             return []
         found = [str(d) for d in (root / pkg / "bin" for pkg in os.listdir(root)) if d.is_dir()]

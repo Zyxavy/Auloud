@@ -23,6 +23,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::helper_connection,
             commands::restart_helper,
+            commands::restart_gpu_helper,
             commands::quit_app,
             commands::pick_book,
             commands::send_bundle,

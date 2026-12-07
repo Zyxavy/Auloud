@@ -196,6 +196,8 @@ pub fn parse_ready_port(line: &str) -> Option<u16> {
 pub enum WorkerCmd {
     /// Resolve + spawn + verify (ignored while a child lives).
     Spawn,
+    /// Stop an idle helper and ask the shell to spawn it with fresh imports.
+    Restart(Sender<Result<(), String>>),
     /// Settings to use for the next spawn, leaving a running helper alone.
     Configure(Settings),
     /// Kill the child (if any) and stop the thread.
@@ -328,6 +330,8 @@ pub enum WorkerEvent {
         /// Token the helper was started with (for a webview client).
         token: Token,
     },
+    /// An idle helper stopped for a requested restart.
+    Restarting,
     /// Startup failed (message renders on the missing screen).
     Failed {
         /// Human reason.
@@ -562,6 +566,32 @@ fn worker_loop(
             Ok(WorkerCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(WorkerCmd::Configure(next)) if child.is_none() => settings = next,
             Ok(WorkerCmd::Configure(_)) => {}
+            Ok(WorkerCmd::Restart(reply)) => {
+                let result = (|| {
+                    let verified = client.as_ref().ok_or("The helper is not running")?;
+                    let jobs = verified.list_jobs().map_err(|err| err.to_string())?;
+                    if jobs
+                        .iter()
+                        .any(|job| matches!(job.state.as_str(), "queued" | "running"))
+                    {
+                        return Err("Wait for active jobs before restarting the helper".to_owned());
+                    }
+                    let process = child.as_mut().ok_or("The helper is not running")?;
+                    process
+                        .kill()
+                        .map_err(|err| format!("Could not stop the helper: {err}"))?;
+                    process
+                        .wait()
+                        .map_err(|err| format!("Could not wait for the helper: {err}"))?;
+                    Ok(())
+                })();
+                if result.is_ok() {
+                    child = None;
+                    client = None;
+                    events.send(WorkerEvent::Restarting).ok();
+                }
+                reply.send(result).ok();
+            }
             Ok(WorkerCmd::Spawn) => {
                 if child.is_some() {
                     continue;
@@ -1071,6 +1101,85 @@ fn spawn_tail(workspace: &Path, dev_origin: Option<&str>) -> Vec<String> {
     tail
 }
 
+fn gpu_overlay_dir() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData/Local"))
+        });
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    base.filter(|path| path.is_absolute())
+        .map(|path| path.join("Auloud").join("gpu-overlay"))
+        .ok_or_else(|| "Could not locate the per-user GPU overlay directory".to_owned())
+}
+
+fn is_regular(path: &Path, directory: bool) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    }
+}
+
+fn configure_gpu_overlay(
+    command: &mut Command,
+    overlay: &Path,
+    workspace: &Path,
+    inherited: Option<&std::ffi::OsStr>,
+) -> Result<(), String> {
+    command.arg("--gpu-overlay").arg(overlay);
+    let site_packages = overlay.join("site-packages");
+    let manifest = overlay.join("overlay-manifest.json");
+    let workspace = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_owned());
+    let resolved_overlay = overlay
+        .canonicalize()
+        .unwrap_or_else(|_| overlay.to_owned());
+    if workspace.starts_with(&resolved_overlay)
+        || resolved_overlay.starts_with(&workspace)
+        || !is_regular(overlay, true)
+        || !is_regular(&site_packages, true)
+        || !is_regular(&manifest, false)
+        || std::fs::symlink_metadata(overlay.join(".remove-on-restart")).is_ok()
+    {
+        return Ok(());
+    }
+    let data = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if data
+        .as_ref()
+        .and_then(|data| data.get("packages"))
+        .and_then(|packages| packages.get("onnxruntime-gpu"))
+        .and_then(|version| version.as_str())
+        .is_some_and(|version| !version.is_empty())
+    {
+        let paths = std::iter::once(site_packages)
+            .chain(inherited.into_iter().flat_map(std::env::split_paths));
+        command.env(
+            "PYTHONPATH",
+            std::env::join_paths(paths).map_err(|err| err.to_string())?,
+        );
+    }
+    Ok(())
+}
+
 /// Spawn + wait-ready + health + version; the child and bound client.
 /// `stop` aborts a blocking startup wait (set alongside Shutdown).
 fn spawn_verified(
@@ -1111,6 +1220,14 @@ fn spawn_verified(
     if let Some(work_dir) = &resolved.work_dir {
         command.current_dir(work_dir);
     }
+    let overlay = gpu_overlay_dir().map_err(|message| WorkerEvent::Failed { message })?;
+    configure_gpu_overlay(
+        &mut command,
+        &overlay,
+        &workspace,
+        std::env::var_os("PYTHONPATH").as_deref(),
+    )
+    .map_err(|message| WorkerEvent::Failed { message })?;
     if let Some(tools) = &resolved.bundled_tools {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(std::iter::once(tools.clone()).chain(
@@ -1324,6 +1441,44 @@ mod tests {
             .position(|arg| arg == "--parent-pid")
             .expect("parent pid flag");
         assert_eq!(tail[pid + 1], std::process::id().to_string());
+    }
+
+    #[test]
+    fn gpu_overlay_arg_is_always_set_and_only_ready_overlay_supplies_a_pythonpath() {
+        let root = std::env::temp_dir().join(format!("scribe-host-gpu-{}", std::process::id()));
+        let overlay = root.join("gpu-overlay");
+        let workspace = root.join("books");
+        let site = overlay.join("site-packages");
+        std::fs::create_dir_all(&site).expect("overlay");
+        let manifest = overlay.join("overlay-manifest.json");
+        let pythonpath = |cmd: &Command| {
+            cmd.get_envs()
+                .find(|(key, _)| *key == "PYTHONPATH")
+                .and_then(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
+        };
+        let prepare = || {
+            let mut cmd = Command::new(exe_python());
+            configure_gpu_overlay(&mut cmd, &overlay, &workspace, Some(workspace.as_os_str()))
+                .expect("configures GPU arguments");
+            let args: Vec<_> = cmd.get_args().collect();
+            assert_eq!(
+                args,
+                [std::ffi::OsStr::new("--gpu-overlay"), overlay.as_os_str()]
+            );
+            cmd
+        };
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::write(&manifest, "not json").expect("fixture");
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::write(&manifest, r#"{"packages":{"onnxruntime-gpu":"1.29.0"}}"#).expect("fixture");
+        let env = pythonpath(&prepare()).expect("GPU Python path");
+        assert_eq!(
+            std::env::split_paths(&env).collect::<Vec<_>>(),
+            [site, workspace.clone()]
+        );
+        std::fs::write(overlay.join(".remove-on-restart"), "").expect("removal marker");
+        assert_eq!(pythonpath(&prepare()), None);
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]

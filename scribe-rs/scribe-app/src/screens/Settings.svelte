@@ -3,6 +3,7 @@
   import { get, put } from "../lib/api/client.ts";
   import type { Settings as HelperSettings } from "../lib/api/types.ts";
   import { invoke, type ShellSettings } from "../lib/tauri.ts";
+  import GpuPanel from "./GpuPanel.svelte";
 
   let { helperOrigin, onsaved, onwizard, onlicenses }: {
     helperOrigin: string | null;
@@ -122,6 +123,7 @@
     {/if}
     {#if helperError && helperOrigin}<p role="alert">{helperError}</p>{/if}
   </fieldset>
+  <GpuPanel {helperOrigin} />
   <button type="button" disabled={!helperOrigin} onclick={onwizard}>First-run wizard</button>
   <button type="button" onclick={onlicenses}>Licenses</button>
 </section>
