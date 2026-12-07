@@ -1,6 +1,6 @@
 # V4 Installer: one Windows installer, first-run setup, GPU opt-in
 
-Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed and the owner install and first-launch checks are pending. IN3 complete. IN4 is next. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
+Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed and the owner install and first-launch checks are pending. IN3 complete. IN4's automated checks passed and the two owner uninstall runs are pending. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
@@ -9,7 +9,7 @@ Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer
 **Architecture:**
 - The installer is Tauri's NSIS bundler output for `scribe-rs/scribe-app`. It installs per-user (`currentUser`), carries the CPU helper bundle as resources, and installs WebView2 through the bootstrapper.
 - GPU is not in the installer. A `gpu-setup` helper job installs the pinned CUDA 12 stack into an overlay folder (`%LOCALAPPDATA%\Auloud\gpu-overlay`). The shell adds the overlay folder to the helper's import path on the next start (api.md 9.2).
-- On uninstall, always remove the app files and the GPU overlay, because they are runtime files, not user data. Remove the settings folder (`%APPDATA%\Auloud`) and logs only when the user ticks "delete app data". Never remove the workspace (books, renders, `<workspace>/models`). The user chose that folder and it may hold their own files, so the uninstaller shows its path instead.
+- On uninstall, remove the app files and the GPU overlay after the workspace safety checks. Remove the settings folder (`%APPDATA%\Auloud`) and logs only when the user ticks "delete app data". Keep the workspace, including books, renders, and `<workspace>/models`, and show its path when available.
 
 ## Global constraints (every task)
 
@@ -91,15 +91,16 @@ Record the installer size, build time, install time, and installed file count in
 
 **Why:** deleting the wrong folder destroys a user's books. Keeping a 2.7 GB overlay wastes their disk.
 
-**Files:** Create `scribe-rs/scribe-app/src-tauri/windows/hooks.nsh` with the hook from IN0. Modify `tauri.conf.json` to include it.
+**Files:** `scribe-rs/scribe-app/src-tauri/windows/hooks.nsh` captures the checkbox, disables Tauri's automatic app-data cleanup, and calls the installed app's Windows cleanup code from a temporary copy. `tauri.conf.json` enables the hook.
 
 **Rules:**
-- Always delete `%LOCALAPPDATA%\Auloud\gpu-overlay` and `%LOCALAPPDATA%\Auloud\gpu-overlay.partial`.
+- During a normal uninstall, check `%LOCALAPPDATA%\Auloud\gpu-overlay` and `%LOCALAPPDATA%\Auloud\gpu-overlay.partial` separately and remove each folder that passes the safety checks.
 - Only when the delete-app-data checkbox is ticked, delete `%APPDATA%\Auloud` and `%LOCALAPPDATA%\Auloud\logs`.
 - Never delete the workspace or anything under it, whatever the checkbox says.
 - If the hook can read the settings file, show the workspace path from it in the uninstall finish text. Otherwise show "Your books folder was kept".
+- Keep any app-data cleanup folder that overlaps the workspace, contains links or book data, or cannot be verified. If the install tree itself overlaps the workspace, contains links, or cannot be verified, stop before Tauri removes application files. Update mode skips app-data cleanup.
 
-**Steps:** write the hook. Build every path from the two environment roots and a fixed subfolder name. No delete command may use a variable from settings. For review, Sonnet at high effort reads every `RMDir` and `Delete` line against these rules.
+**Steps:** build every cleanup path from the two environment roots and fixed subfolder names. Use the workspace from settings only to protect directories and show the finish text. For review, Sonnet at high effort reads every stock `RMDir` and `Delete` line and the Rust recursive removal against these rules.
 
 **Done when:** the owner runs the install, creates a workspace with one book, and uninstalls twice: first with the box unticked, then after a reinstall with the box ticked. The owner records which folders remain in `docs/test-log.md`.
 

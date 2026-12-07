@@ -955,3 +955,13 @@ The 12 helper packaging tests, 52 Rust app and host tests, 56 frontend tests, Ru
 Tested resource precedence over the portable layout, explicit-path precedence and error reporting, fallback when resources are absent, and the existing missing-helper message. The 44 host tests, 11 Tauri tests, 44 egui tests, and workspace Clippy passed. The existing egui performance probe stays opt-in.
 
 A headless host worker started and verified the staged Python helper with no explicit helper path and with the parent `PATH` restricted to Windows System32. The workspace lock identified the running process, and its executable path matched the staged interpreter. The x64 NSIS release installer rebuilt in 5m 01s (190.49 MiB) with all 11,272 helper resources. The installed app's first launch and audio rendering remain owner checks.
+
+## 2026-12-07: IN4, Windows uninstall data rules
+
+An isolated NSIS harness passed with the delete-app-data box checked and unchecked, update mode enabled, corrupted settings, and a workspace inside the install directory. The finish text preserved a Unicode workspace path. The release executable also passed relative-workspace checks with and without an install ancestor matching the saved directory name. Windows unit tests covered workspace overlap, older book data, junctions into and out of cleanup folders, and a failed attempt to rename a guarded parent. The 19 Tauri tests, 44 host tests, and workspace Clippy passed.
+
+An independent review using the available reviewer model covered Tauri's fixed application-file deletes, its two recursive app-data commands disabled by the hook, and the Rust recursive cleanup of the four fixed Auloud directories. Tauri's stock section still removes empty directories belonging to its install tree. The preflight protects the configured workspace and checks existing links before that section runs. An empty historical workspace whose path is unavailable cannot be identified.
+
+The x64 NSIS release was rebuilt in 4m 48s (190.48 MiB). The generated script includes both hooks and all 11,272 helper resources.
+
+The owner still needs to install and uninstall twice with a workspace containing a test book. Verify removal of the GPU overlay folders after both runs, removal of settings and logs only on the checked run, and preservation of the workspace after both runs.

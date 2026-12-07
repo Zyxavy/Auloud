@@ -3,12 +3,18 @@
 
 mod commands;
 mod model_commands;
+#[cfg(windows)]
+mod uninstall;
 
 use std::sync::Arc;
 
 use tauri::{Manager, RunEvent};
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(code) = uninstall::run_if_requested() {
+        std::process::exit(code);
+    }
     // Vite serves the webview from this origin under `tauri dev`; the helper must allow it.
     #[cfg(debug_assertions)]
     std::env::set_var("AULOUD_DEV_ORIGIN", "http://localhost:1420");
