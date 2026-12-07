@@ -584,6 +584,7 @@ private fun ReaderPane(
             sepia = textOptions.sepia,
             paged = textOptions.paged,
             pageBookId = book.id,
+            onOpenMarkedChapter = controller::seekToChapter,
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

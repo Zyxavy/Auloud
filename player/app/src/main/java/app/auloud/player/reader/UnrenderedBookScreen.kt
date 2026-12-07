@@ -399,6 +399,7 @@ private fun UnrenderedContent(
             sepia = textOptions.sepia,
             paged = textOptions.paged,
             pageBookId = book.id,
+            onOpenMarkedChapter = viewModel::jumpToChapter,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }

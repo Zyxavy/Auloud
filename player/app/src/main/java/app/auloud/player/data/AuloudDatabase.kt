@@ -20,12 +20,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * The v1 to v2 migration cannot run on the JVM here; it needs the on-device
  * check (fresh install plus upgrade over an existing v1 library).
  */
-@Database(entities = [BookEntity::class, ProgressEntity::class], version = 2, exportSchema = true)
+@Database(entities = [BookEntity::class, ProgressEntity::class, ReaderMark::class], version = 3, exportSchema = true)
 abstract class AuloudDatabase : RoomDatabase() {
 
     abstract fun bookDao(): BookDao
 
     abstract fun progressDao(): ProgressDao
+    abstract fun readerMarkDao(): ReaderMarkDao
 
     companion object {
         private const val NAME = "auloud.db"
@@ -41,6 +42,27 @@ abstract class AuloudDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `reader_marks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookId` TEXT NOT NULL,
+                        `chapterIndex` INTEGER NOT NULL,
+                        `startSid` INTEGER NOT NULL,
+                        `startOffset` INTEGER NOT NULL,
+                        `endSid` INTEGER NOT NULL,
+                        `endOffset` INTEGER NOT NULL,
+                        `highlight` INTEGER NOT NULL,
+                        `preview` TEXT NOT NULL,
+                        `textHash` TEXT NOT NULL,
+                        FOREIGN KEY (`bookId`) REFERENCES `books` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )""".trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reader_marks_bookId` ON `reader_marks` (`bookId`)")
+            }
+        }
+
         private val instance = Once<AuloudDatabase>()
 
         /**
@@ -50,7 +72,7 @@ abstract class AuloudDatabase : RoomDatabase() {
          */
         fun open(context: Context): AuloudDatabase = instance.get {
             Room.databaseBuilder(context.applicationContext, AuloudDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }

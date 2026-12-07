@@ -50,16 +50,7 @@ internal fun rememberPagePosition(
         restoringPage = paged && !state.isPlaying && location != null
         if (!restoringPage || anchor == null || location == null) return@LaunchedEffect
         try {
-            listState.scrollToItem(location.blockIndex)
-            withFrameNanos { }
-            val paragraph = paragraphAt(location.blockIndex) ?: return@LaunchedEffect
-            val range = paragraph.layout.sentences.getOrNull(location.indexInBlock) ?: return@LaunchedEffect
-            val text = paragraph.textLayout ?: return@LaunchedEffect
-            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == location.blockIndex }
-                ?: return@LaunchedEffect
-            val offset = range.start + anchor.offsetInSentence.coerceAtMost((range.end - range.start - 1).coerceAtLeast(0))
-            val top = text.getLineTop(text.getLineForOffset(offset)).roundToInt()
-            listState.scrollToItem(location.blockIndex, paragraphTextInset(item, text, paragraphBottomPadding) + top)
+            scrollToReaderAnchor(listState, location, anchor.offsetInSentence, paragraphBottomPadding, paragraphAt)
         } finally {
             restoringPage = false
         }
@@ -88,6 +79,25 @@ internal fun rememberPagePosition(
         }
     }
     return restoringPage
+}
+
+internal suspend fun scrollToReaderAnchor(
+    listState: LazyListState,
+    location: SentenceIndex.SentenceLocation,
+    offsetInSentence: Int,
+    paragraphBottomPadding: Int,
+    paragraphAt: (Int) -> ComposedParagraph?
+) {
+    val index = location.blockIndex
+    listState.scrollToItem(index)
+    withFrameNanos { }
+    val paragraph = paragraphAt(index) ?: return
+    val range = paragraph.layout.sentences.getOrNull(location.indexInBlock) ?: return
+    val text = paragraph.textLayout ?: return
+    val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val offset = range.start + offsetInSentence.coerceIn(0, (range.end - range.start - 1).coerceAtLeast(0))
+    val top = text.getLineTop(text.getLineForOffset(offset)).roundToInt()
+    listState.scrollToItem(index, paragraphTextInset(item, text, paragraphBottomPadding) + top)
 }
 
 internal fun readerPageBottom(

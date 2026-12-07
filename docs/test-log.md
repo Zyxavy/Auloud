@@ -1006,3 +1006,9 @@ Needs device test with a text-layer PDF and an installed offline Android voice. 
 Both debug APKs built. Core passed 1,838 JVM tests and Full passed 1,867. The new tests cover page breaks at complete lines, read-along page turns, the saved layout, and per-book sentence anchors.
 
 Needs device test for the layout switch, page navigation at large font sizes, rotation, reopening in a long sentence, and leaving and resuming read-along follow.
+
+## 2026-12-07 WP4 bookmarks and saved highlights
+
+Both debug APKs built. Core and Full passed the mark tests for selecting text in reverse order across paragraphs, reopening unchanged text, and detecting a changed selection. The Room migration SQL matched the exported version 3 schema in SQLite, preserved a version 2 progress row, and removed its marks when the test book was explicitly deleted.
+
+Needs device test for upgrade from a version 2 database, saving and opening marks across chapters, and selecting and removing marks in Scroll and Pages with TalkBack.

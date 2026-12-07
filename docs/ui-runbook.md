@@ -105,3 +105,8 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
    middle of a long paragraph. Turn pages in both directions, change the
    text size, rotate, then reopen the book. During read-along, turn a page
    yourself and use **Back to now** to resume following the audio.
+9. Open **Saved marks** in the reader. Bookmark a sentence, highlight a
+   sentence, and select a longer highlight by tapping its start and end.
+   Reopen the book, open a mark from another chapter, then remove a mark.
+   Repeat in Scroll and Pages and check that saved highlights are visually
+   distinct from spoken text.

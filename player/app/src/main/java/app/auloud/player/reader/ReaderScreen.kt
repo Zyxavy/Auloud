@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -40,6 +41,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,6 +76,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.auloud.player.R
+import app.auloud.player.data.ReaderMark
+import app.auloud.player.playback.TransientNotice
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
@@ -82,8 +86,10 @@ import app.auloud.player.ui.theme.ReaderTextStyle
 import app.auloud.player.ui.theme.auloudColorScheme
 import app.auloud.player.ui.theme.readerColors
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.auloud.player.bundle.Block
 import kotlin.math.roundToInt
 
@@ -179,8 +185,30 @@ fun ReaderScreen(
     /** RD6e: show speaker names next to dialogue (only chapters with named speakers have any). */
     speakerNames: Boolean = true,
     paged: Boolean = false,
-    pageBookId: String? = null
+    pageBookId: String? = null,
+    onOpenMarkedChapter: ((Int) -> Unit)? = null
 ) {
+    val marks = pageBookId?.let { rememberReaderMarks(it) }
+    val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
+    val chapter = state.chapter
+    val chapterSentences = remember(chapter) { chapter?.sentencesInOrder().orEmpty() }
+    val chapterMarks by produceState(emptyList<ReaderMark>(), chapter, savedMarks) {
+        value = withContext(Dispatchers.Default) {
+            savedMarks.filter { it.highlight && it.isForChapter(chapter) && it.matchesText(chapterSentences) }
+        }
+    }
+    var openAnchor by remember(pageBookId) { mutableStateOf<ReaderPageAnchor?>(null) }
+    val pendingMark = marks?.pendingOpen
+    LaunchedEffect(pendingMark, chapter) {
+        if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
+        if (withContext(Dispatchers.Default) { pendingMark.matchesText(chapterSentences) }) {
+            onUserScroll()
+            openAnchor = ReaderPageAnchor(pendingMark.chapterIndex, pendingMark.startSid, pendingMark.startOffset)
+        } else {
+            marks.message = "This mark’s text has changed. You can remove it in Saved marks."
+        }
+        marks.pendingOpen = null
+    }
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
         if (showTopBar) AuloudTopAppBar(
@@ -208,6 +236,25 @@ fun ReaderScreen(
                 }
             }
         )
+        if (marks != null) {
+            if (chapter != null) ReaderMarksBar(marks, Modifier.padding(horizontal = 16.dp))
+            TransientNotice(message = marks.message, onDismiss = { marks.message = null })
+            BackHandler(enabled = marks.selection != null) { marks.cancelSelection() }
+            if (marks.showing) {
+                val current = chapterSentences.firstOrNull { it.sid == state.currentSid } ?: chapterSentences.firstOrNull()
+                val saveCurrent: ((Boolean) -> Unit)? = current?.let { sentence ->
+                    { highlight -> marks.saveSentence(state.chapterIndex, chapterSentences, sentence, highlight) }
+                }
+                ReaderMarksDialog(marks, savedMarks, saveCurrent) { mark ->
+                    val sameChapter = mark.chapterIndex == state.chapterIndex
+                    if (sameChapter || onOpenMarkedChapter != null) {
+                        marks.pendingOpen = mark
+                        marks.showing = false
+                        if (!sameChapter) onOpenMarkedChapter?.invoke(mark.chapterIndex)
+                    }
+                }
+            }
+        }
         when {
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
                 Column(
@@ -276,6 +323,12 @@ fun ReaderScreen(
                             speakerNames = speakerNames,
                             paged = paged,
                             pageBookId = pageBookId,
+                            openAnchor = openAnchor?.takeIf { it.chapterIndex == state.chapterIndex },
+                            onAnchorOpened = { openAnchor = null },
+                            chapterMarks = chapterMarks.takeIf { it.firstOrNull()?.isForChapter(chapter) == true }.orEmpty(),
+                            onMarkPoint = if (marks?.selection != null) {
+                                { point -> marks.pick(state.chapterIndex, chapterSentences, point) }
+                            } else null,
                             backToNowBottomPadding = if (tapJumpArmed) 88.dp else 16.dp,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -356,6 +409,10 @@ private fun ChapterContent(
     speakerNames: Boolean = true,
     paged: Boolean = false,
     pageBookId: String? = null,
+    openAnchor: ReaderPageAnchor? = null,
+    onAnchorOpened: () -> Unit = {},
+    chapterMarks: List<ReaderMark> = emptyList(),
+    onMarkPoint: ((MarkPoint) -> Unit)? = null,
     backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
@@ -393,6 +450,12 @@ private fun ChapterContent(
         listState, state, chapter, locations, pageBookId, paged,
         fontSize, lineSpacing, speakerNames, paragraphBottomPadding, ::paragraphAt
     )
+    LaunchedEffect(openAnchor, chapter) {
+        if (openAnchor == null) return@LaunchedEffect
+        val location = locations[openAnchor.sid] ?: return@LaunchedEffect
+        scrollToReaderAnchor(listState, location, openAnchor.offsetInSentence, paragraphBottomPadding, ::paragraphAt)
+        onAnchorOpened()
+    }
     // Visible block range, tracked off the composition path. The same flow
     // also reports the top visible sentence (RA7 Read-mode position): the
     // layout hit test at the top edge resolves the sentence, so long
@@ -537,7 +600,9 @@ private fun ChapterContent(
                             wideCues = wideCues,
                             indented = block.type == "quote",
                             fontSize = fontSize,
-                            onSentenceTap = onSentenceTap
+                            onSentenceTap = onSentenceTap,
+                            chapterMarks = chapterMarks,
+                            onMarkPoint = onMarkPoint
                         )
                     }
                     else -> BreakBlock()
@@ -665,10 +730,15 @@ private fun ParagraphBlock(
     indented: Boolean,
     fontSize: ReaderFontSize,
     onSentenceTap: (Int) -> Unit,
+    chapterMarks: List<ReaderMark>,
+    onMarkPoint: ((MarkPoint) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val layout = paragraph.layout
     if (layout.text.isBlank()) return
+    val savedRanges = remember(chapterMarks, layout) {
+        chapterMarks.mapNotNull { markRangeInParagraph(it, layout) }
+    }
     // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
         derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
@@ -706,7 +776,7 @@ private fun ParagraphBlock(
         ),
         onTextLayout = layoutCallback,
         modifier = textModifier
-            .tapToSentence(layout = layout, layoutResult = { paragraph.textLayout }, onSentenceTap = onSentenceTap)
+            .tapToSentence(layout, { paragraph.textLayout }, onSentenceTap, onMarkPoint)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
                 bottom = 6.dp
@@ -725,8 +795,14 @@ private fun ParagraphBlock(
                 } else {
                     emptyList()
                 }
+                val savedRects = if (result == null) emptyList() else savedRanges.flatMap {
+                    highlightLineRects(result, it.first, it.last + 1, 0f, 0f)
+                }
                 val corner = CornerRadius(4.dp.toPx())
                 onDrawBehind {
+                    savedRects.forEach {
+                        drawRoundRect(colors.dialogue.copy(alpha = 0.24f), it.topLeft, it.size, corner)
+                    }
                     rects.forEach {
                         drawRoundRect(colors.highlight, it.topLeft, it.size, corner)
                     }
@@ -766,9 +842,10 @@ private fun BreakBlock(modifier: Modifier = Modifier) {
 private fun Modifier.tapToSentence(
     layout: ParagraphLayout,
     layoutResult: () -> TextLayoutResult?,
-    onSentenceTap: (Int) -> Unit
+    onSentenceTap: (Int) -> Unit,
+    onMarkPoint: ((MarkPoint) -> Unit)?
 ): Modifier {
-    return pointerInput(layout, onSentenceTap) {
+    return pointerInput(layout, onSentenceTap, onMarkPoint) {
         detectTapGestures { position ->
             val result = layoutResult() ?: return@detectTapGestures
             val offset = try {
@@ -777,7 +854,15 @@ private fun Modifier.tapToSentence(
                 return@detectTapGestures
             }
             val sid = sidAtOffset(layout.sentences, offset) ?: return@detectTapGestures
-            onSentenceTap(sid)
+            if (onMarkPoint == null) {
+                onSentenceTap(sid)
+            } else {
+                val sentence = layout.sentences.firstOrNull { it.sid == sid } ?: return@detectTapGestures
+                val word = result.getWordBoundary(offset.coerceIn(0, layout.text.lastIndex))
+                val start = word.start.coerceIn(sentence.start, sentence.end) - sentence.start
+                val end = word.end.coerceIn(sentence.start, sentence.end) - sentence.start
+                if (start < end) onMarkPoint(MarkPoint(sid, start, end))
+            }
         }
     }
 }
