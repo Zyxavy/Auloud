@@ -1,6 +1,7 @@
 package app.auloud.player.reader
 
 import app.auloud.player.bundle.ChapterText
+import app.auloud.player.bundle.PageMark
 
 /**
  * RA3: reader UI state, derived from the playback controller state.
@@ -56,7 +57,8 @@ data class ReaderState(
      * The screen renders per-kind messaging; the controls stay usable in
      * every case.
      */
-    val textKind: TextKind? = null
+    val textKind: TextKind? = null,
+    val legacyPdfPages: List<PageMark> = emptyList()
 )
 
 /** Missing file, corrupt content, a page-only PDF chapter (listening still works),

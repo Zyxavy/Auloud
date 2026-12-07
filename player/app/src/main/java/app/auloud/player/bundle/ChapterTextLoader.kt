@@ -5,6 +5,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -33,7 +34,7 @@ open class ChapterTextUnavailable(message: String, cause: Throwable? = null) :
     IOException(message, cause)
 
 /** RA10: PDF page-only chapter - text unavailable, listening works. */
-class ChapterTextPdfForm(message: String) : ChapterTextUnavailable(message)
+class ChapterTextPdfForm(message: String, val pages: List<PageMark> = emptyList()) : ChapterTextUnavailable(message)
 
 class ChapterTextInvalid(message: String, cause: Throwable? = null) :
     IllegalArgumentException(message, cause)
@@ -126,10 +127,17 @@ object ChapterTextLoader {
                     )
                 )
             }
+            val pages = runCatching {
+                BundleParser.json.decodeFromJsonElement(ListSerializer(PageMark.serializer()), root.getValue("pages"))
+            }.getOrDefault(emptyList()).takeIf { marks ->
+                marks.all { it.page > 0 && it.startMs >= 0 } && marks.zipWithNext().all { (a, b) ->
+                    a.page < b.page && a.startMs < b.startMs
+                }
+            }.orEmpty()
             return Result.failure(
                 ChapterTextPdfForm(
-                    "$textPath: page-only PDF chapter " +
-                        "(text unavailable - listening still works)"
+                    "$textPath: page-only PDF chapter (text unavailable - listening still works)",
+                    pages
                 )
             )
         }

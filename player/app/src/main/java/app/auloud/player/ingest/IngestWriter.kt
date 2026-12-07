@@ -181,7 +181,7 @@ object IngestWriter {
 
     /**
      * Renders one `text/chNNN.json` from a tagged chapter. Sentences are
-     * untimed (`sid`, `speaker`, `text`, `spans` only); quote numbers and
+     * untimed, with optional spans and PDF source page numbers. Quote numbers and
      * split pairs ride no field and are dropped here by design.
      */
     fun renderChapterJson(chapter: IngestChapter, dialogue: ChapterDialogue): String {
@@ -206,7 +206,7 @@ object IngestWriter {
                                     put("level", block.level ?: 1)
                                     put("text", block.text)
                                     putJsonArray("sentences") {
-                                        for (sentence in tagged) addSentence(sentence)
+                                        for (sentence in tagged) addSentence(sentence, block.page)
                                     }
                                 }
                             )
@@ -217,7 +217,7 @@ object IngestWriter {
                                     put("id", blockId)
                                     put("type", block.kind)
                                     putJsonArray("sentences") {
-                                        for (sentence in tagged) addSentence(sentence)
+                                        for (sentence in tagged) addSentence(sentence, block.page)
                                     }
                                 }
                             )
@@ -237,12 +237,13 @@ object IngestWriter {
         return prettyJson.encodeToString(JsonObject.serializer(), root)
     }
 
-    private fun kotlinx.serialization.json.JsonArrayBuilder.addSentence(sentence: TaggedSentence) {
+    private fun kotlinx.serialization.json.JsonArrayBuilder.addSentence(sentence: TaggedSentence, page: Int?) {
         add(
             buildJsonObject {
                 put("sid", sentence.sid)
                 put("speaker", sentence.speaker)
                 put("text", sentence.text)
+                if (page != null) put("page", page)
                 if (sentence.spans.isNotEmpty()) {
                     putJsonArray("spans") {
                         for (span in sentence.spans) {

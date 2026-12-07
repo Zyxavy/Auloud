@@ -14,9 +14,8 @@ import kotlinx.coroutines.yield
  * so no merge pass); sentence split plus dialogue tagging stay in the
  * pipeline's shared per-chapter loop.
  *
- * Page sync marks (`pages`) are Scribe-only for now: on-device chapters
- * are plain text chapters, so read plus TTS work and page numbers wait
- * for a later slice. Pure Kotlin, JVM-tested with a fake [PdfBook].
+ * Each paragraph retains its source page. Untimed chapters carry sentence
+ * page numbers without timed page marks. JVM tests use a fake [PdfBook].
  */
 object PdfStructure {
 
@@ -44,9 +43,9 @@ object PdfStructure {
             val last = minOf(first + PAGES_PER_CHAPTER - 1, book.pageCount)
             val blocks = ArrayList<IngestBlock>()
             yield()
-            for (pageText in book.pagesText(first, last)) {
+            for ((offset, pageText) in book.pagesText(first, last).withIndex()) {
                 for (para in paragraphs(pageText)) {
-                    blocks.add(IngestBlock(kind = BLOCK_PARA, text = para))
+                    blocks.add(IngestBlock(kind = BLOCK_PARA, text = para, page = first + offset))
                 }
             }
             done++

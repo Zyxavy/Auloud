@@ -1,6 +1,7 @@
 package app.auloud.player.storage
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.InputStream
 
 /**
@@ -112,6 +113,10 @@ class RoutingBundleStorage(
     /** Streams file paths; SAF paths report null (imports never target picked trees). */
     override fun openInput(path: String): InputStream? =
         if (SafPaths.isSafPath(path)) null else fileStorage.openInput(path)
+
+    override fun openReadDescriptor(path: String): ParcelFileDescriptor? =
+        if (SafPaths.isSafPath(path)) safForTree(SafPaths.treeOf(path)).openReadDescriptor(path)
+        else fileStorage.openReadDescriptor(path)
 
     /**
      * FP4: byte size routes like [exists]; a SAF failure reads as unknown

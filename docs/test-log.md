@@ -1012,3 +1012,9 @@ Needs device test for the layout switch, page navigation at large font sizes, ro
 Both debug APKs built. Core and Full passed the mark tests for selecting text in reverse order across paragraphs, reopening unchanged text, and detecting a changed selection. The Room migration SQL matched the exported version 3 schema in SQLite, preserved a version 2 progress row, and removed its marks when the test book was explicitly deleted.
 
 Needs device test for upgrade from a version 2 database, saving and opening marks across chapters, and selecting and removing marks in Scroll and Pages with TalkBack.
+
+## 2026-12-07 WP5 original PDF view
+
+Both debug APKs built and both JVM suites passed. PDF tests verify timed and legacy page follow, source-page lookup for live speech, and Player import preserving the source page on each sentence. Original PDF uses a bounded bitmap and one open page. Manual navigation works with older Player imports that have no source-page mapping.
+
+Needs device test for bitmap rendering, zoom, screen-off narration, and the temporary copy path for non-seekable document providers.

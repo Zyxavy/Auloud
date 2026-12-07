@@ -41,7 +41,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -186,18 +185,34 @@ fun ReaderScreen(
     speakerNames: Boolean = true,
     paged: Boolean = false,
     pageBookId: String? = null,
-    onOpenMarkedChapter: ((Int) -> Unit)? = null
+    onOpenMarkedChapter: ((Int) -> Unit)? = null,
+    originalPdf: OriginalPdfSource? = null
 ) {
+    var showingOriginalPdf by remember(originalPdf) { mutableStateOf(false) }
+    var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
     val marks = pageBookId?.let { rememberReaderMarks(it) }
     val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
     val chapter = state.chapter
     val chapterSentences = remember(chapter) { chapter?.sentencesInOrder().orEmpty() }
-    val chapterMarks by produceState(emptyList<ReaderMark>(), chapter, savedMarks) {
-        value = withContext(Dispatchers.Default) {
+    var chapterMarks by remember(chapter) { mutableStateOf(emptyList<ReaderMark>()) }
+    LaunchedEffect(chapter, savedMarks) {
+        chapterMarks = withContext(Dispatchers.Default) {
             savedMarks.filter { it.highlight && it.isForChapter(chapter) && it.matchesText(chapterSentences) }
         }
     }
     var openAnchor by remember(pageBookId) { mutableStateOf<ReaderPageAnchor?>(null) }
+    fun returnToText() {
+        val page = manualPdfPage
+        if (page != null) {
+            chapterSentences.firstOrNull { it.page == page }?.let { sentence ->
+                onUserScroll()
+                openAnchor = ReaderPageAnchor(state.chapterIndex, sentence.sid, 0)
+            }
+        }
+        manualPdfPage = null
+        showingOriginalPdf = false
+    }
+    BackHandler(enabled = showingOriginalPdf, onBack = ::returnToText)
     val pendingMark = marks?.pendingOpen
     LaunchedEffect(pendingMark, chapter) {
         if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
@@ -213,7 +228,7 @@ fun ReaderScreen(
         val showMenu = onOpenRender != null || onSpeak != null
         if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
-            onBack = onBack,
+            onBack = { if (showingOriginalPdf) returnToText() else onBack() },
             actions = {
                 if (onOpenTextOptions != null) {
                     AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
@@ -236,7 +251,14 @@ fun ReaderScreen(
                 }
             }
         )
-        if (marks != null) {
+        if (originalPdf != null) {
+            TextButton(onClick = {
+                if (showingOriginalPdf) returnToText() else showingOriginalPdf = true
+            }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(if (showingOriginalPdf) "Text view" else "Original PDF")
+            }
+        }
+        if (marks != null && !showingOriginalPdf) {
             if (chapter != null) ReaderMarksBar(marks, Modifier.padding(horizontal = 16.dp))
             TransientNotice(message = marks.message, onDismiss = { marks.message = null })
             BackHandler(enabled = marks.selection != null) { marks.cancelSelection() }
@@ -256,6 +278,13 @@ fun ReaderScreen(
             }
         }
         when {
+            showingOriginalPdf && originalPdf != null -> {
+                OriginalPdfView(
+                    originalPdf,
+                    audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
+                    onManualPage = { manualPdfPage = it }
+                )
+            }
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
                 Column(
                     modifier = Modifier.fillMaxSize(),

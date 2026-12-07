@@ -110,3 +110,8 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
    Reopen the book, open a mark from another chapter, then remove a mark.
    Repeat in Scroll and Pages and check that saved highlights are visually
    distinct from spoken text.
+10. Open **Original PDF**, turn pages, zoom and scroll within a page. Play
+    an imported text PDF or a Scribe PDF with page timing and check that
+    the original page follows the audio. Turn away manually, then use
+    **Follow audio**. Check **Text view** and try a PDF on a picked storage
+    folder as well as one in Player's local library.

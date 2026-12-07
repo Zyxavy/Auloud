@@ -1,6 +1,7 @@
 package app.auloud.player.storage
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.IOException
 
 /**
@@ -60,6 +61,9 @@ class SafBundleStorage(
         val rel = SafPaths.requireRelInTree(path, treeUri)
         return backend.readText(rel)
     }
+
+    override fun openReadDescriptor(path: String): ParcelFileDescriptor? =
+        backend.openReadDescriptor(SafPaths.requireRelInTree(path, treeUri))
 
     override fun exists(path: String): Boolean {
         val split = SafPaths.splitToken(path) ?: return false

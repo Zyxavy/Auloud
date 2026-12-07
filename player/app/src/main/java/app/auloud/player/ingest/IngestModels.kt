@@ -61,7 +61,8 @@ data class IngestBlock(
     val kind: String,
     val text: String = "",
     val level: Int? = null,
-    val spans: List<IngestSpan> = emptyList()
+    val spans: List<IngestSpan> = emptyList(),
+    val page: Int? = null
 )
 
 /**

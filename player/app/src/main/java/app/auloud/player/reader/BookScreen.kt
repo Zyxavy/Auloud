@@ -531,6 +531,7 @@ private fun ReaderPane(
     onBack: () -> Unit
 ) {
     var textPaths by remember(book.id) { mutableStateOf<List<String>?>(null) }
+    var originalSource by remember(book.id) { mutableStateOf<OriginalPdfSource?>(null) }
     val viewModel = remember(book.id) {
         ReaderViewModel(
             playback = controller.state,
@@ -551,17 +552,17 @@ private fun ReaderPane(
     // retries the current chapter: the first load attempt runs before this
     // finishes and reports "no text listed" until then.
     LaunchedEffect(book.id) {
-        textPaths = withContext(Dispatchers.IO) {
+        val root = book.bundleDir.trimEnd('/')
+        val manifest = withContext(Dispatchers.IO) {
             try {
-                val root = book.bundleDir.trimEnd('/')
                 val raw = storage.readText("$root/manifest.json")
-                BundleParser.parseText(raw).getOrThrow().chapters.map { chapter ->
-                    "$root/${chapter.text}"
-                }
+                BundleParser.parseText(raw).getOrNull()
             } catch (_: Exception) {
-                emptyList()
+                null
             }
         }
+        textPaths = manifest?.chapters.orEmpty().map { "$root/${it.text}" }
+        originalSource = originalPdfSource(storage, root, manifest)
     }
     LaunchedEffect(textPaths) {
         if (textPaths != null) viewModel.retryCurrentChapter()
@@ -585,6 +586,7 @@ private fun ReaderPane(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = controller::seekToChapter,
+            originalPdf = originalSource,
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

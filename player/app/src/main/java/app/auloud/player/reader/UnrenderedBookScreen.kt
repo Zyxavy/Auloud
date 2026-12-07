@@ -400,6 +400,7 @@ private fun UnrenderedContent(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
+            originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }

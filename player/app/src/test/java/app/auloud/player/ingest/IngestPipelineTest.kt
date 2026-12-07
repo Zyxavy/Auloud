@@ -946,6 +946,7 @@ class IngestPipelineTest {
         }
 
         val chapter = ChapterTextLoader.load(storage, "$dir/${manifest.chapters.single().text}").getOrThrow()
+        assertEquals(listOf(1, 2), chapter.sentencesInOrder().map { it.page })
         val engine = ScriptedSpoolEngine("system", listOf("system:offline"))
         val voices = RenderVoices.resolve(EngineRegistry(listOf(engine)), store) { "test-1" }.getOrThrow()
         val rendered = SpoolRenderer.renderChapter(0, 1, chapter, voices, "spool", MemSpoolIo())
