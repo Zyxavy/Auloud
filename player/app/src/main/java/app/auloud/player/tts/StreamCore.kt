@@ -27,7 +27,11 @@ data class SpeakUtterance(
     val volume: Float,
     /** First half of a split sentence: the same sid goes on in the next speak. */
     val isHead: Boolean = false,
+    val sentenceOffset: Int = 0,
 ) : StreamUtterance
+
+/** The active range in the original sentence, with an exclusive end. */
+data class StreamTextRange(val sid: Int, val start: Int, val end: Int)
 
 /** Silent pause (rendered-rule length scaled to the live speech rate). */
 data class PauseUtterance(
@@ -105,7 +109,11 @@ object StreamPlanner {
             val volume = volumeFor(sentence.role)
             val split = if (splitFirstSentence && count == 0) splitFirst(sentence.text) else null
             if (split != null) {
-                out += SpeakUtterance(headId(attempt, sentence.sid), sentence.sid, split.first, sentence.role, volume, isHead = true)
+                out += SpeakUtterance(
+                    headId(attempt, sentence.sid), sentence.sid, split.first, sentence.role, volume,
+                    isHead = true,
+                    sentenceOffset = sentence.text.indexOfFirst { !it.isWhitespace() }
+                )
             }
             out += SpeakUtterance(
                 id = speakId(attempt, sentence.sid),
@@ -113,6 +121,7 @@ object StreamPlanner {
                 text = split?.second ?: sentence.text,
                 role = sentence.role,
                 volume = volume,
+                sentenceOffset = if (split == null) 0 else sentence.text.trimEnd().length - split.second.length,
             )
             val pauseMs = livePauseMs(pausesAfterSid[sentence.sid] ?: 0L, rateFor(sentence.role))
             if (pauseMs > 0 && index < sentences.size - 1) {
@@ -271,6 +280,14 @@ class StreamCore(
             return utterance.sid
         }
         return null
+    }
+
+    fun onRangeStart(id: String, start: Int, end: Int): StreamTextRange? {
+        if (status != Status.Playing || id !in started) return null
+        val utterance = active[id] as? SpeakUtterance ?: return null
+        if (utterance.sid != inProgressSid || start < 0 || end <= start || end > utterance.text.length) return null
+        if (utterance.text[start].isLowSurrogate() || utterance.text[end - 1].isHighSurrogate()) return null
+        return StreamTextRange(utterance.sid, utterance.sentenceOffset + start, utterance.sentenceOffset + end)
     }
 
     /** Returns refill utterances (empty when nothing new to speak). */

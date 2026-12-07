@@ -1,5 +1,7 @@
 package app.auloud.player.playback
 
+import app.auloud.player.tts.StreamTextRange
+
 import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -252,6 +254,12 @@ internal class StreamSession(
                             val book = streamBookId ?: return@launch
                             StreamSidMonitor.publish(book, streamChapterPos, sid)
                         }
+                    }
+
+                    override fun onWordRange(range: StreamTextRange?) {
+                        if (sidGeneration != streamSidGeneration) return
+                        val book = streamBookId ?: return
+                        StreamSidMonitor.publishWordRange(book, streamChapterPos, range)
                     }
                 }
             )

@@ -23,6 +23,7 @@ import app.auloud.player.tts.PauseUtterance
 import app.auloud.player.tts.SpeakUtterance
 import app.auloud.player.tts.StreamCore
 import app.auloud.player.tts.StreamSentence
+import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.tts.StreamTtsDriver
 import app.auloud.player.tts.StreamTtsListener
 import app.auloud.player.tts.TtsRole
@@ -101,6 +102,7 @@ class StreamPlayer(
     private val _currentSid = MutableStateFlow<Int?>(null)
     /** Follows the voice (ST5 highlight, service saves); null when idle. */
     val currentSid: StateFlow<Int?> = _currentSid
+    private var wordUtteranceId: String? = null
 
     /** Sentences in the loaded chapter (0 when nothing loaded). */
     val chapterSize: Int get() = input?.sentences?.size ?: 0
@@ -112,7 +114,7 @@ class StreamPlayer(
         when (focusPolicy.onChange(change, playing)) {
             // Volume rides on each queued utterance, so requeue to apply it now.
             StreamFocusPolicy.Action.Duck, StreamFocusPolicy.Action.Unduck -> if (playing) {
-                driver.stop()
+                stopQueuedSpeech()
                 feed(core?.requeue().orEmpty())
             }
             StreamFocusPolicy.Action.Pause -> {
@@ -139,6 +141,7 @@ class StreamPlayer(
                 debugLog(TAG) { "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
                 core?.onStart(utteranceId)?.let {
+                    clearWordRange()
                     _currentSid.value = it
                     positionIndex = (indexBySid[it] ?: 0).toLong()
                     callbacks.onSidChanged(it)
@@ -148,6 +151,7 @@ class StreamPlayer(
             override fun onDone(utteranceId: String) {
                 debugLog(TAG) { "utterance done id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
+                if (wordUtteranceId == utteranceId) clearWordRange()
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Done) onChapterDone()
@@ -156,9 +160,21 @@ class StreamPlayer(
             override fun onError(utteranceId: String) {
                 debugLog(TAG) { "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
+                if (wordUtteranceId == utteranceId) clearWordRange()
                 val refill = core?.onError(utteranceId).orEmpty()
                 feed(refill)
                 if (core?.status == StreamCore.Status.Failed) onStreamFailed()
+            }
+
+            override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
+                if (released || !playing) return
+                val range = core?.onRangeStart(utteranceId, start, end)
+                if (range == null) {
+                    if (wordUtteranceId == utteranceId) clearWordRange()
+                    return
+                }
+                wordUtteranceId = utteranceId
+                callbacks.onWordRange(range)
             }
         }))
     }
@@ -171,7 +187,7 @@ class StreamPlayer(
      */
     fun load(chapter: StreamChapterInput): Boolean {
         if (released) return false
-        driver.stop()
+        stopQueuedSpeech()
         // Pauses scale with the clamped rate the driver actually speaks at.
         val fresh = StreamCore(chapter.sentences, chapter.volumes, chapter.pausesAfterSid) { role ->
             speedFor(role).coerceIn(MIN_TTS_SPEED, MAX_TTS_SPEED)
@@ -273,7 +289,7 @@ class StreamPlayer(
         val chapter = input ?: return
         if (index < 0 || index >= chapter.sentences.size) return
         val target = chapter.sentences[index.toInt()]
-        driver.stop()
+        stopQueuedSpeech()
         // The core is terminal after the last sentence, so reload before seeking.
         if (ended && !load(chapter.copy(startSid = target.sid))) return
         positionIndex = index
@@ -289,7 +305,7 @@ class StreamPlayer(
         // Speed lives in the driver feed, so re-queue at the new rate
         // (same rule as the core's speed change).
         if (playing) {
-            driver.stop()
+            stopQueuedSpeech()
             feed(core?.requeue().orEmpty())
         }
         invalidateState()
@@ -357,7 +373,7 @@ class StreamPlayer(
     private fun pauseSpeaking(keepFocus: Boolean = false) {
         playing = false
         advancing = false
-        driver.stop()
+        stopQueuedSpeech()
         core?.pause()
         if (!keepFocus) {
             focusPolicy.reset()
@@ -371,6 +387,17 @@ class StreamPlayer(
         if (!playing) return
         Log.i(TAG, "pausing ($reason)")
         pauseSpeaking()
+    }
+
+    private fun clearWordRange() {
+        if (wordUtteranceId == null) return
+        wordUtteranceId = null
+        callbacks.onWordRange(null)
+    }
+
+    private fun stopQueuedSpeech() {
+        clearWordRange()
+        driver.stop()
     }
 
     private fun feed(plan: List<app.auloud.player.tts.StreamUtterance>) {
@@ -449,7 +476,7 @@ class StreamPlayer(
         released = true
         playing = false
         try {
-            driver.stop()
+            stopQueuedSpeech()
         } catch (_: Exception) {
         }
         try {
@@ -505,6 +532,9 @@ class PostedStreamListener(
     override fun onStart(utteranceId: String) { post(Runnable { delegate.onStart(utteranceId) }) }
     override fun onDone(utteranceId: String) { post(Runnable { delegate.onDone(utteranceId) }) }
     override fun onError(utteranceId: String) { post(Runnable { delegate.onError(utteranceId) }) }
+    override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
+        post(Runnable { delegate.onRangeStart(utteranceId, start, end) })
+    }
 }
 
 /**
@@ -523,6 +553,7 @@ interface StreamPlayerCallbacks {
 
     /** Every started sentence (service publishes [StreamSidMonitor]). */
     fun onSidChanged(sid: Int)
+    fun onWordRange(range: StreamTextRange?) {}
 }
 
 /**

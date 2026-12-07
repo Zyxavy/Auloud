@@ -119,3 +119,8 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     publisher fonts and styles. Navigate between sections and switch back
     to **Text view** while audio plays. Try a range bundle and a fixed-layout
     EPUB to check chapter matching and layout fidelity.
+12. In the text reader, use a live Android voice that reports text ranges.
+    Check word highlighting in an EPUB and a text PDF at two speeds. Skip
+    a sentence and pause while a word is highlighted. On API 24, with an
+    engine that supplies no ranges, or with recorded audio, check sentence
+    highlighting instead.

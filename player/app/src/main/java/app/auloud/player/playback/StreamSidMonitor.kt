@@ -1,5 +1,9 @@
 package app.auloud.player.playback
 
+import app.auloud.player.tts.StreamTextRange
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 /**
  * ST5: service-to-UI snapshot of the live voice position
  * (same-process, WP9/SleepTimerMonitor precedent).
@@ -13,6 +17,14 @@ package app.auloud.player.playback
  * API 24 safe: pure Kotlin.
  */
 object StreamSidMonitor {
+    data class WordRange(val bookId: String, val chapterPos: Int, val text: StreamTextRange)
+
+    private val _wordRange = MutableStateFlow<WordRange?>(null)
+    val wordRange = _wordRange.asStateFlow()
+
+    fun publishWordRange(bookId: String, chapterPos: Int, range: StreamTextRange?) {
+        _wordRange.value = range?.let { WordRange(bookId, chapterPos, it) }
+    }
     @Volatile
     var bookId: String? = null
         private set
@@ -43,6 +55,7 @@ object StreamSidMonitor {
         this.bookId = bookId
         this.chapterPos = chapterPos
         sid = null
+        _wordRange.value = null
     }
 
     fun publish(bookId: String, chapterPos: Int, sid: Int) {
@@ -55,5 +68,6 @@ object StreamSidMonitor {
         bookId = null
         chapterPos = -1
         sid = null
+        _wordRange.value = null
     }
 }

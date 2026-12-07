@@ -1024,3 +1024,9 @@ Needs device test for bitmap rendering, zoom, screen-off narration, and the temp
 Both debug APKs built. Core and Full passed the EPUB tests for rejecting external or escaping resource paths, retaining publisher styles while stripping active elements, and requiring a unique text match before following the corresponding section. The viewer keeps one spine document on screen and reads static resources from the archive.
 
 Needs device test with Wi-Fi off for packaged styles, images and fonts, fixed-layout fidelity, section navigation, and switching back to synced text during playback.
+
+## 2026-12-07 WP7 live spoken-word highlighting
+
+Both debug APKs built and lint passed. Core passed 1,845 JVM tests and Full passed 1,874. The new tests cover mapping split utterances to reader offsets, rejecting invalid and stale ranges, and using the sentence when the voice supplies no usable word range.
+
+Needs device test on the Tab A7 with installed offline voices and API 24 sentence fallback. Recorded audio continues to use sentence timings pending the alignment spike.

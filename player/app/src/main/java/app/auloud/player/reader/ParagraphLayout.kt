@@ -1,6 +1,7 @@
 package app.auloud.player.reader
 
 import app.auloud.player.bundle.Block
+import app.auloud.player.tts.StreamTextRange
 
 /**
  * RA4: pure paragraph layout — one block's sentences joined into a single
@@ -32,6 +33,13 @@ data class ParagraphLayout(
 /** Range to highlight for [sid] in one block, null when the sentence is elsewhere. */
 fun highlightRangeFor(sentences: List<SentenceRange>, sid: Int?): SentenceRange? =
     if (sid == null) null else sentences.firstOrNull { it.sid == sid }
+
+internal fun spokenHighlight(sentence: SentenceRange?, word: StreamTextRange?): SentenceRange? {
+    if (sentence == null || word == null || sentence.sid != word.sid ||
+        word.start < 0 || word.end <= word.start || word.end > sentence.end - sentence.start
+    ) return sentence
+    return sentence.copy(start = sentence.start + word.start, end = sentence.start + word.end)
+}
 
 fun layoutParagraph(block: Block): ParagraphLayout {
     val text = StringBuilder()

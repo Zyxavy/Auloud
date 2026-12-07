@@ -91,6 +91,25 @@ class StreamCoreTest {
     }
 
     @Test
+    fun spokenRangeMapsSplitTailAndIgnoresOldOrInvalidCallbacks() {
+        val text = "  " + "Many words fill the opening of the sentence. ".repeat(4) + "The final words.  "
+        val core = StreamCore(listOf(StreamSentence(1, text, TtsRole.Narrator)))
+        val plan = speaks(core.start(1))
+        assertEquals(2, plan.size)
+        val (head, tail) = plan
+        assertEquals(null, core.onRangeStart(head.id, 0, 4))
+        core.onStart(head.id)
+        assertEquals(StreamTextRange(1, 2, 6), core.onRangeStart(head.id, 0, 4))
+        core.onStart(tail.id)
+        val offset = text.lastIndexOf(tail.text)
+        assertEquals(StreamTextRange(1, offset, offset + 3), core.onRangeStart(tail.id, 0, 3))
+        assertEquals(null, core.onRangeStart(head.id, 0, 4))
+        assertEquals(null, core.onRangeStart(tail.id, 0, tail.text.length + 1))
+        core.pause()
+        assertEquals(null, core.onRangeStart(tail.id, 0, 3))
+    }
+
+    @Test
     fun doneRefillsOneSentenceAhead() {
         val core = core()
         core.start(1)

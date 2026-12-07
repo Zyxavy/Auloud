@@ -1,6 +1,7 @@
 package app.auloud.player.tts
 
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -17,6 +18,7 @@ interface StreamTtsListener {
     fun onStart(utteranceId: String)
     fun onDone(utteranceId: String)
     fun onError(utteranceId: String)
+    fun onRangeStart(utteranceId: String, start: Int, end: Int) {}
 }
 
 /**
@@ -134,6 +136,10 @@ class AndroidStreamTtsDriver(
 
             override fun onError(utteranceId: String) {
                 listener?.onError(utteranceId)
+            }
+
+            override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
+                if (Build.VERSION.SDK_INT >= 26) listener?.onRangeStart(utteranceId, start, end)
             }
         })
         tts = engine

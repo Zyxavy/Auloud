@@ -35,6 +35,7 @@ import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
+import app.auloud.player.playback.StreamSidMonitor
 import app.auloud.player.playback.TransportRow
 import app.auloud.player.playback.TransientNotice
 import app.auloud.player.playback.VoiceWarmer
@@ -261,6 +262,7 @@ private fun UnrenderedContent(
     }
     val unrendered by viewModel.state.collectAsState()
     val playerState by controller.state.collectAsState()
+    val spokenWord by StreamSidMonitor.wordRange.collectAsState()
     // Preload the stream's voices (Google TTS takes 4 to 5 s per voice on first use). A stream that is
     // starting loads the narrator itself, so only the dialogue voice is warmed then.
     val streamStarting = autoPlayChapter != null || playerState.streamBookId != null
@@ -328,6 +330,7 @@ private fun UnrenderedContent(
         return
     }
     val liveHere = playerState.streamBookId == book.id
+    val wordRange = spokenWord?.takeIf { it.bookId == book.id && it.chapterPos == unrendered.chapterIndex }?.text
     Column(modifier = modifier.fillMaxSize()) {
         // ST5: live voice bar.
         val sentences = remember(unrendered.chapter) {
@@ -367,7 +370,8 @@ private fun UnrenderedContent(
                 mode = ReaderMode.Read,
                 follow = unrendered.follow,
                 // ST5: the highlight follows the voice when live.
-                currentSid = unrendered.liveSid ?: unrendered.currentSid,
+                currentSid = wordRange?.sid ?: unrendered.liveSid ?: unrendered.currentSid,
+                spokenRange = wordRange,
                 positionMs = 0L,
                 isPlaying = liveHere && playerState.isPlaying,
                 isTextLoading = unrendered.isTextLoading,

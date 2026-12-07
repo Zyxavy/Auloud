@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import app.auloud.player.R
 import app.auloud.player.data.ReaderMark
 import app.auloud.player.playback.TransientNotice
+import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
@@ -458,6 +459,7 @@ private fun ChapterContent(
     // Stable reference: items read .value only inside derivedStateOf, so the
     // highlight change recomposes just the flipped blocks (RA0 pattern).
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
+    val wordRange = rememberUpdatedState(state.spokenRange)
     val followState: State<FollowState> = rememberUpdatedState(state.follow)
     val following = state.follow == FollowState.Following
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -627,6 +629,7 @@ private fun ChapterContent(
                             block = block,
                             paragraph = paragraph,
                             highlightSid = highlightSid,
+                            spokenRange = wordRange,
                             colors = colors,
                             lineSpacing = lineSpacing,
                             dialogueColor = dialogueColor,
@@ -756,6 +759,7 @@ private fun ParagraphBlock(
     block: Block,
     paragraph: ComposedParagraph,
     highlightSid: State<Int?>,
+    spokenRange: State<StreamTextRange?>,
     colors: ReaderColors,
     lineSpacing: ReaderLineSpacing,
     dialogueColor: androidx.compose.ui.graphics.Color,
@@ -776,7 +780,7 @@ private fun ParagraphBlock(
     }
     // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
-        derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
+        derivedStateOf { spokenHighlight(highlightRangeFor(layout.sentences, highlightSid.value), spokenRange.value) }
     }
     // IN9: dialogue ranges (empty when the setting is off or the block has
     // no dialogue sentences; 1.x blocks always yield empty).
