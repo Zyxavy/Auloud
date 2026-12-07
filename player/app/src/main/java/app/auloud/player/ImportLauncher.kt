@@ -82,7 +82,7 @@ class ImportLauncher(
         try {
             picker.launch(arrayOf("application/epub+zip", "application/pdf"))
         } catch (e: Exception) {
-            Log.w(TAG, "epub picker unavailable: ${e.message}")
+            Log.w(TAG, "document picker unavailable: ${e.message}")
             notice("Import", "The file picker is unavailable on this device.")
         }
     }

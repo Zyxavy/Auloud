@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
                                                         onBookSelected = {
                                                             navController.navigate(bookRoute(it)) { launchSingleTop = true }
                                                         },
-                                                        onImportEpub = importLauncher::launchPicker,
+                                                        onImportDocument = importLauncher::launchPicker,
                                                         onReceiveWifi = {
                                                             navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
                                                         },

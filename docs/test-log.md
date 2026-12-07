@@ -994,3 +994,9 @@ The x64 NSIS release build produced a 190.60 MiB installer. The checksum rehears
 Core and Full passed 1,833 and 1,862 JVM tests respectively. The stream regression test covers repeated seeks while paused and ignores callbacks from the superseded utterance. The in-app controls target the current book and chapter through the media session.
 
 Needs device test on the Tab A7. Try repeated previous and next taps during speech and while paused, resume from the selected sentence, then switch between a live and a recorded chapter. Check notification controls and screen-off resume.
+
+## 2026-12-07 WP2 PDF import and narration
+
+The Add book menu names both EPUB and PDF. The PDF import regression test passed in Core and Full. It checks that sentences from an imported PDF reach both the live speech queue and the chapter renderer, using a fake PDF text source and test voices. The live reader displays voice and playback errors.
+
+Needs device test with a text-layer PDF and an installed offline Android voice. Use Listen now, then Make audiobook and play the rendered chapter. Verify that an image-only PDF shows the existing no-text message.

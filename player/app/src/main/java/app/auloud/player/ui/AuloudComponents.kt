@@ -263,7 +263,7 @@ private fun BlocksPreview(mode: ThemeMode) {
                 StatusChip(BookStatus.PartlyMade, Modifier.padding(16.dp))
                 EmptyState(
                     headline = "Add your first book",
-                    body = "Import an EPUB from this tablet, copy a book folder, or receive one from Scribe over Wi-Fi.",
+                    body = "Import an EPUB or PDF, copy a book folder, or receive one from Scribe over Wi-Fi.",
                     actionLabel = "Add book",
                     onAction = {},
                     icon = R.drawable.ic_menu_book

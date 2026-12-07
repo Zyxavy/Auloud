@@ -36,6 +36,7 @@ import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
 import app.auloud.player.playback.TransportRow
+import app.auloud.player.playback.TransientNotice
 import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
@@ -47,14 +48,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * IN9: read-only book screen for unrendered (2.0 `none`/`partial`) books.
- *
- * No service, no controller, no audio controls: an [UnrenderedReaderViewModel]
- * loads one chapter's JSON at a time and saves the reading position as
- * chapter + sid. The shared [ReaderScreen] renders the text (mapped onto a
- * [ReaderState] in Read mode with no pending tap prompt); the mode switcher
- * keeps Read selected with Listen and Read + listen disabled plus the
- * render hint. The stored global mode is never written here.
+ * Reader and live voice controls for unrendered and partially rendered books.
+ * [UnrenderedReaderViewModel] loads one chapter's JSON at a time and saves
+ * the reading position as chapter and sentence ID.
  *
  * Chapter text paths resolve from the bundle manifest; a manifest read
  * failure means every chapter reports "text unavailable" (same RA10 rule as
@@ -363,6 +359,7 @@ private fun UnrenderedContent(
                 controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1)
             }
         )
+        TransientNotice(message = playerState.skipNotice, onDismiss = controller::clearSkipNotice)
         ReaderScreen(
             state = ReaderState(
                 chapterIndex = unrendered.chapterIndex,

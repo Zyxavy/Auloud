@@ -88,7 +88,7 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onRetryPermission: () -> Unit,
     onBookSelected: (String) -> Unit,
-    onImportEpub: () -> Unit = {},
+    onImportDocument: () -> Unit = {},
     onReceiveWifi: () -> Unit = {},
     onDeleteBook: (String) -> Unit = {},
     /** RD4: the book that is playing now (its card shows the On air chip), or null. */
@@ -124,7 +124,7 @@ fun LibraryScreen(
                 }
                 state.books.isEmpty() && state.errors.isEmpty() -> EmptyState(
                     headline = "Add your first book",
-                    body = "Import an EPUB from this tablet, copy a book folder, or receive one from Scribe over Wi-Fi.",
+                    body = "Import an EPUB or PDF, copy a book folder, or receive one from Scribe over Wi-Fi.",
                     actionLabel = "Add book",
                     onAction = { showAddSheet = true },
                     icon = R.drawable.ic_menu_book
@@ -149,9 +149,9 @@ fun LibraryScreen(
             ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
                 val pick = { action: () -> Unit -> showAddSheet = false; action() }
                 AuloudListRow(
-                    "Import EPUB",
-                    Modifier.clickable(role = Role.Button) { pick(onImportEpub) },
-                    supporting = "Pick an EPUB on this tablet"
+                    "Import EPUB or PDF",
+                    Modifier.clickable(role = Role.Button) { pick(onImportDocument) },
+                    supporting = "Pick a file to read or listen to on this device"
                 )
                 AuloudListRow(
                     "Copy a book",

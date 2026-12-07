@@ -1,6 +1,7 @@
 package app.auloud.player.ingest
 
 import android.net.Uri
+import android.util.Log
 import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterTextLoader
@@ -9,9 +10,24 @@ import app.auloud.player.data.BookEntity
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressEntity
 import app.auloud.player.data.ProgressRepository
+import app.auloud.player.playback.StreamChapterBuilder
 import app.auloud.player.reader.UnrenderedReaderViewModel
+import app.auloud.player.render.ChapterSpoolOutcome
+import app.auloud.player.render.MemRenderVoiceStore
+import app.auloud.player.render.MemSpoolIo
+import app.auloud.player.render.RenderVoices
+import app.auloud.player.render.ScriptedSpoolEngine
+import app.auloud.player.render.SpoolRenderer
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.tts.EngineRegistry
+import app.auloud.player.tts.SpeakUtterance
+import app.auloud.player.tts.StreamCore
+import app.auloud.player.tts.StreamTtsDriver
 import app.cash.turbine.test
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
@@ -849,12 +865,12 @@ class IngestPipelineTest {
     // PDF1: on-device PDF import over a fake PdfBook (the PdfBox adapter
     // needs a real Android context, so the JVM suite never touches it).
 
-    private fun runPdfImport(
+    private suspend fun runPdfImport(
         pdf: File,
         book: PdfBook,
         storage: MemStorage = MemStorage(),
         library: MemLibrary = MemLibrary()
-    ): Pair<IngestOutcome, Pair<MemStorage, MemLibrary>> = runBlocking {
+    ): Pair<IngestOutcome, Pair<MemStorage, MemLibrary>> {
         val outcome = IngestPipeline.importPdf(
             pdfFile = pdf,
             booksRoot = temp.root.absolutePath.replace('\\', '/') + "/Auloud",
@@ -862,11 +878,11 @@ class IngestPipelineTest {
             library = library,
             openBook = { book }
         )
-        Pair(outcome, Pair(storage, library))
+        return outcome to (storage to library)
     }
 
     @Test
-    fun pdfImport_writesPdfBundleAndRoundTrips() {
+    fun pdfImport_writesPdfBundleAndRoundTrips() = runBlocking {
         val pdf = File(temp.root, "tiny.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
         val (outcome, pair) = runPdfImport(
@@ -904,7 +920,41 @@ class IngestPipelineTest {
     }
 
     @Test
-    fun pdfImport_pageReadFailureFailsInsteadOfThrowing() {
+    fun importedPdfFeedsLiveSpeechAndAudiobookRendering() = runBlocking {
+        val pdf = temp.newFile("speech.pdf").apply { writeText("%PDF") }
+        val expected = listOf("She walked home.", "He opened the door.")
+        val (outcome, pair) = runPdfImport(pdf, FakePdfBook(expected))
+        val storage = pair.first
+        val dir = (outcome as IngestOutcome.Imported).report.bundleDir
+        val manifest = BundleParser.parseFrom(storage, "$dir/manifest.json").getOrThrow()
+        val store = MemRenderVoiceStore("system:offline", "system:offline")
+        val driver = mockk<StreamTtsDriver> {
+            every { isReady } returns true
+            every { offlineVoiceNames() } returns setOf("offline")
+            every { defaultVoiceName() } returns "offline"
+        }
+        mockkStatic(Log::class)
+        try {
+            every { Log.d(any(), any()) } returns 0
+            val builder = StreamChapterBuilder(storage, { store }, { driver })
+            val input = checkNotNull(builder.build(dir, manifest, chapterPos = 0, startSid = null)).input
+            val live = StreamCore(input.sentences, input.volumes, input.pausesAfterSid)
+                .start(input.startSid).filterIsInstance<SpeakUtterance>()
+            assertEquals(expected, live.map { it.text })
+        } finally {
+            unmockkStatic(Log::class)
+        }
+
+        val chapter = ChapterTextLoader.load(storage, "$dir/${manifest.chapters.single().text}").getOrThrow()
+        val engine = ScriptedSpoolEngine("system", listOf("system:offline"))
+        val voices = RenderVoices.resolve(EngineRegistry(listOf(engine)), store) { "test-1" }.getOrThrow()
+        val rendered = SpoolRenderer.renderChapter(0, 1, chapter, voices, "spool", MemSpoolIo())
+        assertTrue(rendered is ChapterSpoolOutcome.Completed)
+        assertEquals(expected, engine.calls.map { it.text })
+    }
+
+    @Test
+    fun pdfImport_pageReadFailureFailsInsteadOfThrowing() = runBlocking {
         val pdf = File(temp.root, "bad.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
         val throwing = object : PdfBook {
@@ -1045,7 +1095,7 @@ class IngestPipelineTest {
     }
 
     @Test
-    fun pdfImport_emptyPagesFailNamingTheFile() {
+    fun pdfImport_emptyPagesFailNamingTheFile() = runBlocking {
         val pdf = File(temp.root, "blank.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))
         val (outcome, _) = runPdfImport(pdf, FakePdfBook(listOf("", "   ")))

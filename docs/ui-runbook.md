@@ -95,3 +95,9 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 6. With owner approval, set the device font scale to 1.3 and repeat the
    checks, then restore the previous scale. TalkBack, scroll smoothness,
    and screen-off playback need a person on the tablet.
+7. Choose **Add book > Import EPUB or PDF** and pick a PDF with selectable
+   text. Open the book and use **Listen now** with an offline Android voice.
+   Try Previous sentence and Next sentence, pause, and resume. Use
+   **Make audiobook** to render a chapter, then play the saved audio.
+   Import a scanned-only PDF and check that Player explains why there is
+   no text to read aloud.
