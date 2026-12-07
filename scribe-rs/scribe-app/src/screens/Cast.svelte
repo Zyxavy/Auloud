@@ -145,11 +145,13 @@
         <div role="row" class="row">
           <span role="cell" class="cue">{stat.character} [{stat.kind}]</span>
           <span role="cell">
+            <span class="compact-label" aria-hidden="true">Voice</span>
             <select aria-label={`Voice for ${stat.character}`} value={stat.voice} onchange={(e) => setVoice(stat.character, e)}>
               {#each options as voice (voice)}<option value={voice}>{voice}</option>{/each}
             </select>
           </span>
           <span role="cell">
+            <span class="compact-label" aria-hidden="true">Speed</span>
             <input
               aria-label={`Speed for ${stat.character}`}
               bind:value={speedEdits[stat.character]}
@@ -159,7 +161,7 @@
           </span>
           <span role="cell">{stat.lines} lines, {stat.minutes} min{stat.low > 0 ? `, ${stat.low} low` : ""}</span>
           <span role="cell">
-            <button type="button" aria-label={`Play ${stat.voice} for ${stat.character}`} onclick={() => audition(stat.voice)}>Play sample</button>
+            <button type="button" aria-label={`Play sample for ${stat.character} (${stat.voice})`} onclick={() => audition(stat.voice)}>Play sample</button>
           </span>
         </div>
       {/each}
@@ -195,9 +197,10 @@
 </section>
 
 <style>
+  .cast { container-type: inline-size; }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(7rem, 1.5fr);
     gap: var(--space);
     align-items: center;
     padding-block: calc(var(--space) / 2);
@@ -216,6 +219,30 @@
   }
   input {
     width: 5em;
+  }
+  .compact-label { display: none; }
+  .row button { white-space: nowrap; }
+  @container (max-width: 37rem) {
+    .row.head {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .row:not(.head) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding-block: var(--space-md);
+      contain-intrinsic-block-size: auto 9rem;
+    }
+    .row .cue { grid-column: 1 / -1; }
+    .row select { inline-size: 100%; }
+    .compact-label {
+      display: block;
+      margin-block-end: var(--space-xs);
+      color: var(--on-surface-variant);
+      font-size: 0.875rem;
+    }
   }
   ul {
     list-style: none;

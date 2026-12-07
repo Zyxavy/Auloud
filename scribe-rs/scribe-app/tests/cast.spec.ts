@@ -123,7 +123,7 @@ test("Play fetches the clip with the token and plays it from a blob", async ({ p
     return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: wav });
   });
   await openCast(page);
-  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
   await expect.poll(() => tokens).toEqual(["test-token"]);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -139,7 +139,7 @@ test("a missing clip is seeded and says to press Play again", async ({ page }) =
     }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
   await expect(castStatus(page)).toContainText("sample queued (job-sample-1): press Play again");
 });
 
@@ -160,7 +160,7 @@ test("Stop ends playback without an error note", async ({ page }) => {
     route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: silentWav() }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await page.waitForTimeout(300);
@@ -173,7 +173,7 @@ test("a clip that will not decode says Could not play", async ({ page }) => {
     route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: Buffer.from("not audio") }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play am_onyx for narrator" }).click();
+  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
   await expect(castStatus(page)).toContainText("Could not play am_onyx");
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { installApi } from "./helpers.ts";
 
@@ -46,4 +47,52 @@ test("workflow rail opens and focuses the right section at 130% text size", asyn
   await page.keyboard.press("Enter");
   await expect(heading).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test("the book workspace fits beside the library, then stacks with keyboard access", async ({ page }) => {
+  const fixtures = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
+  const list = fixtures("books-list");
+  const detail = fixtures("book-detail");
+  const title = "Alice's Adventures in Wonderland: " + "An expanded edition for the library. ".repeat(4).trim();
+  list.books[0].title = detail.title = title;
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await installApi(page, {
+    "GET /api/books": { body: list },
+    "GET /api/books/book-alice": { body: detail },
+    "GET /api/books/book-alice/cast": "cast.json",
+    "GET /api/books/book-alice/quotes": "quotes.json",
+    "GET /api/cast/voices": "voices-kokoro.json",
+  });
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+
+  const book = page.getByRole("radio", { name: title, exact: true });
+  await book.check();
+  const library = page.getByRole("list", { name: "Books", exact: true });
+  const heading = page.getByRole("heading", { name: title, exact: true });
+  await expect(heading).toBeVisible();
+  const wideList = (await library.boundingBox())!;
+  const wideDetail = (await heading.boundingBox())!;
+  expect(wideDetail.x).toBeGreaterThanOrEqual(wideList.x + wideList.width);
+  expect(wideDetail.y).toBeCloseTo(wideList.y, 0);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(heading).toBeVisible();
+  const narrowList = (await library.boundingBox())!;
+  const narrowDetail = (await heading.boundingBox())!;
+  expect(narrowDetail.y).toBeGreaterThanOrEqual(narrowList.y + narrowList.height);
+  await page.getByRole("link", { name: "Go to book details" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(heading).toBeFocused();
+  const cast = page.getByRole("region", { name: "Cast", exact: true });
+  const voice = cast.getByRole("combobox", { name: "Voice for narrator" });
+  const sample = cast.getByRole("button", { name: "Play sample for narrator (am_onyx)" });
+  await expect(voice).toBeVisible();
+  await expect(sample).toHaveCSS("white-space", "nowrap");
+  expect((await sample.boundingBox())!.y).toBeGreaterThan((await voice.boundingBox())!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await expect(page.getByRole("heading", { name: "Send to tablet", exact: true })).toBeVisible();
 });

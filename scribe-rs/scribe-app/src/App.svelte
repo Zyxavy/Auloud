@@ -108,6 +108,7 @@
   });
 </script>
 
+<a class="skip-link" href="#workspace-content">Skip to content</a>
 <header class="app-bar">
   <h1>Auloud Scribe</h1>
   <div class="helper">
@@ -128,7 +129,7 @@
       {/each}
     </nav>
   {/if}
-  <main>
+  <main id="workspace-content" tabindex="-1">
     {#if ready}
       {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} /></div>{/if}
       {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
@@ -154,6 +155,16 @@
 </div>
 
 <style>
+  .skip-link {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: var(--space);
+    inset-inline-start: var(--space);
+    padding: var(--space) var(--space-md);
+    border-radius: var(--control-radius);
+    background: var(--surface);
+  }
+  .skip-link:not(:focus) { clip-path: inset(50%); }
   .app-bar {
     display: flex;
     align-items: center;
@@ -189,6 +200,7 @@
     gap: var(--space-xs);
     max-block-size: calc(100dvh - var(--space-xl));
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--space);
     border: 1px solid var(--surface-variant);
     border-radius: var(--radius);
@@ -208,7 +220,9 @@
     text-decoration: none;
   }
   nav a { padding-inline-start: var(--space-md); }
-  nav :is(button, a):hover { background: var(--surface-container-high); }
+  @media (hover: hover) {
+    nav :is(button, a):hover { background: var(--surface-container-high); }
+  }
   nav button[aria-current="page"] {
     color: var(--on-primary-container);
     background: var(--primary-container);
