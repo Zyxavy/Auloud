@@ -3,7 +3,8 @@
   "bundle": {
     "active": true,
     "resources": {
-      "resources/helper/": "helper/"
+      "resources/helper/": "helper/",
+      "resources/licenses/": "licenses/"
     },
     "windows": {
       "webviewInstallMode": {

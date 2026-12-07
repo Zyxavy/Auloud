@@ -155,7 +155,7 @@
         <button type="button" disabled={busy} onclick={remove}>Remove GPU support</button>
       {/if}
       {#if status.detected && status.overlay_dir && status.overlay !== "installed"}
-        <p>GPU setup downloads about 2.7 GB.</p>
+        <p>GPU setup downloads about 1.73 GB and uses about 2.7 GB after installation.</p>
         <a href={status.license_url} target="_blank" rel="noopener noreferrer">Read the NVIDIA CUDA license</a>
         <label><input type="checkbox" bind:checked={licenseAccepted} disabled={busy} /> I accept the NVIDIA CUDA license</label>
         <button type="button" class="primary" disabled={!licenseAccepted || busy} onclick={install}>Install GPU support</button>

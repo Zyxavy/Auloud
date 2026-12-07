@@ -208,7 +208,7 @@ Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):
 
 - [x] NSIS per-user installer built by Tauri, with the CPU helper bundle and the WebView2 bootstrapper
 - [ ] First-run Kokoro model download with the pinned size and sha256 checks
-- [ ] GPU opt-in through a `gpu-setup` helper job and an overlay folder
+- [x] GPU opt-in through a `gpu-setup` helper job and an overlay folder
 - [ ] GitHub Releases with the installer and the Player APK, and sideload steps
 - [ ] SignPath Foundation application (unsigned with a SmartScreen note until accepted)
 - [ ] Clean Windows 11 machine install test

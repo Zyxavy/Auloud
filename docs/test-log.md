@@ -977,4 +977,14 @@ The 111 focused Python tests passed with zero skips. Fake pip jobs exercised lic
 
 Svelte checks, all 56 frontend unit tests, and all 75 Playwright tests passed. The four GPU browser checks also passed in dark mode. The targeted Rust tests and workspace Clippy passed. The staged Windows helper reported GPU status and rejected setup without license acceptance. A native smoke check used the packaged helper to refuse a restart while a GPU job was running and to establish a fresh connection after an idle restart. The x64 NSIS release build took 7m 35s and produced a 190.51 MiB installer.
 
-The real CUDA install and chapter render remain owner checks on the NVIDIA laptop after accepting the license in Settings.
+The hardware check passed on the RTX 4050 Laptop GPU with NVIDIA driver 576.88 after the owner accepted the CUDA and cuDNN terms. The first job downloaded and installed all five hash-pinned packages from their public feeds. The test script stopped draining the helper's output and had to restart it before it could promote the overlay. The retry used local copies of the same wheels and passed the normal setup job's hash checks and promotion. The wheels total 1,729,738,930 bytes, and the installed overlay occupied 2,677,001,802 bytes. A fresh helper launched through the native host found the overlay, and the build job reported `device: cuda`. Scribe rendered and validated a 93-second chapter from the synthetic Golden Bundle EPUB in 9.8 seconds. The test used a disposable workspace and left the normal app profile alone.
+
+## 2026-12-07: IN7, release rehearsal
+
+The npm license inventory listed 51 installed packages with declared licenses. Both Player flavors assembled. The manifest checks, APK license scan, and both debug unit-test tasks passed. Android SDK `apksigner` verified both APKs and identified the Android Debug certificate. The release key is absent from this machine's Player properties, so the APKs are rehearsal artifacts. Tablet smoke tests remain pending.
+
+The initial `cargo deny check` flagged RUSTSEC-2026-0592. After the approved two-package update, the locked advisory, ban, license, and source checks passed. The desktop and host passed 65 Rust tests. The license generator and helper packaging passed 27 Python tests. Svelte checks, 56 frontend unit tests, and four GPU Playwright tests passed. The GPU panel now distinguishes the 1.73 GB download from the 2.7 GB installed footprint.
+
+The Windows staging command generated notices for 327 components, 15 license texts, and 553 component license files. All 572 entries in the generated checksum manifest verified. The NSIS recipe includes all 573 files in the staged license folder, including the checksum manifest. The source offer points to the Tauri installer build in the release checklist.
+
+The x64 NSIS release build produced a 190.60 MiB installer. The checksum rehearsal wrote and independently verified SHA-256 sums for the installer and both debug-signed APKs. The rehearsal also opened the Scribe license archive and verified that it contains the source offer.
