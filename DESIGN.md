@@ -150,7 +150,7 @@ components:
 
 # DESIGN.md: Auloud (Player and Scribe)
 
-> **Approved by owner 2026-12-03** (RD0, `docs/plans/V4-Redesign.md`): direction A, On Air. The alternatives are in `docs/design/RD0-directions.md`. Owner answers: bundle Source Serif 4 (about 0.5 MB accepted); speaker names show by default in the reader; first launch follows the system theme; Scribe uses the same fonts as the Player. Still open: the app icon (the concept below stays the brief for final art). Dark-theme tokens use the same names with the `dark-` prefix; components above show the light binding.
+> **Approved by owner 2026-12-03** (RD0, `docs/plans/V4-Redesign.md`): direction A, On Air. The alternatives are in `docs/design/RD0-directions.md`. Owner answers: bundle Source Serif 4 (about 0.5 MB accepted); speaker names show by default in the reader; first launch follows the system theme; Scribe uses the same fonts as the Player. Dark-theme tokens use the same names with the `dark-` prefix; components above show the light binding.
 
 ## Overview
 
@@ -279,7 +279,7 @@ Flat. Separation comes from 1 dp hairlines (surfaceVariant) and Material tonal s
 - **Scribe Cast sheet**: a table, one row per character: cue-type name, voice, "Play sample", line count. The narrator row is first.
 - **Icons**: Material Symbols Outlined, weight 400, grade 0, optical size 24 (Apache-2.0). Vendored as vector drawables in the Player (only the 20 to 30 needed, no icon dependency) and as inline SVG in Scribe. Every icon-only button has a content description or aria-label.
 - **Motion**: Material standard easing, 150 ms for small state changes, 250 ms for sheets and screen changes (fade-through). No looping or decorative motion. When "Remove animations" is on (animator duration scale 0), every transition is an instant cut. Scribe honors `prefers-reduced-motion`.
-- **App icon**: adaptive icon, background primary #8E2F1C, foreground an open book in cream (#FFF4E6 and #FFDAD0) with three rounded sound bars of different heights rising from the gutter (narrator plus two voices), inside the 66 dp safe zone. A monochrome layer of the same glyph for themed icons. Concept in `docs/design/rd0-app-icons.svg`; final art is a separate task. The owner has not answered the icon question (2026-12-03); this concept stays the brief and the icon is still open.
+- **App icon**. Player and Scribe share an open book in cream (#FFF4E6 and #FFDAD0) on red-brown (#8E2F1C), with three rounded sound bars for the narrator and two voices. Player uses the glyph inside the 66 dp adaptive icon safe zone, with a monochrome layer for themed icons and a legacy icon for Android 7. [Icon source](docs/design/auloud-icon.svg).
 
 ## Do's and Don'ts
 

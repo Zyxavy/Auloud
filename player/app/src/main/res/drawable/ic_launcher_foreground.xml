@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glyph shared with docs/design/auloud-icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFF4E6"
+        android:pathData="M25 51 Q39 46 51 55 V82 Q38 74 25 79 Q22 80 22 77 V55 Q22 52 25 51 Z" />
+    <path
+        android:fillColor="#FFDAD0"
+        android:pathData="M83 51 Q69 46 57 55 V82 Q70 74 83 79 Q86 80 86 77 V55 Q86 52 83 51 Z" />
+    <path
+        android:fillColor="#FFF4E6"
+        android:pathData="M38 34 a4 4 0 0 1 8 0 v8 a4 4 0 0 1 -8 0 Z M50 27 a4 4 0 0 1 8 0 v15 a4 4 0 0 1 -8 0 Z M62 37 a4 4 0 0 1 8 0 v5 a4 4 0 0 1 -8 0 Z" />
+</vector>

@@ -1983,3 +1983,9 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: Publish partial-book controls before scanning rendered chapters for voice badges. Classify each chapter once per scan. Keep up to 8,192 chapter role entries in the library ViewModel, keyed by path and checked against file modification time and size. Entries with unknown metadata or failed reads are read again on the next scan.
 - Why: A slow voice scan used to hold up basic book controls, and a library rescan reread chapter JSON even when validation already skipped it. The reader now builds paragraph layouts as rows compose and drops measurements when rows leave composition. The library mini player observes connection, play state and chapter title.
 - Needs device test: Open a long partial book and check chapter actions while voice badges load. Compare read-along frame timing on the same chapter and check returning to an offscreen sentence in a long paragraph. Scroll the library during rendered and live playback.
+
+### D-234: Shared Auloud app icon
+- Date: 2026-12-07
+- Status: Implemented as the RD0 icon follow-up.
+- Decision: Finish the On Air mark from D-229 and use it for both Player and Scribe. The editable artwork lives in `docs/design/auloud-icon.svg`. From `scribe-rs/scribe-app`, run `npm.cmd run tauri icon -- ../../docs/design/auloud-icon.svg --output <scratch-dir>` and copy the generated desktop files into `src-tauri/icons/`.
+- Needs device test: Check the Player launcher icon on the Galaxy Tab A7 and the themed version on an Android 13 or newer launcher that supports themed icons.
