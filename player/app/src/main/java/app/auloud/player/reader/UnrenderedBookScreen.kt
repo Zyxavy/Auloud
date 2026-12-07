@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +35,7 @@ import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
+import app.auloud.player.playback.TransportRow
 import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
@@ -334,7 +334,14 @@ private fun UnrenderedContent(
     val liveHere = playerState.streamBookId == book.id
     Column(modifier = modifier.fillMaxSize()) {
         // ST5: live voice bar.
-        val sentences = unrendered.chapter?.sentencesInOrder().orEmpty()
+        val sentences = remember(unrendered.chapter) {
+            unrendered.chapter?.sentencesInOrder().orEmpty().filter { it.text.isNotBlank() }
+        }
+        val liveIndex = if (liveHere && playerState.streamChapterPos == unrendered.chapterIndex) {
+            sentences.indexOfFirst { it.sid == playerState.streamSid }
+        } else {
+            -1
+        }
         LiveListenBar(
             isPlaying = liveHere && playerState.isPlaying,
             preparing = liveHere && unrendered.liveSid == null,
@@ -346,7 +353,15 @@ private fun UnrenderedContent(
                 speed = next
             },
             onPlay = ::playLive,
-            onPause = controller::pause
+            onPause = controller::pause,
+            canPrevious = liveIndex > 0,
+            canNext = liveIndex >= 0 && liveIndex < sentences.lastIndex,
+            onPrevious = {
+                controller.stepLiveSentence(book.id, unrendered.chapterIndex, -1)
+            },
+            onNext = {
+                controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1)
+            }
         )
         ReaderScreen(
             state = ReaderState(
@@ -457,6 +472,10 @@ private fun LiveListenBar(
     onSpeed: () -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
+    canPrevious: Boolean,
+    canNext: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -474,9 +493,6 @@ private fun LiveListenBar(
             SpeedButton(speed = speed, onClick = onSpeed)
             return
         }
-        Button(onClick = { if (isPlaying) onPause() else onPlay() }) {
-            Text(if (isPlaying) "Pause" else "Listen now")
-        }
         Text(
             text = if (fraction == null) {
                 "Live voice, not saved"
@@ -488,4 +504,14 @@ private fun LiveListenBar(
         )
         SpeedButton(speed = speed, onClick = onSpeed)
     }
+    TransportRow(
+        isPlaying = isPlaying,
+        enabled = true,
+        canPrevious = canPrevious,
+        canNext = canNext,
+        onPrevious = onPrevious,
+        onPlayPause = if (isPlaying) onPause else onPlay,
+        onNext = onNext,
+        playSize = 56.dp
+    )
 }

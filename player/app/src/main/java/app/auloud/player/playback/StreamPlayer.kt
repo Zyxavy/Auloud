@@ -138,8 +138,7 @@ class StreamPlayer(
                 // Timing probe: ids are "s<attempt>:<sid>[:p|:h]", never text.
                 debugLog(TAG) { "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
-                core?.onStart(utteranceId)
-                core?.currentSid?.let {
+                core?.onStart(utteranceId)?.let {
                     _currentSid.value = it
                     positionIndex = (indexBySid[it] ?: 0).toLong()
                     callbacks.onSidChanged(it)
@@ -186,7 +185,7 @@ class StreamPlayer(
         playing = false
         ended = false
         advancing = false
-        positionIndex = 0L
+        positionIndex = (indexBySid[chapter.startSid] ?: 0).toLong()
         _currentSid.value = null
         registerNoisy()
         invalidateState()
@@ -261,32 +260,27 @@ class StreamPlayer(
         when (seekCommand) {
             COMMAND_SEEK_TO_NEXT -> navigator.onNextChapter()
             COMMAND_SEEK_TO_PREVIOUS -> navigator.onPreviousChapter()
-            else -> {
-                val chapter = input
-                val target = chapter?.sentences
-                    ?.getOrNull(positionMs.toInt().coerceAtLeast(0))
-                if (chapter != null && target != null) {
-                    if (!ended && !requestFocus()) return Futures.immediateFuture(null)
-                    driver.stop()
-                    // After a chapter end the seek is a no-op in the core
-                    // (terminal state), so reload the chapter at the target.
-                    if (ended) {
-                        input?.let { load(it.copy(startSid = target.sid)) }
-                        startSpeaking()
-                    } else {
-                        // seek() already planned the target sentence, so a
-                        // paused player only needs the state to match;
-                        // startSpeaking() would requeue the plan it just
-                        // made and double-feed the driver.
-                        playing = true
-                        wakeLock.acquire()
-                        feed(core?.seek(target.sid).orEmpty())
-                        invalidateState()
-                    }
-                }
-            }
+            else -> seekSentence(positionMs.coerceAtLeast(0L))
         }
         return Futures.immediateFuture(null)
+    }
+
+    fun stepSentence(direction: Int) {
+        if (!released && !advancing) seekSentence(positionIndex + direction)
+    }
+
+    private fun seekSentence(index: Long) {
+        val chapter = input ?: return
+        if (index < 0 || index >= chapter.sentences.size) return
+        val target = chapter.sentences[index.toInt()]
+        driver.stop()
+        // The core is terminal after the last sentence, so reload before seeking.
+        if (ended && !load(chapter.copy(startSid = target.sid))) return
+        positionIndex = index
+        _currentSid.value = target.sid
+        if (!playing) callbacks.onSidChanged(target.sid)
+        feed(core?.seek(target.sid, play = playing).orEmpty())
+        invalidateState()
     }
 
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
@@ -559,6 +553,8 @@ class StreamVoice(
     fun play() {
         player.play()
     }
+
+    fun stepSentence(direction: Int) = player.stepSentence(direction)
 
     val currentSid: StateFlow<Int?> get() = player.currentSid
 

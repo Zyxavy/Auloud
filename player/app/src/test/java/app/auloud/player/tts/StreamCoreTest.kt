@@ -73,6 +73,24 @@ class StreamCoreTest {
     }
 
     @Test
+    fun pausedSeekingWaitsForPlayAndKeepsTheLatestTarget() {
+        val core = core()
+        core.start(1)
+        core.onStart("s0:1")
+        core.pause()
+
+        assertTrue(core.seek(2, play = false).isEmpty())
+        assertTrue(core.seek(3, play = false).isEmpty())
+        assertEquals(StreamCore.Status.Paused, core.status)
+        assertEquals(null, core.onStart("s0:2"))
+
+        val first = speaks(core.resume()).first()
+        assertEquals(3, first.sid)
+        assertEquals(3, core.onStart(first.id))
+        assertEquals(null, core.onStart("s0:3"))
+    }
+
+    @Test
     fun doneRefillsOneSentenceAhead() {
         val core = core()
         core.start(1)

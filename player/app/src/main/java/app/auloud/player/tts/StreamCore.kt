@@ -258,9 +258,9 @@ class StreamCore(
         return takePlan(index)
     }
 
-    fun onStart(id: String) {
-        if (status != Status.Playing) return
-        val utterance = active[id] ?: return
+    fun onStart(id: String): Int? {
+        if (status != Status.Playing) return null
+        val utterance = active[id] ?: return null
         started += id
         if (utterance is SpeakUtterance) {
             active.keys
@@ -268,7 +268,9 @@ class StreamCore(
                 .forEach { active.remove(it); started.remove(it) }
             currentSid = utterance.sid
             inProgressSid = utterance.sid
+            return utterance.sid
         }
+        return null
     }
 
     /** Returns refill utterances (empty when nothing new to speak). */
@@ -340,10 +342,10 @@ class StreamCore(
     }
 
     /**
-     * Tap-to-jump: restart audibly at [sid]. Unknown sids are ignored.
+     * Seek to [sid], optionally leaving it queued for the next play.
      * Playing or paused only; terminal states need a fresh [start].
      */
-    fun seek(sid: Int): List<StreamUtterance> {
+    fun seek(sid: Int, play: Boolean = true): List<StreamUtterance> {
         if (status != Status.Playing && status != Status.Paused) return emptyList()
         val index = indexOfSid(sid)
         if (index < 0) return emptyList()
@@ -356,8 +358,8 @@ class StreamCore(
         // requeue/pause before the target starts must not use the old sid.
         currentSid = null
         resumeSid = sid
-        status = Status.Playing
-        return takePlan(index)
+        status = if (play) Status.Playing else Status.Paused
+        return if (play) takePlan(index) else emptyList()
     }
 
     /**

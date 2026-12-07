@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.content.Context
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
@@ -9,6 +10,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.auloud.player.BuildConfig
 import app.auloud.player.reader.coerceChapterJump
@@ -188,6 +190,19 @@ class PlaybackController(
             c.seekTo(clampSeekRequest(index.toLong(), chapterDurationOf(c)))
         }
         refresh("seekSentence")
+    }
+
+    fun stepLiveSentence(bookId: String, chapterIndex: Int, direction: Int) {
+        val c = controller ?: return
+        val args = Bundle().apply {
+            putString("bookId", bookId)
+            putInt("chapterIndex", chapterIndex)
+            putInt("direction", direction)
+        }
+        c.sendCustomCommand(SessionCommand(STEP_LIVE_SENTENCE, Bundle.EMPTY), args).addListener(
+            { refresh("stepLiveSentence") },
+            MoreExecutors.directExecutor()
+        )
     }
 
     /**

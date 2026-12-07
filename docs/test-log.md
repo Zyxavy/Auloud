@@ -988,3 +988,9 @@ The initial `cargo deny check` flagged RUSTSEC-2026-0592. After the approved two
 The Windows staging command generated notices for 327 components, 15 license texts, and 553 component license files. All 572 entries in the generated checksum manifest verified. The NSIS recipe includes all 573 files in the staged license folder, including the checksum manifest. The source offer points to the Tauri installer build in the release checklist.
 
 The x64 NSIS release build produced a 190.60 MiB installer. The checksum rehearsal wrote and independently verified SHA-256 sums for the installer and both debug-signed APKs. The rehearsal also opened the Scribe license archive and verified that it contains the source offer.
+
+## 2026-12-07 WP1 live sentence controls
+
+Core and Full passed 1,833 and 1,862 JVM tests respectively. The stream regression test covers repeated seeks while paused and ignores callbacks from the superseded utterance. The in-app controls target the current book and chapter through the media session.
+
+Needs device test on the Tab A7. Try repeated previous and next taps during speech and while paused, resume from the selected sentence, then switch between a live and a recorded chapter. Check notification controls and screen-off resume.

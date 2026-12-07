@@ -110,30 +110,34 @@ fun ChapterRail(
     }
 }
 
+internal class TimeSkips(val back: () -> Unit, val forward: () -> Unit)
+
 @Composable
-fun TransportRow(
+internal fun TransportRow(
     isPlaying: Boolean,
     enabled: Boolean,
     canPrevious: Boolean,
     canNext: Boolean,
     onPrevious: () -> Unit,
-    onBack30: () -> Unit,
     onPlayPause: () -> Unit,
-    onForward30: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
-    playSize: Dp = 80.dp
+    playSize: Dp = 80.dp,
+    timeSkips: TimeSkips? = null
 ) {
+    val stepUnit = if (timeSkips == null) "sentence" else "chapter"
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onPrevious, enabled = enabled && canPrevious, modifier = Modifier.size(48.dp)) {
-            AuloudIcon(R.drawable.ic_skip_previous, "Previous chapter")
+            AuloudIcon(R.drawable.ic_skip_previous, "Previous $stepUnit")
         }
-        IconButton(onClick = onBack30, enabled = enabled, modifier = Modifier.size(48.dp)) {
-            AuloudIcon(R.drawable.ic_replay_30, "Back 30 seconds")
+        if (timeSkips != null) {
+            IconButton(onClick = timeSkips.back, enabled = enabled, modifier = Modifier.size(48.dp)) {
+                AuloudIcon(R.drawable.ic_replay_30, "Back 30 seconds")
+            }
         }
         FilledIconButton(onClick = onPlayPause, enabled = enabled, modifier = Modifier.size(playSize)) {
             AuloudIcon(
@@ -141,11 +145,13 @@ fun TransportRow(
                 if (isPlaying) "Pause" else "Play"
             )
         }
-        IconButton(onClick = onForward30, enabled = enabled, modifier = Modifier.size(48.dp)) {
-            AuloudIcon(R.drawable.ic_forward_30, "Forward 30 seconds")
+        if (timeSkips != null) {
+            IconButton(onClick = timeSkips.forward, enabled = enabled, modifier = Modifier.size(48.dp)) {
+                AuloudIcon(R.drawable.ic_forward_30, "Forward 30 seconds")
+            }
         }
         IconButton(onClick = onNext, enabled = enabled && canNext, modifier = Modifier.size(48.dp)) {
-            AuloudIcon(R.drawable.ic_skip_next, "Next chapter")
+            AuloudIcon(R.drawable.ic_skip_next, "Next $stepUnit")
         }
     }
 }
@@ -245,11 +251,10 @@ fun ListenPane(
             canPrevious = state.chapterCount > 0 && state.chapterIndex > 0,
             canNext = state.chapterCount > 0 && state.chapterIndex < state.chapterCount - 1,
             onPrevious = onPrevious,
-            onBack30 = onBack30,
             onPlayPause = onPlayPause,
-            onForward30 = onForward30,
             onNext = onNext,
-            playSize = if (compact) 56.dp else 80.dp
+            playSize = if (compact) 56.dp else 80.dp,
+            timeSkips = TimeSkips(onBack30, onForward30)
         )
         if (!state.isConnected) Text("Connecting...", style = MaterialTheme.typography.bodySmall)
         PlaybackChips(speed, onSpeed, sleepRemainingMs, onSleep, onOpenVoices)
