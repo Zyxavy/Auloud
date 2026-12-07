@@ -11,6 +11,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
+
 android {
     namespace = "app.auloud.player"
     compileSdk = 36
@@ -26,11 +28,11 @@ android {
 
         // VC2 (D-129): ARM-only native packaging. The sherpa-onnx AAR
         // ships four ABIs; x86/x86_64 are emulator-only and cost about
-        // 73 MB raw. The Tab E needs armeabi-v7a; arm64-v8a covers
-        // modern devices. No per-ABI splits: one universal APK keeps
-        // sideloading and upgrades simple (see D-129 for the numbers).
+        // 73 MB raw. The Tab E needs armeabi-v7a. Standard APKs also
+        // include arm64-v8a for modern devices (D-129).
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            abiFilters += "armeabi-v7a"
+            if (!tabEBuild) abiFilters += "arm64-v8a"
         }
     }
 
@@ -84,6 +86,10 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
+            }
+            if (tabEBuild) {
+                signingConfig?.enableV1Signing = true
+                signingConfig?.enableV2Signing = true
             }
         }
     }

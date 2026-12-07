@@ -1989,3 +1989,8 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Status: Implemented as the RD0 icon follow-up.
 - Decision: Finish the On Air mark from D-229 and use it for both Player and Scribe. The editable artwork lives in `docs/design/auloud-icon.svg`. From `scribe-rs/scribe-app`, run `npm.cmd run tauri icon -- ../../docs/design/auloud-icon.svg --output <scratch-dir>` and copy the generated desktop files into `src-tauri/icons/`.
 - Needs device test: Check the Player launcher icon on the Galaxy Tab A7 and the themed version on an Android 13 or newer launcher that supports themed icons.
+
+### D-235: Galaxy Tab E Core sideload build
+- Date: 2026-12-07
+- Decision: Build the Tab E APK with `gradlew.bat -PauloudTabE :app:assembleCoreRelease` from `player/`. The opt-in packages only 32-bit ARM libraries and enables both v1 and v2 APK signing with the usual signing key. Keep API 24, the app ID, and the new Android 7 launcher icon so same-key updates can preserve the existing install.
+- Needs device test: Open the transferred APK through My Files on the Galaxy Tab E, then check installation, the launcher icon, and playback. The Play Store popup during sideloading has no confirmed cause.
