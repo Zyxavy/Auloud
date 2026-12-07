@@ -286,26 +286,31 @@ object RenderStaleness {
         inputs: List<StaleChapterInput>,
         bookVoices: BookVoices,
         versionOf: (namespace: String) -> String?
+    ): BookStalenessSummary = summarizeClassified(inputs.asSequence().map { input ->
+        val state = classifyChapter(
+            durationMs = input.durationMs,
+            storedJson = input.fingerprintJson,
+            bookVoices = bookVoices,
+            versionOf = versionOf,
+            usedRoles = usedRolesFor(input.hasNarrator, input.hasDialogue)
+        )
+        state to input.durationMs
+    })
+
+    internal fun summarizeClassified(
+        chapters: Sequence<Pair<ChapterStaleState, Long?>>
     ): BookStalenessSummary {
         var current = 0
         var stale = 0
         var outdated = 0
         var notRendered = 0
         var staleAudioMs = 0L
-        for (input in inputs) {
-            val state = classifyChapter(
-                durationMs = input.durationMs,
-                storedJson = input.fingerprintJson,
-                bookVoices = bookVoices,
-                versionOf = versionOf,
-                usedRoles = usedRolesFor(input.hasNarrator, input.hasDialogue)
-            )
+        for ((state, durationMs) in chapters) {
             when (state) {
                 ChapterStaleState.CURRENT -> current++
                 ChapterStaleState.STALE -> {
                     stale++
-                    val known = input.durationMs
-                    if (known != null && known > 0) staleAudioMs += known
+                    if (durationMs != null && durationMs > 0) staleAudioMs += durationMs
                 }
                 ChapterStaleState.OUTDATED -> outdated++
                 ChapterStaleState.NOT_RENDERED -> notRendered++

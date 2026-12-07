@@ -373,85 +373,48 @@ class LibraryViewModel(
                                 dir, manifest, storage::exists, chapterReader, storage::sizeBytes
                             )
                             if (problems.isEmpty() && !unchanged) stampIfSettled(dir, manifestMtime)
-                            if (problems.isNotEmpty()) {
-                                val manifestProblems = problems.filterNot { isChapterFileProblem(it) }
-                                val chapterProblems = problems.filter { isChapterFileProblem(it) }
-                                if (manifestProblems.isNotEmpty()) {
-                                    failures += err(dirLabel, problems.joinToString("; "))
-                                    continue
-                                }
-                                // ONLY chapter-file problems: import when at
-                                // least one chapter is fine, recording one
-                                // ImportError per bad chapter (manifest-level
-                                // problems still block as before).
+                            val (chapterProblems, manifestProblems) = problems.partition(::isChapterFileProblem)
+                            if (manifestProblems.isNotEmpty()) {
+                                failures += err(dirLabel, problems.joinToString("; "))
+                                continue
+                            }
+                            if (chapterProblems.isNotEmpty()) {
                                 val badIndexes = chapterProblems.mapNotNull {
                                     CHAPTER_RE.find(it)?.groupValues?.get(1)?.toIntOrNull()
                                 }.toSet()
-                                val hasGoodChapter =
-                                    manifest.chapters.any { it.index !in badIndexes }
-                                if (!hasGoodChapter) {
+                                if (manifest.chapters.all { it.index in badIndexes }) {
                                     failures += err(dirLabel, problems.joinToString("; "))
                                     continue
                                 }
-                                val imported = libraryRepository.importBundle(dir, manifest)
-                                if (imported.isFailure) {
-                                    val reason = imported.exceptionOrNull()?.message
-                                        ?: "$dirLabel: manifest.json: import failed"
-                                    failures += err(dirLabel, reason)
-                                } else {
-                                    states[manifest.id] = manifest.renderState
-                                    // RN9: job progress for the chip (best
-                                    // effort; a throw reads as no job, never
-                                    // fails the rescan).
-                                    try {
-                                        renderJobReader(dir)?.let { jobs[manifest.id] = it }
-                                    } catch (_: Exception) {
-                                    }
-                                    // VS5: stale count for the chip (best
-                                    // effort; null or a throw reads as no
-                                    // chip, never fails the rescan).
-                                    try {
-                                        stale[manifest.id] =
-                                            staleReader?.invoke(manifest, dir) ?: 0
-                                    } catch (_: Exception) {
-                                        stale[manifest.id] = 0
-                                    }
-                                    // One error per bad chapter (a chapter with
-                                    // both audio+text problems joins its
-                                    // messages); each names chapter+file+rule.
-                                    val byChapter = chapterProblems.groupBy {
-                                        CHAPTER_RE.find(it)?.groupValues?.get(1) ?: it
-                                    }
-                                    for ((_, group) in byChapter) {
-                                        failures += err(dirLabel, group.joinToString("; "))
-                                    }
-                                }
-                                continue
                             }
                             val imported = libraryRepository.importBundle(dir, manifest)
                             if (imported.isFailure) {
                                 val reason = imported.exceptionOrNull()?.message
                                     ?: "$dirLabel: manifest.json: import failed"
                                 failures += err(dirLabel, reason)
-                                } else {
-                                    states[manifest.id] = manifest.renderState
-                                    // RN9: job progress for the chip (best
-                                    // effort; a throw reads as no job, never
-                                    // fails the rescan).
-                                    try {
-                                        renderJobReader(dir)?.let { jobs[manifest.id] = it }
-                                    } catch (_: Exception) {
-                                    }
-                                    // VS5: stale count for the chip (best
-                                    // effort; null or a throw reads as no
-                                    // chip, never fails the rescan).
-                                    try {
-                                        stale[manifest.id] =
-                                            staleReader?.invoke(manifest, dir) ?: 0
-                                    } catch (_: Exception) {
-                                        stale[manifest.id] = 0
-                                    }
-                                }
+                                continue
+                            }
+                            states[manifest.id] = manifest.renderState
+                            try {
+                                renderJobReader(dir)?.let { jobs[manifest.id] = it }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                            stale[manifest.id] = try {
+                                staleReader?.invoke(manifest, dir) ?: 0
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                0
+                            }
+                            // Combine audio and text problems into one notice per chapter.
+                            val byChapter = chapterProblems.groupBy {
+                                CHAPTER_RE.find(it)?.groupValues?.get(1) ?: it
+                            }
+                            for (group in byChapter.values) {
+                                failures += err(dirLabel, group.joinToString("; "))
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

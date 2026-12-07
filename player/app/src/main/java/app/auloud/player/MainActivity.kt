@@ -45,6 +45,8 @@ import app.auloud.player.settings.PrefsNavStore
 import app.auloud.player.ui.LocalShowNavigation
 import androidx.compose.runtime.CompositionLocalProvider
 import app.auloud.player.library.nowPlayingTarget
+import app.auloud.player.library.NowPlayingState
+import app.auloud.player.library.nowPlayingState
 import app.auloud.player.library.rememberBarController
 import app.auloud.player.playback.LoadedBookMonitor
 import app.auloud.player.library.isActive
@@ -268,7 +270,10 @@ class MainActivity : ComponentActivity() {
                                             composable(ROUTE_LIBRARY) {
                                                 // The bar connects only while a book is loaded.
                                                 val barController = rememberBarController(loadedBookId)
-                                                val playback = barController?.state?.collectAsState()?.value
+                                                val barState = remember(barController) {
+                                                    barController?.state?.nowPlayingState()
+                                                }
+                                                val playback = barState?.collectAsState(NowPlayingState())?.value
                                                 val loadedBook = state.books.firstOrNull { it.id == loadedBookId }
                                                 Column(Modifier.fillMaxSize()) {
                                                     LibraryScreen(
@@ -294,7 +299,7 @@ class MainActivity : ComponentActivity() {
                                                             chapterTitle = playback.chapterTitle,
                                                             isPlaying = playback.isPlaying,
                                                             onOpen = { goTab(bookRoute(loadedBook.id)) },
-                                                            onToggle = { barController.playOrRestart(playback) }
+                                                            onToggle = barController::playOrRestart
                                                         )
                                                     }
                                                 }

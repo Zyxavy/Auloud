@@ -1976,3 +1976,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: Book screen: Read along switch replaces the three reading modes; silent reading is Read along plus pause. The switch maps to the saved modes Listen (off) and Read + listen (on); a saved Read opens as Read + listen without pausing or playing.
 - Why: one listen-first screen with one controller, so flipping the switch never reconnects or stops audio.
 - Consequences / revisit when: `ReaderMode.Read` and `shouldPauseForMode` stay in code for now; remove them when nothing needs the old value.
+
+### D-233: Player book opening and repeated work
+- Date: 2026-12-07
+- Status: Implemented. Needs device timing on the Galaxy Tab A7.
+- Decision: Publish partial-book controls before scanning rendered chapters for voice badges. Classify each chapter once per scan. Keep up to 8,192 chapter role entries in the library ViewModel, keyed by path and checked against file modification time and size. Entries with unknown metadata or failed reads are read again on the next scan.
+- Why: A slow voice scan used to hold up basic book controls, and a library rescan reread chapter JSON even when validation already skipped it. The reader now builds paragraph layouts as rows compose and drops measurements when rows leave composition. The library mini player observes connection, play state and chapter title.
+- Needs device test: Open a long partial book and check chapter actions while voice badges load. Compare read-along frame timing on the same chapter and check returning to an offscreen sentence in a long paragraph. Scroll the library during rendered and live playback.

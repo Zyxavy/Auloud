@@ -137,7 +137,7 @@ fun PlayerScreen(
             ) {
                 showBatteryDialog = true
             }
-            controller.playOrRestart(state)
+            controller.playOrRestart()
         },
         onSeek = controller::seekTo,
         onNext = controller::nextChapter,
