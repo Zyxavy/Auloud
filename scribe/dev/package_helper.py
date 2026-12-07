@@ -40,7 +40,6 @@ import hashlib
 import json
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import tomllib
@@ -403,14 +402,14 @@ def site_packages_of(python_exe: Path) -> Path:
     return Path(completed.stdout.strip())
 
 
-def prepare_bytecode(out: Path, site_packages: Path) -> None:
+def prepare_bytecode(out: Path, site_packages: Path, python_exe: Path) -> None:
     """Deterministic bytecode for the whole bundle (stdlib plus site-packages).
 
     The tarball ships ``__pycache__`` files whose code objects embed the
     builder's absolute paths, so two builds never agree. Drop every cache
-    and test dir, then recompile with hash-based invalidation (proven
-    byte-identical across processes) and paths relative to ``out`` so
-    ``co_filename`` carries no machine-specific prefix.
+    and test dir, then recompile with the bundled interpreter and hash-based
+    invalidation. Paths are relative to ``out`` so ``co_filename`` carries no
+    machine-specific prefix.
     """
     root = out / "python"
     for base in (root, site_packages):
@@ -430,7 +429,7 @@ def prepare_bytecode(out: Path, site_packages: Path) -> None:
     targets = ["python/Lib", os.path.relpath(site_packages, out)]
     completed = subprocess.run(
         [
-            sys.executable,
+            str(python_exe),
             "-m",
             "compileall",
             "-q",
@@ -445,7 +444,8 @@ def prepare_bytecode(out: Path, site_packages: Path) -> None:
         check=False,
     )
     if completed.returncode != 0:
-        raise RuntimeError(f"compileall failed: {completed.stderr.strip()[-500:]}")
+        detail = completed.stdout.strip() or completed.stderr.strip()
+        raise RuntimeError(f"compileall failed: {detail[-500:]}")
 
 
 def extract_ffmpeg(archive: Path, out: Path) -> Path:
@@ -542,7 +542,7 @@ def build_once(out: Path, cache: Path, work: Path, variant: str = "gpu") -> Path
     site_packages = site_packages_of(python_exe)
     assert_variant_install(site_packages, variant)
     assert_helper_runs(python_exe, site_packages)
-    prepare_bytecode(out, site_packages)
+    prepare_bytecode(out, site_packages, python_exe)
     extract_ffmpeg(ffmpeg_archive, out)
     version = scribe_version()
     write_manifest(out, {"version": version, "wheel": wheel.name}, variant=variant)

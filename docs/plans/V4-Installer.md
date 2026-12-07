@@ -1,6 +1,6 @@
 # V4 Installer: one Windows installer, first-run setup, GPU opt-in
 
-Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2 is next. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
+Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer build passed. The owner install and first-launch checks are pending, with bundled helper discovery in IN3. Decision: D-225. Contract: `docs/api.md` section 9.2. Depends on: `docs/plans/V4-TauriShell.md`. The installer packages the Tauri app. IN1 to IN5 can start after TS1c, and IN6 needs TS12. Run with `/tiered-build docs/plans/V4-Installer.md`.
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
@@ -14,8 +14,8 @@ Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2 is next. De
 ## Global constraints (every task)
 
 - No new dependency beyond D-227. Inno Setup is allowed only through IN2's fallback rule, and then needs an owner yes.
-- Never write outside the install folder, `%APPDATA%\Auloud`, `%LOCALAPPDATA%\Auloud` and the workspace.
-- Hash-pin every download. Models use the existing pins, and GPU packages use the lock hashes. A download with no hash is a bug.
+- Store Auloud files in the install folder, `%APPDATA%\Auloud`, `%LOCALAPPDATA%\Auloud` or the workspace. NSIS uses the standard Windows shortcut and registry locations and stages the WebView2 bootstrapper in Windows temporary storage.
+- Hash-pin downloads. Models use the existing pins, and GPU packages use the lock hashes. The only exception is Microsoft's Evergreen WebView2 bootstrapper and its runtime download during Windows setup (D-225).
 - No em-dashes and no arrow characters. One commit per task, `INn: short summary`, with no attribution lines. Stage only your files.
 - Publishing a release, pushing tags and applying to SignPath are owner actions. Agents prepare files and checklists only.
 - Test commands are the same as in `V4-TauriShell.md`. Python UI tests need `uv run --extra ui pytest ... -rs` with 0 skipped.
@@ -53,13 +53,20 @@ Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2 is next. De
 
 **Files:** Modify `scribe-rs/scribe-app/src-tauri/tauri.conf.json`:
 - set `bundle.targets: ["nsis"]`;
-- in `bundle.resources`, map the staged helper folder to `helper/`;
+- in the installer-only `tauri.installer.conf.json`, enable bundling and map the staged helper folder to `helper/` under `bundle.resources` so source builds work without a staged helper;
 - set `bundle.windows.nsis.installMode: "currentUser"`;
 - add the WebView2 bootstrapper, Start-menu and desktop shortcuts, the license file, and the version from `package.json`.
 
 Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python dev/package_helper.py --variant cpu --out <scribe-app>/src-tauri/resources/helper` from `scribe/`. The output folder is gitignored.
 
-**Steps:** stage the helper and run `npm run tauri build`. Record these values in `docs/test-log.md`: installer size, build time, install time, installed file count.
+**Steps:** run these commands from `scribe-rs/scribe-app` to stage the helper and build the installer.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stage-helper.ps1
+npm.cmd run tauri build -- --config src-tauri/tauri.installer.conf.json
+```
+
+Record the installer size, build time, install time, and installed file count in `docs/test-log.md`.
 
 **Fallback rule:** if the build fails because of the resources, or installing takes over 5 minutes on the dev machine, stop and report. The owner then decides whether to switch to Inno Setup 7 (D-225 item 1). That switch becomes task IN2b.
 
@@ -171,5 +178,5 @@ Create `scribe-rs/scribe-app/scripts/stage-helper.ps1`. It runs `uv run python d
 | NSIS hook macro names and checkbox variable | Set `bundle.windows.nsis.installerHooks` to the hook file, for example `"./windows/hooks.nsh"`. The install and uninstall section hooks are `NSIS_HOOK_PREINSTALL`, `NSIS_HOOK_POSTINSTALL`, `NSIS_HOOK_PREUNINSTALL`, and `NSIS_HOOK_POSTUNINSTALL`. The post-uninstall hook runs after Tauri's data removal. `$DeleteAppDataCheckboxState = 1` selects data removal, including when set by `/DELETEAPPDATA`. `$UpdateMode = 1` identifies an update. | [Extending the Tauri installer](https://v2.tauri.app/distribute/windows-installer/#extending-the-installer), [CLI 2.13.0 NSIS template](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.13.0/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi) |
 | pip inside python-build-standalone `install_only` | Verified the Windows x64 CPython 3.14.8 archive from release `20261009` against the SHA-256 in `scribe/dev/package_helper.py`. It contains `python/Lib/site-packages/pip/__main__.py` and the `ensurepip` wheel for pip 26.2.1. Packaging can invoke `python -m pip` directly. | [Pinned Python release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261009) |
 
-- IN2 needs to reconcile the bootstrapper choice with the pinned-download rule. Tauri's default mode downloads Microsoft's evergreen bootstrapper at install time, and the Windows config exposes no hash field for that download. [Tauri WebView2 installation options](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
+- IN2 uses `downloadBootstrapper` in silent mode. Windows setup needs internet access when WebView2 is missing. [Tauri WebView2 installation options](https://v2.tauri.app/distribute/windows-installer/#webview2-installation-options)
 - IN4 must account for a workspace chosen inside a cleanup directory, including the two directories Tauri removes itself. Check Windows path aliases and directory junctions before enabling recursive removal. Additional cleanup must also respect update mode.

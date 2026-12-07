@@ -4,3 +4,4 @@ tests/screenshots/
 test-results/
 playwright-report/
 src-tauri/gen/
+src-tauri/resources/helper/

@@ -941,3 +941,11 @@ The first browser run exposed a timing assumption in the Remove test, which was 
 Applied the approved colors, type, spacing, shapes, workflow rail, and speaking cue styles in the Tauri app. Source Serif 4 and Roboto Condensed load from local assets with their OFL notices. Screen captures were regenerated under `scribe-rs/scribe-app/tests/screenshots/light/` and `dark/` (22 per theme, ignored by Git). Reviewed Books in both themes, the Cast table in light, and the quit dialog in dark.
 
 Both desktop debug builds, the Vite build, Svelte checks, 56 frontend unit tests, 96 Rust unit tests, and all 71 Playwright tests in each theme passed. The browser checks exercise system theme changes, local font loading, reduced motion, and keyboard navigation at 130% text size in a 900 by 600 viewport without horizontal overflow. Windows Narrator and native 125% and 150% scaling remain owner checks.
+
+## 2026-12-07: IN2, Windows installer packaging
+
+The CPU helper stage contains 11,272 files, including the manifest. The payload is 762 MiB before compression. The staged helper emitted its ready line and answered an authenticated `GET /api/health` request. The NSIS debug build completed in 5m 52s and produced a 191.13 MiB installer with WebView2 setup skipped for the packaging test.
+
+The x64 NSIS release build completed in 5m 44s and produced `Auloud Scribe_0.1.0_x64-setup.exe` (190.48 MiB). The generated script maps every staged file under `helper/`, requests current-user privileges, displays the AGPL license, creates the Start menu shortcut, offers a desktop shortcut, and runs Microsoft's Evergreen bootstrapper silently when WebView2 is missing.
+
+The 12 helper packaging tests, 52 Rust app and host tests, 56 frontend tests, Ruff checks, Svelte checks, and Vite build passed. Install time, installed file count, the UAC check, and first launch remain owner checks. Automatic discovery of the installed helper is IN3.

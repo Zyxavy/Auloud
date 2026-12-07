@@ -267,6 +267,21 @@ def test_helper_runs_check_uses_the_flat_import_shim(
         package_helper.assert_helper_runs(tmp_path / "python.exe", site_packages)
 
 
+def test_bytecode_uses_the_bundled_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python_exe = tmp_path / "python" / "python.exe"
+    site_packages = tmp_path / "python" / "Lib" / "site-packages"
+
+    def fake_run(command, *, cwd, **kwargs):
+        assert command[:3] == [str(python_exe), "-m", "compileall"]
+        assert cwd == tmp_path
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(package_helper.subprocess, "run", fake_run)
+    package_helper.prepare_bytecode(tmp_path, site_packages, python_exe)
+
+
 def test_assert_variant_install_stops_a_cpu_bundle_holding_the_cuda_stack(
     tmp_path: Path,
 ) -> None:
