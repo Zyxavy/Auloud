@@ -481,6 +481,24 @@ def _match_text_override(entry: Any, *, text: str) -> str | None:
     return speaker if matched else None
 
 
+def matching_override(
+    cast: dict[str, Any], *, chapter: int | None, block: int | None,
+    quote: int | None, text: str,
+) -> str | None:
+    overrides = cast.get(OVERRIDES_KEY)
+    if not isinstance(overrides, list):
+        return None
+    for entry in overrides:
+        hit = _match_quote_override(entry, chapter=chapter, block=block, quote=quote)
+        if hit is not None:
+            return hit
+    for entry in overrides:
+        hit = _match_text_override(entry, text=text)
+        if hit is not None:
+            return hit
+    return None
+
+
 def _voice_for_canonical(
     cast: dict[str, Any], canonical: str, *, text: str = ""
 ) -> ResolvedVoice | None:
@@ -572,22 +590,10 @@ def resolve_speaker(
     aliases = cast.get(ALIASES_KEY)
     if not isinstance(aliases, dict):
         aliases = {}
-    overrides = cast.get(OVERRIDES_KEY)
-    if not isinstance(overrides, list):
-        overrides = []
-
-    effective = raw_speaker if isinstance(raw_speaker, str) else ""
-    for entry in overrides:
-        hit = _match_quote_override(entry, chapter=chapter, block=block, quote=quote)
-        if hit is not None:
-            effective = hit
-            break
-    else:
-        for entry in overrides:
-            hit = _match_text_override(entry, text=text or "")
-            if hit is not None:
-                effective = hit
-                break
+    override = matching_override(cast, chapter=chapter, block=block, quote=quote, text=text)
+    effective = override if override is not None else raw_speaker
+    if not isinstance(effective, str):
+        effective = ""
 
     if normalize_name(effective) == "i":
         target = cast.get(FIRST_PERSON_KEY, NARRATOR)

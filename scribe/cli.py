@@ -594,6 +594,28 @@ def draft(
 
 
 @app.command()
+def suggest_speakers(
+    work_dir: Path = typer.Argument(..., help="Draft directory containing script.json and cast.yaml."),
+    model: str = typer.Option(..., help="Exact name and tag of an installed local Ollama model."),
+    limit: int = typer.Option(20, min=1, max=1000, help="Maximum low-confidence quotes to review."),
+) -> None:
+    """Propose cast overrides with local Ollama and print them for review."""
+    import json
+
+    from text.speaker_suggestions import suggest_speakers as suggest
+
+    try:
+        result = suggest(work_dir, model=model, limit=limit)
+    except KeyboardInterrupt:
+        typer.echo("Speaker suggestions cancelled.", err=True)
+        raise typer.Exit(130) from None
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Speaker suggestions unavailable: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(result, indent=2))
+
+
+@app.command()
 def build(
     book: Path = typer.Argument(
         ...,

@@ -1030,3 +1030,9 @@ Needs device test with Wi-Fi off for packaged styles, images and fonts, fixed-la
 Both debug APKs built and lint passed. Core passed 1,845 JVM tests and Full passed 1,874. The new tests cover mapping split utterances to reader offsets, rejecting invalid and stale ranges, and using the sentence when the voice supplies no usable word range.
 
 Needs device test on the Tab A7 with installed offline voices and API 24 sentence fallback. Recorded audio continues to use sentence timings pending the alignment spike.
+
+## 2026-12-07 WP8 local speaker suggestion review
+
+CA9-3 now reads continuations from the production dialogue parser. On the same names maps and gold, overall accuracy stayed 52/254 (20.5%). High-confidence precision went from 30/89 (33.7%) to 24/70 (34.3%). Crime and Punishment scored 12/105 and Pride and Prejudice scored 40/149. Of the 254 certain gold lines, 60 Crime and Punishment lines and 88 Pride and Prejudice lines meet the suggestion request criteria.
+
+The offline Scribe wheel built and exposes `suggest-speakers`. The 75 focused tests passed, including preflight rejection, accepted and malformed responses, abstention, cancellation, and applying a reviewed row through the existing guarded override writer. The local server was unavailable on port 11434, so live model comparisons, latency, and manual correction counts remain open.

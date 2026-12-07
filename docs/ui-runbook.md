@@ -124,3 +124,13 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     a sentence and pause while a word is highlighted. On API 24, with an
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
+
+## Review local speaker suggestions
+
+Run Scribe draft first. In Ollama, install a local model and disable cloud features. Restart the server so `/api/status` reports that cloud features are disabled. [Ollama local settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+```powershell
+uv run scribe suggest-speakers '<draft-work-directory>' --model '<installed-name:tag>' --limit 20
+```
+
+Each result includes the quote, its chapter, block and quote numbers, the rule's speaker, and the model's suggested speaker or null. Only low-confidence quotes without matching manual overrides are sent to the loopback server. Review a suggestion before adding the proposed quote-key override in Cast. The next build reuses the sentence cache for unaffected lines.
