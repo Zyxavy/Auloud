@@ -1925,6 +1925,7 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - IN5 and IN6 implementation (2026-12-07): GPU setup uses the packaged lock export and the helper's bundled pip. Installation verifies staging before replacing the overlay. If the helper started with the overlay, removal marks the directory for cleanup on restart so Windows can release its DLLs. The shell skips overlays marked for removal and restarts the helper only when the job queue is idle.
 - IN6 hardware measurement (2026-12-07): the five pinned Windows wheels total 1.73 GB and the installed overlay occupied 2.68 GB. A chapter rendered on the RTX 4050 laptop with the restarted helper and validated successfully.
 - IN7 release check (2026-12-07): the owner approved `url` 2.5.9 for RUSTSEC-2026-0592 and its required `form_urlencoded` 1.2.3 update. The Windows installer stages the dependency notices and source offer using the Tauri crate graph and the bundled CPU helper.
+- IN8 application finding: SignPath requires a prior public release in the format proposed for signing. Auloud has published Scribe as portable ZIPs. The application pack asks whether those qualify for the new NSIS installer and whether the free Player flavors satisfy the licensing terms. [Foundation terms](https://signpath.org/terms) · [Scribe v3.0.0 release](https://github.com/Zyxavy/Auloud/releases/tag/v3.0.0) · [Application pack](signpath.md)
 
 ### D-226: Rule-based casting improves by measurement
 - Date: 2026-11-30

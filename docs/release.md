@@ -112,6 +112,10 @@ GPU support. The CUDA packages download about 1.73 GB and use about
 
 - <User-facing change>
 
+## Code signing policy
+
+See the [Auloud code signing policy](https://github.com/Zyxavy/Auloud#code-signing-policy) for signing and privacy details.
+
 ## Source and licenses
 
 Source: <release tag or corresponding source link>

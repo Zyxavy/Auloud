@@ -14,7 +14,7 @@ Scribe and Player share one bundle format, defined in [docs/03-BundleSpec.md](do
 | Folder | Contents |
 | --- | --- |
 | [scribe/](scribe/) | Python CLI and library for drafting, rendering, validating and exporting bundles. |
-| [scribe-rs/](scribe-rs/) | Rust workspace: the Scribe desktop app (`scribe-ui`, egui), the API client and the render orchestrator. |
+| [scribe-rs/](scribe-rs/) | Rust workspace: the Scribe desktop app (`scribe-app`, Tauri), the API client and the render orchestrator. |
 | [player/](player/) | Android app (Kotlin, Jetpack Compose, Media3, Room). |
 | [spec/](spec/) | The bundle spec and shared test fixtures. |
 | [parity/](parity/) | Harness that compares Python and Rust behavior. |
@@ -161,6 +161,16 @@ Give the agent one step per run: check the setup, draft the book, build the bund
 ## Books and copyright
 
 Process only books you have the right to use. This repo contains code and public-domain or self-made test fixtures. It contains no copyrighted books and no audiobooks made from them.
+
+## Code signing policy
+
+Windows installers are unsigned during the rollout. We plan to use free code signing from [SignPath.io](https://signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/). The repository maintainer, [Zyxavy](https://github.com/Zyxavy), commits and reviews changes and approves each release signing request. The [release checklist](docs/release.md) describes how we build and verify the release.
+
+### Privacy
+
+Auloud collects no telemetry. Books, generated audio, and reading progress stay on your devices. Scribe connects to GitHub when you download the Kokoro models and to PyPI and Microsoft's Azure Artifacts when you opt in to GPU support. Sending a book over Wi-Fi transfers the bundle to the Player device you pair on your local network. [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) · [PyPI privacy notice](https://policies.python.org/pypi.org/Privacy-Notice/) · [Microsoft privacy statement](https://www.microsoft.com/en-us/privacy/privacystatement/)
+
+Windows setup can download Microsoft Edge WebView2 if it is missing. WebView2 handles its own updates and diagnostic data. Microsoft Defender SmartScreen uses data to check the reputation of software and downloads. [WebView2 data and privacy](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)
 
 ## License
 

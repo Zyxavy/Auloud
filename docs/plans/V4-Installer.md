@@ -161,6 +161,8 @@ Record the installer size, build time, install time, and installed file count in
 
 **Done when:** the owner has submitted the application or decided not to.
 
+**Status:** [Application pack](../signpath.md) prepared. The public Scribe release contains portable ZIPs. The owner can ask the Foundation whether those qualify, or publish the unsigned NSIS installer before applying. Submission and the Foundation's response are pending.
+
 ## Owner checks
 
 - Clean-machine install: Windows 11 Home has no Windows Sandbox, so use a VM or a second PC with no Python on PATH.
