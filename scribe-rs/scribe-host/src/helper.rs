@@ -40,11 +40,21 @@ pub struct ResolvedCommand {
     /// root (anywhere else it finds the stale installed copy, which lacks
     /// new routes and fails version checks with a confusing 404).
     pub work_dir: Option<PathBuf>,
+    /// Installer's ffmpeg and ffprobe directory, prepended to the child's PATH.
+    pub bundled_tools: Option<PathBuf>,
 }
 
 /// Resolve the helper command: explicit setting, bundled layouts (the
 /// `run_gate.ps1` layout), then the dev venv by walking up from the exe.
 pub fn resolve_command(settings: &Settings, exe_dir: &Path) -> Result<ResolvedCommand, String> {
+    resolve_command_with_resources(settings, exe_dir, None)
+}
+
+fn resolve_command_with_resources(
+    settings: &Settings,
+    exe_dir: &Path,
+    resource_dir: Option<&Path>,
+) -> Result<ResolvedCommand, String> {
     if let Some(path) = &settings.helper_path {
         if !path.is_file() {
             return Err(format!(
@@ -53,6 +63,15 @@ pub fn resolve_command(settings: &Settings, exe_dir: &Path) -> Result<ResolvedCo
             ));
         }
         return Ok(command_for(path));
+    }
+    if let Some(resource_dir) = resource_dir {
+        let helper = resource_dir.join("helper");
+        let python = helper.join("python").join(exe_python());
+        if python.is_file() {
+            let mut resolved = command_for(&python);
+            resolved.bundled_tools = Some(helper.join("ffmpeg"));
+            return Ok(resolved);
+        }
     }
     let bundled = [
         exe_dir
@@ -108,6 +127,7 @@ fn command_for(exe: &Path) -> ResolvedCommand {
         program: exe.to_path_buf(),
         args,
         work_dir: None,
+        bundled_tools: None,
     }
 }
 
@@ -509,16 +529,25 @@ pub enum WorkerEvent {
 pub fn spawn_worker(
     settings: Settings,
 ) -> (Sender<WorkerCmd>, Receiver<WorkerEvent>, Arc<AtomicBool>) {
+    spawn_worker_with_resources(settings, None)
+}
+
+/// Start the worker with the installer's resource directory, if available.
+pub fn spawn_worker_with_resources(
+    settings: Settings,
+    resource_dir: Option<PathBuf>,
+) -> (Sender<WorkerCmd>, Receiver<WorkerEvent>, Arc<AtomicBool>) {
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (event_tx, event_rx) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = stop.clone();
-    std::thread::spawn(move || worker_loop(settings, cmd_rx, event_tx, worker_stop));
+    std::thread::spawn(move || worker_loop(settings, resource_dir, cmd_rx, event_tx, worker_stop));
     (cmd_tx, event_rx, stop)
 }
 
 fn worker_loop(
     mut settings: Settings,
+    resource_dir: Option<PathBuf>,
     commands: Receiver<WorkerCmd>,
     events: Sender<WorkerEvent>,
     stop: Arc<AtomicBool>,
@@ -538,7 +567,7 @@ fn worker_loop(
                     continue;
                 }
                 let token = generate_token();
-                match spawn_verified(&settings, &token, &stop) {
+                match spawn_verified(&settings, resource_dir.as_deref(), &token, &stop) {
                     Ok((process, verified)) => {
                         let base_url = verified.base_url().to_owned();
                         child = Some(process);
@@ -1046,6 +1075,7 @@ fn spawn_tail(workspace: &Path, dev_origin: Option<&str>) -> Vec<String> {
 /// `stop` aborts a blocking startup wait (set alongside Shutdown).
 fn spawn_verified(
     settings: &Settings,
+    resource_dir: Option<&Path>,
     token: &str,
     stop: &AtomicBool,
 ) -> Result<(Child, scribe_client::Client), WorkerEvent> {
@@ -1053,8 +1083,8 @@ fn spawn_verified(
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
         .unwrap_or_default();
-    let resolved =
-        resolve_command(settings, &exe_dir).map_err(|message| WorkerEvent::Failed { message })?;
+    let resolved = resolve_command_with_resources(settings, &exe_dir, resource_dir)
+        .map_err(|message| WorkerEvent::Failed { message })?;
     let workspace = settings.workspace.clone();
     std::fs::create_dir_all(&workspace).map_err(|err| WorkerEvent::Failed {
         message: format!("cannot create workspace {}: {err}", workspace.display()),
@@ -1080,6 +1110,16 @@ fn spawn_verified(
     }
     if let Some(work_dir) = &resolved.work_dir {
         command.current_dir(work_dir);
+    }
+    if let Some(tools) = &resolved.bundled_tools {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(std::iter::once(tools.clone()).chain(
+            std::env::split_paths(&inherited).filter(|directory| !directory.as_os_str().is_empty()),
+        ))
+        .map_err(|err| WorkerEvent::Failed {
+            message: format!("cannot add bundled ffmpeg to PATH: {err}"),
+        })?;
+        command.env("PATH", path);
     }
     let mut process = command.spawn().map_err(|err| WorkerEvent::Failed {
         message: format!(
@@ -1448,5 +1488,91 @@ mod tests {
         let err = resolve_command(&settings, &dir).expect_err("must fail");
         assert!(err.contains("Settings"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn fake_executable(path: PathBuf) -> PathBuf {
+        std::fs::create_dir_all(path.parent().expect("executable parent")).expect("dir");
+        std::fs::write(&path, b"fake").expect("write");
+        path
+    }
+
+    #[test]
+    fn resource_helper_wins_over_portable_layout() {
+        let root =
+            std::env::temp_dir().join(format!("scribe-host-resources-{}", std::process::id()));
+        let resources = root.join("resources");
+        let exe_dir = root.join("app");
+        let exe = fake_executable(resources.join("helper").join("python").join(exe_python()));
+        let portable = fake_executable(exe_dir.join("helper/embedded/python").join(exe_python()));
+        let settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: None,
+        };
+
+        let resolved = resolve_command_with_resources(&settings, &exe_dir, Some(&resources))
+            .expect("resource helper resolves");
+        assert_eq!(resolved.program, exe);
+        assert_eq!(resolved.args, ["-m", "scribe", "helper"]);
+        assert_eq!(resolved.work_dir, None);
+        assert_eq!(
+            resolved.bundled_tools,
+            Some(resources.join("helper/ffmpeg"))
+        );
+        let fallback = resolve_command_with_resources(&settings, &exe_dir, Some(&root))
+            .expect("portable helper resolves when resources are absent");
+        assert_eq!(fallback.program, portable);
+        assert_eq!(fallback.bundled_tools, None);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn explicit_helper_wins_over_resources() {
+        let root = std::env::temp_dir().join(format!(
+            "scribe-host-resources-{}-explicit",
+            std::process::id()
+        ));
+        let resources = root.join("resources");
+        fake_executable(resources.join("helper/python").join(exe_python()));
+        let explicit = fake_executable(root.join(exe_helper()));
+        let mut settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: Some(explicit.clone()),
+        };
+
+        let resolved = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect("explicit helper resolves");
+        assert_eq!(resolved.program, explicit);
+        assert_eq!(resolved.bundled_tools, None);
+        settings.helper_path = Some(root.join("missing.exe"));
+        let error = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect_err("an invalid explicit path is reported");
+        assert!(error.starts_with("helper path is not a file:"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn missing_resource_helper_preserves_the_missing_reason() {
+        let root = std::env::temp_dir().join(format!(
+            "scribe-host-resources-{}-empty",
+            std::process::id()
+        ));
+        let resources = root.join("resources");
+        std::fs::create_dir_all(&resources).expect("dir");
+        let settings = Settings {
+            workspace: root.clone(),
+            device: "auto".to_owned(),
+            helper_path: None,
+        };
+
+        let error = resolve_command_with_resources(&settings, &root, Some(&resources))
+            .expect_err("missing helper");
+        assert_eq!(
+            error,
+            resolve_command(&settings, &root).expect_err("missing helper")
+        );
+        assert!(error.starts_with("no helper found:"));
+        std::fs::remove_dir_all(&root).ok();
     }
 }

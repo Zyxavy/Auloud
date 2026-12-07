@@ -1920,6 +1920,7 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Consequences / revisit when: needs a clean Windows 11 machine test; the user may see SmartScreen until signing lands. Plan: `docs/plans/V4-Installer.md`.
 - IN2 packaging finding (2026-12-07): the build machine's Python 3.13 cannot compile parts of the bundled Python 3.14 standard library. The helper packager now runs `compileall` with the bundled interpreter so the staged bytecode matches the shipped runtime.
 - IN2 WebView2 decision (owner, 2026-12-07): use Tauri's `downloadBootstrapper` mode with silent installation. Microsoft's free Evergreen bootstrapper runs when WebView2 is missing and requires internet access in that case. The bootstrapper and its runtime download are the only exceptions to the installer plan's SHA-256 pinning rule. [Microsoft WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#online-only-deployment)
+- IN3 packaging finding (2026-12-07): Scribe's audio code finds ffmpeg and ffprobe on `PATH`. When the shell starts the resource helper, it prepends the shipped `helper/ffmpeg` directory to that process's `PATH` so rendering can use the installer copies.
 
 ### D-226: Rule-based casting improves by measurement
 - Date: 2026-11-30

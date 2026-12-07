@@ -16,7 +16,7 @@ use scribe_host::machine::{transition, Action, Event, State};
 use scribe_host::send::{self, SendOutcome};
 use scribe_host::settings::Settings;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 /// What the frontend sees. `token` is set only while the helper runs.
@@ -101,7 +101,8 @@ impl Host {
     pub fn start(app: AppHandle) -> Arc<Self> {
         let settings = Settings::load();
         let workspace = settings.workspace.clone();
-        let (commands, events, stop) = helper::spawn_worker(settings);
+        let resource_dir = app.path().resource_dir().ok();
+        let (commands, events, stop) = helper::spawn_worker_with_resources(settings, resource_dir);
         commands.send(WorkerCmd::Spawn).ok();
         let host = Arc::new(Host {
             shared: Mutex::new(Shared {

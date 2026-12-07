@@ -949,3 +949,9 @@ The CPU helper stage contains 11,272 files, including the manifest. The payload 
 The x64 NSIS release build completed in 5m 44s and produced `Auloud Scribe_0.1.0_x64-setup.exe` (190.48 MiB). The generated script maps every staged file under `helper/`, requests current-user privileges, displays the AGPL license, creates the Start menu shortcut, offers a desktop shortcut, and runs Microsoft's Evergreen bootstrapper silently when WebView2 is missing.
 
 The 12 helper packaging tests, 52 Rust app and host tests, 56 frontend tests, Ruff checks, Svelte checks, and Vite build passed. Install time, installed file count, the UAC check, and first launch remain owner checks. Automatic discovery of the installed helper is IN3.
+
+## 2026-12-07: IN3, bundled helper discovery
+
+Tested resource precedence over the portable layout, explicit-path precedence and error reporting, fallback when resources are absent, and the existing missing-helper message. The 44 host tests, 11 Tauri tests, 44 egui tests, and workspace Clippy passed. The existing egui performance probe stays opt-in.
+
+A headless host worker started and verified the staged Python helper with no explicit helper path and with the parent `PATH` restricted to Windows System32. The workspace lock identified the running process, and its executable path matched the staged interpreter. The x64 NSIS release installer rebuilt in 5m 01s (190.49 MiB) with all 11,272 helper resources. The installed app's first launch and audio rendering remain owner checks.
