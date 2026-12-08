@@ -3,6 +3,7 @@ package app.auloud.player.settings
 import app.auloud.player.reader.ReaderFontSize
 import app.auloud.player.reader.ReaderLineSpacing
 import app.auloud.player.reader.ReaderMode
+import app.auloud.player.reader.ReaderPageAnchor
 import app.auloud.player.storage.FakeSharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,5 +104,24 @@ class PrefsReaderModeStoreTest {
         assertFalse(store.dialogueMarking())
         store.setDialogueMarking(true)
         assertTrue(store.dialogueMarking())
+    }
+
+    @Test
+    fun pageLayoutDefaultsToScrollAndSurvivesReopening() {
+        val prefs = FakeSharedPreferences()
+        val store = PrefsReaderModeStore(prefs)
+        assertFalse(store.pagedReading())
+        store.setPagedReading(true)
+        assertTrue(PrefsReaderModeStore(prefs).pagedReading())
+    }
+
+    @Test
+    fun pageAnchorSurvivesReopeningAndStaysWithTheBook() {
+        val prefs = FakeSharedPreferences()
+        val anchor = ReaderPageAnchor(2, 4, 63)
+        PrefsReaderModeStore(prefs).savePageAnchor("book-a", anchor)
+        val reopened = PrefsReaderModeStore(prefs)
+        assertEquals(anchor, reopened.readPageAnchor("book-a"))
+        assertEquals(null, reopened.readPageAnchor("book-b"))
     }
 }

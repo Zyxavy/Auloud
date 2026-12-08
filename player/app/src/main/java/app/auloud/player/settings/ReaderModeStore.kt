@@ -45,4 +45,7 @@ interface ReaderModeStore {
     /** RD6a: speaker names beside dialogue (default on). */
     fun speakerNames(): Boolean
     fun setSpeakerNames(show: Boolean)
+
+    fun pagedReading(): Boolean = false
+    fun setPagedReading(paged: Boolean) {}
 }

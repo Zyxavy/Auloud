@@ -3,7 +3,7 @@ type: object
 cluster: scribe-and-desktop
 universe: live
 status: verified
-verified: 2026-12-08 at 3bed787
+verified: 2026-12-08 at dd116c5
 entity: ../../../scribe/build.py
 ---
 
@@ -29,7 +29,7 @@ Check the plan and cache for changes to selection or voice settings. Follow the 
 
 ## Surfaces
 
-The Scribe CLI and desktop render workflow call the Python build path.
+The Scribe CLI and desktop render workflow call the Python build path. The CLI can also request [local speaker suggestions](../../../scribe/text/speaker_suggestions.py) for low-confidence draft quotes. Approved suggestions use the existing cast override flow.
 
 ## See
 

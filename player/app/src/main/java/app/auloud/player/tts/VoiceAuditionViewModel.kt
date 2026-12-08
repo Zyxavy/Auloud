@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +37,7 @@ class VoiceAuditionViewModel(
         val selectedEngine: String = "",
         val recommendation: EngineRecommendation? = null,
         val engineVoices: List<TtsVoice> = emptyList(),
+        val favoriteVoiceIds: Set<String> = emptySet(),
         val narratorVoiceId: String = "",
         val dialogueVoiceId: String = "",
         val narratorSpeed: Float = DEFAULT_TTS_SPEED,
@@ -74,6 +76,7 @@ class VoiceAuditionViewModel(
             selectedEngine = selected,
             recommendation = recommendation,
             engineVoices = selectedEngine?.voices().orEmpty(),
+            favoriteVoiceIds = store.favoriteVoiceIds(),
             narratorVoiceId = store.voiceId(TtsRole.Narrator),
             dialogueVoiceId = store.voiceId(TtsRole.Dialogue),
             narratorSpeed = store.speed(TtsRole.Narrator),
@@ -128,6 +131,11 @@ class VoiceAuditionViewModel(
         if (registry.engineFor(voice.id) == null) return
         store.setVoiceId(role, voice.id)
         refresh()
+    }
+
+    fun setVoiceFavorite(voiceId: String, favorite: Boolean) {
+        store.setVoiceFavorite(voiceId, favorite)
+        _state.update { it.copy(favoriteVoiceIds = store.favoriteVoiceIds()) }
     }
 
     fun setSpeed(role: TtsRole, speed: Float) {

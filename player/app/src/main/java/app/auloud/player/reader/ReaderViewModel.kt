@@ -240,6 +240,7 @@ class ReaderViewModel(
             isTextLoading = true,
             textError = null,
             textKind = null,
+            legacyPdfPages = emptyList(),
             pendingTapSid = null,
             lagAvgMs = null,
             lagMaxMs = null
@@ -282,6 +283,7 @@ class ReaderViewModel(
                         currentSid = null,
                         isTextLoading = false,
                         textError = error.message ?: "text unavailable",
+                        legacyPdfPages = (error as? ChapterTextPdfForm)?.pages.orEmpty(),
                         textKind = when (error) {
                             is ChapterTextPdfForm -> TextKind.PdfForm
                             is ChapterTextUnavailable -> TextKind.Missing

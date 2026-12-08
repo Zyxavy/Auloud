@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import app.auloud.player.ui.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -59,6 +58,7 @@ fun VoiceAuditionScreen(
     onBack: () -> Unit,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (TtsRole, String) -> Unit,
+    onSetVoiceFavorite: (String, Boolean) -> Unit,
     onSetSpeed: (TtsRole, Float) -> Unit,
     onPreview: (TtsRole) -> Unit,
     onStop: () -> Unit,
@@ -118,6 +118,8 @@ fun VoiceAuditionScreen(
                 voiceId = state.narratorVoiceId,
                 speed = state.narratorSpeed,
                 voices = state.engineVoices,
+                favoriteVoiceIds = state.favoriteVoiceIds,
+                onSetVoiceFavorite = onSetVoiceFavorite,
                 previewing = state.previewingRole == TtsRole.Narrator,
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
@@ -134,6 +136,8 @@ fun VoiceAuditionScreen(
                 voiceId = state.dialogueVoiceId,
                 speed = state.dialogueSpeed,
                 voices = state.engineVoices,
+                favoriteVoiceIds = state.favoriteVoiceIds,
+                onSetVoiceFavorite = onSetVoiceFavorite,
                 previewing = state.previewingRole == TtsRole.Dialogue,
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
@@ -228,6 +232,8 @@ private fun RoleCard(
     voiceId: String,
     speed: Float,
     voices: List<TtsVoice>,
+    favoriteVoiceIds: Set<String>,
+    onSetVoiceFavorite: (String, Boolean) -> Unit,
     previewing: Boolean,
     onSelectVoice: (TtsRole, String) -> Unit,
     onSetSpeed: (TtsRole, Float) -> Unit,
@@ -261,14 +267,13 @@ private fun RoleCard(
                     expanded = expanded,
                     onDismissRequest = { expanded = false }
                 ) {
-                    voices.forEach { voice ->
-                        DropdownMenuItem(
-                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
-                            onClick = {
-                                onSelectVoice(role, voice.id)
-                                expanded = false
-                            }
-                        )
+                    VoiceMenuItems(
+                        voices = voices,
+                        favoriteVoiceIds = favoriteVoiceIds,
+                        onSetVoiceFavorite = onSetVoiceFavorite,
+                    ) { id ->
+                        onSelectVoice(role, id)
+                        expanded = false
                     }
                 }
             }
@@ -295,17 +300,19 @@ private fun RoleCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            if (previewing) {
-                FilledTonalButton(onClick = onStop) {
-                    AuloudIcon(R.drawable.ic_stop, null)
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text("Stop")
-                }
-            } else {
-                FilledTonalButton(onClick = { onPreview(role) }, enabled = voiceId.isNotEmpty()) {
-                    AuloudIcon(R.drawable.ic_play_arrow, null)
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text("Play sample")
+            VoicePreviewActions(voiceId, voices, favoriteVoiceIds, onSetVoiceFavorite) {
+                if (previewing) {
+                    FilledTonalButton(onClick = onStop) {
+                        AuloudIcon(R.drawable.ic_stop, null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("Stop")
+                    }
+                } else {
+                    FilledTonalButton(onClick = { onPreview(role) }, enabled = voiceId.isNotEmpty()) {
+                        AuloudIcon(R.drawable.ic_play_arrow, null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("Play sample")
+                    }
                 }
             }
             if (engineName.isNotEmpty()) {

@@ -14,6 +14,9 @@ interface TtsVoiceStore {
     fun speed(role: TtsRole): Float
     fun setSpeed(role: TtsRole, speed: Float)
 
+    fun favoriteVoiceIds(): Set<String> = emptySet()
+    fun setVoiceFavorite(voiceId: String, favorite: Boolean) {}
+
     /**
      * ST6: live-stream calibration (per-role volume plus the measured
      * voice id). Defaults keep every existing fake compiling: no

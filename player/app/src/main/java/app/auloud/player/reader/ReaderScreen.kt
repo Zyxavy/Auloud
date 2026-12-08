@@ -2,6 +2,7 @@ package app.auloud.player.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -40,9 +42,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,6 +54,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -65,9 +70,14 @@ import app.auloud.player.ui.theme.CueTextStyle
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.auloud.player.R
+import app.auloud.player.data.ReaderMark
+import app.auloud.player.playback.TransientNotice
+import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
@@ -76,9 +86,12 @@ import app.auloud.player.ui.theme.ReaderTextStyle
 import app.auloud.player.ui.theme.auloudColorScheme
 import app.auloud.player.ui.theme.readerColors
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.auloud.player.bundle.Block
+import kotlin.math.roundToInt
 
 /**
  * RA4: chapter rendering on the RA0 pattern (D-027).
@@ -170,13 +183,54 @@ fun ReaderScreen(
     /** RD6b: shows the "Text options" app bar action when set. */
     onOpenTextOptions: (() -> Unit)? = null,
     /** RD6e: show speaker names next to dialogue (only chapters with named speakers have any). */
-    speakerNames: Boolean = true
+    speakerNames: Boolean = true,
+    paged: Boolean = false,
+    pageBookId: String? = null,
+    onOpenMarkedChapter: ((Int) -> Unit)? = null,
+    originalPdf: OriginalPdfSource? = null,
+    originalEpub: OriginalEpubSource? = null
 ) {
+    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
+    var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
+    val marks = pageBookId?.let { rememberReaderMarks(it) }
+    val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
+    val chapter = state.chapter
+    val chapterSentences = remember(chapter) { chapter?.sentencesInOrder().orEmpty() }
+    var chapterMarks by remember(chapter) { mutableStateOf(emptyList<ReaderMark>()) }
+    LaunchedEffect(chapter, savedMarks) {
+        chapterMarks = withContext(Dispatchers.Default) {
+            savedMarks.filter { it.highlight && it.isForChapter(chapter) && it.matchesText(chapterSentences) }
+        }
+    }
+    var openAnchor by remember(pageBookId) { mutableStateOf<ReaderPageAnchor?>(null) }
+    fun returnToText() {
+        val page = manualPdfPage
+        if (page != null) {
+            chapterSentences.firstOrNull { it.page == page }?.let { sentence ->
+                onUserScroll()
+                openAnchor = ReaderPageAnchor(state.chapterIndex, sentence.sid, 0)
+            }
+        }
+        manualPdfPage = null
+        showingOriginal = false
+    }
+    BackHandler(enabled = showingOriginal, onBack = ::returnToText)
+    val pendingMark = marks?.pendingOpen
+    LaunchedEffect(pendingMark, chapter) {
+        if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
+        if (withContext(Dispatchers.Default) { pendingMark.matchesText(chapterSentences) }) {
+            onUserScroll()
+            openAnchor = ReaderPageAnchor(pendingMark.chapterIndex, pendingMark.startSid, pendingMark.startOffset)
+        } else {
+            marks.message = "This mark’s text has changed. You can remove it in Saved marks."
+        }
+        marks.pendingOpen = null
+    }
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null
         if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
-            onBack = onBack,
+            onBack = { if (showingOriginal) returnToText() else onBack() },
             actions = {
                 if (onOpenTextOptions != null) {
                     AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
@@ -199,7 +253,45 @@ fun ReaderScreen(
                 }
             }
         )
+        if (originalPdf != null || originalEpub != null) {
+            TextButton(onClick = {
+                if (showingOriginal) returnToText() else showingOriginal = true
+            }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(when {
+                    showingOriginal -> "Text view"
+                    originalPdf != null -> "Original PDF"
+                    else -> "Original EPUB"
+                })
+            }
+        }
+        if (marks != null && !showingOriginal) {
+            if (chapter != null) ReaderMarksBar(marks, Modifier.padding(horizontal = 16.dp))
+            TransientNotice(message = marks.message, onDismiss = { marks.message = null })
+            BackHandler(enabled = marks.selection != null) { marks.cancelSelection() }
+            if (marks.showing) {
+                val current = chapterSentences.firstOrNull { it.sid == state.currentSid } ?: chapterSentences.firstOrNull()
+                val saveCurrent: ((Boolean) -> Unit)? = current?.let { sentence ->
+                    { highlight -> marks.saveSentence(state.chapterIndex, chapterSentences, sentence, highlight) }
+                }
+                ReaderMarksDialog(marks, savedMarks, saveCurrent) { mark ->
+                    val sameChapter = mark.chapterIndex == state.chapterIndex
+                    if (sameChapter || onOpenMarkedChapter != null) {
+                        marks.pendingOpen = mark
+                        marks.showing = false
+                        if (!sameChapter) onOpenMarkedChapter?.invoke(mark.chapterIndex)
+                    }
+                }
+            }
+        }
         when {
+            showingOriginal && originalEpub != null -> OriginalEpubView(originalEpub, chapter)
+            showingOriginal && originalPdf != null -> {
+                OriginalPdfView(
+                    originalPdf,
+                    audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
+                    onManualPage = { manualPdfPage = it }
+                )
+            }
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -265,6 +357,14 @@ fun ReaderScreen(
                             onTopVisibleSentence = onTopVisibleSentence,
                             dialogueMarking = dialogueMarking,
                             speakerNames = speakerNames,
+                            paged = paged,
+                            pageBookId = pageBookId,
+                            openAnchor = openAnchor?.takeIf { it.chapterIndex == state.chapterIndex },
+                            onAnchorOpened = { openAnchor = null },
+                            chapterMarks = chapterMarks.takeIf { it.firstOrNull()?.isForChapter(chapter) == true }.orEmpty(),
+                            onMarkPoint = if (marks?.selection != null) {
+                                { point -> marks.pick(state.chapterIndex, chapterSentences, point) }
+                            } else null,
                             backToNowBottomPadding = if (tapJumpArmed) 88.dp else 16.dp,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -343,6 +443,12 @@ private fun ChapterContent(
     onTopVisibleSentence: (Int) -> Unit,
     dialogueMarking: Boolean = true,
     speakerNames: Boolean = true,
+    paged: Boolean = false,
+    pageBookId: String? = null,
+    openAnchor: ReaderPageAnchor? = null,
+    onAnchorOpened: () -> Unit = {},
+    chapterMarks: List<ReaderMark> = emptyList(),
+    onMarkPoint: ((MarkPoint) -> Unit)? = null,
     backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
@@ -353,6 +459,7 @@ private fun ChapterContent(
     // Stable reference: items read .value only inside derivedStateOf, so the
     // highlight change recomposes just the flipped blocks (RA0 pattern).
     val highlightSid: State<Int?> = rememberUpdatedState(state.currentSid)
+    val wordRange = rememberUpdatedState(state.spokenRange)
     val followState: State<FollowState> = rememberUpdatedState(state.follow)
     val following = state.follow == FollowState.Following
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -363,6 +470,29 @@ private fun ChapterContent(
     // Sepia is a light page even in the dark app theme, so it takes the light accent.
     val dialogueColor = colors.dialogue
     val paragraphs = remember(chapter) { mutableMapOf<Int, ComposedParagraph>() }
+    val pageFooter = if (paged) 56.dp else 0.dp
+    val paragraphBottomPadding = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val scope = rememberCoroutineScope()
+    fun paragraphAt(index: Int): ComposedParagraph? = chapter.blocks.getOrNull(index)?.let { paragraphs[it.id] }
+    val pageBottom = {
+        readerPageBottom(listState, paragraphBottomPadding) { item ->
+            paragraphAt(item.index)?.textLayout
+        }
+    }
+    val currentPageBottom by rememberUpdatedState(pageBottom)
+    val pageClip = if (paged) Modifier.drawWithContent {
+        clipRect(bottom = pageBottom().toFloat()) { this@drawWithContent.drawContent() }
+    } else Modifier
+    val restoringPage = rememberPagePosition(
+        listState, state, chapter, locations, pageBookId, paged,
+        fontSize, lineSpacing, speakerNames, paragraphBottomPadding, ::paragraphAt
+    )
+    LaunchedEffect(openAnchor, chapter) {
+        if (openAnchor == null) return@LaunchedEffect
+        val location = locations[openAnchor.sid] ?: return@LaunchedEffect
+        scrollToReaderAnchor(listState, location, openAnchor.offsetInSentence, paragraphBottomPadding, ::paragraphAt)
+        onAnchorOpened()
+    }
     // Visible block range, tracked off the composition path. The same flow
     // also reports the top visible sentence (RA7 Read-mode position): the
     // layout hit test at the top edge resolves the sentence, so long
@@ -417,8 +547,19 @@ private fun ChapterContent(
     // collector per follow period (not per sentence): a sentence already
     // comfortably on screen costs no scroll, and a scroll already heading to
     // the identical target is not restarted.
-    LaunchedEffect(listState, chapter, following) {
-        if (!following) return@LaunchedEffect
+    val followsPage = !paged || state.isPlaying
+    LaunchedEffect(listState, chapter, following, paged, restoringPage, followsPage) {
+        if (!following || restoringPage || !followsPage) return@LaunchedEffect
+        fun targetFor(blockIndex: Int, lineTop: Float?): AutoScrollTarget? {
+            val info = listState.layoutInfo
+            val top = info.visibleItemsInfo.firstOrNull { it.index == blockIndex }?.offset
+            return if (paged) pageFollowTarget(blockIndex, top, lineTop, currentPageBottom())
+            else autoScrollTarget(blockIndex, top, lineTop, info.viewportSize.height)
+        }
+        suspend fun moveTo(target: AutoScrollTarget) {
+            if (paged) listState.scrollToItem(target.blockIndex, target.offsetPx)
+            else listState.animateScrollToItem(target.blockIndex, target.offsetPx)
+        }
         // Nothing to measure against before the first layout.
         snapshotFlow { listState.layoutInfo.totalItemsCount > 0 }.first { it }
         var job: Job? = null
@@ -429,34 +570,29 @@ private fun ChapterContent(
             if (location.blockIndex !in 0 until info.totalItemsCount) return@collect
             val block = chapter.blocks[location.blockIndex]
             val lineTop = paragraphs[block.id]?.lineTop(location.indexInBlock)
-            val blockTop = info.visibleItemsInfo.firstOrNull { it.index == location.blockIndex }?.offset
-            val target = autoScrollTarget(location.blockIndex, blockTop, lineTop, info.viewportSize.height)
-                ?: return@collect
+            val target = targetFor(location.blockIndex, lineTop) ?: return@collect
             if (job?.isActive == true && !shouldRestartAutoScroll(jobTarget, target)) return@collect
             job?.cancel()
             jobTarget = target
             job = launch {
-                listState.animateScrollToItem(target.blockIndex, target.offsetPx)
+                moveTo(target)
                 if (lineTop != null) return@launch
                 // An offscreen paragraph may only be measured after the first scroll.
                 val latest = highlightSid.value?.let(locations::get) ?: return@launch
                 if (latest.blockIndex != target.blockIndex) return@launch
                 val measuredLineTop = paragraphs[block.id]?.lineTop(latest.indexInBlock) ?: return@launch
-                val layout = listState.layoutInfo
-                val measuredBlockTop = layout.visibleItemsInfo.firstOrNull { it.index == latest.blockIndex }?.offset
-                val correction = autoScrollTarget(
-                    latest.blockIndex, measuredBlockTop, measuredLineTop, layout.viewportSize.height
-                ) ?: return@launch
+                val correction = targetFor(latest.blockIndex, measuredLineTop) ?: return@launch
                 jobTarget = correction
-                listState.animateScrollToItem(correction.blockIndex, correction.offsetPx)
+                moveTo(correction)
             }
         }
     }
     // Read inside derivedStateOf: only the button's visibility change recomposes.
-    val showBackToNow by remember(chapter) {
+    val showBackToNow by remember(chapter, paged) {
         derivedStateOf {
             val block = highlightSid.value?.let { locations[it]?.blockIndex }
-            shouldShowBackToNow(followState.value, block, visibleBlocks)
+            if (paged) followState.value == FollowState.Detached
+            else shouldShowBackToNow(followState.value, block, visibleBlocks)
         }
     }
     // RD6e: cues only when the setting is on and the chapter names speakers; wide window = side column.
@@ -467,11 +603,13 @@ private fun ChapterContent(
     Box(modifier = modifier.background(colors.background)) {
         LazyColumn(
             state = listState,
+            userScrollEnabled = !paged,
             modifier = Modifier.align(Alignment.TopCenter)
                 .fillMaxHeight()
                 .widthIn(max = maxColumn)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .padding(start = 24.dp, end = 24.dp, bottom = pageFooter)
+                .then(pageClip)
                 .nestedScroll(dragDetector)
         ) {
             items(
@@ -491,6 +629,7 @@ private fun ChapterContent(
                             block = block,
                             paragraph = paragraph,
                             highlightSid = highlightSid,
+                            spokenRange = wordRange,
                             colors = colors,
                             lineSpacing = lineSpacing,
                             dialogueColor = dialogueColor,
@@ -499,18 +638,57 @@ private fun ChapterContent(
                             wideCues = wideCues,
                             indented = block.type == "quote",
                             fontSize = fontSize,
-                            onSentenceTap = onSentenceTap
+                            onSentenceTap = onSentenceTap,
+                            chapterMarks = chapterMarks,
+                            onMarkPoint = onMarkPoint
                         )
                     }
                     else -> BreakBlock()
                 }
             }
         }
+        if (paged) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomCenter).height(pageFooter),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(enabled = listState.canScrollBackward, onClick = {
+                    onUserScroll()
+                    scope.launch {
+                        listState.scrollBy(-listState.layoutInfo.viewportEndOffset.toFloat())
+                        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@launch
+                        val text = paragraphAt(item.index)?.textLayout ?: return@launch
+                        val inset = paragraphTextInset(item, text, paragraphBottomPadding)
+                        val localY = -item.offset - inset
+                        if (localY > 0) {
+                            val line = text.getLineForVerticalPosition(localY.toFloat())
+                            listState.scrollToItem(item.index, inset + text.getLineTop(line).roundToInt())
+                        }
+                    }
+                }) { Text("Previous page") }
+                TextButton(enabled = listState.canScrollForward, onClick = {
+                    onUserScroll()
+                    scope.launch { listState.scrollBy(currentPageBottom().toFloat()) }
+                }) { Text("Next page") }
+            }
+        }
         if (showBackToNow) {
             Button(
-                onClick = onBackToNow,
+                onClick = {
+                    onBackToNow()
+                    if (paged && !state.isPlaying) {
+                        val location = state.currentSid?.let(locations::get)
+                        if (location != null) scope.launch {
+                            listState.scrollToItem(location.blockIndex)
+                            withFrameNanos { }
+                            val line = paragraphAt(location.blockIndex)?.lineTop(location.indexInBlock)
+                            if (line != null) listState.scrollToItem(location.blockIndex, line.roundToInt())
+                        }
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = backToNowBottomPadding)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = backToNowBottomPadding + pageFooter)
             ) {
                 Text("Back to now")
             }
@@ -566,7 +744,7 @@ private fun HeadingBlock(
     )
 }
 
-private class ComposedParagraph(val layout: ParagraphLayout) {
+internal class ComposedParagraph(val layout: ParagraphLayout) {
     var textLayout: TextLayoutResult? = null
 
     fun lineTop(sentenceIndex: Int): Float? {
@@ -581,6 +759,7 @@ private fun ParagraphBlock(
     block: Block,
     paragraph: ComposedParagraph,
     highlightSid: State<Int?>,
+    spokenRange: State<StreamTextRange?>,
     colors: ReaderColors,
     lineSpacing: ReaderLineSpacing,
     dialogueColor: androidx.compose.ui.graphics.Color,
@@ -590,13 +769,18 @@ private fun ParagraphBlock(
     indented: Boolean,
     fontSize: ReaderFontSize,
     onSentenceTap: (Int) -> Unit,
+    chapterMarks: List<ReaderMark>,
+    onMarkPoint: ((MarkPoint) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val layout = paragraph.layout
     if (layout.text.isBlank()) return
+    val savedRanges = remember(chapterMarks, layout) {
+        chapterMarks.mapNotNull { markRangeInParagraph(it, layout) }
+    }
     // Only this block's value changes when the highlight enters or leaves it.
     val highlightRange by remember(block) {
-        derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
+        derivedStateOf { spokenHighlight(highlightRangeFor(layout.sentences, highlightSid.value), spokenRange.value) }
     }
     // IN9: dialogue ranges (empty when the setting is off or the block has
     // no dialogue sentences; 1.x blocks always yield empty).
@@ -631,7 +815,7 @@ private fun ParagraphBlock(
         ),
         onTextLayout = layoutCallback,
         modifier = textModifier
-            .tapToSentence(layout = layout, layoutResult = { paragraph.textLayout }, onSentenceTap = onSentenceTap)
+            .tapToSentence(layout, { paragraph.textLayout }, onSentenceTap, onMarkPoint)
             .padding(
                 start = if (indented) 16.dp else 0.dp,
                 bottom = 6.dp
@@ -650,8 +834,14 @@ private fun ParagraphBlock(
                 } else {
                     emptyList()
                 }
+                val savedRects = if (result == null) emptyList() else savedRanges.flatMap {
+                    highlightLineRects(result, it.first, it.last + 1, 0f, 0f)
+                }
                 val corner = CornerRadius(4.dp.toPx())
                 onDrawBehind {
+                    savedRects.forEach {
+                        drawRoundRect(colors.dialogue.copy(alpha = 0.24f), it.topLeft, it.size, corner)
+                    }
                     rects.forEach {
                         drawRoundRect(colors.highlight, it.topLeft, it.size, corner)
                     }
@@ -691,9 +881,10 @@ private fun BreakBlock(modifier: Modifier = Modifier) {
 private fun Modifier.tapToSentence(
     layout: ParagraphLayout,
     layoutResult: () -> TextLayoutResult?,
-    onSentenceTap: (Int) -> Unit
+    onSentenceTap: (Int) -> Unit,
+    onMarkPoint: ((MarkPoint) -> Unit)?
 ): Modifier {
-    return pointerInput(layout, onSentenceTap) {
+    return pointerInput(layout, onSentenceTap, onMarkPoint) {
         detectTapGestures { position ->
             val result = layoutResult() ?: return@detectTapGestures
             val offset = try {
@@ -702,7 +893,15 @@ private fun Modifier.tapToSentence(
                 return@detectTapGestures
             }
             val sid = sidAtOffset(layout.sentences, offset) ?: return@detectTapGestures
-            onSentenceTap(sid)
+            if (onMarkPoint == null) {
+                onSentenceTap(sid)
+            } else {
+                val sentence = layout.sentences.firstOrNull { it.sid == sid } ?: return@detectTapGestures
+                val word = result.getWordBoundary(offset.coerceIn(0, layout.text.lastIndex))
+                val start = word.start.coerceIn(sentence.start, sentence.end) - sentence.start
+                val end = word.end.coerceIn(sentence.start, sentence.end) - sentence.start
+                if (start < end) onMarkPoint(MarkPoint(sid, start, end))
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.content.Intent
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -13,6 +14,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import app.auloud.player.BuildConfig
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.AuloudDatabase
@@ -35,6 +39,8 @@ import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +52,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal const val STEP_LIVE_SENTENCE = "app.auloud.player.STEP_LIVE_SENTENCE"
 
 /**
  * WP6: foreground playback service, the core of Slice 1.
@@ -96,6 +104,43 @@ import kotlinx.coroutines.withContext
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
+
+    private fun buildSession(player: Player): MediaSession = MediaSession.Builder(this, player)
+        .setCallback(object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                if (controller.uid != applicationInfo.uid) return super.onConnect(session, controller)
+                val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    .add(SessionCommand(STEP_LIVE_SENTENCE, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(commands)
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                if (customCommand.customAction != STEP_LIVE_SENTENCE || controller.uid != applicationInfo.uid) {
+                    return super.onCustomCommand(session, controller, customCommand, args)
+                }
+                val active = stream.attachedTo(session.player)
+                val direction = args.getInt("direction")
+                val matches = args.getString("bookId") == stream.streamBookId &&
+                    args.getInt("chapterIndex", -1) == stream.streamChapterPos
+                if (active == null || !matches || (direction != -1 && direction != 1)) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+                }
+                active.stepSentence(direction)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+        })
+        .build()
 
     // A Service is a lifecycle owner (like a ViewModel), so owning this
     // scope is the structured-concurrency exception to the "no stored
@@ -295,7 +340,7 @@ class PlaybackService : MediaSessionService() {
         // no channels and the default provider handles both.
         player.addListener(listener)
         exoPlayer = player
-        session = MediaSession.Builder(this, player).build()
+        session = buildSession(player)
         saver.markSaved()
         // 5 s save cadence while playing. The loop itself allocates nothing
         // per tick; only an actual save launches a write coroutine.
@@ -575,7 +620,7 @@ class PlaybackService : MediaSessionService() {
     private fun setSessionPlayer(player: Player) {
         val current = session
         if (current == null) {
-            session = MediaSession.Builder(this, player).build()
+            session = buildSession(player)
             applyPersistedSpeed(player)
             return
         }
@@ -584,7 +629,7 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             Log.w(TAG, "session setPlayer: ${e.message}; rebuilding")
             current.release()
-            session = MediaSession.Builder(this, player).build()
+            session = buildSession(player)
         }
         applyPersistedSpeed(player)
     }

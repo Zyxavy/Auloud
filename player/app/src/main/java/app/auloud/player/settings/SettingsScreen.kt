@@ -573,6 +573,7 @@ private fun VoiceAuditionHost(
         onBack = onBack,
         onSelectEngine = viewModel::selectEngine,
         onSelectVoice = viewModel::selectVoice,
+        onSetVoiceFavorite = viewModel::setVoiceFavorite,
         onSetSpeed = viewModel::setSpeed,
         onPreview = viewModel::preview,
         onStop = viewModel::stop,

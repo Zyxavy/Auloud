@@ -1,5 +1,7 @@
 package app.auloud.player.storage
 
+import android.os.ParcelFileDescriptor
+
 /**
  * WP3/WP5 refinement: seam between [SafBundleStorage]'s pure token logic and
  * the framework (`ContentResolver` + `DocumentsContract`).
@@ -7,8 +9,7 @@ package app.auloud.player.storage
  * Bound to ONE persisted tree at construction; all paths are tree-relative
  * (`""` is the tree root, `book1` a bundle dir, `book1/manifest.json` a
  * file). Production ([FrameworkSafBackend]) implements these with the
- * framework; unit tests use an in-memory fake. No Android types in this
- * contract, so the mapping logic stays plain-JVM-testable.
+ * framework; unit tests use an in-memory fake.
  *
  * API 24 safe by construction (implementations openings are API 19/21+ only).
  */
@@ -31,6 +32,8 @@ interface SafBackend {
 
     /** Byte size of the document at [relPath] (COLUMN_SIZE), null when unknown. Never throws. */
     fun sizeBytes(relPath: String): Long?
+
+    fun openReadDescriptor(relPath: String): ParcelFileDescriptor? = null
 }
 
 /** One child row: display name plus the directory flag. */

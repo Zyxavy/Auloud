@@ -1,6 +1,7 @@
 package app.auloud.player.storage
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -40,6 +41,9 @@ class FileBundleStorage : BundleStorage {
     }
 
     override fun exists(path: String): Boolean = File(path).exists()
+
+    override fun openReadDescriptor(path: String): ParcelFileDescriptor? =
+        File(path).takeIf { it.isFile }?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
 
     /** Streamed read for the source sha256 check; null when missing or unreadable. Never throws. */
     override fun openInput(path: String): InputStream? = try {

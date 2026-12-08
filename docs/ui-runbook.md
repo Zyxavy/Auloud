@@ -95,3 +95,46 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 6. With owner approval, set the device font scale to 1.3 and repeat the
    checks, then restore the previous scale. TalkBack, scroll smoothness,
    and screen-off playback need a person on the tablet.
+7. Choose **Add book > Import EPUB or PDF** and pick a PDF with selectable
+   text. Open the book and use **Listen now** with an offline Android voice.
+   Try Previous sentence and Next sentence, pause, and resume. Use
+   **Make audiobook** to render a chapter, then play the saved audio.
+   Import a scanned-only PDF and check that Player explains why there is
+   no text to read aloud.
+8. In **Text options**, switch between **Scroll** and **Pages** in the
+   middle of a long paragraph. Turn pages in both directions, change the
+   text size, rotate, then reopen the book. During read-along, turn a page
+   yourself and use **Back to now** to resume following the audio.
+9. Open **Saved marks** in the reader. Bookmark a sentence, highlight a
+   sentence, and select a longer highlight by tapping its start and end.
+   Reopen the book, open a mark from another chapter, then remove a mark.
+   Repeat in Scroll and Pages and check that saved highlights are visually
+   distinct from spoken text.
+10. Open **Original PDF**, turn pages, zoom and scroll within a page. Play
+    an imported text PDF or a Scribe PDF with page timing and check that
+    the original page follows the audio. Turn away manually, then use
+    **Follow audio**. Check **Text view** and try a PDF on a picked storage
+    folder as well as one in Player's local library.
+11. With Wi-Fi off, open **Original EPUB** on an illustrated book with
+    publisher fonts and styles. Navigate between sections and switch back
+    to **Text view** while audio plays. Try a range bundle and a fixed-layout
+    EPUB to check chapter matching and layout fidelity.
+12. In the text reader, use a live Android voice that reports text ranges.
+    Check word highlighting in an EPUB and a text PDF at two speeds. Skip
+    a sentence and pause while a word is highlighted. On API 24, with an
+    engine that supplies no ranges, or with recorded audio, check sentence
+    highlighting instead.
+
+## Favorite Player voices
+
+Open **Settings > Choose voices**, then open either voice menu. Tap the star beside a voice to save it. The selected voice also has a star beside its preview button, so you can save it right after previewing it. Starred voices appear first in Settings, book voice settings, and the comparison picker. Tap the filled star to remove a favorite. Check that favorites survive reopening Player and that tapping a star leaves the current voice selected.
+
+## Review local speaker suggestions
+
+Run Scribe draft first. In Ollama, install a local model and disable cloud features. Restart the server so `/api/status` reports that cloud features are disabled. [Ollama local settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+```powershell
+uv run scribe suggest-speakers '<draft-work-directory>' --model '<installed-name:tag>' --limit 20
+```
+
+Each result includes the quote, its chapter, block and quote numbers, the rule's speaker, and the model's suggested speaker or null. Only low-confidence quotes without matching manual overrides are sent to the loopback server. Review a suggestion before adding the proposed quote-key override in Cast. The next build reuses the sentence cache for unaffected lines.

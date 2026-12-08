@@ -988,3 +988,61 @@ The initial `cargo deny check` flagged RUSTSEC-2026-0592. After the approved two
 The Windows staging command generated notices for 327 components, 15 license texts, and 553 component license files. All 572 entries in the generated checksum manifest verified. The NSIS recipe includes all 573 files in the staged license folder, including the checksum manifest. The source offer points to the Tauri installer build in the release checklist.
 
 The x64 NSIS release build produced a 190.60 MiB installer. The checksum rehearsal wrote and independently verified SHA-256 sums for the installer and both debug-signed APKs. The rehearsal also opened the Scribe license archive and verified that it contains the source offer.
+
+## 2026-12-07 WP1 live sentence controls
+
+Core and Full passed 1,833 and 1,862 JVM tests respectively. The stream regression test covers repeated seeks while paused and ignores callbacks from the superseded utterance. The in-app controls target the current book and chapter through the media session.
+
+Needs device test on the Tab A7. Try repeated previous and next taps during speech and while paused, resume from the selected sentence, then switch between a live and a recorded chapter. Check notification controls and screen-off resume.
+
+## 2026-12-07 WP2 PDF import and narration
+
+The Add book menu names both EPUB and PDF. The PDF import regression test passed in Core and Full. It checks that sentences from an imported PDF reach both the live speech queue and the chapter renderer, using a fake PDF text source and test voices. The live reader displays voice and playback errors.
+
+Needs device test with a text-layer PDF and an installed offline Android voice. Use Listen now, then Make audiobook and play the rendered chapter. Verify that an image-only PDF shows the existing no-text message.
+
+## 2026-12-07 WP3 reader pages
+
+Both debug APKs built. Core passed 1,838 JVM tests and Full passed 1,867. The new tests cover page breaks at complete lines, read-along page turns, the saved layout, and per-book sentence anchors.
+
+Needs device test for the layout switch, page navigation at large font sizes, rotation, reopening in a long sentence, and leaving and resuming read-along follow.
+
+## 2026-12-07 WP4 bookmarks and saved highlights
+
+Both debug APKs built. Core and Full passed the mark tests for selecting text in reverse order across paragraphs, reopening unchanged text, and detecting a changed selection. The Room migration SQL matched the exported version 3 schema in SQLite, preserved a version 2 progress row, and removed its marks when the test book was explicitly deleted.
+
+Needs device test for upgrade from a version 2 database, saving and opening marks across chapters, and selecting and removing marks in Scroll and Pages with TalkBack.
+
+## 2026-12-07 WP5 original PDF view
+
+Both debug APKs built and both JVM suites passed. PDF tests verify timed and legacy page follow, source-page lookup for live speech, and Player import preserving the source page on each sentence. Original PDF uses a bounded bitmap and one open page. Manual navigation works with older Player imports that have no source-page mapping.
+
+Needs device test for bitmap rendering, zoom, screen-off narration, and the temporary copy path for non-seekable document providers.
+
+## 2026-12-07 WP6 original EPUB layout
+
+Both debug APKs built. Core and Full passed the EPUB tests for rejecting external or escaping resource paths, retaining publisher styles while stripping active elements, and requiring a unique text match before following the corresponding section. The viewer keeps one spine document on screen and reads static resources from the archive.
+
+Needs device test with Wi-Fi off for packaged styles, images and fonts, fixed-layout fidelity, section navigation, and switching back to synced text during playback.
+
+## 2026-12-07 WP7 live spoken-word highlighting
+
+Both debug APKs built and lint passed. Core passed 1,845 JVM tests and Full passed 1,874. The new tests cover mapping split utterances to reader offsets, rejecting invalid and stale ranges, and using the sentence when the voice supplies no usable word range.
+
+Needs device test on the Tab A7 with installed offline voices and API 24 sentence fallback. Recorded audio continues to use sentence timings pending the alignment spike.
+
+## 2026-12-07 WP8 local speaker suggestion review
+
+CA9-3 now reads continuations from the production dialogue parser. On the same names maps and gold, overall accuracy stayed 52/254 (20.5%). High-confidence precision went from 30/89 (33.7%) to 24/70 (34.3%). Crime and Punishment scored 12/105 and Pride and Prejudice scored 40/149. Of the 254 certain gold lines, 60 Crime and Punishment lines and 88 Pride and Prejudice lines meet the suggestion request criteria.
+
+The offline Scribe wheel built and exposes `suggest-speakers`. The 75 focused tests passed, including preflight rejection, accepted and malformed responses, abstention, cancellation, and applying a reviewed row through the existing guarded override writer. The local server was unavailable on port 11434, so live model comparisons, latency, and manual correction counts remain open.
+
+## 2026-12-08 WP9 Rust worker frame benchmark
+
+The 70 focused Python benchmark and launcher tests passed. The full Scribe suite run for WP8 passed 1,258 tests with nine skipped, and the Scribe wheel built offline. The benchmark measured sizes 8, 16, 32 and 64 over three cold and warm CUDA rounds, plus pause/resume and a CPU fallback spot check. The default 32 was fastest on CUDA and remains in use. See the [worker frame report](perf/worker-frame-sizes-2026-12-07.md).
+
+## 2026-12-08 WP10 Player voice favorites
+
+Both debug APKs built and lint passed. Core passed 1,848 JVM tests and Full passed 1,877. New tests cover saving and removing favorites across preference store instances, sharing favorites between Settings and book voice menus, and listing available favorites first without changing the book's voices.
+
+Needs device test with a long Google TTS voice list and TalkBack. Play a sample, star it next to the preview button, reopen the voice menu, and verify the star remains after restarting Player.

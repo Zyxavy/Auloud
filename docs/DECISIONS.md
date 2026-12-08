@@ -2001,3 +2001,17 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: Route agent work from [AGENTS.md](../AGENTS.md) to the [work-package contract](../CONTEXT.md), [workflow rules](agent-workflow.md), and [System map](../map/AGENTS.md). The map cites source and lists the direct effects of changes to shared interfaces.
 - Why: Build, CI, release, and test consumers already use the component paths. A map gives work packages task-specific entry points while preserving those paths.
 - Migration: Both bundle spec paths were byte-identical in the source revision. Keep both paths for the existing referrers.
+
+### D-237: Retain 32-sentence Rust worker frames
+
+- Date: 2026-12-08
+- Status: Benchmarked.
+- Decision: Retain 32 sentences per worker frame. Kokoro still synthesizes and caches each sentence individually.
+- Why: With two CUDA workers and four threads per worker on the RTX 4050, 32 had the lowest median cold-cache wall time. All four frame sizes preserved cache keys and chapter and sentence order. [Worker frame benchmark](perf/worker-frame-sizes-2026-12-07.md)
+- Revisit if a representative workload reaches the 10% cold-cache performance gate and has equivalent audio and timing.
+
+### D-238: Voice favorites are shared Player settings
+
+- Date: 2026-12-08
+- Decision: Save favorite voices by namespaced ID in Player preferences. Show available favorites first in Settings, book voice menus, and the comparison picker. Keep the engine's list order within each group.
+- Why: Android speech engines can expose many similar voices. A saved favorite gives the reader a way to return to a voice across books and restarts without changing playback or render settings.

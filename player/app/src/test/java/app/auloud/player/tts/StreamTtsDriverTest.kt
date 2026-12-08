@@ -201,7 +201,9 @@ class StreamTtsDriverTest {
             mapOf(1 to 250L),
         )
         val bridge = object : StreamTtsListener {
-            override fun onStart(id: String) = core.onStart(id)
+            override fun onStart(id: String) {
+                core.onStart(id)
+            }
             override fun onDone(id: String) {
                 feed(fake, core.onDone(id))
             }
@@ -236,7 +238,9 @@ class StreamTtsDriverTest {
         val fake = FakeStreamTtsDriver()
         val core = StreamCore(sentences())
         fake.setListener(object : StreamTtsListener {
-            override fun onStart(id: String) = core.onStart(id)
+            override fun onStart(id: String) {
+                core.onStart(id)
+            }
             override fun onDone(id: String) {
                 core.onDone(id)
             }
@@ -264,7 +268,9 @@ class StreamTtsDriverTest {
         val fake = FakeStreamTtsDriver()
         val core = StreamCore(sentences())
         fake.setListener(object : StreamTtsListener {
-            override fun onStart(id: String) = core.onStart(id)
+            override fun onStart(id: String) {
+                core.onStart(id)
+            }
             override fun onDone(id: String) {
                 core.onDone(id)
             }

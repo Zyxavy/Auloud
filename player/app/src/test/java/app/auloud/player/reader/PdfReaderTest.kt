@@ -24,8 +24,8 @@ import org.junit.Test
  * ([SentenceIndex] highlight, [layoutParagraph] + [sidAtOffset] tap
  * mapping, [ReaderViewModel] follow + tap-confirm). Pure pages-without-
  * blocks stays [TextKind.PdfForm] with playback untouched (listening
- * still works). No Page-view code: `pages` marks are only carried via
- * [app.auloud.player.bundle.ChapterText.pages].
+ * still works). Original PDF audio follow can use either timed page marks
+ * or the source page attached to the current live sentence.
  *
  * API 24 safe: `java.io.File` only. No Robolectric, no new dependencies.
  */
@@ -108,8 +108,12 @@ class PdfReaderTest {
         assertEquals(600L, index.startMsOf(2))
         assertEquals(1550L, index.startMsOf(4))
         assertNull(index.startMsOf(99))
-        // Page marks ride along with the highlight (Page view reads them later).
+        // Timed page marks take precedence over the sentence lookup.
         assertEquals(listOf(PageMark(1, 0L), PageMark(2, 1550L)), chapter.pages)
+        assertEquals(1, audioPdfPage(chapter, 1549L, 4))
+        assertEquals(2, audioPdfPage(chapter, 1550L, null))
+        assertEquals(2, audioPdfPage(chapter.copy(pages = null), 0L, 4))
+        assertNull(audioPdfPage(chapter.copy(pages = null), 0L, 99))
     }
 
     @Test
@@ -187,6 +191,7 @@ class PdfReaderTest {
             assertNull(state.chapter)
             assertNull(state.currentSid)
             assertEquals(TextKind.PdfForm, state.textKind)
+            assertEquals(1, audioPdfPage(null, state.positionMs, null, state.legacyPdfPages))
             assertTrue(
                 "message must say page-only: ${state.textError}",
                 state.textError?.contains("page-only") == true

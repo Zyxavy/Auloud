@@ -1,6 +1,7 @@
 package app.auloud.player.storage
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.io.InputStream
 
@@ -113,6 +114,9 @@ interface BundleStorage {
      * API 24 safe: java.io streams only.
      */
     fun openInput(path: String): InputStream? = null
+
+    /** Opens a document for reading. The caller owns the descriptor. */
+    fun openReadDescriptor(path: String): ParcelFileDescriptor? = null
 
     /**
      * IN8: immediate `.tmp-*` import-residue folders under [root] (a sudden

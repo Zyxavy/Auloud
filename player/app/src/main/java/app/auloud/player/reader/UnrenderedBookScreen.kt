@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +35,9 @@ import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.SpeedButton
+import app.auloud.player.playback.StreamSidMonitor
+import app.auloud.player.playback.TransportRow
+import app.auloud.player.playback.TransientNotice
 import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
 import app.auloud.player.settings.PrefsReaderModeStore
@@ -47,14 +49,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * IN9: read-only book screen for unrendered (2.0 `none`/`partial`) books.
- *
- * No service, no controller, no audio controls: an [UnrenderedReaderViewModel]
- * loads one chapter's JSON at a time and saves the reading position as
- * chapter + sid. The shared [ReaderScreen] renders the text (mapped onto a
- * [ReaderState] in Read mode with no pending tap prompt); the mode switcher
- * keeps Read selected with Listen and Read + listen disabled plus the
- * render hint. The stored global mode is never written here.
+ * Reader and live voice controls for unrendered and partially rendered books.
+ * [UnrenderedReaderViewModel] loads one chapter's JSON at a time and saves
+ * the reading position as chapter and sentence ID.
  *
  * Chapter text paths resolve from the bundle manifest; a manifest read
  * failure means every chapter reports "text unavailable" (same RA10 rule as
@@ -265,6 +262,7 @@ private fun UnrenderedContent(
     }
     val unrendered by viewModel.state.collectAsState()
     val playerState by controller.state.collectAsState()
+    val spokenWord by StreamSidMonitor.wordRange.collectAsState()
     // Preload the stream's voices (Google TTS takes 4 to 5 s per voice on first use). A stream that is
     // starting loads the narrator itself, so only the dialogue voice is warmed then.
     val streamStarting = autoPlayChapter != null || playerState.streamBookId != null
@@ -332,9 +330,17 @@ private fun UnrenderedContent(
         return
     }
     val liveHere = playerState.streamBookId == book.id
+    val wordRange = spokenWord?.takeIf { it.bookId == book.id && it.chapterPos == unrendered.chapterIndex }?.text
     Column(modifier = modifier.fillMaxSize()) {
         // ST5: live voice bar.
-        val sentences = unrendered.chapter?.sentencesInOrder().orEmpty()
+        val sentences = remember(unrendered.chapter) {
+            unrendered.chapter?.sentencesInOrder().orEmpty().filter { it.text.isNotBlank() }
+        }
+        val liveIndex = if (liveHere && playerState.streamChapterPos == unrendered.chapterIndex) {
+            sentences.indexOfFirst { it.sid == playerState.streamSid }
+        } else {
+            -1
+        }
         LiveListenBar(
             isPlaying = liveHere && playerState.isPlaying,
             preparing = liveHere && unrendered.liveSid == null,
@@ -346,8 +352,17 @@ private fun UnrenderedContent(
                 speed = next
             },
             onPlay = ::playLive,
-            onPause = controller::pause
+            onPause = controller::pause,
+            canPrevious = liveIndex > 0,
+            canNext = liveIndex >= 0 && liveIndex < sentences.lastIndex,
+            onPrevious = {
+                controller.stepLiveSentence(book.id, unrendered.chapterIndex, -1)
+            },
+            onNext = {
+                controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1)
+            }
         )
+        TransientNotice(message = playerState.skipNotice, onDismiss = controller::clearSkipNotice)
         ReaderScreen(
             state = ReaderState(
                 chapterIndex = unrendered.chapterIndex,
@@ -355,7 +370,8 @@ private fun UnrenderedContent(
                 mode = ReaderMode.Read,
                 follow = unrendered.follow,
                 // ST5: the highlight follows the voice when live.
-                currentSid = unrendered.liveSid ?: unrendered.currentSid,
+                currentSid = wordRange?.sid ?: unrendered.liveSid ?: unrendered.currentSid,
+                spokenRange = wordRange,
                 positionMs = 0L,
                 isPlaying = liveHere && playerState.isPlaying,
                 isTextLoading = unrendered.isTextLoading,
@@ -385,6 +401,11 @@ private fun UnrenderedContent(
             lineSpacing = textOptions.lineSpacing,
             speakerNames = textOptions.speakerNames,
             sepia = textOptions.sepia,
+            paged = textOptions.paged,
+            pageBookId = book.id,
+            onOpenMarkedChapter = viewModel::jumpToChapter,
+            originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
+            originalEpub = originalEpubSource(storage, book.bundleDir, manifest),
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
@@ -457,6 +478,10 @@ private fun LiveListenBar(
     onSpeed: () -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
+    canPrevious: Boolean,
+    canNext: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -474,9 +499,6 @@ private fun LiveListenBar(
             SpeedButton(speed = speed, onClick = onSpeed)
             return
         }
-        Button(onClick = { if (isPlaying) onPause() else onPlay() }) {
-            Text(if (isPlaying) "Pause" else "Listen now")
-        }
         Text(
             text = if (fraction == null) {
                 "Live voice, not saved"
@@ -488,4 +510,14 @@ private fun LiveListenBar(
         )
         SpeedButton(speed = speed, onClick = onSpeed)
     }
+    TransportRow(
+        isPlaying = isPlaying,
+        enabled = true,
+        canPrevious = canPrevious,
+        canNext = canNext,
+        onPrevious = onPrevious,
+        onPlayPause = if (isPlaying) onPause else onPlay,
+        onNext = onNext,
+        playSize = 56.dp
+    )
 }

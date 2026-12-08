@@ -46,28 +46,13 @@ Round-trip rules (exact unless noted):
   chapter order (same concatenation), mirroring
   :func:`text.speakers.build_quote_contexts` (all block types count for
   ordering; blocks with no sentences contribute ``""``).
-- ``continued`` is best-effort (see below).
+- ``continued`` comes from the production dialogue parser over the rebuilt paragraphs.
 
 MV4 reads exactly these fields: ``block_text`` (block re-parse plus tag
 candidates), ``prev_text``/``next_text`` (pronoun-proximity gender
 context), ``continued`` (rule 4), and the ``(book, chapter, block,
 quote)`` anchor. ``excerpt``/``full_quote`` are filled for
 documentation and gold-excerpt comparison; no rule reads them.
-
-``continued`` reconstruction and its limits: ``script.json`` persists no
-MV2 ``continued`` flag, and ``split_pair`` ids are paragraph-local by
-construction (they link the two halves of one quote-split sentence and
-never cross a block boundary), so ``split_pair`` carries NO cross-block
-signal and is only inspected to confirm it cannot help. The chain
-evidence used instead: a quote is marked continued when it is its block's
-first quote AND the previous block in chapter order ends with a dialogue
-sentence AND this block starts with a dialogue sentence (the
-multi-paragraph pattern: a paragraph ending mid-quote, the next starting
-with another opener consumed as the continuation marker). Known limits:
-adjacent dialogue-only blocks in an alternation run (``"Yes."`` / ``"No."``)
-also match and over-mark; a continued chain whose previous block ends on a
-narration tag is missed; quoteless continuation paragraphs hold no quote
-to mark. Hand-check every ``continued`` pre-label in the gold pass.
 
 Dev-only: the library (``text/*``, ``draft.py``, ``build.py``) never
 imports this module (the wheel ships no ``dev/``). Keys are always
@@ -84,6 +69,8 @@ from pathlib import Path
 # run as ``uv run python dev/...`` (mirrors the eval_speakers.py bootstrap).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from bundle.models import BundleError, ChapterFile  # noqa: E402
+from text.dialogue import split_chapter_dialogue  # noqa: E402
 from text.speakers import QuoteContext  # noqa: E402
 
 
@@ -159,9 +146,12 @@ def contexts_from_script(script_path: str | Path, book: str = "") -> list[QuoteC
         paras: dict[int, str] = {}
         order: list[int] = []
         quote_texts: dict[tuple[int, int, int], list[str]] = {}
-        starts_dialogue: dict[int, bool] = {}
-        ends_dialogue: dict[int, bool] = {}
-        first_quote: dict[int, int] = {}
+        try:
+            dialogue = split_chapter_dialogue(ChapterFile.from_dict(chapter_file))
+        except BundleError:
+            continuations = set()
+        else:
+            continuations = {(quote.block, quote.quote) for quote in dialogue.quotes if quote.continued}
         for block in blocks:
             if not isinstance(block, dict):
                 continue
@@ -171,28 +161,17 @@ def contexts_from_script(script_path: str | Path, book: str = "") -> list[QuoteC
             sentences = _sentences_of(block)
             order.append(block_id)
             paras[block_id] = "".join(s.get("text", "") for s in sentences)
-            if sentences:
-                starts_dialogue[block_id] = sentences[0].get("kind") == "dialogue"
-                ends_dialogue[block_id] = sentences[-1].get("kind") == "dialogue"
             for sentence in sentences:
                 key = _quote_key(sentence, chapter=file_number, block_id=block_id)
                 if key is None:
                     continue
                 quote_texts.setdefault(key, []).append(sentence.get("text", ""))
-                if block_id not in first_quote or key[2] < first_quote[block_id]:
-                    first_quote[block_id] = key[2]
         for key in sorted(quote_texts):
             _, block_id, number = key
             pos = order.index(block_id)
             prev_text = paras.get(order[pos - 1], "") if pos > 0 else ""
             next_text = paras.get(order[pos + 1], "") if pos < len(order) - 1 else ""
             full = "".join(quote_texts[key])
-            continued = (
-                first_quote.get(block_id) == number
-                and pos > 0
-                and ends_dialogue.get(order[pos - 1], False)
-                and starts_dialogue.get(block_id, False)
-            )
             contexts.append(
                 QuoteContext(
                     chapter=key[0],
@@ -204,7 +183,7 @@ def contexts_from_script(script_path: str | Path, book: str = "") -> list[QuoteC
                     prev_text=prev_text,
                     next_text=next_text,
                     full_quote=full,
-                    continued=continued,
+                    continued=(block_id, number) in continuations,
                 )
             )
     return contexts

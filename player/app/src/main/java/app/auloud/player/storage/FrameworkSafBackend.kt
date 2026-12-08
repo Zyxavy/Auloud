@@ -2,6 +2,7 @@ package app.auloud.player.storage
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.util.Log
 import java.io.IOException
@@ -126,6 +127,9 @@ class FrameworkSafBackend(
 
     override fun documentUri(relPath: String): String =
         docUriFor(relPath).toString()
+
+    override fun openReadDescriptor(relPath: String): ParcelFileDescriptor? =
+        resolver.openFileDescriptor(docUriFor(relPath), "r")
 
     override fun sizeBytes(relPath: String): Long? {
         if (relPath.isBlank()) return null

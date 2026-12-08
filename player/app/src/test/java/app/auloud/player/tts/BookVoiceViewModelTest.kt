@@ -217,6 +217,47 @@ class BookVoiceViewModelTest {
     }
 
     @Test
+    fun favoriteVoice_isSharedWithSettingsWithoutEditingBookVoices() {
+        val harness = Harness()
+        val settings = VoiceAuditionViewModel(
+            harness.engines,
+            harness.globals,
+            FakeAudioPlayer(),
+            dispatcher = Dispatchers.Unconfined
+        )
+        try {
+            settings.setVoiceFavorite("system:voice-a", true)
+            harness.vm.refresh()
+            assertEquals(setOf("system:voice-a"), harness.vm.state.value.favoriteVoiceIds)
+
+            harness.vm.setVoiceFavorite("system:voice-b", true)
+            harness.vm.setVoiceFavorite("system:voice-a", false)
+            val book = harness.vm.state.value
+            assertEquals(setOf("system:voice-b"), book.favoriteVoiceIds)
+            assertEquals("system:voice-a", book.narratorVoiceId)
+            assertFalse(book.hasChanges)
+
+            settings.refresh()
+            assertEquals(book.favoriteVoiceIds, settings.state.value.favoriteVoiceIds)
+            assertEquals("system:voice-a", settings.state.value.narratorVoiceId)
+        } finally {
+            settings.clear()
+            harness.vm.clear()
+        }
+    }
+
+    @Test
+    fun voiceMenus_listAvailableFavoritesFirstInOriginalOrder() {
+        val voices = listOf("one", "two", "three", "four").map { TtsVoice("system:$it", "system") }
+        val favorites = setOf("system:three", "system:two", "system:missing")
+        assertEquals(listOf(voices[1], voices[2], voices[0], voices[3]), voiceMenuOrder(voices, favorites))
+        assertEquals(
+            listOf(voices[2], voices[0], voices[3]),
+            voiceMenuOrder(voices, favorites, excludedVoiceId = "system:two")
+        )
+    }
+
+    @Test
     fun loads_voicesAndRealLineSamples() {
         val harness = Harness()
         try {

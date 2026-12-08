@@ -69,6 +69,7 @@ fun BookVoiceScreen(
     onConfirmEngineSwitch: () -> Unit,
     onCancelEngineSwitch: () -> Unit,
     onSelectVoice: (TtsRole, String) -> Unit,
+    onSetVoiceFavorite: (String, Boolean) -> Unit,
     onClearDialogueVoice: () -> Unit,
     onSetSpeed: (TtsRole, Float) -> Unit,
     onSetAlternateVoice: (TtsRole, String?) -> Unit,
@@ -132,6 +133,8 @@ fun BookVoiceScreen(
                 voiceId = state.narratorVoiceId,
                 speed = state.narratorSpeed,
                 voices = state.engineVoices,
+                favoriteVoiceIds = state.favoriteVoiceIds,
+                onSetVoiceFavorite = onSetVoiceFavorite,
                 enginesReady = state.engines.isNotEmpty(),
                 sample = state.narrationSample,
                 sampleFallback = "No narration lines found in this book yet.",
@@ -155,6 +158,8 @@ fun BookVoiceScreen(
                 voiceId = state.dialogueVoiceId ?: state.narratorVoiceId,
                 speed = state.dialogueSpeed,
                 voices = state.engineVoices,
+                favoriteVoiceIds = state.favoriteVoiceIds,
+                onSetVoiceFavorite = onSetVoiceFavorite,
                 enginesReady = state.engines.isNotEmpty(),
                 sample = state.dialogueSample,
                 sampleFallback = "No dialogue lines in this book. Dialogue changes leave dialogue-free chapters current.",
@@ -304,6 +309,8 @@ private fun BookRoleCard(
     voiceId: String,
     speed: Float,
     voices: List<TtsVoice>,
+    favoriteVoiceIds: Set<String>,
+    onSetVoiceFavorite: (String, Boolean) -> Unit,
     enginesReady: Boolean,
     sample: String?,
     sampleFallback: String,
@@ -364,14 +371,13 @@ private fun BookRoleCard(
                         enabled = false
                     )
                 } else {
-                    voices.forEach { voice ->
-                        DropdownMenuItem(
-                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
-                            onClick = {
-                                onSelectVoice(role, voice.id)
-                                expanded = false
-                            }
-                        )
+                    VoiceMenuItems(
+                        voices = voices,
+                        favoriteVoiceIds = favoriteVoiceIds,
+                        onSetVoiceFavorite = onSetVoiceFavorite,
+                    ) { id ->
+                        onSelectVoice(role, id)
+                        expanded = false
                     }
                 }
             }
@@ -423,16 +429,18 @@ private fun BookRoleCard(
             }
         }
         Spacer(Modifier.height(4.dp))
-        if (previewing) {
-            Button(onClick = onStop) { Text("Stop") }
-        } else {
-            Button(
-                onClick = { onPreview(role, false) },
-                enabled = editingEnabled && voiceId.isNotEmpty(),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = "Play sample for $title" }
-            ) { Text("Play sample") }
+        VoicePreviewActions(voiceId.takeIf { editingEnabled }, voices, favoriteVoiceIds, onSetVoiceFavorite) {
+            if (previewing) {
+                Button(onClick = onStop) { Text("Stop") }
+            } else {
+                Button(
+                    onClick = { onPreview(role, false) },
+                    enabled = editingEnabled && voiceId.isNotEmpty(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Play sample for $title" }
+                ) { Text("Play sample") }
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(text = "Compare with", style = MaterialTheme.typography.bodySmall)
@@ -460,26 +468,28 @@ private fun BookRoleCard(
                         enabled = false
                     )
                 } else {
-                    voices.filter { it.id != voiceId }.forEach { voice ->
-                        DropdownMenuItem(
-                            text = { Text(voiceDisplayLabel(voice.id, voice.localeTag, voices)) },
-                            onClick = {
-                                onSetAlternateVoice(role, voice.id)
-                                altExpanded = false
-                            }
-                        )
+                    VoiceMenuItems(
+                        voices = voices,
+                        favoriteVoiceIds = favoriteVoiceIds,
+                        onSetVoiceFavorite = onSetVoiceFavorite,
+                        excludedVoiceId = voiceId,
+                    ) { id ->
+                        onSetAlternateVoice(role, id)
+                        altExpanded = false
                     }
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
-        if (previewingAlternate) {
-            Button(onClick = onStop) { Text("Stop compare") }
-        } else {
-            OutlinedButton(
-                onClick = { onPreview(role, true) },
-                enabled = editingEnabled && alternateVoiceId != null
-            ) { Text("Preview compare") }
+        VoicePreviewActions(alternateVoiceId.takeIf { editingEnabled }, voices, favoriteVoiceIds, onSetVoiceFavorite) {
+            if (previewingAlternate) {
+                Button(onClick = onStop) { Text("Stop compare") }
+            } else {
+                OutlinedButton(
+                    onClick = { onPreview(role, true) },
+                    enabled = editingEnabled && alternateVoiceId != null
+                ) { Text("Preview compare") }
+            }
         }
     }
 }

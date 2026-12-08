@@ -7,6 +7,7 @@ import app.auloud.player.playback.clampSpeed
 import app.auloud.player.reader.ReaderFontSize
 import app.auloud.player.reader.ReaderLineSpacing
 import app.auloud.player.reader.ReaderMode
+import app.auloud.player.reader.ReaderPageAnchor
 
 /**
  * RA7: [ReaderModeStore] on framework `SharedPreferences` (no new
@@ -86,6 +87,27 @@ class PrefsReaderModeStore(
         prefs.edit().putBoolean(KEY_SPEAKER_NAMES, show).apply()
     }
 
+    override fun pagedReading(): Boolean = prefs.getBoolean(KEY_PAGED_READING, false)
+
+    override fun setPagedReading(paged: Boolean) {
+        prefs.edit().putBoolean(KEY_PAGED_READING, paged).apply()
+    }
+
+    internal fun readPageAnchor(bookId: String): ReaderPageAnchor? {
+        val parts = prefs.getString("reader_page_$bookId", null)?.split(':') ?: return null
+        if (parts.size != 3) return null
+        val chapter = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val sid = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val offset = parts[2].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        return ReaderPageAnchor(chapter, sid, offset)
+    }
+
+    internal fun savePageAnchor(bookId: String, anchor: ReaderPageAnchor) {
+        prefs.edit().putString(
+            "reader_page_$bookId", "${anchor.chapterIndex}:${anchor.sid}:${anchor.offsetInSentence}"
+        ).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "auloud_settings"
         const val KEY_MODE = "reader_mode"
@@ -96,6 +118,7 @@ class PrefsReaderModeStore(
         const val KEY_SEPIA = "reader_sepia"
         const val KEY_LINE_SPACING = "reader_line_spacing"
         const val KEY_SPEAKER_NAMES = "reader_speaker_names"
+        private const val KEY_PAGED_READING = "reader_paged"
 
         fun fromContext(context: Context): PrefsReaderModeStore =
             PrefsReaderModeStore(

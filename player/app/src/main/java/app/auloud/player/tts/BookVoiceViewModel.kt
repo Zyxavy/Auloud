@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -132,6 +133,7 @@ class BookVoiceViewModel(
         val engines: List<String> = emptyList(),
         val selectedEngine: String = "",
         val engineVoices: List<TtsVoice> = emptyList(),
+        val favoriteVoiceIds: Set<String> = emptySet(),
         val pendingEngine: String? = null,
         val mappingPreview: EngineSwitchPreview? = null,
         val pendingWarning: EngineSpeedInfo? = null,
@@ -196,6 +198,11 @@ class BookVoiceViewModel(
         }
         edited = updated
         syncEdits(clearImpact = true)
+    }
+
+    fun setVoiceFavorite(voiceId: String, favorite: Boolean) {
+        globals.setVoiceFavorite(voiceId, favorite)
+        _state.update { it.copy(favoriteVoiceIds = globals.favoriteVoiceIds()) }
     }
 
     /** Clears the dialogue voice to same-as-narrator (single role). */
@@ -668,6 +675,7 @@ class BookVoiceViewModel(
                 engines = namespaces,
                 selectedEngine = selected,
                 engineVoices = engineFor(selected)?.voices().orEmpty(),
+                favoriteVoiceIds = globals.favoriteVoiceIds(),
                 narrationSample = narration,
                 dialogueSample = samples.dialogue,
                 alternateNarratorVoiceId = keptAlternates.alternateNarratorVoiceId,

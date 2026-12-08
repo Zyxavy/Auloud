@@ -17,7 +17,7 @@
 """CP1: real contexts rebuilt from script.json plus the pre-label sampler.
 
 A tiny synthetic two-chapter script.json pins the wiring: block/prev/next
-paragraph joins, per-quote excerpts, the best-effort ``continued`` flag,
+paragraph joins, per-quote excerpts, the production ``continued`` flag,
 and the ``(book, chapter, block, quote)`` anchoring (never ``sid``). The
 pre-label tests prove the emitted YAML validates through
 ``load_gold_entries``, is byte-identical on re-run, spans both chapters,
@@ -217,14 +217,22 @@ def test_block_prev_next_excerpt_wiring(script_path: Path) -> None:
 
 def test_continued_marks_dialogue_chains_only(script_path: Path) -> None:
     contexts = _by_key(script_path)
-    # Block 8 starts with dialogue after block 7 ends with dialogue: chain.
-    assert contexts[(1, 8, 1)].continued is True
+    # Block 7 closes its quote before block 8 starts another.
+    assert contexts[(1, 8, 1)].continued is False
     # Block 6 follows a narration tag ending: a new quote, not continued.
     assert contexts[(1, 6, 1)].continued is False
     # First block of the chapter has no predecessor.
     assert contexts[(1, 5, 1)].continued is False
     # Block 5 of chapter 2 follows the "shouted Bob." tag: not continued.
     assert contexts[(2, 5, 1)].continued is False
+
+
+def test_continued_marks_open_quote_across_blocks(script_path: Path) -> None:
+    raw = json.loads(script_path.read_text(encoding="utf-8"))
+    sentence = raw["chapters"][0]["blocks"][2]["sentences"][0]
+    sentence["text"] = sentence["text"][:-1]
+    script_path.write_text(json.dumps(raw), encoding="utf-8")
+    assert _by_key(script_path)[(1, 8, 1)].continued is True
 
 
 def test_never_anchors_on_sid(script_path: Path, tmp_path: Path) -> None:
