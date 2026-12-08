@@ -125,6 +125,10 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
 
+## Favorite Player voices
+
+Open **Settings > Choose voices**, then open either voice menu. Tap the star beside a voice to save it. The selected voice also has a star beside its preview button, so you can save it right after previewing it. Starred voices appear first in Settings, book voice settings, and the comparison picker. Tap the filled star to remove a favorite. Check that favorites survive reopening Player and that tapping a star leaves the current voice selected.
+
 ## Review local speaker suggestions
 
 Run Scribe draft first. In Ollama, install a local model and disable cloud features. Restart the server so `/api/status` reports that cloud features are disabled. [Ollama local settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)

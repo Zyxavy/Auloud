@@ -28,6 +28,22 @@ class PrefsTtsStoreTest {
     }
 
     @Test
+    fun favorites_persistAcrossStoreInstancesAndKeepNamespacedIds() {
+        val prefs = FakeSharedPreferences()
+        val first = PrefsTtsStore(prefs)
+        val reopened = PrefsTtsStore(prefs)
+        assertEquals(emptySet<String>(), first.favoriteVoiceIds())
+
+        first.setVoiceFavorite("system:en-us:voice", true)
+        reopened.setVoiceFavorite("piper:en-us:voice", true)
+        first.setVoiceFavorite("system:en-us:voice", true)
+        assertEquals(setOf("system:en-us:voice", "piper:en-us:voice"), reopened.favoriteVoiceIds())
+
+        reopened.setVoiceFavorite("system:en-us:voice", false)
+        assertEquals(setOf("piper:en-us:voice"), first.favoriteVoiceIds())
+    }
+
+    @Test
     fun speeds_roundTripPerRole() {
         val store = PrefsTtsStore(FakeSharedPreferences())
         store.setSpeed(TtsRole.Narrator, 1.5f)

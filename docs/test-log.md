@@ -1040,3 +1040,9 @@ The offline Scribe wheel built and exposes `suggest-speakers`. The 75 focused te
 ## 2026-12-08 WP9 Rust worker frame benchmark
 
 The 70 focused Python benchmark and launcher tests passed. The full Scribe suite run for WP8 passed 1,258 tests with nine skipped, and the Scribe wheel built offline. The benchmark measured sizes 8, 16, 32 and 64 over three cold and warm CUDA rounds, plus pause/resume and a CPU fallback spot check. The default 32 was fastest on CUDA and remains in use. See the [worker frame report](perf/worker-frame-sizes-2026-12-07.md).
+
+## 2026-12-08 WP10 Player voice favorites
+
+Both debug APKs built and lint passed. Core passed 1,848 JVM tests and Full passed 1,877. New tests cover saving and removing favorites across preference store instances, sharing favorites between Settings and book voice menus, and listing available favorites first without changing the book's voices.
+
+Needs device test with a long Google TTS voice list and TalkBack. Play a sample, star it next to the preview button, reopen the voice menu, and verify the star remains after restarting Player.

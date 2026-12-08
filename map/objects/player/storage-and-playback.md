@@ -23,6 +23,8 @@ See the [storage interface](../../../player/app/src/main/java/app/auloud/player/
 
 The library imports the [book bundle](../bundle-and-fixtures/book-bundle.md). The [chapter loader](../../../player/app/src/main/java/app/auloud/player/bundle/ChapterTextLoader.kt) validates active chapter text for playback and the [Reader](../../../player/app/src/main/java/app/auloud/player/reader/ReaderScreen.kt). The original PDF and EPUB views also read retained source files through storage. Bookmarks and highlights persist in [Room](../../../player/app/src/main/java/app/auloud/player/data/ReaderMark.kt).
 
+Voice favorites live in [Player voice preferences](../../../player/app/src/main/java/app/auloud/player/tts/PrefsTtsStore.kt). Settings and book voice menus share them.
+
 ## If you change this
 
 For a storage change, check filesystem, SAF, and routing implementations. For a chapter change, check rendered and live paths and the read-along consumer.

@@ -108,6 +108,7 @@ internal fun BookVoiceHost(
         onConfirmEngineSwitch = viewModel::confirmEngineSwitch,
         onCancelEngineSwitch = viewModel::cancelEngineSwitch,
         onSelectVoice = viewModel::selectVoice,
+        onSetVoiceFavorite = viewModel::setVoiceFavorite,
         onClearDialogueVoice = viewModel::clearDialogueVoice,
         onSetSpeed = viewModel::setSpeed,
         onSetAlternateVoice = viewModel::setAlternateVoice,

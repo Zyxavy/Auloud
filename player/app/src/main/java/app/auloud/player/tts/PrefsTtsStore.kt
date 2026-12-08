@@ -29,6 +29,17 @@ class PrefsTtsStore(
         prefs.edit().putFloat(speedKeyFor(role), clampTtsSpeed(speed)).apply()
     }
 
+    override fun favoriteVoiceIds(): Set<String> =
+        prefs.getStringSet(KEY_FAVORITE_VOICES, emptySet()).orEmpty().toSet()
+
+    override fun setVoiceFavorite(voiceId: String, favorite: Boolean) {
+        synchronized(prefs) {
+            val current = favoriteVoiceIds()
+            val updated = if (favorite) current + voiceId else current - voiceId
+            prefs.edit().putStringSet(KEY_FAVORITE_VOICES, updated).apply()
+        }
+    }
+
     /** ST6: calibrated live-stream volume (0..1, garbage reads full). */
     override fun streamVolume(role: TtsRole): Float {
         val stored = prefs.getFloat(streamVolumeKeyFor(role), 1.0f)
@@ -52,6 +63,7 @@ class PrefsTtsStore(
     companion object {
         /** Same file as the other settings stores (one prefs file per app). */
         const val PREFS_NAME = "auloud_settings"
+        private const val KEY_FAVORITE_VOICES = "tts_favorite_voices"
         const val KEY_NARRATOR_VOICE = "tts_narrator_voice"
         const val KEY_DIALOGUE_VOICE = "tts_dialogue_voice"
         const val KEY_NARRATOR_SPEED = "tts_narrator_speed"

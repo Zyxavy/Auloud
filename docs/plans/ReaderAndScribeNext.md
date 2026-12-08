@@ -15,6 +15,7 @@
 | 7 | WP7 Spoken-word highlighting | Prove exact ranges for live Android voices and scope aligned timings for recorded audio. |
 | 8 | WP8 Optional local LLM attribution | Compare local suggestions with a corrected rule baseline and expose approved suggestions for review. |
 | 9 | WP9 Render batching benchmark | Measure bounded worker scheduling and adopt a change only if it passes the performance and audio gates. |
+| 10 | WP10 Favorite Player voices | Star a voice and find it at the top of the voice menus. |
 
 WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting CA9-3. WP9 has no Player dependency. WP3 defines the location that WP4 to WP7 reuse. WP5 and WP6 each have their own source-location mapping gate.
 
@@ -73,6 +74,11 @@ WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting C
 - Measure the existing Rust worker frame size and scheduling, keeping one synthesis call and one cache entry per sentence. D-216 rejected joining several sentences into one Kokoro call after it slowed synthesis, changed pacing and cut speech. Reopening that design requires changed model evidence and owner agreement. The existing worker protocol already batches sentence jobs and D-218 controls automatic worker selection. [Render decisions D-216 to D-218](../DECISIONS.md#d-216-multi-sentence-calls-are-rejected-two-render-processes-with-four-threads-each-is-the-lever) · [Worker protocol](../15-OrchestratorProtocol.md)
 - Compare the current default frame size of 32 with 8, 16 and 64 on identical public-domain input, first with the current fixed worker layout to isolate frame size. Repeat with cold and warm caches, a chapter with varied sentence lengths, and pause/resume. Include the reference RTX 4050 setup and CPU or constrained-VRAM fallback. Record wall time, RTF, GPU memory, peak process memory, cancellation delay, cache reuse, output order, timing, and audible sentence boundaries. Keep results reproducible across repeated runs and record which packaged app or CLI path actually ran.
 - **Done when** results show whether a scheduling change is worthwhile. Proposed shipping bar is at least 10% lower median cold-cache wall time on the target GPU, with valid and equivalent sentence audio and timings, unchanged cache identity, and no material regression in memory, cancellation, or warm-cache time. Keep today's defaults if the gate fails. Verify pause/resume and existing Python fallback if a change passes.
+
+## WP10 Favorite Player voices
+
+- Add a star beside installed voices in Settings, book voice settings, and the comparison picker. Put the star next to the preview button as well so it can be saved after previewing. Store favorites by namespaced voice ID in Player settings. List available favorites first, preserving the usual order within each group.
+- Check that adding and removing a favorite persists across reopening, and that it does not apply a voice to a role or mark a chapter stale. Needs device test with a long Google TTS voice list and TalkBack.
 
 ## Verification and closeout
 
