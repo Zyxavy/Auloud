@@ -1,0 +1,36 @@
+---
+type: object
+cluster: player
+universe: live
+status: verified
+verified: 2026-12-08 at 3bed787
+entity: ../../../player/app/src/main/java/app/auloud/player/storage/BundleStorage.kt
+---
+
+# Player storage and playback
+
+`BundleStorage` gives Player access to bundle files through storage implementations. `PlaybackService` owns book playback and the active chapter.
+
+## Why this shape
+
+The same playback code can read bundles on different storage backends. Chapter-scoped reads and streamed audio keep memory bounded on the supported tablets.
+
+## Shape
+
+See the [storage interface](../../../player/app/src/main/java/app/auloud/player/storage/BundleStorage.kt#L19), [Room library import](../../../player/app/src/main/java/app/auloud/player/data/RoomLibraryRepository.kt#L46), and [playback service](../../../player/app/src/main/java/app/auloud/player/playback/PlaybackService.kt#L96).
+
+## Connected to
+
+The library imports the [book bundle](../bundle-and-fixtures/book-bundle.md). The [chapter loader](../../../player/app/src/main/java/app/auloud/player/bundle/ChapterTextLoader.kt) validates chapter text for reading and playback.
+
+## If you change this
+
+For a storage change, check filesystem, SAF, and routing implementations. For a chapter change, check rendered and live paths and the read-along consumer.
+
+## Surfaces
+
+Player import, library, rendering, reader, and playback code use the storage or chapter interfaces.
+
+## See
+
+[Storage](../../../player/app/src/main/java/app/auloud/player/storage/) · [Playback service](../../../player/app/src/main/java/app/auloud/player/playback/PlaybackService.kt)

@@ -1994,3 +1994,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Date: 2026-12-07
 - Decision: Build the Tab E APK with `gradlew.bat -PauloudTabE :app:assembleCoreRelease` from `player/`. The opt-in packages only 32-bit ARM libraries and enables both v1 and v2 APK signing with the usual signing key. Keep API 24, the app ID, and the new Android 7 launcher icon so same-key updates can preserve the existing install.
 - Needs device test: Open the transferred APK through My Files on the Galaxy Tab E, then check installation, the launcher icon, and playback. The Play Store popup during sideloading has no confirmed cause.
+
+### D-236: Agent navigation follows the work package and source contracts
+
+- Date: 2026-12-08
+- Decision: Route agent work from [AGENTS.md](../AGENTS.md) to the [work-package contract](../CONTEXT.md), [workflow rules](agent-workflow.md), and [System map](../map/AGENTS.md). The map cites source and lists the direct effects of changes to shared interfaces.
+- Why: Build, CI, release, and test consumers already use the component paths. A map gives work packages task-specific entry points while preserving those paths.
+- Migration: Both bundle spec paths were byte-identical in the source revision. Keep both paths for the existing referrers.
