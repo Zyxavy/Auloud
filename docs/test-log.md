@@ -1036,3 +1036,7 @@ Needs device test on the Tab A7 with installed offline voices and API 24 sentenc
 CA9-3 now reads continuations from the production dialogue parser. On the same names maps and gold, overall accuracy stayed 52/254 (20.5%). High-confidence precision went from 30/89 (33.7%) to 24/70 (34.3%). Crime and Punishment scored 12/105 and Pride and Prejudice scored 40/149. Of the 254 certain gold lines, 60 Crime and Punishment lines and 88 Pride and Prejudice lines meet the suggestion request criteria.
 
 The offline Scribe wheel built and exposes `suggest-speakers`. The 75 focused tests passed, including preflight rejection, accepted and malformed responses, abstention, cancellation, and applying a reviewed row through the existing guarded override writer. The local server was unavailable on port 11434, so live model comparisons, latency, and manual correction counts remain open.
+
+## 2026-12-08 WP9 Rust worker frame benchmark
+
+The 70 focused Python benchmark and launcher tests passed. The full Scribe suite run for WP8 passed 1,258 tests with nine skipped, and the Scribe wheel built offline. The benchmark measured sizes 8, 16, 32 and 64 over three cold and warm CUDA rounds, plus pause/resume and a CPU fallback spot check. The default 32 was fastest on CUDA and remains in use. See the [worker frame report](perf/worker-frame-sizes-2026-12-07.md).

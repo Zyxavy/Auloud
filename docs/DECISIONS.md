@@ -1989,3 +1989,11 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Status: Implemented as the RD0 icon follow-up.
 - Decision: Finish the On Air mark from D-229 and use it for both Player and Scribe. The editable artwork lives in `docs/design/auloud-icon.svg`. From `scribe-rs/scribe-app`, run `npm.cmd run tauri icon -- ../../docs/design/auloud-icon.svg --output <scratch-dir>` and copy the generated desktop files into `src-tauri/icons/`.
 - Needs device test: Check the Player launcher icon on the Galaxy Tab A7 and the themed version on an Android 13 or newer launcher that supports themed icons.
+
+### D-237: Retain 32-sentence Rust worker frames
+
+- Date: 2026-12-08
+- Status: Benchmarked.
+- Decision: Retain 32 sentences per worker frame. Kokoro still synthesizes and caches each sentence individually.
+- Why: With two CUDA workers and four threads per worker on the RTX 4050, 32 had the lowest median cold-cache wall time. All four frame sizes preserved cache keys and chapter and sentence order. [Worker frame benchmark](perf/worker-frame-sizes-2026-12-07.md)
+- Revisit if a representative workload reaches the 10% cold-cache performance gate and has equivalent audio and timing.

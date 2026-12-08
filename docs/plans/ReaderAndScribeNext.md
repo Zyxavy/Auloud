@@ -1,6 +1,6 @@
 # Reader and Scribe next work packages
 
-**Status:** Proposed. Work one package at a time. Keep the bundle contract unchanged for the work below. If a package needs new portable metadata or an ambiguous spec interpretation, ask for approval, then update the spec and decision log before implementation. Keep Player offline apart from its existing LAN receiver, keep `minSdk 24`, and load one chapter's JSON at a time. Use the current dependencies until the owner approves any addition.
+**Status:** Implementation and the frame-size benchmark are on `feat/reader-and-scribe-next`. Device acceptance, live model scoring, desktop suggestion review and recorded-audio alignment remain open. Work one package at a time. Keep the bundle contract unchanged for the work below. If a package needs new portable metadata or an ambiguous spec interpretation, ask for approval, then update the spec and decision log before implementation. Keep Player offline apart from its existing LAN receiver, keep `minSdk 24`, and load one chapter's JSON at a time. Use the current dependencies until the owner approves any addition.
 
 ## Order of work
 
