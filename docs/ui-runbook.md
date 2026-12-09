@@ -84,6 +84,17 @@ runs use light by default. To check dark from PowerShell, set
 `$env:AULOUD_TEST_THEME = 'dark'` before `npx.cmd playwright test --workers=4`
 in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 
+## Automated Player smoke tests
+
+Run `python player/tools/player_smoke.py --serial <serial>` from the repo root
+after installing a debug APK on a dedicated test emulator. The suite covers
+voice search and EPUB import through the Library and Android file picker.
+Pass `voice-search` or `book-import` to run one journey. Reports are in
+`player/build/smoke/`. Failed runs capture the UI hierarchy as XML when
+available. Add `--screenshot-on-failure` for visual debugging. See the
+[Player verification skill](../.cursor/skills/verify-player/SKILL.md) for
+setup, device requirements, and how to add a journey.
+
 ## Player UI runbook (tablet)
 
 1. Build with `gradlew.bat :app:assembleCoreDebug` in `player/`. With
