@@ -353,6 +353,26 @@ class UnrenderedReaderViewModelTest {
     }
 
     @Test
+    fun topVisibleFromPreviousChapterCannotSettleAfterChapterChange() = runTest {
+        val dao = FakeProgressDao()
+        val vm = viewModel(files(), dao, StandardTestDispatcher(testScheduler), debounceMs = 50L)
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.onUserScrolled()
+            vm.onTopVisibleSid(2)
+            testScheduler.advanceTimeBy(10)
+            vm.nextChapter()
+            while (state.chapter?.title != "Ch 2") state = awaitItem()
+            vm.onUserScrolled()
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, vm.state.value.currentSid)
+            assertEquals(1, RoomProgressRepository(dao).load("book-9").getOrThrow()?.sentenceSid)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun topVisible_unknownSid_ignored() = runTest {
         val dao = FakeProgressDao()
         val vm = viewModel(

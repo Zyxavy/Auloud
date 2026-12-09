@@ -28,8 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from bundle.models import ChapterFile, Sentence
-from text.cast import CHARACTERS_KEY, matching_override, read_cast, resolve_speaker, validate_cast
-from text.speakers import gender_hint_for
+from text.cast import CHARACTERS_KEY, matching_override, read_cast, validate_cast
+from text.dialogue_cast import resolve_dialogue_voice
 
 _MAX_REPLY = 1024 * 1024
 _SYSTEM = (
@@ -118,11 +118,7 @@ def _low_confidence_quotes(
                     "target_quote": excerpt,
                     "next_paragraph": paragraphs[index + 1][:650] if index + 1 < len(blocks) else "",
                 }
-                first = sentences[0]
-                resolved = resolve_speaker(
-                    cast, **key, raw_speaker=first.speaker,
-                    text=first.text, gender=gender_hint_for(first.speaker, first.text),
-                )
+                resolved = resolve_dialogue_voice(cast, sentences[0], chapter.chapter)
                 yield key, resolved.character, context
 
 

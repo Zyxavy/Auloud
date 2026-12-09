@@ -80,9 +80,9 @@ from text.cast import (
     CHARACTER_PALETTE,
     DEFAULT_FEMALE_KEY,
     DEFAULT_MALE_KEY,
-    resolve_speaker,
     validate_cast,
 )
+from text.dialogue_cast import DraftQuote
 
 #: ``cast.yaml`` filename inside each ``.scribe/<book-id>/`` work dir.
 CAST_FILENAME = "cast.yaml"
@@ -842,106 +842,6 @@ def write_cast_guarded(
 # --- script.json readers: quotes, stats --------------------------------------
 
 
-def read_script_quotes(script: dict[str, Any]) -> list[dict[str, Any]]:
-    """Group dialogue sentences into quotes keyed ``(chapter, block, quote)``.
-
-    Reading order is preserved (chapter, then block, then quote number).
-    Each entry: ``{chapter, block, quote, text, speaker, confidence, rule}``
-    where ``speaker`` is the RAW draft surface (what an override retargets),
-    ``text`` is the display-joined quote (whitespace-collapsed; never used
-    as a match key), and ``rule`` is the attribution rule when known (the
-    draft pipeline does not persist it today, so usually ``""``).
-    """
-    grouped: dict[tuple[int, int, int], dict[str, Any]] = {}
-    order: list[tuple[int, int, int]] = []
-    chapters = script.get("chapters")
-    if not isinstance(chapters, list):
-        return []
-    for chapter in chapters:
-        if not isinstance(chapter, dict):
-            continue
-        for block in chapter.get("blocks") or []:
-            if not isinstance(block, dict):
-                continue
-            for sentence in block.get("sentences") or []:
-                if not isinstance(sentence, dict):
-                    continue
-                if sentence.get("kind") != "dialogue":
-                    continue
-                key_raw = sentence.get("quote")
-                if not isinstance(key_raw, dict):
-                    continue
-                try:
-                    key = (
-                        int(key_raw["chapter"]),
-                        int(key_raw["block"]),
-                        int(key_raw["quote"]),
-                    )
-                except (KeyError, TypeError, ValueError):
-                    continue
-                entry = grouped.get(key)
-                if entry is None:
-                    entry = {
-                        "chapter": key[0],
-                        "block": key[1],
-                        "quote": key[2],
-                        "texts": [],
-                        "speaker": str(sentence.get("speaker") or "unknown"),
-                        "confidence": str(sentence.get("confidence") or "unknown"),
-                        "rule": "",
-                    }
-                    grouped[key] = entry
-                    order.append(key)
-                text = sentence.get("text")
-                if isinstance(text, str) and text.strip():
-                    entry["texts"].append(text.strip())
-    order.sort()
-    out: list[dict[str, Any]] = []
-    for key in order:
-        entry = grouped[key]
-        full = " ".join(" ".join(entry["texts"]).split())
-        out.append(
-            {
-                "chapter": entry["chapter"],
-                "block": entry["block"],
-                "quote": entry["quote"],
-                "text": full,
-                "speaker": entry["speaker"],
-                "confidence": entry["confidence"],
-                "rule": entry["rule"],
-            }
-        )
-    return out
-
-
-def resolve_quote_speakers(
-    cast: dict[str, Any], quotes: list[dict[str, Any]]
-) -> dict[tuple[int, int, int], str]:
-    """Map each quote key to its resolved character (never raises).
-
-    Gender hints are not persisted in ``script.json``, so resolution runs
-    with ``unknown`` gender — the same fallback the build uses for hintless
-    lines. Malformed casts resolve leniently (see :mod:`text.cast`).
-    """
-    resolved: dict[tuple[int, int, int], str] = {}
-    for entry in quotes:
-        try:
-            hit = resolve_speaker(
-                cast,
-                raw_speaker=entry.get("speaker", "unknown"),
-                chapter=entry.get("chapter"),
-                block=entry.get("block"),
-                quote=entry.get("quote"),
-                text=entry.get("text", ""),
-            )
-            resolved[(entry["chapter"], entry["block"], entry["quote"])] = hit.character
-        except Exception:
-            resolved[(entry["chapter"], entry["block"], entry["quote"])] = (
-                DEFAULT_FEMALE_KEY
-            )
-    return resolved
-
-
 def _voice_speed_for(cast: dict[str, Any], character: str) -> tuple[str, float]:
     if character == NARRATOR:
         entry = cast.get(NARRATOR)
@@ -977,7 +877,7 @@ def _voice_speed_for(cast: dict[str, Any], character: str) -> tuple[str, float]:
 
 def build_cast_stats(
     cast: dict[str, Any],
-    quotes: list[dict[str, Any]],
+    quotes: list[DraftQuote],
     narration_lines: int,
     speaker_ms: dict[str, int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -991,14 +891,13 @@ def build_cast_stats(
     means adding a ``characters`` entry by hand).
     """
     speaker_ms = speaker_ms or {}
-    resolved = resolve_quote_speakers(cast, quotes)
+    resolved = {entry.key: entry.voices(cast)[0].character for entry in quotes}
     lines: dict[str, int] = {}
     low: dict[str, int] = {}
     for entry in quotes:
-        key = (entry["chapter"], entry["block"], entry["quote"])
-        character = resolved.get(key, DEFAULT_FEMALE_KEY)
+        character = resolved[entry.key]
         lines[character] = lines.get(character, 0) + 1
-        if entry.get("confidence") == "low":
+        if entry.sentences[0].confidence == "low":
             low[character] = low.get(character, 0) + 1
 
     characters = cast.get(CHARACTERS_KEY)
@@ -1043,24 +942,25 @@ def build_cast_stats(
 
     by_surface: dict[str, int] = {}
     for entry in quotes:
-        surface = entry.get("speaker", "unknown")
+        surface = entry.sentences[0].speaker or "unknown"
         by_surface[surface] = by_surface.get(surface, 0) + 1
     minor: list[dict[str, Any]] = []
     for surface in sorted(by_surface, key=lambda s: (by_surface[s], s.lower())):
         count = by_surface[surface]
         if count > MINOR_LINES:
             continue
-        first = next(e for e in quotes if e.get("speaker") == surface)
-        key = (first["chapter"], first["block"], first["quote"])
+        chapter, block, quote = key = next(
+            e.key for e in quotes if (e.sentences[0].speaker or "unknown") == surface
+        )
         minor.append(
             {
                 "speaker": surface,
                 "lines": count,
                 "resolved": resolved.get(key, DEFAULT_FEMALE_KEY),
                 "example": {
-                    "chapter": first["chapter"],
-                    "block": first["block"],
-                    "quote": first["quote"],
+                    "chapter": chapter,
+                    "block": block,
+                    "quote": quote,
                 },
             }
         )
@@ -1068,14 +968,7 @@ def build_cast_stats(
 
 
 def count_changed_quotes(
-    old_cast: dict[str, Any], new_cast: dict[str, Any], quotes: list[dict[str, Any]]
+    old_cast: dict[str, Any], new_cast: dict[str, Any], quotes: list[DraftQuote]
 ) -> int:
-    """How many quote keys resolve differently under ``new_cast`` (preflight).
-
-    Shown after a save as "re-voices N line(s)": the actual re-render happens
-    in the Render step, where the MV7 sentence cache reuses every untouched
-    line, so this count is exactly the delta the next build will synth.
-    """
-    before = resolve_quote_speakers(old_cast, quotes)
-    after = resolve_quote_speakers(new_cast, quotes)
-    return sum(1 for key in before if before.get(key) != after.get(key))
+    """Count quotes with any changed resolved sentence role, voice, engine or speed."""
+    return sum(quote.voices(old_cast) != quote.voices(new_cast) for quote in quotes)

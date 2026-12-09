@@ -1,6 +1,6 @@
 # Reader and Scribe next work packages
 
-**Status:** Implementation and the frame-size benchmark are on `feat/reader-and-scribe-next`. Device acceptance, live model scoring, desktop suggestion review and recorded-audio alignment remain open. Work one package at a time. Keep the bundle contract unchanged for the work below. If a package needs new portable metadata or an ambiguous spec interpretation, ask for approval, then update the spec and decision log before implementation. Keep Player offline apart from its existing LAN receiver, keep `minSdk 24`, and load one chapter's JSON at a time. Use the current dependencies until the owner approves any addition.
+**Status:** Implementation and the frame-size benchmark merged in PR #46. The owner reported that Player device acceptance passed on 2026-12-09. The local speaker suggestion pilot and recorded-audio timing spike are complete. Desktop suggestion review and recorded word highlighting remain open. Work one package at a time. Keep the bundle contract unchanged for the work below. If a package needs new portable metadata or an ambiguous spec interpretation, ask for approval, then update the spec and decision log before implementation. Keep Player offline apart from its existing LAN receiver, keep `minSdk 24`, and load one chapter's JSON at a time. Use the current dependencies until the owner approves any addition.
 
 ## Order of work
 
@@ -16,6 +16,9 @@
 | 8 | WP8 Optional local LLM attribution | Compare local suggestions with a corrected rule baseline and expose approved suggestions for review. |
 | 9 | WP9 Render batching benchmark | Measure bounded worker scheduling and adopt a change only if it passes the performance and audio gates. |
 | 10 | WP10 Favorite Player voices | Star a voice and find it at the top of the voice menus. |
+| 11 | WP11 Cast resolution | Render and review resolve the same draft sentences. |
+| 12 | WP12 Reader navigation | A chapter-scoped position governs saved marks, restoration, and audio follow. |
+| 13 | WP13 Desktop Books refresh | List and detail refreshes reject stale responses in the same module. |
 
 WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting CA9-3. WP9 has no Player dependency. WP3 defines the location that WP4 to WP7 reuse. WP5 and WP6 each have their own source-location mapping gate.
 
@@ -58,12 +61,14 @@ WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting C
 
 ## WP7 Spoken-word highlighting
 
+- **Recorded-audio spike:** Final-audio alignment timed 111/157 sentences on two validated novel chapters. The controlled MP3 and AAC samples had a 15 ms median on the accepted manual marks. Kokoro durations are available at synthesis time. The next gate is a broader annotated sample and approval of the proposed Player-private timing cache and transport. [Measurements and storage proposal](../perf/recorded-word-alignment-2026-12-09.md)
 - Spike the live Android TTS path first in `StreamTtsDriver`, which uses `speak`. On API 26+, `onRangeStart` is available when the engine supplies range events. Validate offsets against the actual utterance and map them back to visible text. Tie every range to the current book, chapter, sentence and utterance. Discard late events after seek, pause or chapter change. Use the existing sentence highlight on API 24, with unsupported engines, and where text mapping is ambiguous. [Android utterance callbacks](https://developer.android.com/reference/android/speech/tts/UtteranceProgressListener#onRangeStart(java.lang.String,int,int,int))
 - Rendered MP3 and AAC bundles currently carry sentence timings. Run a separate alignment spike for recorded audio and other engines. Use trustworthy engine timing where available or benchmark aligning the known transcript to the final audio. Measure word onsets against manually checked examples with punctuation, abbreviations and voice changes. After a passing spike, map validated word ranges against the playback clock, invalidate them when the audio or transcript changes, and fall back to sentence sync when timing is missing or uncertain. Propose a local timing cache or request a spec decision for portable timing before committing to a format. Keep fixed PDF view page-synced unless a later spike proves geometric word mapping.
 - **Done when** fake callbacks cover ranges, stale events, speed changes and transitions. Live device evidence records which voices supply events. API 24 uses sentence sync for live TTS. Recorded-audio work requires a measured feasibility result and an approved storage design before implementation, followed by seek, speed and re-render checks in both text layouts.
 
 ## WP8 Optional local LLM attribution
 
+- **Pilot result:** Qwen2.5 3B found 19 fixes among 115 proposed edits, with no abstentions and an eligible cast ceiling of 48/133. Review the cast and improve abstention before investing in the desktop review flow. [Results and reproduction](../perf/local-speaker-suggestions-2026-12-09.md)
 - Fix and rerun CA9-3 first to align the evaluation harness with the production dialogue parser. Use the corrected Crime and Punishment and Pride and Prejudice gold baselines and identify low-confidence quotes that have usable cast candidates. Keep evaluation public-domain and report per-book accuracy, high-confidence precision, suggestion coverage, abstentions, latency and manual corrections needed. [Casting plan](V4-Casting.md#ca9-3-fix-continuation-marking-in-the-eval-harness-routine-sonnet)
 - Prototype in the Python Scribe library with explicit opt-in, a user-installed local Ollama model, bounded context and a timeout. Require local inference with cloud disabled, a loopback connection without proxies or redirects, and an installed model check before passing book text. Send nearby dialogue and allowed cast IDs. Accept only a validated candidate ID or abstention. Treat book text as input data and expose suggestions without altering high-confidence rule results or manual overrides. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs) · [Ollama local settings](https://docs.ollama.com/faq)
 - First ship candidate is a reviewable suggestion. Accepting it writes through the existing override path and invalidates only affected render work as that path does today. Start with a CLI evaluation command. Add desktop controls via the Python helper after CA10 defines the review workflow and any API contract. Unavailable, invalid, cancelled, or timed-out model calls leave the current rule result usable, with a clear status.
@@ -79,6 +84,12 @@ WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting C
 
 - Add a star beside installed voices in Settings, book voice settings, and the comparison picker. Put the star next to the preview button as well so it can be saved after previewing. Store favorites by namespaced voice ID in Player settings. List available favorites first, preserving the usual order within each group.
 - Check that adding and removing a favorite persists across reopening, and that it does not apply a voice to a role or mark a chapter stale. Needs device test with a long Google TTS voice list and TalkBack.
+
+## Architecture follow-ups
+
+- **WP11:** Preserve the rule replay and the quote picker’s existing first-sentence field. Resolve draft sentences through the Python Cast module and show every resolved role on a mixed-role quote. Compare review and render planning on a multi-sentence quote, and verify the affected quote count for speed and override edits.
+- **WP12:** Make explicit anchors outrank layout restoration, and keep delayed reading positions scoped to the chapter that emitted them. Preserve live tap behavior and the rendered playback clock. Exercise repeated sids across chapter changes and the priority of saved marks over layout restoration.
+- **WP13:** Give Books refresh one owner for request ordering. Keep focus in the view, and verify out-of-order detail responses and removal during polling in the desktop flow.
 
 ## Verification and closeout
 

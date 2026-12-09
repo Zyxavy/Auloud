@@ -220,7 +220,8 @@ Casting (D-226; plan: `docs/plans/V4-Casting.md`):
 - [ ] Baseline measurement of the five rules with `dev/eval_speakers.py --predictor mv4-real`
 - [ ] Rule fixes by largest failure group, each bumping `ATTRIBUTION_RULES_VERSION`
 - [ ] Attribution review screen in the Tauri app (quotes colored by speaker, click to reassign)
-- [ ] Optional local LLM pass (S6, later; not part of this step)
+- [x] Optional local LLM CLI and measured pilot. [Pilot report](perf/local-speaker-suggestions-2026-12-09.md)
+- [ ] Desktop LLM suggestion review, pending reviewed-cast and abstention results
 
 Player platforms (D-224):
 
@@ -233,7 +234,8 @@ Android platform work (D-133), next up after v3:
 - [ ] Update `targetSdk` and handle newer background-service and notification permission rules
 - [ ] Test on current Android versions and a range of devices
 - [ ] Revisit `minSdk` and the tablet-only assumptions
-- [ ] Word-level highlight callbacks (needs API 26+)
+- [x] Live word-level highlighting with engines that supply range callbacks (API 26+)
+- [ ] Recorded word-level highlighting. [Alignment spike and remaining gates](perf/recorded-word-alignment-2026-12-09.md)
 - [ ] Scribe on Android (placeholder; Tauri mobile targets are unproven)
 
 ## Risks to watch per slice

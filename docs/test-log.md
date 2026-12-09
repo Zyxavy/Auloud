@@ -1046,3 +1046,25 @@ The 70 focused Python benchmark and launcher tests passed. The full Scribe suite
 Both debug APKs built and lint passed. Core passed 1,848 JVM tests and Full passed 1,877. New tests cover saving and removing favorites across preference store instances, sharing favorites between Settings and book voice menus, and listing available favorites first without changing the book's voices.
 
 Needs device test with a long Google TTS voice list and TalkBack. Play a sample, star it next to the preview button, reopen the voice menu, and verify the star remains after restarting Player.
+
+## 2026-12-09 Player acceptance and WP8 local model pilot
+
+The owner reported that the Player device acceptance pass described in the [prioritization](plans/ReaderAndScribeNext.md) was complete and passed. The owner supplied the overall result.
+
+The corrected replay reproduced 52/254 correct, with 24/70 high-confidence predictions correct. The live, cloud-disabled Qwen2.5 3B run made 154 local requests over the gold chapters. On the 254 certain gold lines it yielded 115 edits, with 19 fixes, nine regressions and 87 wrong-to-wrong changes. The 1,259-test Scribe suite passed with nine skipped. See the [pilot report](perf/local-speaker-suggestions-2026-12-09.md) for per-book accuracy, review load and latency.
+
+## 2026-12-09 WP7 recorded-audio timing spike
+
+Measured 15 ms median onset error on the 16 accepted manual marks from the controlled MP3 and AAC, and 111/157 sentence coverage on the two-chapter Pride and Prejudice MP3 range bundle. The bundle passed Scribe validation. The full Scribe suite passed 1,261 tests with nine skipped, Ruff passed for the changed Python files, and the Scribe wheel built offline. [Timing report and storage proposal](perf/recorded-word-alignment-2026-12-09.md)
+
+## 2026-12-09 WP11 Cast resolution
+
+The helper regression test compares mixed-role quote review with render planning and checks the affected quote count for regex and speed edits. The full Scribe suite passed 1,262 tests with nine skipped. The offline wheel built and contained the Cast resolution module. Replaying the saved Ollama proposals reproduced the published pilot metrics byte for byte.
+
+## 2026-12-09 WP12 Reader navigation
+
+The Reader tests cover saved-mark priority over restoration and reject delayed position reports when rendered or live playback switches to a chapter with the same sid. Core passed 1,851 JVM tests and Full passed 1,880. Both debug APKs built and both lint checks passed. Physical-device verification remains open for switching layouts during detached playback and restoring a mark during playback.
+
+## 2026-12-09 WP13 Desktop Books refresh
+
+The browser suite passed 77 tests, including overlapping retries for the same book, retaining keyboard focus after a stale reply, and removal during polling. Svelte diagnostics passed with zero warnings, all 56 frontend unit tests passed, and the production frontend built.

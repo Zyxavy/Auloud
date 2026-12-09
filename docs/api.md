@@ -208,6 +208,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   (defaults `all`, 1, 100; per_page 1-500) -> paged reading-order
   `200 {book_id, total, page, per_page, confidence, quotes: [{chapter, block,
   quote, text, speaker, confidence, rule, resolved}]}`.
+  `resolved` is the first sentence’s resolved role. Mixed-role quotes also
+  include `resolved_roles` in first-use order. `affected.quotes` after a cast
+  edit counts quotes with a changed sentence role, voice, engine or speed.
   `404 draft-missing` without a script.
 
 ## 7. Voices, validate, misc
