@@ -1,6 +1,8 @@
 package app.auloud.player.data
 
 import java.io.IOException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -130,11 +132,11 @@ class ProgressRepositoryTest {
     }
 
     @Test
-    fun loadAll_mapsEveryRowByBookId_keepingSentenceSid() = runBlocking {
+    fun observeAll_mapsEveryRowByBookId_keepingSentenceSid() = runBlocking {
         repo.save("book-1", 1, 1_000L).getOrThrow()
         repo.save("book-2", 3, 0L, sentenceSid = 7).getOrThrow()
 
-        val all = repo.loadAll().getOrThrow()
+        val all = repo.observeAll().first()
 
         assertEquals(setOf("book-1", "book-2"), all.keys)
         assertEquals(1_000L, all.getValue("book-1").positionMs)
@@ -144,15 +146,15 @@ class ProgressRepositoryTest {
     }
 
     @Test
-    fun loadAll_empty_returnsEmptyMap() = runBlocking {
-        assertTrue(repo.loadAll().getOrThrow().isEmpty())
+    fun observeAll_empty_returnsEmptyMap() = runBlocking {
+        assertTrue(repo.observeAll().first().isEmpty())
     }
 
     @Test
-    fun loadAll_daoFailure_surfacesAsDataErrorLocal() = runBlocking {
+    fun observeAll_daoFailure_surfacesAsDataErrorLocal() = runBlocking {
         dao.fail = true
 
-        val result = repo.loadAll()
+        val result = runCatching { repo.observeAll().first() }
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is DataError.Local)
@@ -178,9 +180,9 @@ class ProgressRepositoryTest {
             return rows[bookId]
         }
 
-        override suspend fun getAll(): List<ProgressEntity> {
+        override fun observeAll() = flow {
             if (fail) throw IOException("fake db failure")
-            return rows.values.toList()
+            emit(rows.values.toList())
         }
 
         override suspend fun upsert(progress: ProgressEntity) {

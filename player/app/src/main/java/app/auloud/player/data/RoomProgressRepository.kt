@@ -1,5 +1,10 @@
 package app.auloud.player.data
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+
 /**
  * WP4: [ProgressRepository] over Room. [now] supplies epoch millis for
  * [ProgressEntity.updatedAt] (injectable for deterministic tests).
@@ -31,8 +36,13 @@ class RoomProgressRepository(
     override suspend fun load(bookId: String): Result<ProgressEntity?> =
         runBoundary { progressDao.load(bookId) }
 
-    override suspend fun loadAll(): Result<Map<String, ProgressEntity>> =
-        runBoundary { progressDao.getAll().associateBy { it.bookId } }
+    override fun observeAll(): Flow<Map<String, ProgressEntity>> =
+        progressDao.observeAll()
+            .map { rows -> rows.associateBy { it.bookId } }
+            .catch { error ->
+                if (error !is Exception || error is CancellationException) throw error
+                throw DataError.Local(error)
+            }
 
     override suspend fun delete(bookId: String): Result<Unit> =
         runBoundary { progressDao.deleteById(bookId) }

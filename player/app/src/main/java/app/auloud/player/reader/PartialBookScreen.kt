@@ -118,6 +118,7 @@ fun PartialBookScreen(
     /** OPEN5: chapter-load run counters for the gate diagnostic. */
     loadSignals: LoadSignals = LoadSignals(),
     onRetryLoading: () -> Unit = {},
+    continueMode: ReaderMode? = null,
     onBookChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -209,6 +210,20 @@ fun PartialBookScreen(
     // VS5: bulk delete-stale-audio confirm (the per-chapter confirm
     // above stays untouched).
     var pendingDeleteStale by remember(book.id) { mutableStateOf(false) }
+
+    var pendingContinue by remember(book.id) { mutableStateOf(continueMode) }
+    LaunchedEffect(map, chapters, pendingContinue) {
+        val chapterMap = map ?: return@LaunchedEffect
+        val mode = pendingContinue ?: return@LaunchedEffect
+        if (chapters.isNullOrEmpty()) return@LaunchedEffect
+        val position = panelState.readingChapter
+        if (mode == ReaderMode.Listen && partialChapterTarget(position, chapterMap) == ChapterOpenTarget.LISTEN) {
+            listenAt = position
+        } else {
+            readAt = position
+        }
+        pendingContinue = null
+    }
 
     fun openChapter(pos: Int, autoplay: Boolean = false) {
         val target = map?.let { partialChapterTarget(pos, it) } ?: return

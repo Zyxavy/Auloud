@@ -12,6 +12,9 @@ import app.auloud.player.data.ProgressRepository
 import app.auloud.player.ingest.IngestPipeline
 import app.auloud.player.ingest.StrayTempSweep
 import app.auloud.player.ingest.StaleImportSweep
+import app.auloud.player.reader.ReaderMode
+import app.auloud.player.reader.isListenAvailable
+import app.auloud.player.reader.shownMode
 import app.auloud.player.render.RenderJobProgress
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.WatchFolder
@@ -24,7 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -96,8 +101,17 @@ data class LibraryUiState(
     /** True until the first books emission and the first scan have settled; the empty state waits for it. */
     val isLoading: Boolean = false,
     val books: List<BookUiModel> = emptyList(),
-    val errors: List<ImportError> = emptyList()
+    val errors: List<ImportError> = emptyList(),
+    val continueBook: ContinueBook? = null
 )
+
+data class ContinueBook(val book: BookUiModel, val chapterIndex: Int, val sentenceSid: Int?) {
+    internal fun mode(savedMode: ReaderMode): ReaderMode = when {
+        isListenAvailable(book.renderState) -> shownMode(savedMode)
+        book.renderState == "partial" && sentenceSid == null -> ReaderMode.Listen
+        else -> ReaderMode.Read
+    }
+}
 
 /**
  * WP5: scans the watch folders and exposes imported books. WP3/WP5
@@ -164,7 +178,6 @@ class LibraryViewModel(
     }
     // Set once the first scan finished (or was skipped for lack of permission).
     private val scanSettled = MutableStateFlow(false)
-    private val progressPositions = MutableStateFlow<Map<String, ProgressEntity>>(emptyMap())
     // Scan failures (rewritten by every rescan) plus host notices (folder
     // grants lost, /Auloud creation failed, picker problems) that must
     // survive rescans. Split so a rescan can never wipe a notice; the UI
@@ -203,11 +216,15 @@ class LibraryViewModel(
         val renderPart = combine(renderStates, renderJobs, staleCounts) { states, jobs, stale ->
             RenderPart(states, jobs, stale)
         }
-        val booksPart = combine(
-            books, progressPositions, errorsAll, renderPart
-        ) { bookList, positions, errorList, render ->
+        val positions = progressRepository.observeAll()
+            .onStart { emit(emptyMap()) }
+            .catch { error ->
+                if (error !is Exception || error is CancellationException) throw error
+                emit(emptyMap())
+            }
+        val booksPart = combine(books, positions, errorsAll, renderPart) { bookList, saved, errorList, render ->
             val (states, jobs, stale) = render
-            BooksPart(bookList, positions, errorList, states, jobs, stale)
+            BooksPart(bookList, saved, errorList, states, jobs, stale)
         }
         val flagsPart = combine(isScanning, hasPermission, scanSettled) { scanning, permission, settled ->
             Triple(scanning, permission, settled)
@@ -216,28 +233,33 @@ class LibraryViewModel(
             val (bookList, positions, errorList, states, jobs, stale) = left
             val (scanning, permission, settled) = right
             val loaded = bookList != null
+            val rows = bookList.orEmpty().map { book ->
+                BookUiModel(
+                    id = book.id,
+                    title = book.title,
+                    author = book.author,
+                    coverPath = book.coverPath,
+                    durationMs = book.durationMs,
+                    progressFraction = progressFraction(book.durationMs, positions[book.id]),
+                    isMissing = book.isMissing,
+                    bundleDir = book.bundlePath,
+                    renderState = states[book.id],
+                    renderJob = jobs[book.id],
+                    staleChapters = stale[book.id] ?: 0
+                )
+            }
+            val recent = rows.asSequence()
+                .filterNot { it.isMissing }
+                .mapNotNull { book -> positions[book.id]?.let { book to it } }
+                .maxByOrNull { (_, position) -> position.updatedAt }
+                ?.let { (book, position) -> ContinueBook(book, position.chapterIndex, position.sentenceSid) }
             LibraryUiState(
                 hasPermission = permission,
                 isScanning = scanning,
                 isLoading = !loaded || (bookList.isNullOrEmpty() && !settled),
-                books = bookList.orEmpty().map { book ->
-                    BookUiModel(
-                        id = book.id,
-                        title = book.title,
-                        author = book.author,
-                        coverPath = book.coverPath,
-                        durationMs = book.durationMs,
-                        progressFraction = progressFraction(
-                            book.durationMs, positions[book.id]
-                        ),
-                        isMissing = book.isMissing,
-                        bundleDir = book.bundlePath,
-                        renderState = states[book.id],
-                        renderJob = jobs[book.id],
-                        staleChapters = stale[book.id] ?: 0
-                    )
-                },
-                errors = errorList
+                books = rows,
+                errors = errorList,
+                continueBook = recent
             )
         }.stateIn(
             scope, SharingStarted.Eagerly,
@@ -251,9 +273,6 @@ class LibraryViewModel(
         // subscribes (unit tests read `uiState` only after acting).
         @Suppress("UNUSED_EXPRESSION")
         uiState
-        scope.launch {
-            books.collect { it?.let { list -> refreshProgress(list) } }
-        }
         if (hasPermission.value) {
             rescan(sweepStaleImports = true)
         } else {
@@ -526,29 +545,6 @@ class LibraryViewModel(
         throw e
     } catch (_: Exception) {
         null
-    }
-
-    private suspend fun refreshProgress(list: List<BookEntity>) {
-        if (list.isEmpty()) {
-            progressPositions.value = emptyMap()
-            return
-        }
-        // FP2: one map query per books emission, not one load per book
-        // (a 3-book import costs a single read however often rescan
-        // upserts fire the flow). Scoped to the listed ids so a stale
-        // row for a removed book never lingers in the map.
-        val all = try {
-            progressRepository.loadAll().getOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        progressPositions.value = if (all == null) {
-            emptyMap()
-        } else {
-            list.mapNotNull { book -> all[book.id]?.let { book.id to it } }.toMap()
-        }
     }
 
     private fun join(dir: String, rel: String): String =

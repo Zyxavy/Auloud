@@ -81,8 +81,7 @@ class RenderPanelViewModelTest {
         }
         override suspend fun load(bookId: String): Result<ProgressEntity?> =
             Result.success(rows[bookId])
-        override suspend fun loadAll(): Result<Map<String, ProgressEntity>> =
-            Result.success(rows.toMap())
+        override fun observeAll() = kotlinx.coroutines.flow.flowOf<Map<String, ProgressEntity>>(rows.toMap())
         override suspend fun delete(bookId: String): Result<Unit> {
             rows.remove(bookId)
             return Result.success(Unit)

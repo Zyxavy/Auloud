@@ -38,6 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.auloud.player.R
+import app.auloud.player.reader.ReaderMode
 import app.auloud.player.render.staleChipText
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudIcon
@@ -88,6 +90,8 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onRetryPermission: () -> Unit,
     onBookSelected: (String) -> Unit,
+    onContinueBook: (String, ReaderMode) -> Unit,
+    savedReaderMode: ReaderMode,
     onImportDocument: () -> Unit = {},
     onReceiveWifi: () -> Unit = {},
     onDeleteBook: (String) -> Unit = {},
@@ -134,6 +138,8 @@ fun LibraryScreen(
                     onBookSelected,
                     onDeleteRequest = { pendingDelete = it },
                     onAirBookId = onAirBookId,
+                    onContinueBook = onContinueBook,
+                    savedReaderMode = savedReaderMode,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -186,6 +192,8 @@ private fun LibraryBooks(
     onBookSelected: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
     onAirBookId: String?,
+    onContinueBook: (String, ReaderMode) -> Unit,
+    savedReaderMode: ReaderMode,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -200,6 +208,11 @@ private fun LibraryBooks(
                 horizontalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp)
             ) {
+                state.continueBook?.let { recent ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook)
+                    }
+                }
                 items(state.books, key = { it.id }) { book ->
                     BookCard(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
                 }
@@ -212,6 +225,9 @@ private fun LibraryBooks(
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+                state.continueBook?.let { recent ->
+                    item { ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook) }
+                }
                 items(state.books, key = { it.id }) { book ->
                     BookRow(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
                 }
@@ -225,6 +241,22 @@ private fun LibraryBooks(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ContinueBookRow(recent: ContinueBook, mode: ReaderMode, onContinue: (String, ReaderMode) -> Unit) {
+    val label = when (mode) {
+        ReaderMode.Read -> "Read"
+        ReaderMode.Listen -> "Listen"
+        ReaderMode.ReadListen -> "Read along"
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        AuloudListRow(
+            label = "Continue ${recent.book.title}",
+            modifier = Modifier.clickable(role = Role.Button) { onContinue(recent.book.id, mode) },
+            supporting = "Chapter ${recent.chapterIndex + 1} · $label"
+        )
     }
 }
 

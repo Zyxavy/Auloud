@@ -12,18 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.auloud.player.library.NavChrome
+import app.auloud.player.reader.ReaderMode
 import app.auloud.player.ui.AppBarAction
 import app.auloud.player.ui.AuloudIcon
 
 /** RD4: plain string routes. */
 const val ROUTE_LIBRARY = "library"
-const val ROUTE_BOOK = "book/{bookId}"
+const val ROUTE_BOOK = "book/{bookId}/{continueMode}"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_RECEIVE = "receive"
 const val ROUTE_SPIKE = "spike"
 const val ARG_BOOK_ID = "bookId"
+const val ARG_CONTINUE_MODE = "continueMode"
 
-fun bookRoute(bookId: String) = "book/$bookId"
+fun bookRoute(bookId: String, continueMode: ReaderMode? = null) = "book/$bookId/${continueMode?.name ?: "open"}"
 
 /** One of the three shell destinations. */
 class NavTab(

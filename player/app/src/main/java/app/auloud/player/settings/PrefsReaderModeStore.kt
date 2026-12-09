@@ -20,15 +20,20 @@ class PrefsReaderModeStore(
     private val prefs: SharedPreferences
 ) : ReaderModeStore {
 
-    override fun mode(): ReaderMode = when (prefs.getString(KEY_MODE, null)) {
-        ReaderMode.Read.name -> ReaderMode.Read
-        ReaderMode.Listen.name -> ReaderMode.Listen
-        else -> ReaderMode.ReadListen
-    }
+    override fun mode(): ReaderMode = savedMode(KEY_MODE) ?: ReaderMode.ReadListen
 
     override fun setMode(mode: ReaderMode) {
         prefs.edit().putString(KEY_MODE, mode.name).apply()
     }
+
+    internal fun bookMode(bookId: String): ReaderMode = savedMode("reader_mode_$bookId") ?: mode()
+
+    internal fun setBookMode(bookId: String, mode: ReaderMode) {
+        prefs.edit().putString(KEY_MODE, mode.name).putString("reader_mode_$bookId", mode.name).apply()
+    }
+
+    private fun savedMode(key: String): ReaderMode? =
+        prefs.getString(key, null)?.let { name -> ReaderMode.entries.firstOrNull { it.name == name } }
 
     override fun keepScreenOn(): Boolean =
         prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)

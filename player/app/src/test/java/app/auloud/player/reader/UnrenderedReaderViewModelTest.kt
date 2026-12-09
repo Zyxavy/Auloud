@@ -48,7 +48,7 @@ class UnrenderedReaderViewModelTest {
 
         override suspend fun load(bookId: String): ProgressEntity? = rows[bookId]
 
-        override suspend fun getAll(): List<ProgressEntity> = rows.values.toList()
+        override fun observeAll() = kotlinx.coroutines.flow.flow { emit(rows.values.toList()) }
 
         override suspend fun upsert(progress: ProgressEntity) {
             rows[progress.bookId] = progress

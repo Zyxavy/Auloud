@@ -1072,3 +1072,7 @@ The browser suite passed 77 tests, including overlapping retries for the same bo
 ## 2026-12-09 WP14 Scribe scene preview
 
 Chromium opened a synthetic draft against the real Scribe helper, played a Kokoro scene preview and stopped it. The response contained a non-silent WAV with the saved narrator and dialogue voices. All 78 browser tests and 56 frontend unit tests passed, Svelte diagnostics were clean, and the frontend built. The full Python run passed 1,270 tests with two skips before the final review fixes. The final focused run passed 65 helper tests, including corrupt-model recovery, emoji-only context, and overlapping requests.
+
+## 2026-12-09 WP15 Continue in Player
+
+Both Android variants passed JVM tests, debug builds, and lint. Tests cover selection after a newer Room save, missing books, books with no saved position, and restoration of separate book modes. Screen-off resume, the partial-book route, and layout changes still need a tablet check.

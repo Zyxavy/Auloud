@@ -54,11 +54,13 @@ import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryFactory
 import app.auloud.player.library.LibraryViewModel
 import app.auloud.player.reader.BookScreen
+import app.auloud.player.reader.ReaderMode
 import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
 import app.auloud.player.settings.FirstRunStore
 import app.auloud.player.settings.PrefsFirstRunStore
+import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.settings.shouldShowFirstRun
 import app.auloud.player.settings.PrefsThemeStore
 import app.auloud.player.settings.SettingsScreen
@@ -268,6 +270,9 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             composable(ROUTE_LIBRARY) {
+                                                val readerModeStore = remember {
+                                                    PrefsReaderModeStore.fromContext(applicationContext)
+                                                }
                                                 // The bar connects only while a book is loaded.
                                                 val barController = rememberBarController(loadedBookId)
                                                 val barState = remember(barController) {
@@ -283,6 +288,11 @@ class MainActivity : ComponentActivity() {
                                                         onBookSelected = {
                                                             navController.navigate(bookRoute(it)) { launchSingleTop = true }
                                                         },
+                                                        onContinueBook = { bookId, mode ->
+                                                            navController.navigate(bookRoute(bookId, mode)) { launchSingleTop = true }
+                                                        },
+                                                        savedReaderMode = state.continueBook?.book?.id
+                                                            ?.let(readerModeStore::bookMode) ?: readerModeStore.mode(),
                                                         onImportDocument = importLauncher::launchPicker,
                                                         onReceiveWifi = {
                                                             navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
@@ -329,6 +339,9 @@ class MainActivity : ComponentActivity() {
                                                         storage = routingStorage,
                                                         onBack = { navController.popBackStack() },
                                                         progress = progressRepository,
+                                                        continueMode = ReaderMode.entries.firstOrNull {
+                                                            it.name == entry.arguments?.getString(ARG_CONTINUE_MODE)
+                                                        },
                                                         onBookChanged = libraryViewModel::rescan
                                                     )
                                                 }
