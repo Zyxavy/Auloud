@@ -144,6 +144,8 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 
 Open **Settings > Choose voices**, then open either voice menu. Tap the star beside a voice to save it. The selected voice also has a star beside its preview button, so you can save it right after previewing it. Starred voices appear first in Settings, book voice settings, and the comparison picker. Tap the filled star to remove a favorite. Check that favorites survive reopening Player and that tapping a star leaves the current voice selected.
 
+Open a voice picker and type a name, locale, or voice code in **Search voices**. Pick a match, then reopen the picker and check that the search starts empty. In **Compare voice**, check that searching for the primary voice does not return it. In the experimental dialogue pickers, test both searching and **Use Dialogue**.
+
 ## Experimental live dialogue voices
 
 Open **Settings > Voices > Three live voices (experimental)**. With it off, Player uses Narrator + Dialogue. Turn it on and pick two installed Android voices, then start a live chapter. Try `“Wait,” she said.` and `“Go,” he replied.` along with a quote with no speech tag. Check that the first two quotes use their assigned voices and the untagged quote uses Dialogue. Select **Use Dialogue** to clear either choice. Change the switch during a live chapter and load a new chapter to check the change.

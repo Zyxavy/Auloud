@@ -1092,3 +1092,7 @@ The final Scribe Python suite passed 1,273 tests with two skips. The x64 NSIS in
 ## 2026-12-09 WP18 Experimental live dialogue voices
 
 Core passed 1,864 JVM tests and Full passed 1,893. Both debug builds and lint checks passed. Tests cover the default setting, retained voice choices, paired and conflicting speech tags, uninstalled voices, and live chapter loading with the saved mode. A read-only Pixel 8 emulator verified the default, opt-in, both pickers, restart persistence, and opt-out. Actual voice switching latency, memory, and accuracy still need the Galaxy Tab A7 walkthrough.
+
+## 2026-12-09 WP19 Voice search
+
+Core passed 1,865 JVM tests and Full passed 1,894. Both debug builds and lint checks passed. The search test covers voice names, locale and code matching, favorites order, comparison exclusions, and empty results. A read-only Pixel 8 emulator verified search focus, the no-match state, a fresh query on reopen, and saving a favorite and selecting a voice from the filtered results in Settings.

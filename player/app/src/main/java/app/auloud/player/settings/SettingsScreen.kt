@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -80,7 +77,7 @@ import app.auloud.player.tts.TtsVoice
 import app.auloud.player.tts.VoiceAuditionScreen
 import app.auloud.player.tts.VoiceAuditionViewModel
 import app.auloud.player.tts.VoiceAppIntents
-import app.auloud.player.tts.VoiceMenuItems
+import app.auloud.player.tts.VoicePicker
 import app.auloud.player.tts.detectKittenPack
 import app.auloud.player.tts.releaseOffMain
 import app.auloud.player.tts.voiceDisplayLabel
@@ -606,7 +603,6 @@ private fun LiveVoicePicker(
     onSetFavorite: (String, Boolean) -> Unit,
     onSelect: (String) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val choices = voices.orEmpty()
     val selected = choices.firstOrNull { it.id == voiceId }
     val supporting = when {
@@ -616,25 +612,16 @@ private fun LiveVoicePicker(
         choices.isEmpty() -> "No offline English voices available. Using Dialogue."
         else -> "Using Dialogue"
     }
-    Box {
-        AuloudListRow(
-            label = label,
-            supporting = supporting,
-            modifier = Modifier.clickable(
-                enabled = choices.isNotEmpty() || voiceId.isNotEmpty(),
-                role = Role.Button,
-                onClick = { expanded = true },
-            ),
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            val select: (String) -> Unit = { id ->
-                onSelect(id)
-                expanded = false
-            }
-            DropdownMenuItem(text = { Text("Use Dialogue") }, onClick = { select("") })
-            VoiceMenuItems(choices, favorites, onSetFavorite, onSelect = select)
-        }
-    }
+    VoicePicker(
+        label = label,
+        supporting = supporting,
+        voices = choices,
+        favoriteVoiceIds = favorites,
+        onSetVoiceFavorite = onSetFavorite,
+        enabled = choices.isNotEmpty() || voiceId.isNotEmpty(),
+        clearLabel = "Use Dialogue",
+        onSelect = onSelect,
+    )
 }
 
 /**
