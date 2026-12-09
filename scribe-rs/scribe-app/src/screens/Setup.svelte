@@ -79,7 +79,7 @@
     {/if}
   {/if}
   {#if modelsVisited}
-    <div hidden={!showModels}><Models /></div>
+    <div hidden={!showModels}><Models offerTestSample={page === "Wizard" && step === "models"} /></div>
   {/if}
   {#if page === "Wizard"}
     <div class="actions">

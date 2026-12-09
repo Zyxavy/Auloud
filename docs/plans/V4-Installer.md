@@ -4,6 +4,8 @@ Status: approved plan (owner, 2026-11-30). IN0 and IN1 complete. IN2's installer
 
 **Goal:** a non-technical user downloads one installer from GitHub Releases, installs without admin rights, gets the Kokoro models on first run, and can opt in to GPU rendering later, with no Python, uv, ffmpeg or espeak-ng setup.
 
+After both model files verify, **Play test sample** in first-run setup generates and plays a Kokoro sample. On a clean Windows machine, play that sample, open **Add book**, and send a rendered test book to Player over Wi-Fi. Save a position and a mark, resend an updated render of the same book, and verify both are still available. Sending the same files again should report **Already on tablet**.
+
 **Why (read before any task):** setup is the biggest barrier to the public launch. Most of the packaging already exists. `scribe/dev/package_helper.py` builds a standalone helper (Python, Scribe, ffmpeg, espeak-ng inside `espeakng_loader`) in `cpu` and `gpu` variants (D-187), and `models.rs` already downloads the models with pinned sha256. This plan wraps these two pieces and does not rebuild them.
 
 **Architecture:**

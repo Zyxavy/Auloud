@@ -36,9 +36,26 @@ pub enum SendOutcome {
     Sent {
         book_id: String,
         title: String,
-        duplicate: bool,
+        status: ReceiveStatus,
     },
     Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceiveStatus {
+    Received,
+    Updated,
+    AlreadyInstalled,
+}
+
+impl ReceiveStatus {
+    pub fn message(self, title: &str) -> String {
+        match self {
+            Self::Received => format!("Received {title}. Open it in the tablet library."),
+            Self::Updated => format!("Updated {title} on the tablet."),
+            Self::AlreadyInstalled => format!("Already on tablet: {title}"),
+        }
+    }
 }
 
 /// Tablet reply body (`ok` plus file-and-rule `error` on failure; field
@@ -55,6 +72,8 @@ pub struct SendReply {
     pub title: Option<String>,
     #[serde(default)]
     pub duplicate: bool,
+    #[serde(default)]
+    pub updated: bool,
 }
 
 /// Send-thread state owned by the App (the ip/code fields survive book
@@ -263,7 +282,11 @@ pub fn parse_send_response(status: u16, body: &str) -> SendOutcome {
             Ok(reply) if reply.ok => SendOutcome::Sent {
                 book_id: reply.book_id.unwrap_or_default(),
                 title: reply.title.unwrap_or_default(),
-                duplicate: reply.duplicate,
+                status: match (reply.duplicate, reply.updated) {
+                    (true, _) => ReceiveStatus::AlreadyInstalled,
+                    (false, true) => ReceiveStatus::Updated,
+                    (false, false) => ReceiveStatus::Received,
+                },
             },
             Ok(reply) => SendOutcome::Failed(
                 reply
@@ -333,11 +356,11 @@ fn redact_code(outcome: SendOutcome, code: &str) -> SendOutcome {
         SendOutcome::Sent {
             book_id,
             title,
-            duplicate,
+            status,
         } => SendOutcome::Sent {
             book_id: redact(book_id),
             title: redact(title),
-            duplicate,
+            status,
         },
     }
 }
@@ -495,17 +518,29 @@ mod tests {
 
     #[test]
     fn replies_map_to_outcomes() {
-        assert_eq!(
-            parse_send_response(
-                200,
-                r#"{"ok":true,"bookId":"b","title":"T","duplicate":true}"#
+        for (body, status) in [
+            (
+                r#"{"ok":true,"bookId":"b","title":"T"}"#,
+                ReceiveStatus::Received,
             ),
-            SendOutcome::Sent {
-                book_id: "b".to_owned(),
-                title: "T".to_owned(),
-                duplicate: true
-            }
-        );
+            (
+                r#"{"ok":true,"bookId":"b","title":"T","updated":true}"#,
+                ReceiveStatus::Updated,
+            ),
+            (
+                r#"{"ok":true,"bookId":"b","title":"T","duplicate":true}"#,
+                ReceiveStatus::AlreadyInstalled,
+            ),
+        ] {
+            assert_eq!(
+                parse_send_response(200, body),
+                SendOutcome::Sent {
+                    book_id: "b".to_owned(),
+                    title: "T".to_owned(),
+                    status,
+                }
+            );
+        }
         assert_eq!(
             parse_send_response(200, r#"{"ok":false,"error":"x: y: z"}"#),
             SendOutcome::Failed("x: y: z".to_owned())
@@ -546,7 +581,7 @@ mod tests {
             SendOutcome::Sent {
                 book_id: "[redacted]".to_owned(),
                 title: "Title [redacted]".to_owned(),
-                duplicate: false,
+                status: ReceiveStatus::Received,
             }
         );
         assert_eq!(

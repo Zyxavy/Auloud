@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -344,15 +345,20 @@ class ReceiveServerTest {
             val (first, firstBody) = post(server.listeningPort, code, sha256Hex(body), body)
             assertEquals(200, first)
             assertTrue(firstBody.contains("\"ok\":true"))
+            assertTrue(!firstBody.contains("\"updated\":true"))
             assertEquals(1, library.imported.size)
             assertEquals("wifi-book-1", library.imported.single().second.id)
             assertTrue(java.io.File(root, "wifi-book-1/manifest.json").isFile)
             assertTrue(strayTemps(root).isEmpty())
 
+            val localJob = java.io.File(root, "wifi-book-1/render-job.json")
+            localJob.writeText("local render state")
             val (second, secondBody) = post(server.listeningPort, code, sha256Hex(body), body)
             assertEquals(200, second)
             assertTrue(secondBody.contains("\"duplicate\":true"))
+            assertTrue(!secondBody.contains("\"updated\":true"))
             assertEquals(1, library.imported.size)
+            assertEquals("local render state", localJob.readText())
         } finally {
             server.stop()
         }
@@ -396,10 +402,34 @@ class ReceiveServerTest {
             val (two, twoBody) = post(server.listeningPort, code, sha256Hex(second), second)
             assertEquals(200, two)
             assertTrue(!twoBody.contains("\"duplicate\":true"))
+            assertTrue(twoBody.contains("\"updated\":true"))
             assertEquals(2, library.imported.size)
             val installed = java.io.File(root, "wifi-book-1/manifest.json").readText()
             assertTrue(installed.contains("Wi-Fi Book v2"))
             assertTrue(strayTemps(root).isEmpty())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun changedAudioWithSameManifestReplacesInstalledBundle() {
+        val root = booksRoot()
+        val entries = validEntries()
+        val first = zipBytes(entries)
+        val renderedAudio = entries.getValue("audio/ch001.mp3").clone()
+        renderedAudio[0] = (renderedAudio[0].toInt() xor 1).toByte()
+        val second = zipBytes(entries + ("audio/ch001.mp3" to renderedAudio))
+        val server = ReceiveServer(0, code, root, storage, library)
+        server.start()
+        try {
+            assertEquals(200, post(server.listeningPort, code, sha256Hex(first), first).first)
+            val (status, body) = post(server.listeningPort, code, sha256Hex(second), second)
+            assertEquals(200, status)
+            assertTrue(body.contains("\"updated\":true"))
+            val installed = java.io.File(root, "wifi-book-1/audio/ch001.mp3").readBytes()
+            assertArrayEquals(renderedAudio, installed)
+            assertEquals(listOf("wifi-book-1", "wifi-book-1"), library.imported.map { it.second.id })
         } finally {
             server.stop()
         }

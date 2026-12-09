@@ -49,6 +49,7 @@ import app.auloud.player.library.NowPlayingState
 import app.auloud.player.library.nowPlayingState
 import app.auloud.player.library.rememberBarController
 import app.auloud.player.playback.LoadedBookMonitor
+import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.library.isActive
 import app.auloud.player.library.LibraryScreen
 import app.auloud.player.library.LibraryFactory
@@ -56,6 +57,7 @@ import app.auloud.player.library.LibraryViewModel
 import app.auloud.player.reader.BookScreen
 import app.auloud.player.reader.ReaderMode
 import app.auloud.player.reader.ReaderPreviewScreen
+import app.auloud.player.receive.ReceiveOutcome
 import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
 import app.auloud.player.settings.FirstRunStore
@@ -139,8 +141,15 @@ class MainActivity : ComponentActivity() {
             cacheDir = applicationContext.cacheDir.absolutePath,
             storage = routingStorage,
             library = libraryRepository,
-            onSettled = {
-                if (::libraryViewModel.isInitialized) libraryViewModel.rescan()
+            onSettled = { outcome ->
+                runOnUiThread {
+                    if (outcome is ReceiveOutcome.Imported && outcome.updated &&
+                        LoadedBookMonitor.bookId.value == outcome.bookId
+                    ) {
+                        stopService(PlaybackIntents.serviceIntent(this))
+                    }
+                    if (::libraryViewModel.isInitialized) libraryViewModel.rescan()
+                }
             }
         )
     }

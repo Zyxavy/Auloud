@@ -1076,3 +1076,7 @@ Chromium opened a synthetic draft against the real Scribe helper, played a Kokor
 ## 2026-12-09 WP15 Continue in Player
 
 Both Android variants passed JVM tests, debug builds, and lint. Tests cover selection after a newer Room save, missing books, books with no saved position, and restoration of separate book modes. Screen-off resume, the partial-book route, and layout changes still need a tablet check.
+
+## 2026-12-09 WP16 First-book setup and resend
+
+The rebuilt standalone Windows helper generated a non-silent Kokoro test sample in a fresh workspace. Chromium passed all 79 frontend scenarios, including the setup sample and transfer outcomes. The desktop and host passed 65 Rust tests, and the legacy desktop crate passed its build check. Both Android variants passed tests, APK builds, and lint. Receive tests cover changed audio with an identical manifest and distinguish an identical resend with tablet-only files. The Room instrumentation APK built. A clean Windows install and the instrumentation and Wi-Fi walkthrough on a tablet remain open.

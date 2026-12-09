@@ -60,8 +60,16 @@ class LibraryProgressInstrumentedTest {
     }
 
     @Test
-    fun importTwice_leavesOneRow() = runBlocking {
-        library.importBundle(bundleDir, manifest()).getOrThrow()
+    fun importTwice_leavesOneRowAndPreservesReadingState() = runBlocking {
+        val id = library.importBundle(bundleDir, manifest()).getOrThrow().id
+        progress.save(id, 1, 61_000L).getOrThrow()
+        val mark = ReaderMark(
+            bookId = id, chapterIndex = 1, startSid = 1, startOffset = 0,
+            endSid = 1, endOffset = 6, highlight = true, preview = "Sample", textHash = "example"
+        )
+        db.readerMarkDao().add(mark)
+        val savedMarks = db.readerMarkDao().observe(id).first()
+        assertEquals(1, savedMarks.size)
         clockMs = 9_999L
         library.importBundle(bundleDir, manifest(title = "Example Novel (revised)")).getOrThrow()
 
@@ -73,6 +81,8 @@ class LibraryProgressInstrumentedTest {
         assertEquals(1832400L + 1640100L, books[0].durationMs)
         assertEquals("$bundleDir/cover.jpg", books[0].coverPath)
         assertFalse(books[0].isMissing)
+        assertEquals(61_000L, progress.load(id).getOrThrow()?.positionMs)
+        assertEquals(savedMarks, db.readerMarkDao().observe(id).first())
     }
 
     @Test

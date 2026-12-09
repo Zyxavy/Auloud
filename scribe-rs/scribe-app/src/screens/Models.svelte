@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { invoke, runModels, type ModelProgress, type ModelReport, type ModelRequest } from "../lib/tauri.ts";
+  import SetupSample from "./SetupSample.svelte";
+
+  let { offerTestSample = false }: { offerTestSample?: boolean } = $props();
 
   let report = $state<ModelReport | null>(null);
   let operation = $state<ModelRequest | null>(null);
@@ -114,6 +117,9 @@
     <button type="button" aria-disabled={cancelling} onclick={cancel}>Cancel download</button>
   {/if}
   <button type="button" aria-disabled={!!operation} onclick={() => run({ action: "verify" })}>Verify files</button>
+  {#if offerTestSample && !operation && !error && report?.files.length === 2 && report.files.every((file) => file.status === "pinned")}
+    <SetupSample />
+  {/if}
 </section>
 
 <style>

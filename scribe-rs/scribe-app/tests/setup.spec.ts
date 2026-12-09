@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { installApi } from "./helpers.ts";
+import { installApi, silentWav } from "./helpers.ts";
 
 test("first run works by keyboard and saves the chosen render device", async ({ page }) => {
   await installApi(page);
@@ -46,4 +46,38 @@ test("Skip leaves an active wizard download accessible through Models", async ({
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "First-run wizard" }).click();
   await expect(setup.getByRole("heading", { name: "Welcome to Auloud Scribe" })).toBeVisible();
+});
+
+test("verified models unlock a test sample that plays when its job finishes", async ({ page }) => {
+  await installApi(page, {
+    "POST /api/voices/af_heart/sample": { body: { cached: false, job_id: "sample-1" } },
+  });
+  let ready = false;
+  await page.route("**/api/jobs/sample-1", (route) => {
+    ready = true;
+    return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: { state: "done" } });
+  });
+  await page.route("**/api/voices/af_heart.wav", (route) => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": "*" },
+    ...(ready ? { contentType: "audio/wav", body: silentWav() } : {
+      status: 409,
+      json: { file: "af_heart.wav", rule: "sample-missing", message: "No sample yet" },
+    }),
+  }));
+  await page.clock.install();
+  await page.goto("/?setup=missing");
+  const setup = page.getByRole("region", { name: "First-run setup" });
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await expect(setup.getByRole("button", { name: "Play test sample" })).toHaveCount(0);
+  for (const name of ["kokoro-v1.0.onnx", "voices-v1.0.bin"]) {
+    await setup.getByRole("button", { name: `Download ${name}` }).click();
+    await expect(setup.getByRole("progressbar")).toBeVisible();
+    await page.clock.fastForward(6000);
+    await expect(setup).toContainText(`${name} ready (pinned)`);
+  }
+  await setup.getByRole("button", { name: "Play test sample" }).click();
+  await expect(setup.getByRole("button", { name: "Stop test sample" })).toBeVisible();
+  await expect(setup).toContainText("Playing test sample.");
+  await setup.getByRole("button", { name: "Stop test sample" }).click();
+  await expect(setup.getByRole("button", { name: "Play test sample" })).toBeVisible();
 });

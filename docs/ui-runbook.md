@@ -31,7 +31,9 @@ tracks packaging the helper and the notices for a clean Windows machine.
 
 1. If either Kokoro file is missing, first-run setup opens. Download both
    files or select local copies. The Models screen checks the pinned size
-   and SHA-256 before installing either. The pair needs about 337 MiB.
+   and SHA-256 before installing either. The pair needs about 337 MiB. When
+   both files show **Verified**, choose **Play test sample** and listen for
+   the spoken clip.
 2. Choose a render device, then finish setup. You can return through
    **Settings > First-run wizard**. Settings applies the default device
    to render plans. Reopen a running Scribe to apply changes to its
@@ -45,6 +47,11 @@ tracks packaging the helper and the notices for a clean Windows machine.
 5. For Wi-Fi, put the PC and tablet on the same network. Open **Receive**
    in Player and use the displayed address and pairing code in Scribe's
    **Send to tablet** section. Open the book from the tablet library.
+   To check a resend, save a mark and stop at a known position. Change a
+   cast voice and re-render the same selection. Send it again and confirm
+   that both apps show **Updated**, Player resumes near the saved position,
+   and the mark still opens on the same passage. Repeating that send should
+   show **Already on tablet**.
    For USB, copy to an absolute folder or removable drive and import the
    verified bundle in Player.
 6. **Settings > Licenses** shows the notice, component list, and source
