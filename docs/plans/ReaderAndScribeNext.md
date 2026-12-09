@@ -16,6 +16,9 @@
 | 8 | WP8 Optional local LLM attribution | Compare local suggestions with a corrected rule baseline and expose approved suggestions for review. |
 | 9 | WP9 Render batching benchmark | Measure bounded worker scheduling and adopt a change only if it passes the performance and audio gates. |
 | 10 | WP10 Favorite Player voices | Star a voice and find it at the top of the voice menus. |
+| 11 | WP11 Cast resolution | Render and review resolve the same draft sentences. |
+| 12 | WP12 Reader navigation | A chapter-scoped position governs saved marks, restoration, and audio follow. |
+| 13 | WP13 Desktop Books refresh | List and detail refreshes reject stale responses in the same module. |
 
 WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting CA9-3. WP9 has no Player dependency. WP3 defines the location that WP4 to WP7 reuse. WP5 and WP6 each have their own source-location mapping gate.
 
@@ -81,6 +84,12 @@ WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting C
 
 - Add a star beside installed voices in Settings, book voice settings, and the comparison picker. Put the star next to the preview button as well so it can be saved after previewing. Store favorites by namespaced voice ID in Player settings. List available favorites first, preserving the usual order within each group.
 - Check that adding and removing a favorite persists across reopening, and that it does not apply a voice to a role or mark a chapter stale. Needs device test with a long Google TTS voice list and TalkBack.
+
+## Architecture follow-ups
+
+- **WP11:** Preserve the rule replay and the quote picker’s existing first-sentence field. Resolve draft sentences through the Python Cast module and show every resolved role on a mixed-role quote. Compare review and render planning on a multi-sentence quote, and verify the affected quote count for speed and override edits.
+- **WP12:** Make explicit anchors outrank layout restoration, and keep delayed reading positions scoped to the chapter that emitted them. Preserve live tap behavior and the rendered playback clock. Exercise repeated sids across chapter changes and the priority of saved marks over layout restoration.
+- **WP13:** Give Books refresh one owner for request ordering. Keep focus in the view, and verify out-of-order detail responses and removal during polling in the desktop flow.
 
 ## Verification and closeout
 

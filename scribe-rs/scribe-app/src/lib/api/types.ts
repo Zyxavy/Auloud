@@ -247,6 +247,7 @@ export interface QuoteEntry {
   confidence: "high" | "low";
   rule?: string;
   resolved?: string | null;
+  resolved_roles?: string[];
 }
 
 export interface QuotesPage {

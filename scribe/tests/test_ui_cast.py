@@ -609,6 +609,45 @@ def test_put_full_replace_with_guard(tmp_path: Path) -> None:
 # --- API: quotes picker --------------------------------------------------------
 
 
+def test_review_and_cast_delta_use_the_rendered_sentences(tmp_path: Path) -> None:
+    from build import resolve_chapter
+    from bundle.models import ChapterFile
+
+    _, book_id = _draft(tmp_path)
+    path = tmp_path / ".scribe" / book_id / "script.json"
+    script = json.loads(path.read_text(encoding="utf-8"))
+    chapter = script["chapters"][0]
+    first = next(block for block in chapter["blocks"] if block["sentences"])
+    key = {"chapter": chapter["chapter"], "block": first["id"], "quote": 1}
+    first["sentences"] = [
+        {"sid": sid, "text": text, "speaker": "he", "kind": "dialogue", "quote": key}
+        for sid, text in enumerate(("First sentence.", "Second sentence."), 1)
+    ]
+    script["chapters"] = [{**chapter, "blocks": [first]}]
+    path.write_text(json.dumps(script), encoding="utf-8")
+    client, token = _api_client(tmp_path)
+    response = client.get(f"/api/books/{book_id}/cast", headers=LOCAL).json()
+    character = next(iter(response["cast"]["characters"]))
+    edited = _patch(client, token, book_id, [
+        {"op": "add_override", "match": "^Second sentence", "speaker": character},
+    ], response["mtime"])
+    assert edited.status_code == 200, edited.text
+    result = edited.json()
+    assert result["affected"] == {"quotes": 1}
+    planned = resolve_chapter(
+        result["cast"], ChapterFile.from_dict(script["chapters"][0]),
+        narrator_voice="af_heart", narrator_speed=1.0,
+    )
+    quote, = client.get(f"/api/books/{book_id}/quotes", headers=LOCAL).json()["quotes"]
+    assert quote["resolved_roles"] == [v.character for v in planned.values()]
+    assert quote["resolved"] == "default_male"
+    speed = _patch(client, token, book_id, [
+        {"op": "set_speed", "character": character, "speed": 1.1},
+    ], result["mtime"])
+    assert speed.status_code == 200, speed.text
+    assert speed.json()["affected"] == {"quotes": 1}
+
+
 def test_quotes_pagination_and_low_filter(tmp_path: Path) -> None:
     _src, book_id = _draft(tmp_path)
     client, _token = _api_client(tmp_path)

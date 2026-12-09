@@ -145,11 +145,10 @@ from text.cast import (
     _entry_engine,
     cast_engines,
     read_cast,
-    resolve_speaker,
     validate_cast,
     parse_emotion_modifiers,
 )
-from text.speakers import gender_hint_for
+from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
 from tts.cache import CacheStats, get_or_synth
 
@@ -639,32 +638,12 @@ def resolve_sentence_voice(
             speed=narrator_speed,
             engine=narrator_engine,
         )
-    quote = sentence.quote if isinstance(sentence.quote, dict) else {}
-    chapter = quote.get("chapter", chapter_index)
-    block = quote.get("block")
-    number = quote.get("quote")
-    if not isinstance(chapter, int) or isinstance(chapter, bool):
-        chapter = chapter_index
-    if not isinstance(block, int) or isinstance(block, bool):
-        block = None
-    if not isinstance(number, int) or isinstance(number, bool):
-        number = None
-    raw = sentence.speaker if isinstance(sentence.speaker, str) else ""
     # The draft persists the tag on the sentence (script.json); "off" mode
     # forces NEUTRAL so an untagged or opted-out build is byte-identical.
     tag = "NEUTRAL"
     if str(emotion).strip().lower() != "off" and getattr(sentence, "emotion", None):
         tag = str(sentence.emotion)
-    return resolve_speaker(
-        cast,
-        raw_speaker=raw,
-        gender=gender_hint_for(raw, sentence.text),
-        chapter=chapter,
-        block=block,
-        quote=number,
-        text=sentence.text,
-        emotion=tag,
-    )
+    return resolve_dialogue_voice(cast, sentence, chapter_index, emotion=tag)
 
 
 

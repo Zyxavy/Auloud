@@ -139,6 +139,8 @@ from fastapi.responses import (
 )
 from starlette.exceptions import HTTPException as _HTTPException
 
+from text.dialogue_cast import read_draft_quotes
+
 from .books import (
     delete_book,
     find_source_files,
@@ -1301,12 +1303,12 @@ def create_app(
         from . import cast as _castmod
 
         script = _read_script(work_dir)
-        quotes = _castmod.read_script_quotes(script) if script is not None else []
+        quotes = read_draft_quotes(script)
         speaker_ms, has_audio = _bundle_speaker_ms(book_id)
         rows, minor = _castmod.build_cast_stats(
             cast, quotes, _narration_lines(script), speaker_ms
         )
-        low_total = sum(1 for q in quotes if q.get("confidence") == "low")
+        low_total = sum(1 for q in quotes if q.sentences[0].confidence == "low")
         validation = _castmod.shaped_validation_errors(cast)
         payload: dict[str, Any] = {
             "book_id": book_id,
@@ -1703,7 +1705,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         script = _read_script(work_dir)
-        quotes = _castmod.read_script_quotes(script) if script is not None else []
+        quotes = read_draft_quotes(script)
         affected = _castmod.count_changed_quotes(old_cast, new_cast, quotes)
         response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
         response["affected"] = {"quotes": affected}
@@ -1754,7 +1756,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         script = _read_script(work_dir)
-        quotes = _castmod.read_script_quotes(script) if script is not None else []
+        quotes = read_draft_quotes(script)
         affected = _castmod.count_changed_quotes(current, staged, quotes)
         response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
         response["affected"] = {"quotes": affected}
@@ -1794,19 +1796,8 @@ def create_app(
                 status_code=400,
             )
         script = _read_script(work_dir)
-        quotes = _castmod.read_script_quotes(script) if script is not None else []
-        low = [
-            {
-                "chapter": q["chapter"],
-                "block": q["block"],
-                "quote": q["quote"],
-                "text": q["text"],
-                "speaker": q["speaker"],
-                "confidence": q["confidence"],
-            }
-            for q in quotes
-            if q.get("confidence") == "low"
-        ]
+        quotes = read_draft_quotes(script)
+        low = [q.payload() for q in quotes if q.sentences[0].confidence == "low"]
         return JSONResponse(
             {
                 "book_id": book_id,
@@ -1872,20 +1863,25 @@ def create_app(
                 ),
                 status_code=404,
             )
-        quotes = _castmod.read_script_quotes(script)
+        quotes = read_draft_quotes(script)
         if confidence == "low":
-            quotes = [q for q in quotes if q.get("confidence") == "low"]
+            quotes = [q for q in quotes if q.sentences[0].confidence == "low"]
         try:
             cast, _, _ = _castmod.read_cast_state(work_dir)
         except Exception:
             cast = None
-        resolved = _castmod.resolve_quote_speakers(cast, quotes) if cast is not None else {}
         total = len(quotes)
         start = (page - 1) * per_page
         items: list[dict[str, Any]] = []
         for entry in quotes[start : start + per_page]:
-            key = (entry["chapter"], entry["block"], entry["quote"])
-            items.append({**entry, "resolved": resolved.get(key)})
+            roles = (
+                list(dict.fromkeys(voice.character for voice in entry.voices(cast)))
+                if cast is not None else []
+            )
+            item = {**entry.payload(), "rule": "", "resolved": roles[0] if roles else None}
+            if len(roles) > 1:
+                item["resolved_roles"] = roles
+            items.append(item)
         return JSONResponse(
             {
                 "book_id": book_id,

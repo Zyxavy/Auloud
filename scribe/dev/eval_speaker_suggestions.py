@@ -9,7 +9,6 @@ import shutil
 from pathlib import Path
 from statistics import median, quantiles
 
-from bundle.models import ChapterFile
 from dev.eval_speakers import (
     GoldEntry,
     canonical_entries,
@@ -19,9 +18,9 @@ from dev.eval_speakers import (
     resolved_predictions,
 )
 from dev.speaker_names import canonicalize, load_names
-from text.cast import CHARACTERS_KEY, read_cast, resolve_speaker
+from text.cast import CHARACTERS_KEY, read_cast
+from text.dialogue_cast import read_draft_quotes
 from text.speaker_suggestions import suggest_speakers
-from text.speakers import gender_hint_for
 
 
 def evaluate_book(
@@ -44,22 +43,10 @@ def evaluate_book(
     sample_script = sample / "script.json"
     sample_script.write_text(json.dumps(script, ensure_ascii=False), encoding="utf-8")
 
-    stored = {}
-    for data in script["chapters"]:
-        chapter = ChapterFile.from_dict(data)
-        for block in chapter.blocks or []:
-            for sentence in block.sentences:
-                if sentence.kind != "dialogue" or not sentence.quote:
-                    continue
-                quote = sentence.quote["quote"]
-                key = (book, chapter.chapter, block.id, quote)
-                if key not in stored:
-                    speaker = resolve_speaker(
-                        cast, chapter=chapter.chapter, block=block.id, quote=quote,
-                        raw_speaker=sentence.speaker, text=sentence.text,
-                        gender=gender_hint_for(sentence.speaker, sentence.text),
-                    )
-                    stored[key] = label(speaker.character), sentence.confidence
+    stored = {
+        (book, *quote.key): (label(quote.voices(cast)[0].character), quote.sentences[0].confidence)
+        for quote in read_draft_quotes(script)
+    }
 
     rules = resolved_predictions(draft / "script.json", book, cast_path)
     if unmatched := [e.key for e in entries if e.key not in rules or e.key not in stored]:

@@ -90,7 +90,7 @@
         {@const was = q.resolved ?? q.speaker}
         <li>
           <p>{key(q)}: {q.text}</p>
-          <span>was {was}</span>
+          <span>was {q.resolved_roles?.join(", ") ?? was}</span>
           <select aria-label={`Speaker for ${key(q)}`} value={picks[key(q)] ?? was} onchange={(e) => (picks[key(q)] = e.currentTarget.value)}>
             {#each speakers.includes(picks[key(q)] ?? was) ? speakers : [picks[key(q)] ?? was, ...speakers] as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
           </select>
