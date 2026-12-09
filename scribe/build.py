@@ -765,7 +765,7 @@ def build_voices_map(
         for resolved in plan.values():
             by_character.setdefault(resolved.character, resolved)
     if NARRATOR not in by_character:
-        voice, speed, engine = _narrator_entry_fallback(cast)
+        voice, speed, engine = narrator_entry_fallback(cast)
         by_character[NARRATOR] = ResolvedVoice(
             character=NARRATOR, voice=voice, speed=speed, engine=engine
         )
@@ -782,8 +782,8 @@ def build_voices_map(
     }
 
 
-def _narrator_entry_fallback(cast: dict[str, Any]) -> tuple[str, float, str]:
-    """Narrator ``(voice, speed, engine)`` for the voices map when unused."""
+def narrator_entry_fallback(cast: dict[str, Any]) -> tuple[str, float, str]:
+    """Narrator settings for the voices map and read-only draft review."""
     from text.cast import NARRATOR_SPEED, NARRATOR_VOICE
 
     narrator = cast.get(NARRATOR) if isinstance(cast, dict) else None

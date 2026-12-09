@@ -126,6 +126,7 @@ import logging
 import os
 import uuid
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from fastapi import FastAPI, File, Request, UploadFile
@@ -422,6 +423,7 @@ def create_app(
     app.state.validate_probe = validate_probe
     app.state.drives_fn = drives_fn
     app.state.open_fn = open_fn
+    preview_lock = Lock()
 
     @app.exception_handler(RequestValidationError)
     async def _shaped_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -1704,11 +1706,8 @@ def create_app(
             )
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
-        affected = _castmod.count_changed_quotes(old_cast, new_cast, quotes)
         response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
-        response["affected"] = {"quotes": affected}
+        response["affected"] = _castmod.cast_impact(old_cast, new_cast, _read_script(work_dir))
         response["saved_comments"] = had_comments
         return JSONResponse(response)
 
@@ -1755,11 +1754,8 @@ def create_app(
             )
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
-        affected = _castmod.count_changed_quotes(current, staged, quotes)
         response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
-        response["affected"] = {"quotes": affected}
+        response["affected"] = _castmod.cast_impact(current, staged, _read_script(work_dir))
         response["applied"] = len(ops or [])
         response["saved_comments"] = had_comments
         return JSONResponse(response)
@@ -1892,6 +1888,74 @@ def create_app(
                 "quotes": items,
             }
         )
+
+    @app.get("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")
+    @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")
+    async def _quote_scene(
+        request: Request, book_id: str, chapter: int, block: int, quote: int,
+        payload: dict[str, Any] | None = None,
+    ) -> Response:
+        from bundle.models import ChapterFile
+
+        from . import cast as _castmod
+        from .scene import render_wav, select_scene
+
+        def error(status: int, rule: str, message: str) -> JSONResponse:
+            return JSONResponse(_error_shape(book_id, rule, message), status_code=status)
+
+        work_dir, bad = _cast_work_dir(book_id)
+        if bad is not None or work_dir is None:
+            return bad if bad is not None else error(404, "draft-missing", "Draft the book first.")
+        if chapter < 1 or block < 0 or quote < 1:
+            return error(400, "bad-request", "The chapter, block and quote must be valid numbers.")
+        script = _read_script(work_dir)
+        if script is None:
+            return error(404, "draft-missing", "Draft the book first.")
+        chapters = script.get("chapters")
+        source = next(
+            (
+                item for item in chapters
+                if isinstance(item, dict) and item.get("chapter") == chapter
+            ),
+            None,
+        ) if isinstance(chapters, list) else None
+        if source is None:
+            return error(404, "quote-not-found", "This quote is no longer in the draft.")
+        try:
+            cast, mtime, _ = _castmod.read_cast_state(work_dir)
+        except FileNotFoundError:
+            return error(404, "cast-not-found", "Draft the book to create a cast.")
+        except Exception as exc:
+            return _cast_patch_error(exc, "cast.yaml")
+        rendering = request.method == "POST"
+        if rendering and (payload or {}).get("expected_mtime") != mtime:
+            return error(409, "conflict", "The cast changed. Reopen the scene to refresh it.")
+        try:
+            plan = select_scene(ChapterFile.from_dict(source), cast, block, quote)
+        except ValueError as exc:
+            return error(400, "preview-unavailable", str(exc))
+        if plan is None:
+            return error(404, "quote-not-found", "This quote is no longer in the draft.")
+        headers = {"Cache-Control": "no-store"}
+        if not rendering:
+            return JSONResponse(
+                {"title": plan.chapter.title, "mtime": mtime, "lines": plan.lines()},
+                headers=headers,
+            )
+
+        def render() -> Response:
+            if not preview_lock.acquire(blocking=False):
+                return error(409, "preview-busy", "Wait for the current preview to finish.")
+            try:
+                audio = render_wav(plan, _castmod.resolve_models_dir(root))
+            except Exception as exc:
+                log.warning("Scene preview failed for %s", book_id, exc_info=True)
+                return error(400, "preview-failed", f"Could not make this preview. {exc}")
+            finally:
+                preview_lock.release()
+            return Response(audio, media_type="audio/wav", headers=headers)
+
+        return await asyncio.to_thread(render)
 
     # --- UI8: Validate and Transfer --------------------------------------
     # Validate runs INLINE (read-only, seconds even on large books; see

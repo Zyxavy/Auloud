@@ -1,7 +1,8 @@
 <script lang="ts">
   import { get } from "../lib/api/client.ts";
-  import type { QuotesPage } from "../lib/api/types.ts";
+  import type { QuoteEntry, QuotesPage } from "../lib/api/types.ts";
   import { pageWindow } from "../lib/logic/cast.ts";
+  import ScenePreview from "./ScenePreview.svelte";
 
   // `send` is the cast screen's queued PATCH; `mtime` changes after each write, which refetches the page.
   let { bookId, speakers, mtime, send }: { bookId: string; speakers: string[]; mtime: number; send: (op: unknown) => Promise<void> } = $props();
@@ -14,9 +15,10 @@
   let picks = $state<Record<string, string>>({}); // keyed "chapter.block.quote"
   let matchText = $state("");
   let matchSpeaker = $state("");
+  let openScene = $state<string | null>(null);
   let seq = 0;
 
-  const key = (q: { chapter: number; block: number; quote: number }) => `${q.chapter}.${q.block}.${q.quote}`;
+  const key = (q: Pick<QuoteEntry, "chapter" | "block" | "quote">) => `${q.chapter}.${q.block}.${q.quote}`;
 
   async function load() {
     const mine = ++seq;
@@ -47,7 +49,12 @@
 
   function setLowOnly(event: Event) {
     lowOnly = (event.currentTarget as HTMLInputElement).checked;
-    page = 1;
+    goToPage(1);
+  }
+
+  function goToPage(next: number) {
+    openScene = null;
+    page = next;
   }
 
   const hasNext = $derived(quotes ? quotes.page * quotes.per_page < quotes.total : false);
@@ -82,8 +89,8 @@
     {#if !failed}<p>Loading quotes…</p>{/if}
   {:else}
     <p>
-      <button type="button" disabled={page <= 1} onclick={() => page--}>Prev</button>
-      <button type="button" disabled={!hasNext} onclick={() => page++}>Next</button>
+      <button type="button" disabled={page <= 1} onclick={() => goToPage(page - 1)}>Prev</button>
+      <button type="button" disabled={!hasNext} onclick={() => goToPage(page + 1)}>Next</button>
     </p>
     <ul class="quotes" aria-label="Quotes">
       {#each quotes.quotes as q (key(q))}
@@ -96,6 +103,15 @@
           </select>
           <button type="button" aria-label={`Override ${key(q)}`} onclick={() => override(q, picks[key(q)] ?? was)}>Override</button>
           <button type="button" aria-label={`Clear ${key(q)}`} onclick={() => clear(q)}>Clear</button>
+          <button
+            type="button"
+            aria-label={`Review scene for quote ${key(q)}`}
+            aria-expanded={openScene === key(q)}
+            onclick={() => openScene = openScene === key(q) ? null : key(q)}
+          >Review scene</button>
+          {#if openScene === key(q)}
+            <ScenePreview {bookId} {mtime} quote={q} />
+          {/if}
         </li>
       {/each}
     </ul>

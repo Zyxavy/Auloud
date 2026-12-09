@@ -62,8 +62,10 @@
         if (!alive) return;
         adopt(done);
         reportRevision++;
-        const quotes = done.affected?.quotes;
-        note = quotes === undefined ? "Cast changes saved." : `Cast changes saved. Make audio again for ${quotes} affected ${quotes === 1 ? "quote" : "quotes"}.`;
+        const chapters = done.affected?.chapters;
+        note = chapters?.length
+          ? `Cast changes saved. Make audio again for ${chapters.length === 1 ? "chapter" : "chapters"} ${chapters.join(", ")}.`
+          : "Cast changes saved.";
         conflict = false;
       } catch (err) {
         if (!alive) return;

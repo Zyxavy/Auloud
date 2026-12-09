@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { installApi } from "./helpers.ts";
+import { installApi, silentWav } from "./helpers.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
@@ -91,6 +91,48 @@ test("Override without touching the select sends the speaker the select shows", 
   await expect(page.getByLabel("Speaker for 1.8.1")).toHaveValue("default_female");
   await page.getByRole("button", { name: "Override 1.8.1" }).click();
   await expect.poll(() => ops).toEqual([[{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "default_female" }]]);
+});
+
+test("reviews a quote in context, plays the saved cast and shows affected chapters", async ({ page }) => {
+  const scenePath = "/api/books/book-alice/quotes/1/8/1/scene";
+  const cast = fixture("patch-result.json");
+  cast.affected.chapters = [1, 3];
+  await installApi(page, { ...overrides, "PATCH /api/books/book-alice/cast": { body: cast } });
+  const played: unknown[] = [];
+  await page.route(`http://127.0.0.1:8137${scenePath}`, async (route) => {
+    const request = route.request();
+    const headers = {
+      "Access-Control-Allow-Origin": request.headers()["origin"] ?? "*",
+      "Access-Control-Allow-Headers": "X-Auloud-Token, Content-Type",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.method() === "POST") {
+      played.push(request.postDataJSON());
+      return route.fulfill({ headers, contentType: "audio/wav", body: silentWav() });
+    }
+    return route.fulfill({ headers, json: {
+      title: "The chase", mtime: cast.mtime,
+      lines: [
+        { text: "The rabbit turned.", speaker: "narrator", selected: false },
+        { text: "Run!", speaker: "default_female", selected: true },
+      ],
+    } });
+  });
+  await openOverrides(page);
+  const review = page.getByRole("button", { name: "Review scene for quote 1.8.1" });
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(review).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("The rabbit turned.")).toBeVisible();
+  await expect(page.getByText("Selected quote")).toBeVisible();
+  await page.getByRole("button", { name: "Play preview" }).click();
+  await expect.poll(() => played).toEqual([{ expected_mtime: cast.mtime }]);
+  await expect(page.getByText("Playing preview.")).toBeVisible();
+  await page.getByRole("button", { name: "Override 1.8.1" }).click();
+  await expect(page.getByText("Cast changes saved. Make audio again for chapters 1, 3.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play preview" })).toBeVisible();
+  await review.click();
+  await expect(page.getByText("The rabbit turned.")).toHaveCount(0);
 });
 
 test("a failed refetch keeps the old page and offers Retry", async ({ page }) => {
