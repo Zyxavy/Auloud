@@ -9,6 +9,7 @@ import app.auloud.player.storage.BundleStorage
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
+import java.util.ArrayDeque
 import java.util.zip.ZipInputStream
 
 /**
@@ -31,7 +32,7 @@ import java.util.zip.ZipInputStream
  * [FileBundleStorage] rooted at a test folder and a fake [LibraryRepository].
  */
 sealed interface ReceiveOutcome {
-    data class Imported(val bookId: String, val title: String) : ReceiveOutcome
+    data class Imported(val bookId: String, val title: String, val updated: Boolean) : ReceiveOutcome
     data class Duplicate(val bookId: String, val title: String) : ReceiveOutcome
     data class Failed(val problems: List<String>) : ReceiveOutcome
 }
@@ -153,6 +154,14 @@ object ReceivePipeline {
     ): ReceiveOutcome {
         val finalDir = File(root, manifest.id)
         val backupDir = File(root, BACKUP_PREFIX + manifest.id)
+        if (backupDir.exists()) {
+            try {
+                bundleFiles(backupDir)
+            } catch (e: IOException) {
+                storage.deleteRecursively(tempDir.path)
+                return ReceiveOutcome.Failed(listOf(e.message ?: "Cannot read the previous bundle backup"))
+            }
+        }
         // Crash recovery: a previous replacement may have parked the old
         // bundle in the backup (manifest renamed so a rescan does not list
         // it) and died before the new one landed. Put it back first.
@@ -163,9 +172,13 @@ object ReceivePipeline {
         }
         var replacedExisting = false
         if (finalDir.exists()) {
-            val installed = readManifestText(finalDir)
-            val incoming = readManifestText(bundleDir)
-            if (installed != null && installed == incoming) {
+            val identical = try {
+                sameBundleFiles(finalDir, bundleDir)
+            } catch (e: IOException) {
+                storage.deleteRecursively(tempDir.path)
+                return ReceiveOutcome.Failed(listOf(e.message ?: "Cannot compare the installed bundle"))
+            }
+            if (identical) {
                 storage.deleteRecursively(tempDir.path)
                 return ReceiveOutcome.Duplicate(manifest.id, manifest.title)
             }
@@ -213,7 +226,7 @@ object ReceivePipeline {
             )
         }
         if (replacedExisting) storage.deleteRecursively(backupDir.path)
-        return ReceiveOutcome.Imported(manifest.id, manifest.title)
+        return ReceiveOutcome.Imported(manifest.id, manifest.title, updated = replacedExisting)
     }
 
     /** Puts a parked backup back at [finalDir] (best effort, never throws). */
@@ -247,13 +260,38 @@ object ReceivePipeline {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    /** Installed manifest bytes, or null when unreadable (never throws). */
-    internal fun readManifestText(bundleDir: File): String? {
-        return try {
-            File(bundleDir, "manifest.json").takeIf { it.isFile }?.readText()
-        } catch (_: Exception) {
-            null
+    private fun sameBundleFiles(installed: File, incoming: File): Boolean {
+        val oldFiles = bundleFiles(installed)
+        val newFiles = bundleFiles(incoming)
+        val names = sequenceOf("manifest.json") + newFiles.keys.asSequence().filter { it != "manifest.json" }
+        return names.all { name ->
+            val old = oldFiles[name] ?: return@all false
+            val file = newFiles.getValue(name)
+            if (old.length() != file.length()) return@all false
+            val oldHash = sha256Hex(old) ?: throw IOException("$name: cannot read the installed file")
+            val newHash = sha256Hex(file) ?: throw IOException("$name: cannot read the incoming file")
+            oldHash == newHash
         }
+    }
+
+    private fun bundleFiles(bundleDir: File): Map<String, File> {
+        val root = File(bundleDir.parentFile!!.canonicalFile, bundleDir.name)
+        val pending = ArrayDeque<File>().apply { add(root) }
+        val files = linkedMapOf<String, File>()
+        while (pending.isNotEmpty()) {
+            val file = pending.removeLast()
+            if (file.canonicalFile != file) {
+                throw IOException("${file.name}: linked paths are not supported in received bundles")
+            }
+            if (file.isDirectory) {
+                pending.addAll(file.listFiles()?.asList() ?: throw IOException("${file.name}: cannot list bundle files"))
+            } else if (file.isFile) {
+                files[file.relativeTo(root).invariantSeparatorsPath] = file
+            } else {
+                throw IOException("${file.name}: cannot read bundle file")
+            }
+        }
+        return files
     }
 
     /**

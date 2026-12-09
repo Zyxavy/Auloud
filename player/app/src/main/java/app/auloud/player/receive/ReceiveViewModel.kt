@@ -37,7 +37,7 @@ class ReceiveViewModel(
     private val cacheDir: String = booksRoot,
     private val storage: BundleStorage,
     private val library: LibraryRepository,
-    private val onSettled: () -> Unit = {}
+    private val onSettled: (ReceiveOutcome) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(ReceiveUiState())
@@ -59,7 +59,7 @@ class ReceiveViewModel(
             onReceiveFinished = { outcome ->
                 _state.update { it.copy(busy = false, lastResult = describe(outcome)) }
                 if (outcome is ReceiveOutcome.Imported || outcome is ReceiveOutcome.Duplicate) {
-                    onSettled()
+                    onSettled(outcome)
                 }
             }
         )
@@ -96,7 +96,7 @@ class ReceiveViewModel(
     }
 
     private fun describe(outcome: ReceiveOutcome): String = when (outcome) {
-        is ReceiveOutcome.Imported -> "Imported ${outcome.title}"
+        is ReceiveOutcome.Imported -> if (outcome.updated) "Updated ${outcome.title}" else "Received ${outcome.title}"
         is ReceiveOutcome.Duplicate -> "Already on tablet: ${outcome.title}"
         is ReceiveOutcome.Failed -> outcome.problems.joinToString("; ")
     }

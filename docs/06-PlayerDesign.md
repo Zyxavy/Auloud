@@ -119,7 +119,7 @@ The look follows `DESIGN.md` (On Air, D-229): Source Serif 4 for titles and read
 
 **Settings.** Flat rounded groups (12 dp, thin dividers) in a column at most 720 dp wide; theme and font size are segmented choices. Sections: Playback (default speed, keep playing with the screen off), Reading (font, theme, dialogue marking), Voices (choose voices, voice app links), Library and storage (watch folders, receive books from your computer), About (licenses, version). A Developer section (reader preview, spike screen) exists only in debug builds.
 
-**Receive.** Shows the address and code to type on the PC, with Stop, Start again and Retry states.
+**Receive.** Shows the address and code to type on the PC, with Stop, Start again and Retry states. The tablet reports **Received** for a new book, **Updated** for a changed copy with the same book ID, and **Already on tablet** when all incoming files match. An update keeps the library entry, saved progress, and marks under the existing book ID. If that book is loaded, playback stops so its next open prepares the new files.
 
 Navigation: Compose Navigation, a single back stack (Library, Book, Settings, Receive).
 

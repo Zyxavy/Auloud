@@ -1,5 +1,7 @@
 package app.auloud.player.data
 
+import kotlinx.coroutines.flow.Flow
+
 /**
  * WP4: saved listening positions, keyed by manifest `id` (chapter index +
  * position in ms).
@@ -28,13 +30,8 @@ interface ProgressRepository {
     /** Returns the saved position, or success-with-null when never saved. */
     suspend fun load(bookId: String): Result<ProgressEntity?>
 
-    /**
-     * FP2: every saved row keyed by book id, in one query. The library
-     * screen maps one books emission with one call instead of one load per
-     * book. Rows carry [ProgressEntity.sentenceSid] so stream-only books
-     * (sid, no ms) can be told apart from ms positions.
-     */
-    suspend fun loadAll(): Result<Map<String, ProgressEntity>>
+    /** The Library observes all saved positions in one query, keyed by book id. */
+    fun observeAll(): Flow<Map<String, ProgressEntity>>
 
     /**
      * IN8: removes the saved position for [bookId]. Deleting a missing

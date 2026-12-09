@@ -967,8 +967,26 @@ def build_cast_stats(
     return rows, minor
 
 
-def count_changed_quotes(
-    old_cast: dict[str, Any], new_cast: dict[str, Any], quotes: list[DraftQuote]
-) -> int:
-    """Count quotes with any changed resolved sentence role, voice, engine or speed."""
-    return sum(quote.voices(old_cast) != quote.voices(new_cast) for quote in quotes)
+def cast_impact(
+    old_cast: dict[str, Any], new_cast: dict[str, Any], script: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from bundle.models import BundleError, ChapterFile
+    from text.dialogue_cast import read_draft_quotes
+
+    from .scene import resolve_draft_chapter
+
+    chapters: set[int] = set()
+    raw_chapters = (script or {}).get("chapters", [])
+    if isinstance(raw_chapters, list):
+        for raw in raw_chapters:
+            try:
+                chapter = ChapterFile.from_dict(raw)
+            except BundleError:
+                continue
+            if resolve_draft_chapter(old_cast, chapter) != resolve_draft_chapter(new_cast, chapter):
+                chapters.add(chapter.chapter)
+
+    return {
+        "quotes": sum(q.voices(old_cast) != q.voices(new_cast) for q in read_draft_quotes(script)),
+        "chapters": sorted(chapters),
+    }

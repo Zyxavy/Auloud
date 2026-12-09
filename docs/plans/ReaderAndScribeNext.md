@@ -94,3 +94,14 @@ WP8 and WP9 can move earlier if Scribe is the priority. WP8 depends on casting C
 ## Verification and closeout
 
 For each implementation package, run the affected build and unit tests and record results in `docs/test-log.md`. Player packages need both flavors' unit tests and build checks, plus lint for affected Android code. Python Scribe packages need the Python suite and bundle validation where applicable. Run Rust and frontend checks when those surfaces change. Keep device acceptance open for the owner. Record accepted policy, API or format decisions in the relevant contract and decision log. Commit one package at a time.
+
+## First book and everyday reading
+
+| Package | Outcome | Acceptance check |
+| --- | --- | --- |
+| WP14 Scene preview | Open a quote in context, hear a short passage with the saved cast, and see which chapters a cast edit affects. | Verify actual voices and speeds on a sample, confirm the preview leaves existing renders alone, and exercise quote review in the desktop UI. |
+| WP15 Continue | Open the most recent available book from the Library at its saved chapter and mode. | Cover a reading and playback save across restart, a missing book, and return to Library after a newer session. Screen-off and layout transitions need a tablet check. |
+| WP16 First book and resend | Play a sample once the verified models are ready. Distinguish a new transfer, an update, and an identical bundle in both apps. | Exercise all transfer outcomes and confirm a replaced bundle retains the existing progress and marks. Clean Windows install and Wi-Fi resend need a device walkthrough. |
+| WP17 Find in Book | Search text offline, show the chapter and passage, and open a result without seeking active audio. | Cover book-wide search, absent text, large chapters, chapter-relative sentence IDs, and the explicit play-from-here action. |
+| WP18 Experimental live dialogue voices | Switch between the default Narrator + Dialogue and a live mode with separate Male Dialogue and Female Dialogue voices. | Check saved settings, offline voice selection, explicit speech tags, and fallback for ambiguous quotes or unavailable voices. Compare startup, gaps, memory, and attribution on the Tab A7. |
+| WP19 Voice search | Search the voice choices in Settings, book voice settings, and voice comparison. | Open a picker, type a name or code, choose a match, and check favorites and empty results. |

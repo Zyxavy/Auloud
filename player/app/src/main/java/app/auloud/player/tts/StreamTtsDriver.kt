@@ -156,7 +156,7 @@ class AndroidStreamTtsDriver(
         if (!isReady) return emptySet()
         return try {
             engine.voices.orEmpty()
-                .filter { !it.isNetworkConnectionRequired }
+                .filter { it.isInstalledOffline() }
                 .map { it.name }
                 .toSet()
         } catch (_: Exception) {
@@ -168,7 +168,7 @@ class AndroidStreamTtsDriver(
         val engine = tts ?: return null
         if (!isReady) return null
         return try {
-            engine.defaultVoice?.takeUnless { it.isNetworkConnectionRequired }?.name
+            engine.defaultVoice?.takeIf { it.isInstalledOffline() }?.name
         } catch (_: Exception) {
             null
         }
@@ -177,10 +177,12 @@ class AndroidStreamTtsDriver(
     private fun offlineVoice(engine: TextToSpeech, name: String): Voice? =
         try {
             engine.voices.orEmpty().firstOrNull { it.name == name }
-                ?.takeUnless { it.isNetworkConnectionRequired }
+                ?.takeIf { it.isInstalledOffline() }
         } catch (_: Exception) {
             null
         }
+
+    private fun Voice.isInstalledOffline() = !isNetworkConnectionRequired && hasInstalledData
 
     override fun speak(
         text: String,
@@ -199,7 +201,7 @@ class AndroidStreamTtsDriver(
                 lastRate = rate
             }
             if (systemVoiceName != lastVoiceName) {
-                engine.voice = voice
+                if (engine.setVoice(voice) != TextToSpeech.SUCCESS) return false
                 lastVoiceName = systemVoiceName
             }
             val params = Bundle().apply {

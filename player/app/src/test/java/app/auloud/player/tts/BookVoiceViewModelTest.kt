@@ -40,6 +40,21 @@ import org.junit.Test
  */
 class BookVoiceViewModelTest {
 
+    @Test
+    fun voiceSearchMatchesNamesAndCodesAndKeepsFavoritesFirst() {
+        val us = TtsVoice("system:en-us-x-iom-local", "system", "en-US")
+        val gb = TtsVoice("system:en-gb-x-gba-local", "system", "en-GB")
+        val favorite = TtsVoice("system:en-us-x-tpf-local", "system", "en-US")
+        val ordered = voiceMenuOrder(listOf(us, gb, favorite), setOf(favorite.id))
+
+        assertEquals(ordered, filterVoices(ordered, "  "))
+        assertEquals(listOf(favorite, us), filterVoices(ordered, " english  united states "))
+        assertEquals(listOf(gb), filterVoices(ordered, "EN-GB gba"))
+        assertEquals(listOf(us), filterVoices(ordered, "IoM"))
+        assertEquals(emptyList<TtsVoice>(), filterVoices(ordered, "unknown"))
+        assertEquals(emptyList<TtsVoice>(), filterVoices(voiceMenuOrder(ordered, emptySet(), us.id), "iom"))
+    }
+
     private class FakeStorage(val files: MutableMap<String, String>) : BundleStorage {
         override fun listBundleDirs(root: String): List<String> = emptyList()
         override fun readText(path: String): String =
@@ -84,8 +99,7 @@ class BookVoiceViewModelTest {
         }
         override suspend fun load(bookId: String): Result<ProgressEntity?> =
             Result.success(rows[bookId])
-        override suspend fun loadAll(): Result<Map<String, ProgressEntity>> =
-            Result.success(rows.toMap())
+        override fun observeAll() = kotlinx.coroutines.flow.flowOf<Map<String, ProgressEntity>>(rows.toMap())
         override suspend fun delete(bookId: String): Result<Unit> {
             rows.remove(bookId)
             return Result.success(Unit)

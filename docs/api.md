@@ -192,7 +192,7 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   the file has `#` comments. `404 cast-not-found` (draft first).
 - `PUT /api/books/{book_id}/cast` (token required; `{cast (required dict),
   expected_mtime (required number)}`; full replace, validated verbatim) ->
-  cast payload plus `{affected: {quotes}, saved_comments}`.
+  cast payload plus `{affected: {quotes, chapters}, saved_comments}`.
   `409 {rule: "conflict", current_mtime, cast}` on a stale mtime.
 - `PATCH /api/books/{book_id}/cast` (token required; `{ops: [...] (required
   non-empty), expected_mtime}`; all ops validate before any write):
@@ -211,7 +211,19 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `resolved` is the first sentence’s resolved role. Mixed-role quotes also
   include `resolved_roles` in first-use order. `affected.quotes` after a cast
   edit counts quotes with a changed sentence role, voice, engine or speed.
+  `affected.chapters` lists the sorted source chapter numbers with any
+  such change, including narration.
   `404 draft-missing` without a script.
+- `GET /api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene` ->
+  `200 {title, mtime, lines: [{text, speaker, selected}]}`. Returns the
+  selected quote with nearby sentences in reading order, up to eight
+  sentences and 1,200 characters. `speaker` is the resolved cast role.
+  `404 draft-missing | cast-not-found | quote-not-found`.
+- `POST` to the same scene route (token required; `{expected_mtime}` from
+  GET) -> `200 audio/wav`. Synthesizes the passage on CPU with the saved
+  cast and chapter pacing. One synthesis can run per helper at a time.
+  `409 conflict | preview-busy`, `400 preview-unavailable | preview-failed`.
+  The response is transient and creates no bundle or job.
 
 ## 7. Voices, validate, misc
 

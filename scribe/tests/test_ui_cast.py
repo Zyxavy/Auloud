@@ -357,7 +357,7 @@ def test_patch_every_op_round_trips(tmp_path: Path) -> None:
     }
     assert doc["first_person"] == first_character
     assert doc["applied"] == 3
-    assert set(doc["affected"]) == {"quotes"}
+    assert set(doc["affected"]) == {"quotes", "chapters"}
     assert doc["mtime"] != mtime
     text = _cast_text(tmp_path, book_id)
     assert "jf_alpha" in text and "first_person" in text
@@ -392,7 +392,7 @@ def test_patch_override_add_remove_and_affected(tmp_path: Path) -> None:
         mtime,
     )
     assert added.status_code == 200, added.text
-    assert added.json()["affected"] == {"quotes": 1}
+    assert added.json()["affected"] == {"quotes": 1, "chapters": [first["chapter"]]}
     assert len(added.json()["cast"]["overrides"]) == 1
     removed = _patch(
         client,
@@ -585,6 +585,7 @@ def test_put_full_replace_with_guard(tmp_path: Path) -> None:
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["cast"]["narrator"]["speed"] == 1.15
+    assert resp.json()["affected"]["chapters"]
     # Stale guard conflicts; invalid replacement is CLI-verbatim.
     stale = client.put(
         f"/api/books/{book_id}/cast",
@@ -633,7 +634,7 @@ def test_review_and_cast_delta_use_the_rendered_sentences(tmp_path: Path) -> Non
     ], response["mtime"])
     assert edited.status_code == 200, edited.text
     result = edited.json()
-    assert result["affected"] == {"quotes": 1}
+    assert result["affected"] == {"quotes": 1, "chapters": [chapter["chapter"]]}
     planned = resolve_chapter(
         result["cast"], ChapterFile.from_dict(script["chapters"][0]),
         narrator_voice="af_heart", narrator_speed=1.0,
@@ -645,7 +646,134 @@ def test_review_and_cast_delta_use_the_rendered_sentences(tmp_path: Path) -> Non
         {"op": "set_speed", "character": character, "speed": 1.1},
     ], result["mtime"])
     assert speed.status_code == 200, speed.text
-    assert speed.json()["affected"] == {"quotes": 1}
+    assert speed.json()["affected"] == {"quotes": 1, "chapters": [chapter["chapter"]]}
+
+
+@pytest.mark.parametrize("before", ["The bell rang.", "\U0001f600"])
+def test_scene_previews_the_saved_cast_with_narration_and_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str,
+) -> None:
+    import io
+    import wave
+
+    import numpy as np
+
+    from ui import scene
+
+    _, book_id = _draft(tmp_path)
+    work = _work_dir(tmp_path, book_id)
+    script_path = work / "script.json"
+    script = json.loads(script_path.read_text(encoding="utf-8"))
+    chapter = script["chapters"][0]
+    block = next(block for block in chapter["blocks"] if block["sentences"])
+    quote = {"chapter": chapter["chapter"], "block": block["id"], "quote": 1}
+    block["sentences"] = [
+        {"sid": 1, "text": before, "speaker": "narrator"},
+        {"sid": 2, "text": "Open the door.", "speaker": "he", "kind": "dialogue", "quote": quote},
+        {"sid": 3, "text": "She turned.", "speaker": "narrator"},
+        {"sid": 4, "text": "Then she waited.", "speaker": "narrator"},
+    ]
+    script["chapters"] = [{**chapter, "blocks": [block]}]
+    script_path.write_text(json.dumps(script), encoding="utf-8")
+
+    calls = []
+
+    class Engine:
+        sample_rate = 24_000
+        engine_version = "fake-preview"
+
+        def synth(self, text, voice, speed):
+            calls.append((text, voice, speed))
+            return np.full(2400, 0.25, dtype=np.float32)
+
+    monkeypatch.setattr(scene, "load_preview_engine", lambda _name, _models: Engine())
+    client, token = _api_client(tmp_path)
+    path = f"/api/books/{book_id}/quotes/{quote['chapter']}/{quote['block']}/1/scene"
+    preview = client.get(path, headers=LOCAL)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["lines"] == [
+        {"text": before, "speaker": "narrator", "selected": False},
+        {"text": "Open the door.", "speaker": "default_male", "selected": True},
+        {"text": "She turned.", "speaker": "narrator", "selected": False},
+    ]
+    old_cast = {"expected_mtime": preview.json()["mtime"]}
+    assert client.post(path, json=old_cast, headers=LOCAL).status_code == 403
+    cast_response = _patch(
+        client, token, book_id,
+        [{"op": "set_speed", "character": "default_male", "speed": 1.1}],
+        preview.json()["mtime"],
+    ).json()
+    stale = client.post(path, json=old_cast, headers=_auth(token))
+    assert stale.status_code == 409
+    assert calls == []
+    previous_files = sorted(p.relative_to(work) for p in work.rglob("*"))
+    audio = client.post(path, json={"expected_mtime": cast_response["mtime"]}, headers=_auth(token))
+    assert audio.status_code == 200, audio.text
+    assert audio.headers["content-type"] == "audio/wav"
+    with wave.open(io.BytesIO(audio.content)) as wav:
+        assert wav.getframerate() == 24_000
+        assert wav.getnframes() > 3 * 2400
+    narration_calls = [(before, cast_response["cast"]["narrator"]["voice"], 1.0)] if before.isascii() else []
+    assert calls == [
+        *narration_calls,
+        ("Open the door.", cast_response["cast"]["default_male"]["voice"], 1.1),
+        ("She turned.", cast_response["cast"]["narrator"]["voice"], 1.0),
+    ]
+    assert sorted(p.relative_to(work) for p in work.rglob("*")) == previous_files
+    assert client.get(path.replace("/1/scene", "/99/scene"), headers=LOCAL).status_code == 404
+
+
+def test_scene_reports_invalid_kokoro_model(tmp_path: Path) -> None:
+    from tts.kokoro import MODEL_FILES
+
+    models = tmp_path / "models"
+    models.mkdir(exist_ok=True)
+    for name in MODEL_FILES:
+        (models / name).write_bytes(b"invalid model")
+    _, book_id = _draft(tmp_path)
+    client, token = _api_client(tmp_path)
+    base = f"/api/books/{book_id}/quotes"
+    quote = client.get(base, headers=LOCAL).json()["quotes"][0]
+    path = f"{base}/{quote['chapter']}/{quote['block']}/{quote['quote']}/scene"
+    body = {"expected_mtime": client.get(path, headers=LOCAL).json()["mtime"]}
+    failed = client.post(path, json=body, headers=_auth(token))
+    assert failed.status_code == 400
+    assert failed.json()["rule"] == "preview-failed"
+
+
+def test_only_one_scene_synthesis_runs_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from ui import scene
+
+    started = Event()
+    finish = Event()
+
+    def render(_scene, _models):
+        started.set()
+        assert finish.wait(10)
+        return b"wave"
+
+    monkeypatch.setattr(scene, "render_wav", render)
+    _, book_id = _draft(tmp_path)
+    client, token = _api_client(tmp_path)
+    base = f"/api/books/{book_id}/quotes"
+    quote = client.get(base, headers=LOCAL).json()["quotes"][0]
+    path = f"{base}/{quote['chapter']}/{quote['block']}/{quote['quote']}/scene"
+    body = {"expected_mtime": client.get(path, headers=LOCAL).json()["mtime"]}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, path, json=body, headers=_auth(token))
+        try:
+            assert started.wait(5)
+            second = client.post(path, json=body, headers=_auth(token))
+            assert second.status_code == 409
+            assert second.json()["rule"] == "preview-busy"
+        finally:
+            finish.set()
+        assert first.result(timeout=5).status_code == 200
 
 
 def test_quotes_pagination_and_low_filter(tmp_path: Path) -> None:

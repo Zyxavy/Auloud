@@ -230,7 +230,7 @@ export interface CastPayload {
   has_audio: boolean;
   validation: ErrorBody[];
   comment_warning?: string;
-  affected?: { quotes: number };
+  affected?: { quotes: number; chapters?: number[] };
   saved_comments?: unknown;
 }
 
@@ -257,6 +257,12 @@ export interface QuotesPage {
   per_page: number;
   confidence: "all" | "low";
   quotes: QuoteEntry[];
+}
+
+export interface ScenePassage {
+  title: string;
+  mtime: number;
+  lines: { text: string; speaker: string; selected: boolean }[];
 }
 
 export interface CastReport {

@@ -16,6 +16,22 @@ import org.junit.Test
 class PrefsReaderModeStoreTest {
 
     @Test
+    fun booksKeepTheirOwnModeAfterReopen() {
+        val prefs = FakeSharedPreferences()
+        val store = PrefsReaderModeStore(prefs)
+        store.setMode(ReaderMode.ReadListen)
+        assertEquals(ReaderMode.ReadListen, store.bookMode("unseen"))
+        store.setBookMode("first", ReaderMode.Listen)
+        store.setBookMode("second", ReaderMode.ReadListen)
+
+        val reopened = PrefsReaderModeStore(prefs)
+        assertEquals(ReaderMode.Listen, reopened.bookMode("first"))
+        assertEquals(ReaderMode.ReadListen, reopened.bookMode("second"))
+        reopened.rememberBookMode("first", ReaderMode.Listen)
+        assertEquals(ReaderMode.ReadListen, reopened.bookMode("unseen"))
+    }
+
+    @Test
     fun defaults_areReadListenAndKeepOn() {
         val store = PrefsReaderModeStore(FakeSharedPreferences())
         assertEquals(ReaderMode.ReadListen, store.mode())

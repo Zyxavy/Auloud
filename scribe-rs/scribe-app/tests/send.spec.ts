@@ -27,7 +27,7 @@ test("send from the keyboard and clear the pairing code", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(send.getByRole("button", { name: "Send over Wi-Fi" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(send).toContainText("Sent demo bundle");
+  await expect(send).toContainText("Received demo bundle");
   await expect(send.getByLabel("Pairing code")).toHaveValue("");
   await send.screenshot({ path: "tests/screenshots/send.png" });
 });

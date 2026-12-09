@@ -15,6 +15,20 @@ class PrefsTtsStore(
     private val prefs: SharedPreferences
 ) : TtsVoiceStore {
 
+    override fun liveDialogueVoices(): LiveDialogueVoices = LiveDialogueVoices(
+        enabled = prefs.getBoolean(KEY_LIVE_DIALOGUE_ENABLED, false),
+        maleVoiceId = prefs.getString(KEY_LIVE_DIALOGUE_MALE, "").orEmpty(),
+        femaleVoiceId = prefs.getString(KEY_LIVE_DIALOGUE_FEMALE, "").orEmpty(),
+    )
+
+    fun setLiveDialogueVoices(voices: LiveDialogueVoices) {
+        prefs.edit()
+            .putBoolean(KEY_LIVE_DIALOGUE_ENABLED, voices.enabled)
+            .putString(KEY_LIVE_DIALOGUE_MALE, voices.maleVoiceId)
+            .putString(KEY_LIVE_DIALOGUE_FEMALE, voices.femaleVoiceId)
+            .apply()
+    }
+
     override fun voiceId(role: TtsRole): String =
         prefs.getString(keyFor(role), "") ?: ""
 
@@ -64,6 +78,9 @@ class PrefsTtsStore(
         /** Same file as the other settings stores (one prefs file per app). */
         const val PREFS_NAME = "auloud_settings"
         private const val KEY_FAVORITE_VOICES = "tts_favorite_voices"
+        private const val KEY_LIVE_DIALOGUE_ENABLED = "tts_live_dialogue_enabled"
+        private const val KEY_LIVE_DIALOGUE_MALE = "tts_live_dialogue_male"
+        private const val KEY_LIVE_DIALOGUE_FEMALE = "tts_live_dialogue_female"
         const val KEY_NARRATOR_VOICE = "tts_narrator_voice"
         const val KEY_DIALOGUE_VOICE = "tts_dialogue_voice"
         const val KEY_NARRATOR_SPEED = "tts_narrator_speed"

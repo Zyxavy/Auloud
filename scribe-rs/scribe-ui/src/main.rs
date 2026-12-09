@@ -1208,14 +1208,8 @@ impl App {
             ui.label(phase);
         }
         match self.send.outcome.clone() {
-            Some(SendOutcome::Sent {
-                title, duplicate, ..
-            }) => {
-                ui.label(if duplicate {
-                    format!("Already on tablet: {title}")
-                } else {
-                    format!("Sent {title} (open it in the tablet library)")
-                });
+            Some(SendOutcome::Sent { title, status, .. }) => {
+                ui.label(status.message(&title));
             }
             Some(SendOutcome::Failed(message)) => {
                 ui.label(message);

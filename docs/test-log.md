@@ -1068,3 +1068,35 @@ The Reader tests cover saved-mark priority over restoration and reject delayed p
 ## 2026-12-09 WP13 Desktop Books refresh
 
 The browser suite passed 77 tests, including overlapping retries for the same book, retaining keyboard focus after a stale reply, and removal during polling. Svelte diagnostics passed with zero warnings, all 56 frontend unit tests passed, and the production frontend built.
+
+## 2026-12-09 WP14 Scribe scene preview
+
+Chromium opened a synthetic draft against the real Scribe helper, played a Kokoro scene preview and stopped it. The response contained a non-silent WAV with the saved narrator and dialogue voices. All 78 browser tests and 56 frontend unit tests passed, Svelte diagnostics were clean, and the frontend built. The full Python run passed 1,270 tests with two skips before the final review fixes. The final focused run passed 65 helper tests, including corrupt-model recovery, emoji-only context, and overlapping requests.
+
+## 2026-12-09 WP15 Continue in Player
+
+Both Android variants passed JVM tests, debug builds, and lint. Tests cover selection after a newer Room save, missing books, books with no saved position, and restoration of separate book modes. Screen-off resume, the partial-book route, and layout changes still need a tablet check.
+
+## 2026-12-09 WP16 First-book setup and resend
+
+The rebuilt standalone Windows helper generated a non-silent Kokoro test sample in a fresh workspace. Chromium passed all 79 frontend scenarios, including the setup sample and transfer outcomes. The desktop and host passed 65 Rust tests, and the legacy desktop crate passed its build check. Both Android variants passed tests, APK builds, and lint. Receive tests cover changed audio with an identical manifest and distinguish an identical resend with tablet-only files. The Room instrumentation APK built. A clean Windows install and the instrumentation and Wi-Fi walkthrough on a tablet remain open.
+
+## 2026-12-09 WP17 Find in Book and final verification
+
+The final Android run passed 1,859 Core and 1,888 Full JVM tests, both lint checks, and both debug APK builds. The focused tests cover unreadable chapters, bounded search results, chapter-local sentence IDs, and switching between live and recorded playback. The Room progress and marks instrumentation passed all three tests on a read-only Pixel 8 emulator.
+
+On the emulator, Player received a synthetic two-chapter book, kept Chapter One playing while opening a Chapter Two search result, then sought to the matched sentence when asked. The Library showed Chapter 2 under Continue. Replacing the loaded book with new audio under the same manifest showed **Updated**. Repeating the transfer showed **Already on tablet**, and Continue reopened Chapter Two.
+
+The final Scribe Python suite passed 1,273 tests with two skips. The x64 NSIS installer built with the updated helper. Clean-machine Windows installation and Galaxy Tab checks remain open.
+
+## 2026-12-09 WP18 Experimental live dialogue voices
+
+Core passed 1,864 JVM tests and Full passed 1,893. Both debug builds and lint checks passed. Tests cover the default setting, retained voice choices, paired and conflicting speech tags, uninstalled voices, and live chapter loading with the saved mode. A read-only Pixel 8 emulator verified the default, opt-in, both pickers, restart persistence, and opt-out. Actual voice switching latency, memory, and accuracy still need the Galaxy Tab A7 walkthrough.
+
+## 2026-12-09 WP19 Voice search
+
+Core passed 1,865 JVM tests and Full passed 1,894. Both debug builds and lint checks passed. The search test covers voice names, locale and code matching, favorites order, comparison exclusions, and empty results. A read-only Pixel 8 emulator verified search focus, the no-match state, a fresh query on reopen, and saving a favorite and selecting a voice from the filtered results in Settings.
+
+The Galaxy Tab A7 walkthrough (SM-T500, Android 12) exercised voice search in Settings for Narrator, Male Dialogue, and Female Dialogue. Queries matched voice names, short codes, and locale identifiers. The Narrator and Male Dialogue pickers showed the empty state for unmatched queries. Selecting a Male Dialogue voice updated the setting, and a temporary favorite stayed first after reopening the picker. The test favorite was removed, both experimental slots were reset to **Using Dialogue**, and the experiment was turned off again. Playback and voice-switching performance remain open.
+
+The Player smoke runner exercised Settings voice search and EPUB import on the Full debug APK in a read-only Pixel 8 emulator. It checked search focus and reset, matching and empty results, a temporary favorite, Male Dialogue selection and reset, Female Dialogue search, and the two-chapter import through Android Files. The fixture appeared in Library and was removed through the UI. A second import passed with Android Files reopening in Downloads. Three Python smoke-driver tests passed, along with both Android debug builds, JVM test tasks, and lint tasks. The [Player smoke runbook](ui-runbook.md#automated-player-smoke-tests) describes how to run the journeys and collect XML on failure.

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -187,7 +188,8 @@ fun ReaderScreen(
     pageBookId: String? = null,
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
-    originalEpub: OriginalEpubSource? = null
+    originalEpub: OriginalEpubSource? = null,
+    onFindInBook: (() -> Unit)? = null
 ) {
     var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
     var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
@@ -226,7 +228,7 @@ fun ReaderScreen(
         marks.pendingOpen = null
     }
     Column(modifier = modifier.fillMaxSize()) {
-        val showMenu = onOpenRender != null || onSpeak != null
+        val showMenu = onOpenRender != null || onSpeak != null || onFindInBook != null
         if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
             onBack = { if (showingOriginal) returnToText() else onBack() },
@@ -247,7 +249,8 @@ fun ReaderScreen(
                     ReaderMenu(
                         onOpenChapters = onOpenChapters,
                         onOpenRender = onOpenRender,
-                        onSpeak = onSpeak
+                        onSpeak = onSpeak,
+                        onFindInBook = onFindInBook
                     )
                 }
             }
@@ -391,6 +394,7 @@ private fun ReaderMenu(
     onOpenChapters: () -> Unit,
     onOpenRender: (() -> Unit)?,
     onSpeak: (() -> Unit)?,
+    onFindInBook: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -406,6 +410,16 @@ private fun ReaderMenu(
                     onOpenChapters()
                 }
             )
+            if (onFindInBook != null) {
+                DropdownMenuItem(
+                    text = { Text("Find in book") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        onFindInBook()
+                    }
+                )
+            }
             if (onOpenRender != null) {
                 DropdownMenuItem(
                     text = { Text("Make audio") },

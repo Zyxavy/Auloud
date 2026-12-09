@@ -173,7 +173,7 @@ class ReceiveServer(
         onReceiveFinished(outcome)
         return when (outcome) {
             is ReceiveOutcome.Imported ->
-                json(Response.Status.OK, ok = true, bookId = outcome.bookId, title = outcome.title)
+                json(Response.Status.OK, ok = true, bookId = outcome.bookId, title = outcome.title, updated = outcome.updated)
             is ReceiveOutcome.Duplicate ->
                 json(
                     Response.Status.OK,
@@ -228,13 +228,15 @@ class ReceiveServer(
             error: String? = null,
             bookId: String? = null,
             title: String? = null,
-            duplicate: Boolean = false
+            duplicate: Boolean = false,
+            updated: Boolean = false
         ): String = buildJsonObject {
             put("ok", ok)
             if (error != null) put("error", error)
             if (bookId != null) put("bookId", bookId)
             if (title != null) put("title", title)
             if (duplicate) put("duplicate", true)
+            if (updated) put("updated", true)
         }.toString()
     }
 
@@ -256,11 +258,12 @@ class ReceiveServer(
         error: String? = null,
         bookId: String? = null,
         title: String? = null,
-        duplicate: Boolean = false
+        duplicate: Boolean = false,
+        updated: Boolean = false
     ): Response = newFixedLengthResponse(
         status,
         "application/json",
-        body(ok, error, bookId, title, duplicate)
+        body(ok, error, bookId, title, duplicate, updated)
     )
 }
 

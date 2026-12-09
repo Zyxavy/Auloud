@@ -2022,3 +2022,16 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Cast review groups text by quote for display and resolves each original draft sentence through the same Python module as rendering. A regex can match a later sentence in a quote. The picker needs to show mixed roles without changing the stored quote key or the distinct rules replay used by the casting gate.
 - Reader restoration yields to an explicit mark or Back to now request. A delayed viewport report belongs to the chapter that emitted it. The rendered playback clock and the live stream still drive their existing follow policies.
 - Books refresh guards list and detail responses independently. A pending detail read can finish while polling continues updating jobs, and a newer detail retry supersedes that read.
+
+### D-240: Book search opens a passage independently of playback
+
+- Date: 2026-12-09
+- Decision: Search reads chapter text sequentially and keeps up to 100 matching excerpts. Opening a search result shows its passage without changing saved progress or the audio position. **Play from here** sends a chapter and sentence to the existing playback service. Recorded playback uses the sentence start time and live playback uses the chapter-local sentence ID.
+- Why: Looking up a name or line in another chapter should leave an audiobook playing at its current position.
+
+### D-241: Experimental dialogue voices are a Player live setting
+
+- Date: 2026-12-09
+- Decision: Narrator + Dialogue stays the default. Three live voices is an opt-in Player preference with two optional installed Android voice selections. The setting applies when a live chapter loads. Player uses adjacent English speech tags for explicitly closed quotes and uses the regular Dialogue voice when the clues conflict, the quote is unassigned, or the extra voice is unavailable.
+- Why: This lets listeners try the extra voices with books already in their library. Synthesis uses the existing stream and sentence positions, with manual voice choices and no download required by Player.
+- Needs device test: Compare time to first speech, gaps between voices, peak memory, and fallback and error rates on the Galaxy Tab A7.

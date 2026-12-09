@@ -405,11 +405,16 @@ class StreamPlayer(
         plan.forEach { utterance ->
             when (utterance) {
                 is SpeakUtterance -> {
-                    val ok = driver.speak(
+                    val rate = speedFor(utterance.role)
+                    val gain = volume * focusPolicy.volumeFactor
+                    val override = chapter.voiceOverrides[utterance.sid]
+                    val ok = (override != null && driver.speak(
+                        utterance.text, override, rate, gain.coerceIn(0.0f, 1.0f), utterance.id,
+                    )) || driver.speak(
                         utterance.text,
-                        voiceFor(utterance.role),
-                        speedFor(utterance.role),
-                        (utterance.volume * volume * focusPolicy.volumeFactor).coerceIn(0.0f, 1.0f),
+                        chapter.voiceNames[utterance.role].orEmpty(),
+                        rate,
+                        (utterance.volume * gain).coerceIn(0.0f, 1.0f),
                         utterance.id,
                     )
                     if (!ok) feed(core?.onError(utterance.id).orEmpty())
@@ -422,9 +427,6 @@ class StreamPlayer(
             }
         }
     }
-
-    private fun voiceFor(role: TtsRole): String =
-        input?.voiceNames?.get(role) ?: ""
 
     private fun speedFor(role: TtsRole): Float =
         (input?.speeds?.get(role) ?: 1.0f) * defaultRate
@@ -609,4 +611,5 @@ data class StreamChapterInput(
     val pausesAfterSid: Map<Int, Long>,
     val title: String,
     val bookTitle: String,
+    val voiceOverrides: Map<Int, String> = emptyMap(),
 )

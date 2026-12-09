@@ -107,6 +107,7 @@ fun BookScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     progress: ProgressRepository,
+    continueMode: ReaderMode? = null,
     onBookChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -134,7 +135,7 @@ fun BookScreen(
     }
     val modeStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
     // RD5c: a saved Read (old setting) opens as Read along; Read is no longer offered.
-    var mode by remember(book.id) { mutableStateOf(shownMode(modeStore.mode())) }
+    var mode by remember(book.id) { mutableStateOf(shownMode(modeStore.bookMode(book.id))) }
     // CP3: shared chapter list for both branches (null = not loaded yet,
     // emptyList = manifest unreadable). Loaded once per book here; the
     // reader branch keeps its own textPaths load unchanged below.
@@ -166,7 +167,7 @@ fun BookScreen(
     // Hoisted persist + state: both branches route mode changes through
     // here, so the setting and the UI can never disagree.
     val changeMode: (ReaderMode) -> Unit = {
-        modeStore.setMode(it)
+        modeStore.setBookMode(book.id, it)
         mode = it
     }
     // VS5: re-render start for complete books (STALE_ONLY; the chapter
@@ -232,6 +233,7 @@ fun BookScreen(
             loadingError = chapterError,
             loadSignals = loadSignals,
             onRetryLoading = { loadTick++ },
+            continueMode = continueMode,
             onBookChanged = onBookChanged
         )
         return
@@ -251,6 +253,9 @@ fun BookScreen(
             onDismissChapters = { showChapters = false }
         )
         return
+    }
+    LaunchedEffect(book.id, manifestLoaded) {
+        if (manifestLoaded) modeStore.rememberBookMode(book.id, mode)
     }
     // VS5: book voice screen for complete books (the entry point VS4
     // noted was missing). Back returns here; closing refreshes the stale
@@ -412,6 +417,7 @@ private fun ReaderSession(
                     if (readAlong) {
                         AppBarAction(R.drawable.ic_format_size, "Text options", { showTextOptions = true })
                     }
+                    FindInBookAction(book, storage)
                     AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
                 }
             )

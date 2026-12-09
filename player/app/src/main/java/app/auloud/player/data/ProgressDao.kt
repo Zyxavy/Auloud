@@ -3,6 +3,7 @@ package app.auloud.player.data
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 /**
  * WP4: progress persistence. One row per manifest `id`; saves overwrite it.
@@ -13,12 +14,8 @@ interface ProgressDao {
     @Query("SELECT * FROM progress WHERE bookId = :bookId")
     suspend fun load(bookId: String): ProgressEntity?
 
-    /**
-     * FP2: every saved position in one query (the library screen reads all
-     * rows per books emission; per-book loads were N+1).
-     */
     @Query("SELECT * FROM progress")
-    suspend fun getAll(): List<ProgressEntity>
+    fun observeAll(): Flow<List<ProgressEntity>>
 
     @Upsert
     suspend fun upsert(progress: ProgressEntity)

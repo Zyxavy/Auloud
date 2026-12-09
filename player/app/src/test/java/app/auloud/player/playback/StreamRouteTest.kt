@@ -1,5 +1,7 @@
 package app.auloud.player.playback
 
+import app.auloud.player.render.ChapterMediaEntry
+import app.auloud.player.render.ChapterMediaMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -13,6 +15,17 @@ class StreamRouteTest {
 
     // Chapters 0 and 2 rendered, chapter 1 unrendered.
     private val rendered = listOf(true, false, true)
+
+    @Test
+    fun explicitSentenceUsesRequestedOffsetAndSparsePlaylistIndex() {
+        val map = ChapterMediaMap(listOf(ChapterMediaEntry(2, 3, 0)), chapterCount = 3)
+        assertEquals(StartPosition(0, 900L), ChapterPlayRequest(2, 3, 900L).renderedStart(map))
+        assertNull(ChapterPlayRequest(2, null, null).renderedStart(map))
+        assertNull(ChapterPlayRequest(1, 3, null).renderedStart(map))
+        assertEquals(3, ChapterPlayRequest(1, 3, null).streamSid(1, 4))
+        assertEquals(4, ChapterPlayRequest(1, null, null).streamSid(1, 4))
+        assertNull(ChapterPlayRequest(2, null, null).streamSid(1, 4))
+    }
 
     @Test
     fun targetMatrix() {

@@ -31,7 +31,9 @@ tracks packaging the helper and the notices for a clean Windows machine.
 
 1. If either Kokoro file is missing, first-run setup opens. Download both
    files or select local copies. The Models screen checks the pinned size
-   and SHA-256 before installing either. The pair needs about 337 MiB.
+   and SHA-256 before installing either. The pair needs about 337 MiB. When
+   both files show **Verified**, choose **Play test sample** and listen for
+   the spoken clip.
 2. Choose a render device, then finish setup. You can return through
    **Settings > First-run wizard**. Settings applies the default device
    to render plans. Reopen a running Scribe to apply changes to its
@@ -45,6 +47,11 @@ tracks packaging the helper and the notices for a clean Windows machine.
 5. For Wi-Fi, put the PC and tablet on the same network. Open **Receive**
    in Player and use the displayed address and pairing code in Scribe's
    **Send to tablet** section. Open the book from the tablet library.
+   To check a resend, save a mark and stop at a known position. Change a
+   cast voice and re-render the same selection. Send it again and confirm
+   that both apps show **Updated**, Player resumes near the saved position,
+   and the mark still opens on the same passage. Repeating that send should
+   show **Already on tablet**.
    For USB, copy to an absolute folder or removable drive and import the
    verified bundle in Player.
 6. **Settings > Licenses** shows the notice, component list, and source
@@ -76,6 +83,17 @@ Scribe follows the Windows light or dark preference. Browser regression
 runs use light by default. To check dark from PowerShell, set
 `$env:AULOUD_TEST_THEME = 'dark'` before `npx.cmd playwright test --workers=4`
 in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
+
+## Automated Player smoke tests
+
+Run `python player/tools/player_smoke.py --serial <serial>` from the repo root
+after installing a debug APK on a dedicated test emulator. The suite covers
+voice search and EPUB import through the Library and Android file picker.
+Pass `voice-search` or `book-import` to run one journey. Reports are in
+`player/build/smoke/`. Failed runs capture the UI hierarchy as XML when
+available. Add `--screenshot-on-failure` for visual debugging. See the
+[Player verification skill](../.cursor/skills/verify-player/SKILL.md) for
+setup, device requirements, and how to add a journey.
 
 ## Player UI runbook (tablet)
 
@@ -124,10 +142,24 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     a sentence and pause while a word is highlighted. On API 24, with an
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
+13. Return to Library after reading or listening. Use **Continue** to reopen
+    the most recent book at its saved chapter. Repeat after restarting the
+    app, including a partially rendered book and a separate book with a
+    different reader mode.
+14. Open **Find in book** from a book's toolbar or reader menu. Search for
+    words in another chapter and open a result while listening. Confirm that
+    playback continues. Reopen the result and choose **Play from here**.
+    Check the selected sentence in both a recorded chapter and a live chapter.
 
 ## Favorite Player voices
 
 Open **Settings > Choose voices**, then open either voice menu. Tap the star beside a voice to save it. The selected voice also has a star beside its preview button, so you can save it right after previewing it. Starred voices appear first in Settings, book voice settings, and the comparison picker. Tap the filled star to remove a favorite. Check that favorites survive reopening Player and that tapping a star leaves the current voice selected.
+
+Open a voice picker and type a name, locale, or voice code in **Search voices**. Pick a match, then reopen the picker and check that the search starts empty. In **Compare voice**, check that searching for the primary voice does not return it. In the experimental dialogue pickers, test both searching and **Use Dialogue**.
+
+## Experimental live dialogue voices
+
+Open **Settings > Voices > Three live voices (experimental)**. With it off, Player uses Narrator + Dialogue. Turn it on and pick two installed Android voices, then start a live chapter. Try `“Wait,” she said.` and `“Go,” he replied.` along with a quote with no speech tag. Check that the first two quotes use their assigned voices and the untagged quote uses Dialogue. Select **Use Dialogue** to clear either choice. Change the switch during a live chapter and load a new chapter to check the change.
 
 ## Review local speaker suggestions
 

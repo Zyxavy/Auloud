@@ -16,7 +16,7 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
 export async function sendBundle(bundle: string, address: string, code: string, onProgress: (phase: string) => void) {
   if (!inShell()) {
     onProgress("Zipping bundle…");
-    return "Sent demo bundle. Open it in the tablet library.";
+    return "Received demo bundle. Open it in the tablet library.";
   }
   return tauriInvoke<string>("send_bundle", { bundle, address, code, progress: new Channel(onProgress) });
 }

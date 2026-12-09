@@ -25,8 +25,12 @@ object PlaybackIntents {
     /** A [SleepOption] name (sleep timer command). */
     const val EXTRA_SLEEP_OPTION = "app.auloud.player.extra.SLEEP_OPTION"
 
-    /** 0-based manifest chapter position (live chapter jump). */
+    /** 0-based manifest chapter position for a playback jump. */
     const val EXTRA_STREAM_CHAPTER = "app.auloud.player.extra.STREAM_CHAPTER"
+
+    internal const val EXTRA_SENTENCE_SID = "app.auloud.player.extra.SENTENCE_SID"
+    internal const val EXTRA_SENTENCE_START_MS = "app.auloud.player.extra.SENTENCE_START_MS"
+    internal const val EXTRA_BUNDLE_UPDATED = "app.auloud.player.extra.BUNDLE_UPDATED"
 
     /** Opening [EXTRA_BOOK_ID] stops a live stream owned by another book. */
     const val EXTRA_STOP_STREAM_IF_OTHER = "app.auloud.player.extra.STOP_STREAM_IF_OTHER"
@@ -43,6 +47,18 @@ object PlaybackIntents {
     fun serviceIntent(appContext: Context): Intent = Intent()
         .setClassName(appContext.packageName, SERVICE_CLASS_NAME)
         .putExtra(EXTRA_TOKEN, processToken)
+
+    internal fun bundleUpdated(appContext: Context, bookId: String): Intent = serviceIntent(appContext)
+        .putExtra(EXTRA_BOOK_ID, bookId)
+        .putExtra(EXTRA_BUNDLE_UPDATED, true)
+
+    internal fun playSentence(
+        appContext: Context, bookId: String, chapterIndex: Int, sid: Int, startMs: Long?
+    ): Intent = serviceIntent(appContext)
+        .putExtra(EXTRA_BOOK_ID, bookId)
+        .putExtra(EXTRA_STREAM_CHAPTER, chapterIndex)
+        .putExtra(EXTRA_SENTENCE_SID, sid)
+        .apply { startMs?.let { putExtra(EXTRA_SENTENCE_START_MS, it) } }
 
     /** Component for the media-session token (stable class address). */
     fun serviceComponent(appContext: Context): ComponentName =

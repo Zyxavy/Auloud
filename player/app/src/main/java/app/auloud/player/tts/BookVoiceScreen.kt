@@ -14,20 +14,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import app.auloud.player.ui.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import app.auloud.player.ui.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,7 +51,6 @@ import app.auloud.player.ui.EmptyState
  * defaults; nothing here writes globals except the explicit
  * "Save as default for new books" action.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookVoiceScreen(
     state: UiState,
@@ -301,7 +291,6 @@ private fun ruleName(rule: VoiceMappingRule): String = when (rule) {
     VoiceMappingRule.FIRST_SORTED -> "first available"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BookRoleCard(
     role: TtsRole,
@@ -328,11 +317,6 @@ private fun BookRoleCard(
     onReloadVoices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(role, voices) { mutableStateOf(false) }
-    var altExpanded by remember(role, voices) { mutableStateOf(false) }
-    // UX1: an empty voice list means the engines are still starting
-    // (async System TTS init) or truly have no voices; the field and
-    // the menu both say which, so tapping never silently does nothing.
     val voicesEmpty = voices.isEmpty()
     val emptyReason = if (!enginesReady) "Loading voices..." else "No voices available"
     Column(modifier = modifier.fillMaxWidth()) {
@@ -345,43 +329,16 @@ private fun BookRoleCard(
             )
             Spacer(Modifier.height(4.dp))
         }
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it && editingEnabled }
-        ) {
-            OutlinedTextField(
-                value = if (voicesEmpty && voiceId.isEmpty()) emptyReason
-                else if (voiceId.isEmpty()) "No voice chosen"
-                else voiceDisplayLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag, voices),
-                onValueChange = {},
-                readOnly = true,
-                enabled = editingEnabled,
-                label = { Text("Voice") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier.menuAnchor().fillMaxWidth()
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                if (voicesEmpty) {
-                    DropdownMenuItem(
-                        text = { Text(emptyReason) },
-                        onClick = { expanded = false },
-                        enabled = false
-                    )
-                } else {
-                    VoiceMenuItems(
-                        voices = voices,
-                        favoriteVoiceIds = favoriteVoiceIds,
-                        onSetVoiceFavorite = onSetVoiceFavorite,
-                    ) { id ->
-                        onSelectVoice(role, id)
-                        expanded = false
-                    }
-                }
-            }
-        }
+        VoicePicker(
+            label = "$title voice",
+            supporting = if (voicesEmpty && voiceId.isEmpty()) emptyReason
+            else if (voiceId.isEmpty()) "No voice chosen"
+            else voiceDisplayLabel(voiceId, voices.firstOrNull { it.id == voiceId }?.localeTag, voices),
+            voices = voices,
+            favoriteVoiceIds = favoriteVoiceIds,
+            onSetVoiceFavorite = onSetVoiceFavorite,
+            enabled = editingEnabled && !voicesEmpty,
+        ) { id -> onSelectVoice(role, id) }
         if (voicesEmpty && editingEnabled) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -443,43 +400,17 @@ private fun BookRoleCard(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(text = "Compare with", style = MaterialTheme.typography.bodySmall)
-        ExposedDropdownMenuBox(
-            expanded = altExpanded,
-            onExpandedChange = { altExpanded = it && editingEnabled }
-        ) {
-            OutlinedTextField(
-                value = alternateVoiceId?.let { alt -> voiceDisplayLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag, voices) } ?: "No compare voice",
-                onValueChange = {},
-                readOnly = true,
-                enabled = editingEnabled,
-                label = { Text("Compare voice") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = altExpanded) },
-                modifier = Modifier.menuAnchor().fillMaxWidth()
-            )
-            ExposedDropdownMenu(
-                expanded = altExpanded,
-                onDismissRequest = { altExpanded = false }
-            ) {
-                if (voicesEmpty) {
-                    DropdownMenuItem(
-                        text = { Text(emptyReason) },
-                        onClick = { altExpanded = false },
-                        enabled = false
-                    )
-                } else {
-                    VoiceMenuItems(
-                        voices = voices,
-                        favoriteVoiceIds = favoriteVoiceIds,
-                        onSetVoiceFavorite = onSetVoiceFavorite,
-                        excludedVoiceId = voiceId,
-                    ) { id ->
-                        onSetAlternateVoice(role, id)
-                        altExpanded = false
-                    }
-                }
-            }
-        }
+        VoicePicker(
+            label = "Compare voice",
+            supporting = alternateVoiceId?.let { alt ->
+                voiceDisplayLabel(alt, voices.firstOrNull { it.id == alt }?.localeTag, voices)
+            } ?: "No compare voice",
+            voices = voices,
+            favoriteVoiceIds = favoriteVoiceIds,
+            onSetVoiceFavorite = onSetVoiceFavorite,
+            enabled = editingEnabled && !voicesEmpty,
+            excludedVoiceId = voiceId,
+        ) { id -> onSetAlternateVoice(role, id) }
         Spacer(Modifier.height(4.dp))
         VoicePreviewActions(alternateVoiceId.takeIf { editingEnabled }, voices, favoriteVoiceIds, onSetVoiceFavorite) {
             if (previewingAlternate) {

@@ -216,14 +216,7 @@ pub async fn send_bundle(
         match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
             progress.send(phase).ok();
         }) {
-            SendOutcome::Sent {
-                title,
-                duplicate: true,
-                ..
-            } => Ok(format!("Already on tablet: {title}")),
-            SendOutcome::Sent { title, .. } => {
-                Ok(format!("Sent {title}. Open it in the tablet library."))
-            }
+            SendOutcome::Sent { title, status, .. } => Ok(status.message(&title)),
             SendOutcome::Failed(message) => Err(message),
         }
     })

@@ -68,15 +68,21 @@ import app.auloud.player.storage.WatchFolder
 import app.auloud.player.storage.WatchFolders
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.tts.AudioTrackAudioPlayer
+import app.auloud.player.tts.AndroidSystemTtsDriver
 import app.auloud.player.tts.ModelPack
 import app.auloud.player.tts.ModelPacks
 import app.auloud.player.tts.PrefsTtsStore
+import app.auloud.player.tts.SystemTtsAdapter
+import app.auloud.player.tts.TtsVoice
 import app.auloud.player.tts.VoiceAuditionScreen
 import app.auloud.player.tts.VoiceAuditionViewModel
 import app.auloud.player.tts.VoiceAppIntents
+import app.auloud.player.tts.VoicePicker
 import app.auloud.player.tts.detectKittenPack
 import app.auloud.player.tts.releaseOffMain
+import app.auloud.player.tts.voiceDisplayLabel
 import java.io.File
+import java.util.Locale
 
 /**
  * WP8 minimal settings UI plus the WP3/WP5 refinement watch-folder list.
@@ -188,6 +194,8 @@ fun SettingsScreen(
                 }
                 SettingsGroup("Voices") {
                     VoiceSettingsEntry(onChoose = { showVoices = true })
+                    GroupDivider()
+                    LiveVoiceSettings()
                     GroupDivider()
                     // KT2: problem rows share the scan roots (a second walk, same
                     // folders; both stay cheap enough for settings visits).
@@ -526,6 +534,93 @@ private fun VoiceSettingsEntry(onChoose: () -> Unit) {
         icon = R.drawable.ic_settings,
         supporting = "Pick the voice app Android uses",
         modifier = Modifier.clickable { VoiceAppIntents.openTtsSettings(context) }
+    )
+}
+
+@Composable
+private fun LiveVoiceSettings() {
+    val appContext = LocalContext.current.applicationContext
+    val store = remember(appContext) { PrefsTtsStore.fromContext(appContext) }
+    var setting by remember(store) { mutableStateOf(store.liveDialogueVoices()) }
+
+    SwitchRow(
+        label = "Three live voices (experimental)",
+        supporting = if (setting.enabled) {
+            "Narrator + Male Dialogue + Female Dialogue. Applies when a live chapter loads."
+        } else {
+            "Narrator + Dialogue (default). Applies when a live chapter loads."
+        },
+        checked = setting.enabled,
+        onChecked = { enabled ->
+            setting = setting.copy(enabled = enabled)
+            store.setLiveDialogueVoices(setting)
+        },
+    )
+    if (!setting.enabled) return
+
+    var voices by remember(appContext) { mutableStateOf<List<TtsVoice>?>(null) }
+    var favorites by remember(store) { mutableStateOf(store.favoriteVoiceIds()) }
+    val setFavorite: (String, Boolean) -> Unit = { id, favorite ->
+        store.setVoiceFavorite(id, favorite)
+        favorites = store.favoriteVoiceIds()
+    }
+    LaunchedEffect(appContext) {
+        voices = withContext(Dispatchers.IO) {
+            val driver = AndroidSystemTtsDriver(appContext)
+            try {
+                var waited = 0
+                while (!driver.isReady && waited < 5_000) {
+                    delay(100L)
+                    waited += 100
+                }
+                SystemTtsAdapter(driver, appContext.cacheDir).voices()
+                    .filter { voice -> voice.localeTag?.let { Locale.forLanguageTag(it).language } == "en" }
+                    .sortedBy { it.id }
+            } finally {
+                driver.shutdown()
+            }
+        }
+    }
+
+    GroupDivider()
+    LiveVoicePicker("Male Dialogue", setting.maleVoiceId, voices, favorites, setFavorite) { id ->
+        setting = setting.copy(maleVoiceId = id)
+        store.setLiveDialogueVoices(setting)
+    }
+    GroupDivider()
+    LiveVoicePicker("Female Dialogue", setting.femaleVoiceId, voices, favorites, setFavorite) { id ->
+        setting = setting.copy(femaleVoiceId = id)
+        store.setLiveDialogueVoices(setting)
+    }
+}
+
+@Composable
+private fun LiveVoicePicker(
+    label: String,
+    voiceId: String,
+    voices: List<TtsVoice>?,
+    favorites: Set<String>,
+    onSetFavorite: (String, Boolean) -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val choices = voices.orEmpty()
+    val selected = choices.firstOrNull { it.id == voiceId }
+    val supporting = when {
+        voices == null -> "Loading offline Android voices..."
+        selected != null -> voiceDisplayLabel(selected.id, selected.localeTag, choices)
+        voiceId.isNotEmpty() -> "Voice unavailable. Using Dialogue."
+        choices.isEmpty() -> "No offline English voices available. Using Dialogue."
+        else -> "Using Dialogue"
+    }
+    VoicePicker(
+        label = label,
+        supporting = supporting,
+        voices = choices,
+        favoriteVoiceIds = favorites,
+        onSetVoiceFavorite = onSetFavorite,
+        enabled = choices.isNotEmpty() || voiceId.isNotEmpty(),
+        clearLabel = "Use Dialogue",
+        onSelect = onSelect,
     )
 }
 

@@ -86,7 +86,8 @@ fun PlayerScreen(
     staleCount: Int = 0,
     onRerenderStale: ((Int) -> Unit)? = null,
     onRerenderChapter: ((Int) -> Unit)? = null,
-    onOpenVoices: (() -> Unit)? = null
+    onOpenVoices: (() -> Unit)? = null,
+    extraActions: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -170,6 +171,7 @@ fun PlayerScreen(
         onRerenderStale = onRerenderStale,
         onRerenderChapter = onRerenderChapter,
         onOpenVoices = onOpenVoices,
+        extraActions = extraActions,
         modifier = modifier
     )
 
@@ -214,7 +216,8 @@ private fun PlayerContent(
     staleCount: Int = 0,
     onRerenderStale: ((Int) -> Unit)? = null,
     onRerenderChapter: ((Int) -> Unit)? = null,
-    onOpenVoices: (() -> Unit)? = null
+    onOpenVoices: (() -> Unit)? = null,
+    extraActions: @Composable () -> Unit = {}
 ) {
     // CP3: chapter list overlays the player; the controller stays owned by
     // PlayerScreen above, so jumps keep working after dismiss.
@@ -241,7 +244,10 @@ private fun PlayerContent(
         AuloudTopAppBar(
             title = book.title,
             onBack = onBack,
-            actions = { AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters) }
+            actions = {
+                extraActions()
+                AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
+            }
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {

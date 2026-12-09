@@ -7,6 +7,7 @@ import app.auloud.player.data.DataError
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressEntity
 import app.auloud.player.data.ProgressRepository
+import app.auloud.player.reader.ReaderMode
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.WatchFolder
 import app.auloud.player.storage.WatchFolderStore
@@ -262,7 +263,7 @@ class LibraryViewModelTest {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson(ch1Ms = 750L, ch2Ms = 250L))
         storage.existing = validExisting()
-        progressRepo.positions["book-1"] = ProgressEntity("book-1", 0, 250L, 0L)
+        progressRepo.setPosition(ProgressEntity("book-1", 0, 250L, 0L))
 
         val vm = viewModel()
 
@@ -282,7 +283,9 @@ class LibraryViewModelTest {
         val vm = viewModel()
 
         vm.uiState.test {
-            assertEquals(0f, awaitItem().books.single().progressFraction!!, 0f)
+            val state = awaitItem()
+            assertEquals(0f, state.books.single().progressFraction!!, 0f)
+            assertNull(state.continueBook)
         }
     }
 
@@ -292,7 +295,7 @@ class LibraryViewModelTest {
         storage.texts = validTexts(manifestJson())
         storage.existing = validExisting()
         // Stream saves write position 0 plus a sentence sid: no ms to map, so no bar.
-        progressRepo.positions["book-1"] = ProgressEntity("book-1", 0, 0L, 0L, sentenceSid = 12)
+        progressRepo.setPosition(ProgressEntity("book-1", 0, 0L, 0L, sentenceSid = 12))
 
         val vm = viewModel()
 
@@ -308,7 +311,7 @@ class LibraryViewModelTest {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson())
         storage.existing = validExisting()
-        progressRepo.positions["book-1"] = ProgressEntity("book-1", 0, 0L, 0L, sentenceSid = null)
+        progressRepo.setPosition(ProgressEntity("book-1", 0, 0L, 0L))
 
         val vm = viewModel()
 
@@ -784,7 +787,7 @@ class LibraryViewModelTest {
         storage.dirs = listOf(novelDir)
         storage.texts = validTexts(manifestJson())
         storage.existing = validExisting()
-        progressRepo.positions["book-1"] = ProgressEntity("book-1", 0, 250L, 0L)
+        progressRepo.setPosition(ProgressEntity("book-1", 0, 250L, 0L))
 
         val vm = viewModel()
         vm.deleteBook("book-1")
@@ -820,7 +823,7 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun progress_threeBookImport_usesSingleMapQuery() = runBlocking {
+    fun continueBook_observesNewerProgressAndSkipsUnavailableBooks() = runBlocking {
         val dirs = listOf("$root/book-a", "$root/book-b", "$root/book-c")
         storage.dirs = dirs
         val texts = mutableMapOf<String, String>()
@@ -839,8 +842,9 @@ class LibraryViewModelTest {
         }
         storage.texts = texts
         storage.existing = existing
-        progressRepo.positions["book-1"] = ProgressEntity("book-1", 0, 250L, 0L)
-        progressRepo.positions["book-2"] = ProgressEntity("book-2", 0, 100L, 0L)
+        progressRepo.setPosition(ProgressEntity("book-1", 0, 250L, 20L))
+        progressRepo.setPosition(ProgressEntity("book-2", 0, 100L, 10L))
+        progressRepo.setPosition(ProgressEntity("unknown-book", 1, 250L, 40L))
 
         val vm = viewModel()
 
@@ -851,10 +855,29 @@ class LibraryViewModelTest {
             assertEquals(0.25f, byId["book-1"]!!.progressFraction!!, 0.0001f)
             assertEquals(0.1f, byId["book-2"]!!.progressFraction!!, 0.0001f)
             assertEquals(0f, byId["book-3"]!!.progressFraction!!, 0f)
+            assertEquals("book-1", state.continueBook?.book?.id)
+            assertEquals(ReaderMode.ReadListen, state.continueBook?.mode(ReaderMode.Read))
+
+            progressRepo.save("book-2", 1, 20L).getOrThrow()
+            val next = awaitItem().continueBook
+            assertEquals("book-2", next?.book?.id)
+            assertEquals(1, next?.chapterIndex)
+            assertEquals(ReaderMode.Listen, next?.mode(ReaderMode.Listen))
+
+            libraryRepo.refreshMissing(listOf(dirs[0], dirs[2])).getOrThrow()
+            assertEquals("book-1", awaitItem().continueBook?.book?.id)
         }
-        // FP2: one map query per books emission, never one load per book.
         assertEquals(0, progressRepo.loadCalls)
-        assertTrue(progressRepo.loadAllCalls >= 1)
+        assertEquals(1, progressRepo.observations)
+    }
+
+    @Test
+    fun continueBook_partialResumesSentenceSavesInReaderAndTimedSavesInPlayer() {
+        val book = BookUiModel("book-1", "Example", null, null, 5_000L, null, false, novelDir, "partial")
+        assertEquals(ReaderMode.Read, ContinueBook(book, 1, 3).mode(ReaderMode.Listen))
+        assertEquals(ReaderMode.ReadListen, ContinueBook(book, 1, 3).mode(ReaderMode.ReadListen))
+        assertEquals(ReaderMode.Listen, ContinueBook(book, 1, null).mode(ReaderMode.ReadListen))
+        assertEquals(ReaderMode.Read, ContinueBook(book.copy(renderState = "none"), 1, null).mode(ReaderMode.Listen))
     }
 
     @Test
@@ -1248,15 +1271,20 @@ class LibraryViewModelTest {
                 )
             deletedFolders.add(existing.bundlePath)
             rows.value = rows.value.filterNot { it.id == bookId }
-            progress?.positions?.remove(bookId)
+            progress?.delete(bookId)
             return Result.success(Unit)
         }
     }
 
     private class FakeProgressRepository : ProgressRepository {
-        val positions = mutableMapOf<String, ProgressEntity>()
+        private val saved = MutableStateFlow<Map<String, ProgressEntity>>(emptyMap())
+        val positions get() = saved.value
         var loadCalls = 0
-        var loadAllCalls = 0
+        var observations = 0
+
+        fun setPosition(position: ProgressEntity) {
+            saved.value += position.bookId to position
+        }
 
         override suspend fun save(
             bookId: String,
@@ -1264,7 +1292,8 @@ class LibraryViewModelTest {
             positionMs: Long,
             sentenceSid: Int?
         ): Result<Unit> {
-            positions[bookId] = ProgressEntity(bookId, chapterIndex, positionMs, 0L, sentenceSid)
+            val updatedAt = (positions.values.maxOfOrNull { it.updatedAt } ?: 0L) + 1
+            setPosition(ProgressEntity(bookId, chapterIndex, positionMs, updatedAt, sentenceSid))
             return Result.success(Unit)
         }
 
@@ -1273,13 +1302,13 @@ class LibraryViewModelTest {
             return Result.success(positions[bookId])
         }
 
-        override suspend fun loadAll(): Result<Map<String, ProgressEntity>> {
-            loadAllCalls += 1
-            return Result.success(positions.toMap())
+        override fun observeAll(): Flow<Map<String, ProgressEntity>> {
+            observations++
+            return saved
         }
 
         override suspend fun delete(bookId: String): Result<Unit> {
-            positions.remove(bookId)
+            saved.value -= bookId
             return Result.success(Unit)
         }
     }
