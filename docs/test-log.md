@@ -1056,3 +1056,15 @@ The corrected replay reproduced 52/254 correct, with 24/70 high-confidence predi
 ## 2026-12-09 WP7 recorded-audio timing spike
 
 Measured 15 ms median onset error on the 16 accepted manual marks from the controlled MP3 and AAC, and 111/157 sentence coverage on the two-chapter Pride and Prejudice MP3 range bundle. The bundle passed Scribe validation. The full Scribe suite passed 1,261 tests with nine skipped, Ruff passed for the changed Python files, and the Scribe wheel built offline. [Timing report and storage proposal](perf/recorded-word-alignment-2026-12-09.md)
+
+## 2026-12-09 WP11 Cast resolution
+
+The helper regression test compares mixed-role quote review with render planning and checks the affected quote count for regex and speed edits. The full Scribe suite passed 1,262 tests with nine skipped. The offline wheel built and contained the Cast resolution module. Replaying the saved Ollama proposals reproduced the published pilot metrics byte for byte.
+
+## 2026-12-09 WP12 Reader navigation
+
+The Reader tests cover saved-mark priority over restoration and reject delayed position reports when rendered or live playback switches to a chapter with the same sid. Core passed 1,851 JVM tests and Full passed 1,880. Both debug APKs built and both lint checks passed. Physical-device verification remains open for switching layouts during detached playback and restoring a mark during playback.
+
+## 2026-12-09 WP13 Desktop Books refresh
+
+The browser suite passed 77 tests, including overlapping retries for the same book, retaining keyboard focus after a stale reply, and removal during polling. Svelte diagnostics passed with zero warnings, all 56 frontend unit tests passed, and the production frontend built.

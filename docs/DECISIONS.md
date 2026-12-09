@@ -2015,3 +2015,10 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Date: 2026-12-08
 - Decision: Save favorite voices by namespaced ID in Player preferences. Show available favorites first in Settings, book voice menus, and the comparison picker. Keep the engine's list order within each group.
 - Why: Android speech engines can expose many similar voices. A saved favorite gives the reader a way to return to a voice across books and restarts without changing playback or render settings.
+
+### D-239: Keep architecture follow-up policy at its existing owner
+
+- Date: 2026-12-09
+- Cast review groups text by quote for display and resolves each original draft sentence through the same Python module as rendering. A regex can match a later sentence in a quote. The picker needs to show mixed roles without changing the stored quote key or the distinct rules replay used by the casting gate.
+- Reader restoration yields to an explicit mark or Back to now request. A delayed viewport report belongs to the chapter that emitted it. The rendered playback clock and the live stream still drive their existing follow policies.
+- Books refresh guards list and detail responses independently. A pending detail read can finish while polling continues updating jobs, and a newer detail retry supersedes that read.

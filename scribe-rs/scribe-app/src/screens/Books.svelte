@@ -1,33 +1,28 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
-  import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse, UploadResult } from "../lib/api/types.ts";
+  import { authedFetch, del, parseError, post } from "../lib/api/client.ts";
+  import type { Job, UploadResult } from "../lib/api/types.ts";
   import { pickBook } from "../lib/dialog.ts";
   import type { ShellSettings } from "../lib/tauri.ts";
   import Cast from "./Cast.svelte";
   import Render from "./Render.svelte";
   import Send from "./Send.svelte";
   import Validate from "./Validate.svelte";
+  import { BooksRefresh } from "../lib/logic/books-refresh.ts";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, stepper } from "../lib/logic/books.ts";
 
   let { device }: { device: ShellSettings["device"] } = $props();
-  let books = $state<BookSummary[]>([]);
-  let jobs = $state<Job[]>([]);
-  let loaded = $state(false);
-  let loadError = $state("");
+  const requests = new BooksRefresh((next) => (library = next));
+  let library = $state(requests.snapshot);
+  let { books, jobs, loaded, loadError, selected, detail, detailNote } = $derived(library);
   let note = $state("");
   let adding = $state(false);
-  let selected = $state<string | null>(null);
   let tabletAddress = $state("");
   let wifiSending = $state(false);
   let validationRevision = $state(0);
   let pendingRemove = $state<string | null>(null);
-  let detail = $state<BookDetail | null>(null);
-  let detailNote = $state("");
   let selectedBook = $derived(books.find((book) => book.id === selected));
   let acting = false;
-  let inflight = 0;
-  let generation = 0;
   const stepLabels: Record<string, string> = {
     extract: "Read text", draft: "Draft", cast: "Cast", render: "Make audio", validate: "Check audio", transfer: "Send",
   };
@@ -41,61 +36,12 @@
     }
   }
 
-  /** Newest request wins: a slower, older answer is dropped so it cannot resurrect a removed row. */
-  async function refresh() {
-    const mine = ++generation;
-    inflight++;
-    try {
-      const [b, j] = await Promise.all([
-        get<BooksResponse>("/api/books").then((r) => r.books),
-        get<JobsResponse>("/api/jobs").then((r) => r.jobs),
-      ]);
-      if (mine !== generation) return;
-      books = b;
-      jobs = j;
-      if (selected && !books.some((x) => x.id === selected)) selected = null;
-      if (pendingRemove && !books.some((x) => x.id === pendingRemove)) {
-        pendingRemove = null;
-        focusFirst("add-book");
-      }
-      loaded = true;
-      loadError = "";
-      loadDetail();
-    } catch (err) {
-      if (mine !== generation) return;
-      loadError = err instanceof Error ? `Could not load books: ${err.message}` : "Could not load books";
-    } finally {
-      inflight--;
-    }
-  }
-
-  /** Fetch the selected book's detail; an answer for a book no longer selected is dropped. */
-  async function loadDetail() {
-    const id = selected;
-    if (!id) return;
-    try {
-      const d = await get<BookDetail>(`/api/books/${encodeURIComponent(id)}`);
-      if (selected !== id) return;
-      detail = d;
-      detailNote = "";
-    } catch (err) {
-      if (selected === id) detailNote = err instanceof Error ? `Could not load detail: ${err.message}` : "Could not load detail";
-    }
-  }
-
-  const poll = () => {
-    if (inflight === 0) refresh();
-  };
-
   async function retryBooks() {
-    if (inflight > 0) return;
-    await refresh();
-    if (!loadError) await focusFirst("add-book");
+    if (await requests.refresh()) await focusFirst("add-book");
   }
 
   async function retryDetails() {
-    await loadDetail();
-    if (!detailNote) await focusFirst("detail-heading");
+    if (await requests.refreshDetail()) await focusFirst("detail-heading");
   }
 
   async function addBook() {
@@ -112,7 +58,7 @@
       if (!res.ok) throw parseError(res.status, text);
       const done = JSON.parse(text) as UploadResult;
       note = `Added ${done.filename}: drafting`;
-      await refresh();
+      await requests.refresh();
     } catch (err) {
       note = err instanceof Error ? `Could not add the book: ${err.message}` : "Could not add the book";
     } finally {
@@ -132,7 +78,7 @@
     } finally {
       acting = false;
     }
-    await refresh(); // always a fresh list, even if a poll was in flight
+    await requests.refresh(); // always a fresh list, even if a poll was in flight
     await focusFirst(...focusAfter, "add-book");
   }
 
@@ -163,16 +109,19 @@
   }
 
   $effect(() => {
-    selected;
-    detail = null;
-    detailNote = "";
-    loadDetail();
+    if (pendingRemove && !books.some((book) => book.id === pendingRemove)) {
+      pendingRemove = null;
+      void focusFirst("add-book");
+    }
   });
 
   $effect(() => {
-    refresh();
-    const timer = setInterval(poll, 3000);
-    return () => clearInterval(timer);
+    void requests.refresh();
+    const timer = setInterval(() => requests.poll(), 3000);
+    return () => {
+      clearInterval(timer);
+      requests.stop();
+    };
   });
 </script>
 
@@ -200,7 +149,7 @@
           <li class:selected={selected === book.id}>
             <div class="head">
               <label>
-                <input type="radio" name="book" value={book.id} bind:group={selected} />
+                <input type="radio" name="book" value={book.id} checked={selected === book.id} onchange={() => requests.select(book.id)} />
                 <strong>{title}</strong>
               </label>
               <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>

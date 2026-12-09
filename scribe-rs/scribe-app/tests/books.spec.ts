@@ -213,6 +213,43 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
 });
 
+test("an older detail response cannot replace the latest retry for the same book", async ({ page }) => {
+  await installApi(page, { "GET /api/books": "books-list.json" });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  const path = "http://127.0.0.1:8137/api/books/book-alice";
+  const detail = JSON.parse(readFileSync(new URL("./fixtures/book-detail.json", import.meta.url), "utf8"));
+  let requests = 0;
+  let releaseOld!: () => void;
+  const oldResponse = new Promise<void>((resolve) => { releaseOld = resolve; });
+  await page.route(path, async (route) => {
+    const number = ++requests;
+    const headers = { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" };
+    if (number === 1) return route.fulfill({ status: 503, headers, json: { detail: "Try again" } });
+    if (number === 2) await oldResponse;
+    return route.fulfill({
+      status: 200, headers,
+      json: { ...detail, title: number === 2 ? "Older detail" : "Latest detail" },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  const retry = page.getByRole("button", { name: "Retry loading book details" });
+  await retry.click();
+  await expect.poll(() => requests).toBe(2);
+  await retry.click();
+  const latest = page.getByRole("heading", { name: "Latest detail" });
+  await expect(latest).toBeFocused();
+  const addBook = page.getByRole("button", { name: "Add book" });
+  await addBook.focus();
+  const arrived = page.waitForResponse(path);
+  releaseOld();
+  await arrived;
+  await page.clock.runFor(100);
+  await expect(latest).toBeVisible();
+  await expect(addBook).toBeFocused();
+});
+
 test("keyboard: selecting a book shows its detail stepper", async ({ page, colorScheme }) => {
   await installApi(page, {
     "GET /api/books": "books-list.json",
