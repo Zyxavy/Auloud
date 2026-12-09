@@ -461,6 +461,33 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun topVisibleFromPreviousChapterCannotSeekReusedSid() = runBlocking {
+        val sought = ArrayList<Long>()
+        val flow = playback()
+        val vm = viewModel(
+            flow,
+            mapOf("first" to chapterPayload("Ch 1"), "second" to chapterPayload("Ch 2")),
+            pathFor = { if (it == 0) "first" else "second" },
+            onSeekTo = { sought.add(it) },
+            debounceMs = 200L
+        )
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            vm.setMode(ReaderMode.Read)
+            vm.onUserScrolled()
+            vm.onTopVisibleSid(2)
+            flow.value = flow.value.copy(chapterIndex = 1)
+            while (state.chapter?.title != "Ch 2") state = awaitItem()
+            vm.onUserScrolled()
+            delay(250L)
+            assertTrue(sought.isEmpty())
+            assertEquals(1, vm.state.value.currentSid)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun topVisible_unknownSid_ignored() = runBlocking {
         val sought = ArrayList<Long>()
         val vm = viewModel(

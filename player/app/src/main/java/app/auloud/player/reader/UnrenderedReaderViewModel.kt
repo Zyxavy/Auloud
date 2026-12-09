@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -68,7 +67,7 @@ class UnrenderedReaderViewModel(
     private val chapterCount: Int,
     private val progress: ProgressRepository,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val debounceMs: Long = READ_SETTLE_MS,
+    debounceMs: Long = READ_SETTLE_MS,
     /**
      * ST5: live audio attachment (null = read-only, exactly as before).
      * The voice position flows into [UnrenderedReaderState.liveSid];
@@ -90,7 +89,9 @@ class UnrenderedReaderViewModel(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var loadJob: Job? = null
-    private var settleJob: Job? = null
+    private val readingPosition = ReadingPositionDebounce(
+        scope, debounceMs, { _state.value.chapter }, ::settleReadingPosition
+    )
     /**
      * ST7-fix: tapped sid whose voice restart is in flight. The follow
      * state re-attaches when [live] reports this sid, not at confirm time:
@@ -155,7 +156,7 @@ class UnrenderedReaderViewModel(
     /** Cancels loads and the settle debounce (screen disposed). */
     fun clear() {
         loadJob?.cancel()
-        settleJob?.cancel()
+        readingPosition.cancel()
         scope.cancel()
     }
 
@@ -167,7 +168,7 @@ class UnrenderedReaderViewModel(
     fun jumpToChapter(index: Int) {
         val target = coerceChapterJump(index, chapterCount) ?: return
         if (target == _state.value.chapterIndex && _state.value.chapter != null) return
-        settleJob?.cancel()
+        readingPosition.cancel()
         live?.seekToChapter(target)
         loadChapter(target, null)
     }
@@ -195,7 +196,6 @@ class UnrenderedReaderViewModel(
     private fun followStreamChapter(pos: Int) {
         val target = coerceChapterJump(pos, chapterCount) ?: return
         if (target == _state.value.chapterIndex && _state.value.chapter != null) return
-        settleJob?.cancel()
         loadChapter(target, null)
     }
 
@@ -301,11 +301,7 @@ class UnrenderedReaderViewModel(
      * sids settle to nothing.
      */
     fun onTopVisibleSid(sid: Int) {
-        settleJob?.cancel()
-        settleJob = scope.launch {
-            delay(debounceMs)
-            settleReadingPosition(sid)
-        }
+        readingPosition.report(sid)
     }
 
     private fun settleReadingPosition(sid: Int) {
@@ -323,6 +319,7 @@ class UnrenderedReaderViewModel(
     }
 
     private fun loadChapter(chapterIndex: Int, restoreSid: Int?) {
+        readingPosition.cancel()
         loadJob?.cancel()
         pendingFollowSid = null
         _state.update { it.copy(

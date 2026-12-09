@@ -55,7 +55,7 @@ class ReaderViewModel(
     private val tickerMs: Long = READER_TICK_MS,
     private val onSeekTo: (Long) -> Unit = {},
     private val onPlay: () -> Unit = {},
-    private val debounceMs: Long = READ_SETTLE_MS
+    debounceMs: Long = READ_SETTLE_MS
 ) {
 
     private val _state = MutableStateFlow(ReaderState())
@@ -65,7 +65,9 @@ class ReaderViewModel(
     private var index: SentenceIndex? = null
     private var loadStartedFor: Int? = null
     private var loadJob: Job? = null
-    private var settleJob: Job? = null
+    private val readingPosition = ReadingPositionDebounce(
+        scope, debounceMs, { _state.value.chapter }, ::settleReadingPosition
+    )
     private val lagTracker = LagTracker()
 
     init {
@@ -140,11 +142,7 @@ class ReaderViewModel(
      */
     fun onTopVisibleSid(sid: Int) {
         if (_state.value.mode != ReaderMode.Read) return
-        settleJob?.cancel()
-        settleJob = scope.launch {
-            delay(debounceMs)
-            settleReadingPosition(sid)
-        }
+        readingPosition.report(sid)
     }
 
     private fun settleReadingPosition(sid: Int) {
@@ -227,6 +225,7 @@ class ReaderViewModel(
         startLoad(chapterIndex, playback.value.positionMs)
     }
     private fun startLoad(chapterIndex: Int, positionMs: Long) {
+        readingPosition.cancel()
         loadStartedFor = chapterIndex
         loadJob?.cancel()
         index = null

@@ -46,7 +46,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -202,7 +201,7 @@ fun ReaderScreen(
             savedMarks.filter { it.highlight && it.isForChapter(chapter) && it.matchesText(chapterSentences) }
         }
     }
-    var openAnchor by remember(pageBookId) { mutableStateOf<ReaderPageAnchor?>(null) }
+    var openAnchor by remember(pageBookId, state.chapterIndex) { mutableStateOf<ReaderPageAnchor?>(null) }
     fun returnToText() {
         val page = manualPdfPage
         if (page != null) {
@@ -360,7 +359,7 @@ fun ReaderScreen(
                             paged = paged,
                             pageBookId = pageBookId,
                             openAnchor = openAnchor?.takeIf { it.chapterIndex == state.chapterIndex },
-                            onAnchorOpened = { openAnchor = null },
+                            onAnchorChange = { openAnchor = it },
                             chapterMarks = chapterMarks.takeIf { it.firstOrNull()?.isForChapter(chapter) == true }.orEmpty(),
                             onMarkPoint = if (marks?.selection != null) {
                                 { point -> marks.pick(state.chapterIndex, chapterSentences, point) }
@@ -446,7 +445,7 @@ private fun ChapterContent(
     paged: Boolean = false,
     pageBookId: String? = null,
     openAnchor: ReaderPageAnchor? = null,
-    onAnchorOpened: () -> Unit = {},
+    onAnchorChange: (ReaderPageAnchor?) -> Unit = {},
     chapterMarks: List<ReaderMark> = emptyList(),
     onMarkPoint: ((MarkPoint) -> Unit)? = null,
     backToNowBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
@@ -483,51 +482,17 @@ private fun ChapterContent(
     val pageClip = if (paged) Modifier.drawWithContent {
         clipRect(bottom = pageBottom().toFloat()) { this@drawWithContent.drawContent() }
     } else Modifier
-    val restoringPage = rememberPagePosition(
+    val positioning = rememberReaderPosition(
         listState, state, chapter, locations, pageBookId, paged,
-        fontSize, lineSpacing, speakerNames, paragraphBottomPadding, ::paragraphAt
+        fontSize, lineSpacing, speakerNames, paragraphBottomPadding, ::paragraphAt,
+        openAnchor, { onAnchorChange(null) }, onTopVisibleSentence
     )
-    LaunchedEffect(openAnchor, chapter) {
-        if (openAnchor == null) return@LaunchedEffect
-        val location = locations[openAnchor.sid] ?: return@LaunchedEffect
-        scrollToReaderAnchor(listState, location, openAnchor.offsetInSentence, paragraphBottomPadding, ::paragraphAt)
-        onAnchorOpened()
-    }
-    // Visible block range, tracked off the composition path. The same flow
-    // also reports the top visible sentence (RA7 Read-mode position): the
-    // layout hit test at the top edge resolves the sentence, so long
-    // paragraphs report their actual top sentence, not the block start.
     var visibleBlocks by remember { mutableStateOf(0..0) }
     LaunchedEffect(listState) {
         snapshotFlow {
             listState.firstVisibleItemIndex to listState.layoutInfo.visibleItemsInfo.size
         }.collect { (first, count) ->
             visibleBlocks = first until first + count
-        }
-    }
-    // FP3: the top-visible hit test feeds Read-mode position only (the
-    // ViewModel ignores it elsewhere), so the effect does not run outside
-    // Read mode: no layout hit tests whose results would die.
-    if (state.mode == ReaderMode.Read) {
-        LaunchedEffect(listState, chapter) {
-            snapshotFlow {
-                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-            }.collect { (blockIndex, scrollPx) ->
-                val block = chapter.blocks.getOrNull(blockIndex) ?: return@collect
-                val paragraph = paragraphs[block.id]
-                if (paragraph == null) {
-                    block.sentences.firstOrNull()?.let { onTopVisibleSentence(it.sid) }
-                    return@collect
-                }
-                val offset = paragraph.textLayout?.let { result ->
-                    try {
-                        result.getOffsetForPosition(Offset(100f, scrollPx + 4f))
-                    } catch (_: Exception) {
-                        0
-                    }
-                } ?: 0
-                sidAtOffset(paragraph.layout.sentences, offset)?.let { onTopVisibleSentence(it) }
-            }
         }
     }
     // Drag source only: finger drags detach, programmatic auto-scrolls never
@@ -548,8 +513,8 @@ private fun ChapterContent(
     // comfortably on screen costs no scroll, and a scroll already heading to
     // the identical target is not restarted.
     val followsPage = !paged || state.isPlaying
-    LaunchedEffect(listState, chapter, following, paged, restoringPage, followsPage) {
-        if (!following || restoringPage || !followsPage) return@LaunchedEffect
+    LaunchedEffect(listState, chapter, following, paged, positioning, followsPage) {
+        if (!following || positioning || !followsPage) return@LaunchedEffect
         fun targetFor(blockIndex: Int, lineTop: Float?): AutoScrollTarget? {
             val info = listState.layoutInfo
             val top = info.visibleItemsInfo.firstOrNull { it.index == blockIndex }?.offset
@@ -603,7 +568,7 @@ private fun ChapterContent(
     Box(modifier = modifier.background(colors.background)) {
         LazyColumn(
             state = listState,
-            userScrollEnabled = !paged,
+            userScrollEnabled = !paged && !positioning,
             modifier = Modifier.align(Alignment.TopCenter)
                 .fillMaxHeight()
                 .widthIn(max = maxColumn)
@@ -653,7 +618,7 @@ private fun ChapterContent(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(enabled = listState.canScrollBackward, onClick = {
+                TextButton(enabled = !positioning && listState.canScrollBackward, onClick = {
                     onUserScroll()
                     scope.launch {
                         listState.scrollBy(-listState.layoutInfo.viewportEndOffset.toFloat())
@@ -667,7 +632,7 @@ private fun ChapterContent(
                         }
                     }
                 }) { Text("Previous page") }
-                TextButton(enabled = listState.canScrollForward, onClick = {
+                TextButton(enabled = !positioning && listState.canScrollForward, onClick = {
                     onUserScroll()
                     scope.launch { listState.scrollBy(currentPageBottom().toFloat()) }
                 }) { Text("Next page") }
@@ -678,13 +643,7 @@ private fun ChapterContent(
                 onClick = {
                     onBackToNow()
                     if (paged && !state.isPlaying) {
-                        val location = state.currentSid?.let(locations::get)
-                        if (location != null) scope.launch {
-                            listState.scrollToItem(location.blockIndex)
-                            withFrameNanos { }
-                            val line = paragraphAt(location.blockIndex)?.lineTop(location.indexInBlock)
-                            if (line != null) listState.scrollToItem(location.blockIndex, line.roundToInt())
-                        }
+                        state.currentSid?.let { onAnchorChange(ReaderPageAnchor(state.chapterIndex, it, 0)) }
                     }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)

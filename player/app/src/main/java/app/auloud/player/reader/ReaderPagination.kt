@@ -1,5 +1,6 @@
 package app.auloud.player.reader
 
+import android.content.res.Configuration
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -18,7 +19,7 @@ import app.auloud.player.settings.PrefsReaderModeStore
 import kotlin.math.roundToInt
 
 @Composable
-internal fun rememberPagePosition(
+internal fun rememberReaderPosition(
     listState: LazyListState,
     state: ReaderState,
     chapter: ChapterText,
@@ -29,11 +30,14 @@ internal fun rememberPagePosition(
     lineSpacing: ReaderLineSpacing,
     speakerNames: Boolean,
     paragraphBottomPadding: Int,
-    paragraphAt: (Int) -> ComposedParagraph?
+    paragraphAt: (Int) -> ComposedParagraph?,
+    explicitAnchor: ReaderPageAnchor?,
+    onAnchorOpened: () -> Unit,
+    onTopVisibleSentence: (Int) -> Unit
 ): Boolean {
     val context = LocalContext.current.applicationContext
     val pagePrefs = remember(context, pageBookId) { pageBookId?.let { PrefsReaderModeStore.fromContext(context) } }
-    var pageAnchor by remember(chapter, pageBookId) {
+    var visibleAnchor by remember(chapter, pageBookId) {
         mutableStateOf(
             if (paged && !state.isPlaying) {
                 val saved = pageBookId?.let { pagePrefs?.readPageAnchor(it) }
@@ -42,21 +46,36 @@ internal fun rememberPagePosition(
             } else null
         )
     }
-    var restoringPage by remember(chapter) { mutableStateOf(pageAnchor != null) }
-    val configuration = LocalConfiguration.current
-    LaunchedEffect(chapter, fontSize, lineSpacing, speakerNames, configuration) {
-        val anchor = pageAnchor
-        val location = anchor?.sid?.let(locations::get)
-        restoringPage = paged && !state.isPlaying && location != null
-        if (!restoringPage || anchor == null || location == null) return@LaunchedEffect
+    val layout = ReaderViewportLayout(paged, fontSize, lineSpacing, speakerNames, LocalConfiguration.current)
+    var appliedLayout by remember(chapter, pageBookId) { mutableStateOf<ReaderViewportLayout?>(null) }
+    var moving by remember(chapter, pageBookId) { mutableStateOf(false) }
+    val canRestore = !state.isPlaying || state.follow == FollowState.Detached
+    val restoring = appliedLayout != layout && canRestore && visibleAnchor != null
+    val positioning = moving || explicitAnchor != null || restoring
+
+    LaunchedEffect(chapter, pageBookId, layout, explicitAnchor) {
+        val target = readerNavigationTarget(
+            explicitAnchor, visibleAnchor.takeIf { restoring }, state.chapterIndex, locations
+        )
+        moving = target != null
+        appliedLayout = layout
         try {
-            scrollToReaderAnchor(listState, location, anchor.offsetInSentence, paragraphBottomPadding, paragraphAt)
+            if (target != null) {
+                scrollToReaderAnchor(
+                    listState, locations.getValue(target.sid), target.offsetInSentence,
+                    paragraphBottomPadding, paragraphAt
+                )
+                visibleAnchor = target
+                if (paged && pageBookId != null) pagePrefs?.savePageAnchor(pageBookId, target)
+            }
+            if (explicitAnchor != null) onAnchorOpened()
         } finally {
-            restoringPage = false
+            moving = false
         }
     }
-    if (paged && !restoringPage) {
-        LaunchedEffect(listState, chapter, pageBookId) {
+    if (!positioning) {
+        LaunchedEffect(listState, chapter, pageBookId, paged, state.mode) {
+            var savedAnchor = visibleAnchor
             snapshotFlow {
                 if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.firstOrNull()
             }.collect { item ->
@@ -71,17 +90,27 @@ internal fun rememberPagePosition(
                 val sid = range?.sid ?: chapter.blocks.getOrNull(item.index)?.sentences?.firstOrNull()?.sid
                     ?: return@collect
                 val anchor = ReaderPageAnchor(state.chapterIndex, sid, charOffset - (range?.start ?: charOffset))
-                if (anchor != pageAnchor) {
-                    pageAnchor = anchor
-                    if (pageBookId != null) pagePrefs?.savePageAnchor(pageBookId, anchor)
+                visibleAnchor = anchor
+                if (state.mode == ReaderMode.Read) onTopVisibleSentence(sid)
+                if (paged && pageBookId != null && savedAnchor != anchor) {
+                    pagePrefs?.savePageAnchor(pageBookId, anchor)
+                    savedAnchor = anchor
                 }
             }
         }
     }
-    return restoringPage
+    return positioning
 }
 
-internal suspend fun scrollToReaderAnchor(
+private data class ReaderViewportLayout(
+    val paged: Boolean,
+    val fontSize: ReaderFontSize,
+    val lineSpacing: ReaderLineSpacing,
+    val speakerNames: Boolean,
+    val configuration: Configuration
+)
+
+private suspend fun scrollToReaderAnchor(
     listState: LazyListState,
     location: SentenceIndex.SentenceLocation,
     offsetInSentence: Int,
