@@ -87,7 +87,8 @@ fun UnrenderedBookScreen(
      * ST7-fix: manifest chapter position to start streaming on open
      * ("Listen now" from the hub, null = read-only open as before).
      */
-    autoPlayChapter: Int? = null
+    autoPlayChapter: Int? = null,
+    onSearchPlay: (Int, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -176,7 +177,8 @@ fun UnrenderedBookScreen(
         modifier = modifier,
         onOpenRender = onOpenRender,
         autoPlayChapter = autoPlayChapter,
-        manifest = manifest
+        manifest = manifest,
+        onSearchPlay = onSearchPlay
     )
 }
 
@@ -194,7 +196,8 @@ private fun UnrenderedContent(
     modifier: Modifier = Modifier,
     onOpenRender: (() -> Unit)? = null,
     autoPlayChapter: Int? = null,
-    manifest: Manifest? = null
+    manifest: Manifest? = null,
+    onSearchPlay: (Int, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -262,6 +265,10 @@ private fun UnrenderedContent(
     }
     val unrendered by viewModel.state.collectAsState()
     val playerState by controller.state.collectAsState()
+    val playingLiveHere = playerState.streamBookId == book.id && playerState.isPlaying
+    LaunchedEffect(book.id, playingLiveHere) {
+        if (playingLiveHere) modeStore.rememberBookMode(book.id, ReaderMode.ReadListen)
+    }
     val spokenWord by StreamSidMonitor.wordRange.collectAsState()
     // Preload the stream's voices (Google TTS takes 4 to 5 s per voice on first use). A stream that is
     // starting loads the narrator itself, so only the dialogue voice is warmed then.
@@ -306,6 +313,10 @@ private fun UnrenderedContent(
     // RD6b: the text options sheet changes these at once.
     val textOptions = rememberTextOptions(modeStore, book.id)
     var showTextOptions by remember(book.id) { mutableStateOf(false) }
+    var showFindInBook by remember(book.id) { mutableStateOf(false) }
+    if (showFindInBook) {
+        FindInBookDialog(book, storage, onClose = { showFindInBook = false }, onPlay = onSearchPlay)
+    }
     val keepOn = shouldKeepScreenOn(ReaderMode.Read, remember { modeStore.keepScreenOn() })
     val view = LocalView.current
     DisposableEffect(keepOn) {
@@ -406,6 +417,7 @@ private fun UnrenderedContent(
             onOpenMarkedChapter = viewModel::jumpToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
             originalEpub = originalEpubSource(storage, book.bundleDir, manifest),
+            onFindInBook = { showFindInBook = true },
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
@@ -417,8 +429,9 @@ private fun UnrenderedContent(
             onMode = { mode ->
                 if (mode == ReaderMode.Listen || mode == ReaderMode.ReadListen) {
                     playLive()
-                } else if (liveHere && playerState.isPlaying) {
-                    controller.pause()
+                } else {
+                    modeStore.rememberBookMode(book.id, ReaderMode.Read)
+                    if (playingLiveHere) controller.pause()
                 }
             },
             listenEnabled = true,

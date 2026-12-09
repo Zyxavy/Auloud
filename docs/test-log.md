@@ -1080,3 +1080,11 @@ Both Android variants passed JVM tests, debug builds, and lint. Tests cover sele
 ## 2026-12-09 WP16 First-book setup and resend
 
 The rebuilt standalone Windows helper generated a non-silent Kokoro test sample in a fresh workspace. Chromium passed all 79 frontend scenarios, including the setup sample and transfer outcomes. The desktop and host passed 65 Rust tests, and the legacy desktop crate passed its build check. Both Android variants passed tests, APK builds, and lint. Receive tests cover changed audio with an identical manifest and distinguish an identical resend with tablet-only files. The Room instrumentation APK built. A clean Windows install and the instrumentation and Wi-Fi walkthrough on a tablet remain open.
+
+## 2026-12-09 WP17 Find in Book and final verification
+
+The final Android run passed 1,859 Core and 1,888 Full JVM tests, both lint checks, and both debug APK builds. The focused tests cover unreadable chapters, bounded search results, chapter-local sentence IDs, and switching between live and recorded playback. The Room progress and marks instrumentation passed all three tests on a read-only Pixel 8 emulator.
+
+On the emulator, Player received a synthetic two-chapter book, kept Chapter One playing while opening a Chapter Two search result, then sought to the matched sentence when asked. The Library showed Chapter 2 under Continue. Replacing the loaded book with new audio under the same manifest showed **Updated**. Repeating the transfer showed **Already on tablet**, and Continue reopened Chapter Two.
+
+The final Scribe Python suite passed 1,273 tests with two skips. The x64 NSIS installer built with the updated helper. Clean-machine Windows installation and Galaxy Tab checks remain open.

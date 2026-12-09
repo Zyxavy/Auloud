@@ -875,6 +875,7 @@ class LibraryViewModelTest {
     fun continueBook_partialResumesSentenceSavesInReaderAndTimedSavesInPlayer() {
         val book = BookUiModel("book-1", "Example", null, null, 5_000L, null, false, novelDir, "partial")
         assertEquals(ReaderMode.Read, ContinueBook(book, 1, 3).mode(ReaderMode.Listen))
+        assertEquals(ReaderMode.ReadListen, ContinueBook(book, 1, 3).mode(ReaderMode.ReadListen))
         assertEquals(ReaderMode.Listen, ContinueBook(book, 1, null).mode(ReaderMode.ReadListen))
         assertEquals(ReaderMode.Read, ContinueBook(book.copy(renderState = "none"), 1, null).mode(ReaderMode.Listen))
     }

@@ -247,7 +247,7 @@ private fun LibraryBooks(
 @Composable
 private fun ContinueBookRow(recent: ContinueBook, mode: ReaderMode, onContinue: (String, ReaderMode) -> Unit) {
     val label = when (mode) {
-        ReaderMode.Read -> "Read"
+        ReaderMode.Read -> "Read or listen live"
         ReaderMode.Listen -> "Listen"
         ReaderMode.ReadListen -> "Read along"
     }

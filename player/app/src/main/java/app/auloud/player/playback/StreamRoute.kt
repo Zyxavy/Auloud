@@ -1,6 +1,15 @@
 package app.auloud.player.playback
 
 import app.auloud.player.tts.SystemTtsAdapter
+import app.auloud.player.render.ChapterMediaMap
+
+internal data class ChapterPlayRequest(val chapterPos: Int, val sid: Int?, val startMs: Long?) {
+    fun streamSid(savedChapter: Int?, savedSid: Int?): Int? =
+        sid ?: savedSid.takeIf { chapterPos == savedChapter }
+
+    fun renderedStart(map: ChapterMediaMap): StartPosition? =
+        sid?.let { map.mediaIndexOf(chapterPos) }?.let { StartPosition(it, startMs ?: 0L) }
+}
 
 /**
  * ST4: chapter routing between the rendered (ExoPlayer) path and the

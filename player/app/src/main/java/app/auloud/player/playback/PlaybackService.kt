@@ -222,7 +222,8 @@ class PlaybackService : MediaSessionService() {
             val media = session?.player?.currentMediaItemIndex ?: C.INDEX_UNSET
             return if (media == C.INDEX_UNSET) 0 else currentMap?.chapterPosOf(media) ?: 0
         }
-        override fun playRenderedChapter(chapterPos: Int) = this@PlaybackService.playRenderedChapter(chapterPos)
+        override fun playRenderedChapter(chapterPos: Int, startMs: Long) =
+            this@PlaybackService.playRenderedChapter(chapterPos, startMs)
         override fun clearPendingStreamChapter() {
             pendingStreamChapter = null
         }
@@ -303,7 +304,8 @@ class PlaybackService : MediaSessionService() {
      * only runs when the book is already loaded). Consumed once by
      * [loadBook], cleared on every use.
      */
-    private var pendingStreamChapter: Int? = null
+    private var pendingStreamChapter: ChapterPlayRequest? = null
+    private var pendingRenderedItems: List<MediaItem> = emptyList()
     private var currentManifest: Manifest? = null
     private var currentBundlePath: String? = null
     /** RA8: sleep countdown (service-owned, survives UI closes). */
@@ -376,6 +378,18 @@ class PlaybackService : MediaSessionService() {
                 "flags=$flags startId=$startId"
         )
         val bookId = intent?.getStringExtra(PlaybackIntents.EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
+        if (intent?.getBooleanExtra(PlaybackIntents.EXTRA_BUNDLE_UPDATED, false) == true) {
+            if (bookId != null && bookId == currentBookId && bookId == loadedBookId) {
+                saveDetachedPosition("bundle-updated")
+                ++loadGeneration
+                streamHost.attachRenderedPaused()
+                stream.stopStreamPath(resumeRender = false)
+                pendingRenderedItems = emptyList()
+                streamHost.abandonLoadedBook()
+                exoPlayer?.clearMediaItems()
+            }
+            return super.onStartCommand(rawIntent, flags, startId)
+        }
         // Opening another book must not leave its predecessor talking.
         if (intent?.getBooleanExtra(PlaybackIntents.EXTRA_STOP_STREAM_IF_OTHER, false) == true) {
             stream.stopStreamIfOtherBook(bookId)
@@ -399,8 +413,10 @@ class PlaybackService : MediaSessionService() {
         // stashed for loadBook (fresh Listen-now races the async load).
         if (intent?.hasExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER) == true && bookId != null) {
             val requested = intent.getIntExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER, -1)
-            if (bookId == currentBookId) {
-                if (StreamRoute.resumesAttachedStream(
+            val sid = intent.getIntExtra(PlaybackIntents.EXTRA_SENTENCE_SID, -1).takeIf { it > 0 }
+            val startMs = intent.getLongExtra(PlaybackIntents.EXTRA_SENTENCE_START_MS, -1L).takeIf { it >= 0 }
+            if (bookId == currentBookId && requested >= 0) {
+                if (sid == null && StreamRoute.resumesAttachedStream(
                         bookId = bookId,
                         requestedChapter = requested,
                         streamBookId = stream.streamBookId,
@@ -413,11 +429,11 @@ class PlaybackService : MediaSessionService() {
                     // listener back to sentence 1 after every pause.
                     stream.streamPlayer?.play()
                 } else {
-                    pendingStreamChapter = requested.takeIf { it >= 0 }
+                    pendingStreamChapter = ChapterPlayRequest(requested, sid, startMs)
                     // Only a loaded book can jump; a loading book consumes
                     // the stashed chapter after its prepare swaps the text.
                     if (bookId == loadedBookId) {
-                        stream.jumpStreamToChapter(requested)
+                        stream.jumpStreamToChapter(requested, sid, startMs)
                     }
                 }
             }
@@ -431,9 +447,8 @@ class PlaybackService : MediaSessionService() {
         super.onTaskRemoved(rootIntent)
     }
 
-    override fun onDestroy() {
-        Log.i(TAG, "onDestroy")
-        // 1. Capture synchronously while the players are still alive. RN8:
+    private fun saveDetachedPosition(reason: String) {
+        // Capture synchronously while the players are still alive. RN8:
         // the playlist index converts to a manifest chapter position, so
         // a sparse book never saves the wrong chapter (unmapped skips).
         // ST4: the stream path saves its sentence sid instead (position 0
@@ -446,25 +461,30 @@ class PlaybackService : MediaSessionService() {
             (player?.currentPosition ?: 0L).coerceAtLeast(0L),
             currentMap
         )
-        // 2. Stop the ticker so no periodic save can interleave with teardown.
-        ticker?.cancel()
-        ticker = null
         if (streamSave != null) {
             saver.launch(
                 ProgressSavePolicy.SavePoint(streamSave.bookId, streamSave.chapterPos, 0L),
-                "destroy",
+                reason,
                 NonCancellable,
                 sentenceSid = streamSave.sid
             )
         } else if (finalPoint != null) {
-            // 3. Launch BEFORE the scope cancel with NonCancellable: this
+            // Launch before the scope cancel with NonCancellable: this
             // detaches the write from the scope's Job, so cancel() below
             // cannot kill it. Residual window: if the process itself is
             // killed mid-write the save is lost; the 5 s cadence bounds
             // that loss. Inherent to process kill, accepted for Slice 1.
-            saver.launch(finalPoint, "destroy", NonCancellable)
+            saver.launch(finalPoint, reason, NonCancellable)
         }
-        // 4. Complete scope ownership; then release per the Slice 1 plan.
+    }
+
+    override fun onDestroy() {
+        Log.i(TAG, "onDestroy")
+        ticker?.cancel()
+        ticker = null
+        saveDetachedPosition("destroy")
+        val player = session?.player
+        // Complete scope ownership, then release per the Slice 1 plan.
         // ST4: the session's player plus whichever path idles detached.
         // A stream-paused render job stays paused here (its notification
         // resumes it); destroy never auto-resumes render work (D-134).
@@ -511,6 +531,7 @@ class PlaybackService : MediaSessionService() {
         // The new load owns any pending chapter jump; until its prepare
         // succeeds the attached manifest is still the previous book's.
         pendingStreamChapter = null
+        pendingRenderedItems = emptyList()
         val generation = ++loadGeneration
         currentBookId = bookId
         serviceScope.launch {
@@ -537,38 +558,29 @@ class PlaybackService : MediaSessionService() {
                 stopSelf()
                 return@launch
             }
+            val count = prepared.manifest.chapters.size
+            val requested = pendingStreamChapter?.takeIf { it.chapterPos in 0 until count }
+            pendingStreamChapter = null
+            val savedPos = prepared.savedChapter
             // ST4: stream-only books (no playable audio) start on the
             // stream path when the gate allows it.
             if (prepared.mediaItems.isEmpty()) {
                 commitLoadedBook(bookId, prepared)
-                val ordered = prepared.manifest.chapters.sortedBy { it.index }
-                val count = ordered.size
-                val requested = pendingStreamChapter?.takeIf { it in 0 until count }
-                pendingStreamChapter = null
-                val pos = requested
-                    ?: (prepared.savedChapter
-                        ?.coerceIn(0, (count - 1).coerceAtLeast(0)))
-                    ?: 0
-                val sid =
-                    if (requested != null && requested != prepared.savedChapter) null
-                    else prepared.savedSid
+                val pos = requested?.chapterPos ?: savedPos?.coerceIn(0, (count - 1).coerceAtLeast(0)) ?: 0
+                val sid = if (requested == null) prepared.savedSid else requested.streamSid(savedPos, prepared.savedSid)
                 stream.startStreamChapter(bookId, pos, sid, generation, stopOnRefusal = true)
                 return@launch
             }
             // ST4: a saved unrendered chapter streams instead of falling
             // back to the first rendered item. ST7-fix: a requested
             // chapter (fresh Listen-now) wins over the saved one.
-            val savedPos = prepared.savedChapter
-            val requestedPos = pendingStreamChapter?.takeIf {
-                it in 0 until prepared.manifest.chapters.size
-            }
-            pendingStreamChapter = null
-            val streamPos = requestedPos ?: savedPos
+            val streamPos = requested?.chapterPos ?: savedPos
             if (streamPos != null &&
                 !isRenderedAt(prepared.manifest, streamPos)
             ) {
+                pendingRenderedItems = prepared.mediaItems
                 commitLoadedBook(bookId, prepared)
-                val sid = if (streamPos == savedPos) prepared.savedSid else null
+                val sid = if (requested == null) prepared.savedSid else requested.streamSid(savedPos, prepared.savedSid)
                 stream.startStreamChapter(bookId, streamPos, sid, generation, stopOnRefusal = true)
                 return@launch
             }
@@ -576,24 +588,25 @@ class PlaybackService : MediaSessionService() {
             // notification resumes it); same-book handoffs resume it.
             stream.stopStreamPath(resumeRender = stream.streamBookId == null || stream.streamBookId == bookId)
             val exo = exoPlayer ?: player
+            val target = requested?.renderedStart(prepared.map)
+            val start = target ?: prepared.start
             setSessionPlayer(exo)
             exo.setMediaItems(
                 prepared.mediaItems,
-                prepared.start.chapterIndex,
-                prepared.start.positionMs
+                start.chapterIndex,
+                start.positionMs
             )
             // Commit identity only now that the player holds the new book:
             // a progress callback between the media swap and this line still
             // maps to the old book, never the new one.
             commitLoadedBook(bookId, prepared)
             exo.prepare()
-            // Start paused at the saved spot; WP7 takes over controls.
-            exo.playWhenReady = false
-            saver.markSaved()
+            exo.playWhenReady = target != null
+            if (target == null) saver.markSaved() else recorder.saveNow("find-in-book")
             Log.i(
                 TAG,
                 "loadBook: $bookId chapters=${prepared.mediaItems.size} " +
-                    "start=${prepared.start.chapterIndex}@${prepared.start.positionMs}"
+                    "start=${start.chapterIndex}@${start.positionMs}"
             )
         }
     }
@@ -662,11 +675,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Seek the rendered path at a manifest chapter (false when unmapped). */
-    private fun playRenderedChapter(chapterPos: Int): Boolean {
+    private fun playRenderedChapter(chapterPos: Int, startMs: Long): Boolean {
         val media = currentMap?.mediaIndexOf(chapterPos) ?: return false
         val exo = exoPlayer ?: return false
         setSessionPlayer(exo)
-        exo.seekTo(media, 0L)
+        if (pendingRenderedItems.isEmpty()) {
+            exo.seekTo(media, startMs)
+        } else {
+            exo.setMediaItems(pendingRenderedItems, media, startMs)
+            pendingRenderedItems = emptyList()
+        }
         exo.prepare()
         exo.play()
         return true

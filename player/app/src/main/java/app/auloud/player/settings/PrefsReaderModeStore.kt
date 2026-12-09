@@ -26,10 +26,15 @@ class PrefsReaderModeStore(
         prefs.edit().putString(KEY_MODE, mode.name).apply()
     }
 
-    internal fun bookMode(bookId: String): ReaderMode = savedMode("reader_mode_$bookId") ?: mode()
+    internal fun bookMode(bookId: String, fallback: ReaderMode = mode()): ReaderMode =
+        savedMode("reader_mode_$bookId") ?: fallback
 
     internal fun setBookMode(bookId: String, mode: ReaderMode) {
         prefs.edit().putString(KEY_MODE, mode.name).putString("reader_mode_$bookId", mode.name).apply()
+    }
+
+    internal fun rememberBookMode(bookId: String, mode: ReaderMode) {
+        prefs.edit().putString("reader_mode_$bookId", mode.name).apply()
     }
 
     private fun savedMode(key: String): ReaderMode? =

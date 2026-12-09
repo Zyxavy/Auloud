@@ -109,6 +109,7 @@ data class ContinueBook(val book: BookUiModel, val chapterIndex: Int, val senten
     internal fun mode(savedMode: ReaderMode): ReaderMode = when {
         isListenAvailable(book.renderState) -> shownMode(savedMode)
         book.renderState == "partial" && sentenceSid == null -> ReaderMode.Listen
+        savedMode == ReaderMode.ReadListen -> ReaderMode.ReadListen
         else -> ReaderMode.Read
     }
 }

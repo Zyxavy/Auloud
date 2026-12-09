@@ -60,7 +60,10 @@ class StreamSessionTest {
         var renderedPos = 0
         var playRenderedResult = true
         override fun renderedChapterPosOrZero() = renderedPos
-        override fun playRenderedChapter(chapterPos: Int): Boolean { events += "playRendered:$chapterPos"; return playRenderedResult }
+        override fun playRenderedChapter(chapterPos: Int, startMs: Long): Boolean {
+            events += if (startMs == 0L) "playRendered:$chapterPos" else "playRendered:$chapterPos@$startMs"
+            return playRenderedResult
+        }
         override fun clearPendingStreamChapter() { events += "clearPending" }
         override fun nextLoadGeneration() = ++loadGeneration
         override fun setSessionPlayer(player: Player) {
@@ -99,7 +102,8 @@ class StreamSessionTest {
         host = host,
         saver = saver,
         streamGap = gap,
-        buildChapter = { _, _, _, _ ->
+        buildChapter = { _, _, chapterPos, sid ->
+            if (sid != null) events += "build:$chapterPos@$sid"
             builds++
             buildGate?.takeIf { builds == 2 }?.await()
             if (!buildResult) null else BuiltStream(
@@ -334,6 +338,19 @@ class StreamSessionTest {
         s.jumpStreamToChapter(1)
         awaitAttached(1)
         assertEquals("clearPending", events.first())
+        assertEquals(1, s.streamChapterPos)
+    }
+
+    @Test
+    fun sentenceJumpPassesChapterScopedTimeOrSidToPlayback() {
+        chapterList = listOf(chapter(1, true), chapter(2, false))
+        val s = session()
+
+        s.jumpStreamToChapter(0, startSid = 6, startMs = 423L)
+        assertEquals(listOf("clearPending", "playRendered:0@423"), events)
+        s.jumpStreamToChapter(1, startSid = 6)
+        awaitAttached(1)
+        awaitEvent("build:1@6")
         assertEquals(1, s.streamChapterPos)
     }
 

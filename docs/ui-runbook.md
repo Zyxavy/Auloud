@@ -131,6 +131,14 @@ in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
     a sentence and pause while a word is highlighted. On API 24, with an
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
+13. Return to Library after reading or listening. Use **Continue** to reopen
+    the most recent book at its saved chapter. Repeat after restarting the
+    app, including a partially rendered book and a separate book with a
+    different reader mode.
+14. Open **Find in book** from a book's toolbar or reader menu. Search for
+    words in another chapter and open a result while listening. Confirm that
+    playback continues. Reopen the result and choose **Play from here**.
+    Check the selected sentence in both a recorded chapter and a live chapter.
 
 ## Favorite Player voices
 

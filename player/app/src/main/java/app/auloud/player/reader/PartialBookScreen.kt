@@ -64,6 +64,7 @@ import app.auloud.player.render.listenChapterTarget
 import app.auloud.player.render.listenEntryIsLive
 import app.auloud.player.render.partialChapterTarget
 import app.auloud.player.render.rerenderModeName
+import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.settings.isRenderDebugAvailable
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.tts.PrefsTtsStore
@@ -227,6 +228,9 @@ fun PartialBookScreen(
 
     fun openChapter(pos: Int, autoplay: Boolean = false) {
         val target = map?.let { partialChapterTarget(pos, it) } ?: return
+        if (target == ChapterOpenTarget.READ && !autoplay) {
+            PrefsReaderModeStore.fromContext(appContext).rememberBookMode(book.id, ReaderMode.Read)
+        }
         readAutoPlay = autoplay
         scope.launch(Dispatchers.IO) {
             try {
@@ -242,6 +246,12 @@ fun PartialBookScreen(
         }
     }
 
+    fun openSearchPlayback(position: Int, rendered: Boolean) {
+        readAutoPlay = false
+        listenAt = position.takeIf { rendered }
+        readAt = position.takeUnless { rendered }
+    }
+
     if (listenAt != null) {
         PlayerScreen(
             book = book,
@@ -255,7 +265,8 @@ fun PartialBookScreen(
             },
             showChapters = showChapters,
             onOpenChapters = { showChapters = true },
-            onDismissChapters = { showChapters = false }
+            onDismissChapters = { showChapters = false },
+            extraActions = { FindInBookAction(book, storage, onPlay = ::openSearchPlayback) }
         )
         return
     }
@@ -282,7 +293,8 @@ fun PartialBookScreen(
             onOpenChapters = { showChapters = true },
             onDismissChapters = { showChapters = false },
             onOpenRender = closeReader,
-            autoPlayChapter = readAt?.takeIf { readAutoPlay }
+            autoPlayChapter = readAt?.takeIf { readAutoPlay },
+            onSearchPlay = ::openSearchPlayback
         )
         return
     }
@@ -438,6 +450,7 @@ fun PartialBookScreen(
                 title = panelState.title.ifBlank { book.title },
                 onBack = onBack,
                 actions = {
+                    FindInBookAction(book, storage, onPlay = ::openSearchPlayback)
                     AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", { showChapters = true })
                 }
             )
@@ -467,6 +480,7 @@ fun PartialBookScreen(
                     OutlinedButton(
                         onClick = {
                             if (entries.isNotEmpty()) {
+                                PrefsReaderModeStore.fromContext(appContext).rememberBookMode(book.id, ReaderMode.Read)
                                 readAutoPlay = false
                                 readAt = panelState.readingChapter.coerceIn(0, entries.size - 1)
                             }

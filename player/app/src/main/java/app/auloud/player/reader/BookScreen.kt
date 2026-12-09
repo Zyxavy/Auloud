@@ -255,7 +255,7 @@ fun BookScreen(
         return
     }
     LaunchedEffect(book.id, manifestLoaded) {
-        if (manifestLoaded) modeStore.setBookMode(book.id, mode)
+        if (manifestLoaded) modeStore.rememberBookMode(book.id, mode)
     }
     // VS5: book voice screen for complete books (the entry point VS4
     // noted was missing). Back returns here; closing refreshes the stale
@@ -417,6 +417,7 @@ private fun ReaderSession(
                     if (readAlong) {
                         AppBarAction(R.drawable.ic_format_size, "Text options", { showTextOptions = true })
                     }
+                    FindInBookAction(book, storage)
                     AppBarAction(R.drawable.ic_format_list_bulleted, "Chapters", onOpenChapters)
                 }
             )

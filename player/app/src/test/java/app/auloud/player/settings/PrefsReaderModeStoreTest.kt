@@ -27,6 +27,8 @@ class PrefsReaderModeStoreTest {
         val reopened = PrefsReaderModeStore(prefs)
         assertEquals(ReaderMode.Listen, reopened.bookMode("first"))
         assertEquals(ReaderMode.ReadListen, reopened.bookMode("second"))
+        reopened.rememberBookMode("first", ReaderMode.Listen)
+        assertEquals(ReaderMode.ReadListen, reopened.bookMode("unseen"))
     }
 
     @Test

@@ -57,6 +57,7 @@ import app.auloud.player.library.LibraryViewModel
 import app.auloud.player.reader.BookScreen
 import app.auloud.player.reader.ReaderMode
 import app.auloud.player.reader.ReaderPreviewScreen
+import app.auloud.player.reader.isListenAvailable
 import app.auloud.player.receive.ReceiveOutcome
 import app.auloud.player.receive.ReceiveScreen
 import app.auloud.player.receive.ReceiveViewModel
@@ -146,7 +147,12 @@ class MainActivity : ComponentActivity() {
                     if (outcome is ReceiveOutcome.Imported && outcome.updated &&
                         LoadedBookMonitor.bookId.value == outcome.bookId
                     ) {
-                        stopService(PlaybackIntents.serviceIntent(this))
+                        val command = PlaybackIntents.bundleUpdated(this, outcome.bookId)
+                        try {
+                            startService(command)
+                        } catch (_: IllegalStateException) {
+                            stopService(command)
+                        }
                     }
                     if (::libraryViewModel.isInitialized) libraryViewModel.rescan()
                 }
@@ -300,8 +306,12 @@ class MainActivity : ComponentActivity() {
                                                         onContinueBook = { bookId, mode ->
                                                             navController.navigate(bookRoute(bookId, mode)) { launchSingleTop = true }
                                                         },
-                                                        savedReaderMode = state.continueBook?.book?.id
-                                                            ?.let(readerModeStore::bookMode) ?: readerModeStore.mode(),
+                                                        savedReaderMode = state.continueBook?.book?.let { recent ->
+                                                            val fallback = if (isListenAvailable(recent.renderState)) {
+                                                                readerModeStore.mode()
+                                                            } else ReaderMode.Read
+                                                            readerModeStore.bookMode(recent.id, fallback)
+                                                        } ?: ReaderMode.Read,
                                                         onImportDocument = importLauncher::launchPicker,
                                                         onReceiveWifi = {
                                                             navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }

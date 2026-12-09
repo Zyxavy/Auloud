@@ -32,7 +32,7 @@ internal interface StreamHost {
     /** Manifest chapter position of the rendered item playing now (0 when none or unmapped). */
     fun renderedChapterPosOrZero(): Int
     /** Seek the rendered path at a manifest chapter (false when unmapped). */
-    fun playRenderedChapter(chapterPos: Int): Boolean
+    fun playRenderedChapter(chapterPos: Int, startMs: Long = 0L): Boolean
     /** A jump owns the pending stream chapter request: drop it. */
     fun clearPendingStreamChapter()
     fun setSessionPlayer(player: Player)
@@ -473,7 +473,7 @@ internal class StreamSession(
      * move the stream; rendered chapters move the rendered path; anything
      * else (out of range, no manifest) is ignored.
      */
-    fun jumpStreamToChapter(chapterPos: Int) {
+    fun jumpStreamToChapter(chapterPos: Int, startSid: Int? = null, startMs: Long? = null) {
         val bookId = host.currentBookId ?: return
         if (host.loadedBookId != bookId) return
         val manifest = host.manifest ?: return
@@ -481,11 +481,11 @@ internal class StreamSession(
         host.clearPendingStreamChapter()
         if (isRenderedAt(manifest, chapterPos)) {
             stopStreamPath(resumeRender = true)
-            host.playRenderedChapter(chapterPos)
+            host.playRenderedChapter(chapterPos, startMs ?: 0L)
             return
         }
         stopStreamPath(resumeRender = false)
-        startStreamChapter(bookId, chapterPos, null, host.nextLoadGeneration(), stopOnRefusal = false)
+        startStreamChapter(bookId, chapterPos, startSid, host.nextLoadGeneration(), stopOnRefusal = false)
     }
 
     private companion object {
