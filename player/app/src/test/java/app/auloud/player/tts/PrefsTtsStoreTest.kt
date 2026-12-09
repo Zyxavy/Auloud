@@ -10,6 +10,19 @@ import org.junit.Test
 class PrefsTtsStoreTest {
 
     @Test
+    fun experimentalModeDefaultsOffAndRetainsVoiceChoicesWhenDisabled() {
+        val prefs = FakeSharedPreferences()
+        val store = PrefsTtsStore(prefs)
+        assertEquals(LiveDialogueVoices(), store.liveDialogueVoices())
+        val enabled = LiveDialogueVoices(true, "system:voice-a", "system:voice-b")
+        store.setLiveDialogueVoices(enabled)
+        val reopened = PrefsTtsStore(prefs)
+        assertEquals(enabled, reopened.liveDialogueVoices())
+        reopened.setLiveDialogueVoices(enabled.copy(enabled = false))
+        assertEquals(enabled.copy(enabled = false), store.liveDialogueVoices())
+    }
+
+    @Test
     fun defaults_areEmptyAnd1x() {
         val store = PrefsTtsStore(FakeSharedPreferences())
         assertEquals("", store.voiceId(TtsRole.Narrator))

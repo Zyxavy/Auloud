@@ -1088,3 +1088,7 @@ The final Android run passed 1,859 Core and 1,888 Full JVM tests, both lint chec
 On the emulator, Player received a synthetic two-chapter book, kept Chapter One playing while opening a Chapter Two search result, then sought to the matched sentence when asked. The Library showed Chapter 2 under Continue. Replacing the loaded book with new audio under the same manifest showed **Updated**. Repeating the transfer showed **Already on tablet**, and Continue reopened Chapter Two.
 
 The final Scribe Python suite passed 1,273 tests with two skips. The x64 NSIS installer built with the updated helper. Clean-machine Windows installation and Galaxy Tab checks remain open.
+
+## 2026-12-09 WP18 Experimental live dialogue voices
+
+Core passed 1,864 JVM tests and Full passed 1,893. Both debug builds and lint checks passed. Tests cover the default setting, retained voice choices, paired and conflicting speech tags, uninstalled voices, and live chapter loading with the saved mode. A read-only Pixel 8 emulator verified the default, opt-in, both pickers, restart persistence, and opt-out. Actual voice switching latency, memory, and accuracy still need the Galaxy Tab A7 walkthrough.

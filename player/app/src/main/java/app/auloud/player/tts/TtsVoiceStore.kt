@@ -9,6 +9,8 @@ package app.auloud.player.tts
  * `SharedPreferences` in production, fakes in tests.
  */
 interface TtsVoiceStore {
+    fun liveDialogueVoices(): LiveDialogueVoices = LiveDialogueVoices()
+
     fun voiceId(role: TtsRole): String
     fun setVoiceId(role: TtsRole, voiceId: String)
     fun speed(role: TtsRole): Float

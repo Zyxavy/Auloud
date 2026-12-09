@@ -4,6 +4,11 @@ import android.util.Log
 import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.storage.FakeSharedPreferences
+import app.auloud.player.tts.FakeStreamTtsDriver
+import app.auloud.player.tts.LiveDialogueVoices
+import app.auloud.player.tts.PrefsTtsStore
+import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
 import io.mockk.every
 import io.mockk.mockk
@@ -29,6 +34,7 @@ class StreamChapterBuilderTest {
     fun setUp() {
         mockkStatic(Log::class)
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.d(any<String>(), any<String>()) } returns 0
         SkipNoticeMonitor.clear()
     }
 
@@ -58,5 +64,39 @@ class StreamChapterBuilderTest {
     fun unsafeTextPathIsRefusedBeforeAnyStorageAccess() = runTest {
         assertNull(builder.build("/b", manifestWith("../c0.json"), 0, null))
         assertEquals("stream unavailable (chapter text path unsafe)", SkipNoticeMonitor.consume())
+    }
+
+    @Test
+    fun aNewLiveChapterLoadsTheSavedModeAndRetainsItsDialogueFallback() = runTest {
+        val manifest = manifestWith("c0.json").also {
+            every { it.specVersion } returns "2.0"
+            every { it.voices } returns emptyMap()
+            every { it.title } returns "Book"
+        }
+        val storage = mockk<BundleStorage> {
+            every { exists("/b/c0.json") } returns true
+            every { sizeBytes("/b/c0.json") } returns null
+            every { readText("/b/c0.json") } returns """
+                {"spec_version":"2.0","chapter":1,"title":"Chapter","blocks":[{"id":1,"type":"para","sentences":[
+                  {"sid":1,"speaker":"dialogue","text":"“Wait,”"},
+                  {"sid":2,"speaker":"narrator","text":" she said."},
+                  {"sid":3,"speaker":"dialogue","text":"“Okay.”"}
+                ]}]}
+            """.trimIndent()
+        }
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        val driver = FakeStreamTtsDriver().apply {
+            defaultVoice = "plain"
+            voices = setOf("plain", "two")
+        }
+        val builder = StreamChapterBuilder(storage, { store }, { driver })
+        val defaultMode = checkNotNull(builder.build("/b", manifest, 0, 3)).input
+        assertEquals(emptyMap<Int, String>(), defaultMode.voiceOverrides)
+        store.setLiveDialogueVoices(LiveDialogueVoices(true, "system:missing", "system:two"))
+        val experimental = checkNotNull(builder.build("/b", manifest, 0, 3)).input
+        assertEquals(mapOf(1 to "two"), experimental.voiceOverrides)
+        assertEquals("plain", experimental.voiceNames[TtsRole.Dialogue])
+        assertEquals(defaultMode.sentences, experimental.sentences)
+        assertEquals(3, experimental.startSid)
     }
 }

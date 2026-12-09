@@ -1,5 +1,9 @@
 package app.auloud.player.tts
 
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -101,6 +105,16 @@ class FakeStreamTtsDriver : StreamTtsDriver {
  * Pure JVM, no Android, no storage.
  */
 class StreamTtsDriverTest {
+
+    @Test
+    fun anOfflineCapableVoiceCanStillNeedADataDownload() {
+        val pending = mockk<Voice> {
+            every { features } returns setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        }
+        val installed = mockk<Voice> { every { features } returns emptySet() }
+        assertFalse(pending.hasInstalledData)
+        assertTrue(installed.hasInstalledData)
+    }
 
     private val voices = mapOf(TtsRole.Narrator to "narr", TtsRole.Dialogue to "dial")
 

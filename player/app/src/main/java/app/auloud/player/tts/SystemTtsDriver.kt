@@ -10,6 +10,9 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+internal val Voice.hasInstalledData: Boolean
+    get() = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features.orEmpty()
+
 /**
  * PW6: framework seam for the System TTS tier (P4).
  *
@@ -113,7 +116,7 @@ class AndroidSystemTtsDriver(
         val engine = tts ?: return emptyList()
         if (!isReady) return emptyList()
         return try {
-            engine.voices.orEmpty().map { voice: Voice ->
+            engine.voices.orEmpty().filter { it.hasInstalledData }.map { voice ->
                 SystemVoice(
                     name = voice.name,
                     localeTag = voice.locale?.toLanguageTag() ?: Locale.US.toLanguageTag(),
@@ -129,7 +132,7 @@ class AndroidSystemTtsDriver(
         val engine = tts ?: return null
         if (!isReady) return null
         return try {
-            engine.defaultVoice?.takeUnless { it.isNetworkConnectionRequired }?.name
+            engine.defaultVoice?.takeIf { !it.isNetworkConnectionRequired && it.hasInstalledData }?.name
         } catch (_: Exception) {
             null
         }
@@ -148,7 +151,7 @@ class AndroidSystemTtsDriver(
         } catch (_: Exception) {
             null
         } ?: return false
-        if (voice.isNetworkConnectionRequired) return false
+        if (voice.isNetworkConnectionRequired || !voice.hasInstalledData) return false
         return try {
             val rate = speechRate.coerceIn(MIN_TTS_SPEED, MAX_TTS_SPEED)
             if (rate != lastRate) {

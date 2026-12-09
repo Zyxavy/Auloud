@@ -151,7 +151,8 @@ internal class StreamChapterBuilder(
                 ),
                 pausesAfterSid = pauses,
                 title = text.title.ifBlank { chapter.title },
-                bookTitle = manifest.title
+                bookTitle = manifest.title,
+                voiceOverrides = liveDialogueOverrides(text.blocks, store.liveDialogueVoices(), installed, dialogue),
             )
         )
     }
