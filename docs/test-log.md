@@ -1096,3 +1096,5 @@ Core passed 1,864 JVM tests and Full passed 1,893. Both debug builds and lint ch
 ## 2026-12-09 WP19 Voice search
 
 Core passed 1,865 JVM tests and Full passed 1,894. Both debug builds and lint checks passed. The search test covers voice names, locale and code matching, favorites order, comparison exclusions, and empty results. A read-only Pixel 8 emulator verified search focus, the no-match state, a fresh query on reopen, and saving a favorite and selecting a voice from the filtered results in Settings.
+
+The Galaxy Tab A7 walkthrough (SM-T500, Android 12) exercised voice search in Settings for Narrator, Male Dialogue, and Female Dialogue. Queries matched voice names, short codes, and locale identifiers. The Narrator and Male Dialogue pickers showed the empty state for unmatched queries. Selecting a Male Dialogue voice updated the setting, and a temporary favorite stayed first after reopening the picker. The test favorite was removed, both experimental slots were reset to **Using Dialogue**, and the experiment was turned off again. Playback and voice-switching performance remain open.
