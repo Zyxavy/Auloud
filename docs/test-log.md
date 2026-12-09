@@ -1052,3 +1052,7 @@ Needs device test with a long Google TTS voice list and TalkBack. Play a sample,
 The owner reported that the Player device acceptance pass described in the [prioritization](plans/ReaderAndScribeNext.md) was complete and passed. The owner supplied the overall result.
 
 The corrected replay reproduced 52/254 correct, with 24/70 high-confidence predictions correct. The live, cloud-disabled Qwen2.5 3B run made 154 local requests over the gold chapters. On the 254 certain gold lines it yielded 115 edits, with 19 fixes, nine regressions and 87 wrong-to-wrong changes. The 1,259-test Scribe suite passed with nine skipped. See the [pilot report](perf/local-speaker-suggestions-2026-12-09.md) for per-book accuracy, review load and latency.
+
+## 2026-12-09 WP7 recorded-audio timing spike
+
+Measured 15 ms median onset error on the 16 accepted manual marks from the controlled MP3 and AAC, and 111/157 sentence coverage on the two-chapter Pride and Prejudice MP3 range bundle. The bundle passed Scribe validation. The full Scribe suite passed 1,261 tests with nine skipped, Ruff passed for the changed Python files, and the Scribe wheel built offline. [Timing report and storage proposal](perf/recorded-word-alignment-2026-12-09.md)

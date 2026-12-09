@@ -234,7 +234,8 @@ Android platform work (D-133), next up after v3:
 - [ ] Update `targetSdk` and handle newer background-service and notification permission rules
 - [ ] Test on current Android versions and a range of devices
 - [ ] Revisit `minSdk` and the tablet-only assumptions
-- [ ] Word-level highlight callbacks (needs API 26+)
+- [x] Live word-level highlighting with engines that supply range callbacks (API 26+)
+- [ ] Recorded word-level highlighting. [Alignment spike and remaining gates](perf/recorded-word-alignment-2026-12-09.md)
 - [ ] Scribe on Android (placeholder; Tauri mobile targets are unproven)
 
 ## Risks to watch per slice
