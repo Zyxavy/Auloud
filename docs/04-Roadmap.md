@@ -220,7 +220,8 @@ Casting (D-226; plan: `docs/plans/V4-Casting.md`):
 - [ ] Baseline measurement of the five rules with `dev/eval_speakers.py --predictor mv4-real`
 - [ ] Rule fixes by largest failure group, each bumping `ATTRIBUTION_RULES_VERSION`
 - [ ] Attribution review screen in the Tauri app (quotes colored by speaker, click to reassign)
-- [ ] Optional local LLM pass (S6, later; not part of this step)
+- [x] Optional local LLM CLI and measured pilot. [Pilot report](perf/local-speaker-suggestions-2026-12-09.md)
+- [ ] Desktop LLM suggestion review, pending reviewed-cast and abstention results
 
 Player platforms (D-224):
 

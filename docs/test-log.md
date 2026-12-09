@@ -1046,3 +1046,9 @@ The 70 focused Python benchmark and launcher tests passed. The full Scribe suite
 Both debug APKs built and lint passed. Core passed 1,848 JVM tests and Full passed 1,877. New tests cover saving and removing favorites across preference store instances, sharing favorites between Settings and book voice menus, and listing available favorites first without changing the book's voices.
 
 Needs device test with a long Google TTS voice list and TalkBack. Play a sample, star it next to the preview button, reopen the voice menu, and verify the star remains after restarting Player.
+
+## 2026-12-09 Player acceptance and WP8 local model pilot
+
+The owner reported that the Player device acceptance pass described in the [prioritization](plans/ReaderAndScribeNext.md) was complete and passed. The owner supplied the overall result.
+
+The corrected replay reproduced 52/254 correct, with 24/70 high-confidence predictions correct. The live, cloud-disabled Qwen2.5 3B run made 154 local requests over the gold chapters. On the 254 certain gold lines it yielded 115 edits, with 19 fixes, nine regressions and 87 wrong-to-wrong changes. The 1,259-test Scribe suite passed with nine skipped. See the [pilot report](perf/local-speaker-suggestions-2026-12-09.md) for per-book accuracy, review load and latency.
