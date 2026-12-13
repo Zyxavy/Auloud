@@ -1100,3 +1100,32 @@ Core passed 1,865 JVM tests and Full passed 1,894. Both debug builds and lint ch
 The Galaxy Tab A7 walkthrough (SM-T500, Android 12) exercised voice search in Settings for Narrator, Male Dialogue, and Female Dialogue. Queries matched voice names, short codes, and locale identifiers. The Narrator and Male Dialogue pickers showed the empty state for unmatched queries. Selecting a Male Dialogue voice updated the setting, and a temporary favorite stayed first after reopening the picker. The test favorite was removed, both experimental slots were reset to **Using Dialogue**, and the experiment was turned off again. Playback and voice-switching performance remain open.
 
 The Player smoke runner exercised Settings voice search and EPUB import on the Full debug APK in a read-only Pixel 8 emulator. It checked search focus and reset, matching and empty results, a temporary favorite, Male Dialogue selection and reset, Female Dialogue search, and the two-chapter import through Android Files. The fixture appeared in Library and was removed through the UI. A second import passed with Android Files reopening in Downloads. Three Python smoke-driver tests passed, along with both Android debug builds, JVM test tasks, and lint tasks. The [Player smoke runbook](ui-runbook.md#automated-player-smoke-tests) describes how to run the journeys and collect XML on failure.
+
+## 2026-12-13 Player acceptance and desktop review
+
+### WP18 live dialogue and Android
+
+The SM-T500 accepted an in-place Full debug update after both signing certificates matched. Two temporary books contained the same two chapters of short dialogue. Each chapter repeated a female tag, a male tag, and an untagged question three times. The debug probe saw 30 speech starts with each setting and no reported speech errors. With the switch on, the two tagged quotes used distinct overrides. The question used the configured Dialogue voice. The tablet returned to Scroll, 1.5x, both slots set to Use Dialogue, and the experiment off. The three temporary books and timing file were removed.
+
+| Single run | Tap to first callback | First voice change gap | Largest sampled Player PSS |
+| --- | ---: | ---: | ---: |
+| Default | 2,531 ms | 1,882 ms | 155,042 KB |
+| Experimental | 2,611 ms | 1,410 ms | 151,559 KB |
+
+The default ran first. Cache warmth and engine startup can affect both runs. These are callback times and Player process samples. Audible gaps, engine memory, sustained performance and screen-off behavior remain unmeasured.
+
+The read-only Android 15 Pixel 8 emulator denied notifications, reopened Library twice without another request, and passed EPUB import. Both flavors target SDK 36 and retain API 24. A repeat Full JVM run exposed a race when live speech stops before chapter loading completes. The loader now preserves the new position. The final build passed 1,869 Core and 1,898 Full JVM tests, both lint tasks, both debug and release builds, and four Python Player tool tests. The release variants used the debug signing fallback.
+
+### WP7 recorded words
+
+The PC produced separate timing files for both controlled chapters in MP3 and AAC. Each codec accepted 16 of 23 manually marked onsets and left seven to sentence fallback. The original novel bundle passed validation. On the Tab A7 the matching novel chapter highlighted "disclosed" at 17 seconds in Scroll at 1.5x and again in Pages at 1.75x after a backward seek. The second chapter had no timings. Reopening chapter one after an APK update reused the cache. The import action and status moved above the sheet fold after the initial walkthrough.
+
+The Android 15 emulator displayed a word highlight on the AAC sample. Changing only the JSON and then changing only the encoded audio both produced the stale timing message. Visual checks do not establish acoustic synchrony or exact decoder delay.
+
+### Scribe and Windows
+
+Scribe passed 1,286 tests with two skips and five warnings. The warnings concern the Starlette test client and Windows process handles in lock tests. The first run used an invalid default role as a manual speaker. The corrected test uses a named character. See [the casting study](perf/local-speaker-review-2026-12-13.md) for measured accuracy and abstentions.
+
+Svelte reported no errors or warnings. All 56 frontend unit tests and 81 Playwright cases passed on the final run. The first browser run timed out on six startup cases. The follow-up checks cover search, explicit speaker acceptance, invalid default roles, cancellation and retry of model downloads. Rust passed 19 app and 48 host tests, build, and Clippy. The two Windows release tests passed. The staged Windows tree passed hash checks for 11,279 helper files and 572 license files. A clean Windows installation, production signing, publication, and the Swift build and iPad walkthrough remain open.
+
+The final local NSIS build produced Auloud Scribe_0.1.0_x64-setup.exe with SHA-256 83d3b71a00a49e5007ea6de7ae9004d5628cf3ff37306603fa94c8bc6bb5c47e.

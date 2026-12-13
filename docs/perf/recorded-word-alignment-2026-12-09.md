@@ -1,6 +1,6 @@
 # Recorded word timing feasibility
 
-Offline alignment recovered word onsets from finished MP3 and AAC in the controlled sample. It covered 111 of 157 sentences from two real chapters, with the other 46 falling back to sentence highlighting. Kokoro phoneme durations covered more of the controlled sample. The two approaches are ready for a broader timing study before a Player feature. The bundle format and Player playback path still carry sentence timings.
+Offline alignment recovered word onsets from finished MP3 and AAC in the controlled sample. It covered 111 of 157 sentences from two real chapters, with the other 46 falling back to sentence highlighting. Kokoro phoneme durations covered more of the controlled sample. Player can import a separate file for the offline alignment results. The bundle format still carries sentence timings.
 
 ## Controlled sample
 
