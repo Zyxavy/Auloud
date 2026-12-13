@@ -21,7 +21,8 @@ export async function sendBundle(bundle: string, address: string, code: string, 
   return tauriInvoke<string>("send_bundle", { bundle, address, code, progress: new Channel(onProgress) });
 }
 
-export type ModelRequest = { action: "verify" } | { action: "download" | "sideload" | "delete"; index: number };
+export type ModelRequest = { action: "verify" } | { action: "download_missing" }
+  | { action: "download" | "sideload" | "delete"; index: number };
 export type ModelProgress = { downloaded: number; total: number | null };
 export type ModelFile = { name: string; size: number } & (
   { status: "missing" } | { status: "pinned" } | { status: "unpinned"; actual_size: number }

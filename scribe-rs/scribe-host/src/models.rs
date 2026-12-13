@@ -101,6 +101,7 @@ pub fn models_dir(workspace: &Path) -> PathBuf {
 #[derive(Debug, Clone)]
 pub enum ModelOp {
     Refresh,
+    DownloadMissing,
     Download(usize),
     Sideload(usize, PathBuf),
     Delete(usize),
@@ -164,6 +165,7 @@ impl Manager {
         }
         self.phase = Some(match &op {
             ModelOp::Refresh => "Checking models…".to_owned(),
+            ModelOp::DownloadMissing => "Downloading missing models…".to_owned(),
             ModelOp::Download(index) => format!("Downloading {}…", name(*index)),
             ModelOp::Sideload(index, _) => format!("Copying {}…", name(*index)),
             ModelOp::Delete(index) => format!("Deleting {}…", name(*index)),
@@ -308,6 +310,33 @@ fn sweep_parts(dir: &Path) {
     }
 }
 
+fn download_missing(
+    dir: &Path,
+    pins: &[PinnedFile],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for pin in pins {
+        match dir.join(pin.name).symlink_metadata() {
+            Ok(_) => continue,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => missing.push(pin),
+            Err(err) => return Err(format!("cannot inspect {}: {err}", pin.name)),
+        }
+    }
+    let total = missing.iter().map(|pin| pin.size).sum();
+    let mut verified = 0;
+    for pin in missing {
+        stage_model(dir, pin, cancel, |temp| {
+            stream_download(pin.url, temp, pin.size, cancel, &mut |bytes, _| {
+                progress(verified + bytes, Some(total));
+            })
+        })?;
+        verified += pin.size;
+    }
+    Ok(())
+}
+
 /// Run one operation off the UI thread. The caller serializes operations for the workspace.
 pub fn run_op(
     dir: &Path,
@@ -349,6 +378,23 @@ pub fn run_op(
     };
     match op {
         ModelOp::Refresh => settle(String::new(), None),
+        ModelOp::DownloadMissing => match download_missing(dir, &PAIR, cancel, &mut progress) {
+            Ok(()) => {
+                let mut outcome = settle(String::new(), None);
+                outcome.note = if outcome
+                    .states
+                    .iter()
+                    .all(|state| *state == FileState::Pinned)
+                {
+                    "Both Kokoro files verified."
+                } else {
+                    "Check the files below. Scribe kept your existing copies."
+                }
+                .to_owned();
+                outcome
+            }
+            Err(detail) => fail(detail),
+        },
         ModelOp::Download(index) | ModelOp::Sideload(index, _) => {
             let Some(pinned) = PAIR.get(index) else {
                 return fail("unknown model file".to_owned());
@@ -512,6 +558,55 @@ mod tests {
             stream.write_all(&body).unwrap();
         });
         url
+    }
+
+    #[test]
+    fn setup_retries_only_the_file_that_failed_verification() {
+        let dir = sandbox("pair");
+        let cancel = AtomicBool::new(false);
+        let mut pins = [pinned("model", b"abc"), pinned("voices", b"abc")];
+        pins[0].url = serve_once(b"abc".to_vec(), "200 OK").leak();
+        pins[1].url = serve_once(b"xyz".to_vec(), "200 OK").leak();
+        let mut progress = Vec::new();
+        let error = download_missing(&dir, &pins, &cancel, &mut |got, total| {
+            progress.push((got, total));
+        })
+        .unwrap_err();
+        assert!(error.contains("checksum mismatch"));
+        assert_eq!(progress.last(), Some(&(6, Some(6))));
+        assert_eq!(std::fs::read(dir.join("model")).unwrap(), b"abc");
+        assert!(!dir.join("voices").exists());
+
+        pins[1].url = serve_once(b"abc".to_vec(), "200 OK").leak();
+        download_missing(&dir, &pins, &cancel, &mut |got, total| {
+            progress.push((got, total));
+        })
+        .unwrap();
+        assert_eq!(progress.last(), Some(&(3, Some(3))));
+        assert_eq!(std::fs::read(dir.join("voices")).unwrap(), b"abc");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn setup_does_not_replace_existing_custom_files() {
+        let dir = sandbox("existing");
+        for pin in PAIR {
+            std::fs::write(dir.join(pin.name), b"local").unwrap();
+        }
+        let outcome = run_op(
+            &dir,
+            ModelOp::DownloadMissing,
+            &AtomicBool::new(false),
+            |_, _| {
+                panic!("no downloads expected");
+            },
+        );
+        assert_eq!(outcome.error, None);
+        assert_eq!(outcome.states, vec![FileState::Unpinned { size: 5 }; 2]);
+        for pin in PAIR {
+            assert_eq!(std::fs::read(dir.join(pin.name)).unwrap(), b"local");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
