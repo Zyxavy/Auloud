@@ -9,6 +9,7 @@ import app.cash.turbine.test
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -483,6 +484,7 @@ class UnrenderedReaderViewModelTest {
         testScheduler.advanceUntilIdle()
         liveSid.value = null
         testScheduler.advanceUntilIdle()
+        vm.state.first { it.chapter != null }
         assertEquals(null, vm.state.value.liveSid)
         assertEquals(3, vm.state.value.currentSid)
         vm.clear()

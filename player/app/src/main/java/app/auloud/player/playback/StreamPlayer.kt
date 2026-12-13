@@ -396,6 +396,7 @@ class StreamPlayer(
     }
 
     private fun stopQueuedSpeech() {
+        debugLog(TAG) { "queue reset" }
         clearWordRange()
         driver.stop()
     }
@@ -408,15 +409,21 @@ class StreamPlayer(
                     val rate = speedFor(utterance.role)
                     val gain = volume * focusPolicy.volumeFactor
                     val override = chapter.voiceOverrides[utterance.sid]
-                    val ok = (override != null && driver.speak(
+                    val usedOverride = override != null && driver.speak(
                         utterance.text, override, rate, gain.coerceIn(0.0f, 1.0f), utterance.id,
-                    )) || driver.speak(
+                    )
+                    val ok = usedOverride || driver.speak(
                         utterance.text,
                         chapter.voiceNames[utterance.role].orEmpty(),
                         rate,
                         (utterance.volume * gain).coerceIn(0.0f, 1.0f),
                         utterance.id,
                     )
+                    debugLog(TAG) {
+                        val voice = if (usedOverride) override else chapter.voiceNames[utterance.role]
+                        "queue id=${utterance.id} role=${utterance.role} voice=${voice.hashCode()} " +
+                            "override=$usedOverride ok=$ok"
+                    }
                     if (!ok) feed(core?.onError(utterance.id).orEmpty())
                 }
                 is PauseUtterance -> {

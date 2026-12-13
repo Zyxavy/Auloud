@@ -13,6 +13,7 @@ target/
 scribe-rs/*/gen/
 
 # Android generated: never commit (WP1)
+player/tools/__pycache__/
 .gradle/
 build/
 local.properties

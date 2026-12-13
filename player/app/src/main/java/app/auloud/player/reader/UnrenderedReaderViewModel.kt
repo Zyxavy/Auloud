@@ -348,9 +348,8 @@ class UnrenderedReaderViewModel(
                     _state.update { it.copy(
                         chapterIndex = chapterIndex,
                         chapter = chapter,
-                        // A live sid that arrived during the load wins (the flow
-                        // never re-emits it) when it belongs to this chapter.
-                        currentSid = it.liveSid?.takeIf { live -> sentences.any { s -> s.sid == live } } ?: sid,
+                        currentSid = (it.liveSid ?: it.currentSid)
+                            ?.takeIf { live -> sentences.any { s -> s.sid == live } } ?: sid,
                         isTextLoading = false,
                         textError = null,
                         textKind = null,
