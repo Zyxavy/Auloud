@@ -161,6 +161,20 @@ Open a voice picker and type a name, locale, or voice code in **Search voices**.
 
 Open **Settings > Voices > Three live voices (experimental)**. With it off, Player uses Narrator + Dialogue. Turn it on and pick two installed Android voices, then start a live chapter. Try `“Wait,” she said.` and `“Go,” he replied.` along with a quote with no speech tag. Check that the first two quotes use their assigned voices and the untagged quote uses Dialogue. Select **Use Dialogue** to clear either choice. Change the switch during a live chapter and load a new chapter to check the change.
 
+For a debug APK, start `python player/tools/live_voice_probe.py --serial <serial> --seconds 60` before tapping **Listen**. Repeat the same passage at the same rate with the experiment off and on. Alternate the order across runs. Compare tap-to-first-start and gaps between TTS callbacks for unchanged and changed voice IDs. The probe skips planned pauses. These callbacks cannot measure the exact audible gap. The PSS samples cover the Player process only. Listen for wrong voices and use the reported sentence IDs to locate them.
+
+## Recorded word highlighting
+
+Use the [alignment model and vocabulary](perf/recorded-word-alignment-2026-12-09.md#reproduce) on the PC. Run this command in `scribe/` with the exact JSON and recording installed on the tablet. Keep the output files outside the book.
+
+```powershell
+uv run python -m dev.recorded_word_alignment <model-dir> <chapter-json> <audio> --output report.json --player-file words.json
+```
+
+Copy `words.json` to Downloads. In the recorded chapter, turn on **Read along** and open **Text options**. Choose **Import word timings**. Player keeps a private cache, which Android can clear. Import again after a new recording or a text edit. The file limit is 4 MiB per chapter.
+
+Check the first and last words, a backward seek, a rate change, and a chapter change in Scroll and Pages. Check that a mismatched file leaves working timings intact. A sentence without verified words keeps the sentence highlight.
+
 ## Review local speaker suggestions
 
 Run Scribe draft first. In Ollama, install a local model and disable cloud features. Restart the server so `/api/status` reports that cloud features are disabled. [Ollama local settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)

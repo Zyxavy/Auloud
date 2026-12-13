@@ -2035,3 +2035,7 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 - Decision: Narrator + Dialogue stays the default. Three live voices is an opt-in Player preference with two optional installed Android voice selections. The setting applies when a live chapter loads. Player uses adjacent English speech tags for explicitly closed quotes and uses the regular Dialogue voice when the clues conflict, the quote is unassigned, or the extra voice is unavailable.
 - Why: This lets listeners try the extra voices with books already in their library. Synthesis uses the existing stream and sentence positions, with manual voice choices and no download required by Player.
 - Needs device test: Compare time to first speech, gaps between voices, peak memory, and fallback and error rates on the Galaxy Tab A7.
+
+### D-242: Import recorded word timings into a private Player cache
+
+The owner approved a separate PC timing file on 2026-12-13. Keep bundle versions and transfers unchanged. Import one chapter in Text options. Bind the cached record to the book and chapter and verify the exact chapter JSON and encoded audio with SHA-256 before use. Treat missing, stale, or uncertain timings as sentence-only. Use UTF-16 offsets with an exclusive end and chapter-relative millisecond onsets. The cache is disposable.

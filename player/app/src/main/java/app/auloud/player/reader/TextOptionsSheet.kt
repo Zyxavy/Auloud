@@ -77,7 +77,11 @@ private val spacingLabels = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TextOptionsSheet(options: TextOptionsState, onDismiss: () -> Unit) {
+fun TextOptionsSheet(
+    options: TextOptionsState,
+    timingControls: (@Composable () -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -99,6 +103,7 @@ fun TextOptionsSheet(options: TextOptionsState, onDismiss: () -> Unit) {
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) { Text("Pages") }
             }
+            timingControls?.invoke()
             Text("Text size", style = MaterialTheme.typography.labelLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 fontSizeLabels.forEachIndexed { i, (value, label) ->

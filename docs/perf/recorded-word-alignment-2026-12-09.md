@@ -30,9 +30,11 @@ Scribe rendered source chapters 2 and 3 of the pinned Standard Ebooks *Pride and
 | 3 | 9:48 | 67/93 | 1,065/1,708 | 27.8 s |
 | Total | 14:27 | 111/157 (70.7%) | 1,592/2,507 (63.5%) | 40.6 s |
 
-## Storage proposal
+## Storage decision
 
-Start with a Player-private cache populated by a PC-generated timing file for one chapter. Verify the SHA-256 of the encoded audio and chapter text, plus a timing schema version, before using it. A re-render or changed text must trigger a cache miss. Store offsets in the same UTF-16 index space as Player's Reader, and keep sentence fallback for missing or uncertain ranges. Use the Player playback clock and confirm seeking, speed changes, and encoder priming on the target Android decoders. Approve the file transport and storage design before wiring it into Player. Portable timing inside a book bundle needs a separate specification decision.
+The owner approved the private cache in D-242. See the [import steps](../ui-runbook.md#recorded-word-highlighting). The version 1 timing file carries the SHA-256 hashes of the exact audio and chapter files, the chapter number, and ordered sentence records. Each aligned word has a UTF-16 start, exclusive end, and absolute chapter onset in milliseconds. The PC report retains diagnostics. The separate Player export omits recognized text. Pass `--reference dev/alignment-reference.csv` on the original controlled sample to reproduce the signed onset errors and skipped count.
+
+Player checks the timing schema and both hashes before using a cached chapter. A new recording or an edit requires a fresh import. The Tab A7 showed the same word at 17 seconds in Scroll at 1.5x and Pages at 1.75x after a backward seek. The sample used MP3. AAC decoder priming still needs a device check.
 
 ## Reproduce
 
