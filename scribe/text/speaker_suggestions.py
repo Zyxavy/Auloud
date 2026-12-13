@@ -28,8 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from bundle.models import ChapterFile, Sentence
-from text.cast import CHARACTERS_KEY, matching_override, read_cast, validate_cast
-from text.dialogue_cast import resolve_dialogue_voice
+from text.cast import ALIASES_KEY, CHARACTERS_KEY, read_cast, validate_cast
+from text.dialogue_cast import DraftQuote
 
 _MAX_REPLY = 1024 * 1024
 _SYSTEM = (
@@ -56,7 +56,7 @@ def _request(path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]
             raise ValueError("Ollama reply is too large.")
         value = json.loads(content)
     except (OSError, HTTPException) as exc:
-        raise ValueError(f"Ollama {path} did not respond on localhost within the request limit.") from exc
+        raise ValueError(f"Ollama {path} did not respond on localhost within the limit.") from exc
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise ValueError("Ollama returned invalid JSON.") from exc
     finally:
@@ -85,18 +85,23 @@ def _check_model(model: str) -> None:
     info = _request("/api/show", {"model": model})
     metadata = info.get("model_info")
     architecture = metadata.get("general.architecture") if isinstance(metadata, dict) else None
-    if not architecture or architecture == "remote" or info.get("remote_host") or info.get("remote_model"):
+    if (not architecture or architecture == "remote"
+            or info.get("remote_host") or info.get("remote_model")):
         raise ValueError("Choose a local model with installed weights.")
 
 
 def _low_confidence_quotes(
-    script: dict[str, Any], cast: dict[str, Any]
-) -> Iterator[tuple[dict[str, int], str, dict[str, str]]]:
+    script: dict[str, Any], cast: dict[str, Any], target: tuple[int, int, int] | None,
+) -> Iterator[tuple[DraftQuote, dict[str, str], str]]:
     for chapter_data in script["chapters"]:
+        if target and chapter_data["chapter"] != target[0]:
+            continue
         chapter = ChapterFile.from_dict(chapter_data)
         blocks = chapter.blocks or []
         paragraphs = ["".join(sentence.text for sentence in block.sentences) for block in blocks]
         for index, block in enumerate(blocks):
+            if target and block.id != target[1]:
+                continue
             quotes: dict[int, list[Sentence]] = {}
             for sentence in block.sentences:
                 if sentence.kind == "dialogue" and sentence.quote:
@@ -106,8 +111,8 @@ def _low_confidence_quotes(
             for number, sentences in quotes.items():
                 if any(sentence.confidence != "low" for sentence in sentences):
                     continue
-                key = {"chapter": chapter.chapter, "block": block.id, "quote": number}
-                if any(matching_override(cast, **key, text=sentence.text) for sentence in sentences):
+                quote = DraftQuote((chapter.chapter, block.id, number), tuple(sentences))
+                if (target and quote.key != target) or quote.overridden(cast):
                     continue
                 excerpt = "".join(sentence.text for sentence in sentences).strip()
                 if not excerpt or len(excerpt) > 1200:
@@ -116,10 +121,18 @@ def _low_confidence_quotes(
                     "previous_paragraph": paragraphs[index - 1][-650:] if index > 0 else "",
                     "target_paragraph": paragraphs[index][:1200],
                     "target_quote": excerpt,
-                    "next_paragraph": paragraphs[index + 1][:650] if index + 1 < len(blocks) else "",
+                    "next_paragraph": paragraphs[index + 1][:650]
+                    if index + 1 < len(blocks) else "",
                 }
-                resolved = resolve_dialogue_voice(cast, sentences[0], chapter.chapter)
-                yield key, resolved.character, context
+                nearby = []
+                for pos in range(max(0, index - 1), min(len(blocks), index + 2)):
+                    narration = "".join(
+                        s.text if s.kind == "narration" else " " * len(s.text)
+                        for s in blocks[pos].sentences
+                    )
+                    limit = 1200 if pos == index else 650
+                    nearby.append(narration[-limit:] if pos < index else narration[:limit])
+                yield quote, context, "\n".join(nearby)
 
 
 def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -127,9 +140,16 @@ def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dic
     if not 1 <= limit <= 1000:
         raise ValueError("The quote limit must be between 1 and 1000.")
     script = json.loads((work_dir / "script.json").read_text(encoding="utf-8"))
+    return review_quotes(script, read_cast(work_dir / "cast.yaml"), model=model, limit=limit)
+
+
+def review_quotes(
+    script: dict[str, Any], cast: dict[str, Any], *, model: str, limit: int,
+    target: tuple[int, int, int] | None = None, expected_text: str | None = None,
+) -> list[dict[str, Any]]:
+    """Use the same draft and cast snapshot throughout a review request."""
     if not isinstance(script, dict) or not isinstance(script.get("chapters"), list):
         raise ValueError("Run Scribe draft before requesting speaker suggestions.")
-    cast = read_cast(work_dir / "cast.yaml")
     errors = validate_cast(cast)
     if errors:
         raise ValueError(errors[0])
@@ -137,7 +157,12 @@ def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dic
     if not characters:
         return []
     proposals = []
-    for key, current, context in islice(_low_confidence_quotes(script, cast), limit):
+    for quote, context, narration in islice(_low_confidence_quotes(script, cast, target), limit):
+        if expected_text is not None and quote.payload()["text"] != expected_text:
+            raise ValueError("This quote changed. Reload the book.")
+        chapter, block, number = quote.key
+        key = {"chapter": chapter, "block": block, "quote": number}
+        current = quote.voices(cast)[0].character
         if not proposals:
             _check_model(model)
         start = time.perf_counter()
@@ -167,11 +192,22 @@ def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dic
         ):
             raise ValueError("Ollama did not return an allowed cast ID or abstain.")
         speaker = answer["speaker"]
+        evidence = None
+        if speaker is not None:
+            names = [speaker, *cast.get(ALIASES_KEY, {}).get(speaker, [])]
+            evidence = next((
+                name for name in names
+                if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", narration, re.IGNORECASE)
+            ), None)
+            if evidence is None:
+                speaker = None
         proposals.append({
             **key,
             "text": context["target_quote"],
             "rule_speaker": current,
+            "model_speaker": answer["speaker"],
             "suggested_speaker": speaker,
+            "evidence": evidence,
             "elapsed_ms": round((time.perf_counter() - start) * 1000),
             "override": (
                 {"op": "add_override", **key, "speaker": speaker}

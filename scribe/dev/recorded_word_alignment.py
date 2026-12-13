@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import re
 import subprocess
@@ -52,10 +54,43 @@ def align_sentence(
     word_frames = [
         frames[first + i] for i in range(len(expected)) if i == 0 or expected[i - 1] == "|"
     ]
-    return [
-        {"start": word.start(), "end": word.end(), "onset_ms": int(frame) * FRAME_MS}
-        for word, frame in zip(words, word_frames, strict=True)
-    ], "aligned"
+    ranges = []
+    offset = previous = 0
+    for word, frame in zip(words, word_frames, strict=True):
+        offset += len(text[previous:word.start()].encode("utf-16-le")) // 2
+        end = offset + len(word.group().encode("utf-16-le")) // 2
+        ranges.append({"start": offset, "end": end, "onset_ms": int(frame) * FRAME_MS})
+        offset, previous = end, word.end()
+    return ranges, "aligned"
+
+
+def fingerprint(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def score_references(report: dict, chapter: ChapterFile, reference: Path) -> dict:
+    sentences = {s.sid: s for block in chapter.blocks or [] for s in block.sentences}
+    predictions = {row["sid"]: row["words"] for row in report["sentences"]}
+    errors = []
+    skipped = 0
+    with reference.open(encoding="utf-8-sig", newline="") as source:
+        for row in csv.DictReader(source):
+            if int(row["chapter"]) != chapter.chapter:
+                continue
+            sid, index = int(row["sid"]), int(row["word_index"])
+            sentence = sentences[sid]
+            tokens = WORDS.findall(sentence.text)
+            if not 0 <= index < len(tokens) or tokens[index] != row["word"]:
+                raise ValueError(f"Reference does not match sentence {sid}, word {index}")
+            if not predictions[sid]:
+                skipped += 1
+                continue
+            onset = predictions[sid][index]["onset_ms"] - sentence.start_ms
+            errors.append(onset - int(row["onset_ms"]))
+    if not errors and not skipped:
+        raise ValueError("No references for this chapter")
+    return {"signed_errors_ms": errors, "skipped": skipped}
 
 
 def decode_audio(path: Path) -> np.ndarray:
@@ -76,7 +111,9 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
     )
     load_seconds = time.perf_counter() - load_start
     vocab = json.loads((model_dir / "vocab.json").read_text(encoding="utf-8"))
-    chapter = ChapterFile.from_dict(json.loads(chapter_path.read_text(encoding="utf-8")))
+    raw = chapter_path.read_bytes()
+    chapter = ChapterFile.from_dict(json.loads(raw))
+    audio_hash = fingerprint(audio_path)
     started = time.perf_counter()
     audio = decode_audio(audio_path)
     rows = []
@@ -86,12 +123,22 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
             end = sentence.end_ms
             if start is None or end is None:
                 raise ValueError("A rendered chapter with sentence timings is required")
+            if start < 0 or end <= start:
+                raise ValueError(f"Invalid sentence window for {sentence.sid}")
             samples = audio[start * SAMPLES_PER_MS:end * SAMPLES_PER_MS]
             ranges, status = align_sentence(session, vocab, samples, sentence.text)
             for word in ranges:
                 word["onset_ms"] += start
+            if ranges and ranges[-1]["onset_ms"] >= end:
+                ranges, status = [], "outside sentence"
             rows.append({"sid": sentence.sid, "status": status, "words": ranges})
+    if audio_hash != fingerprint(audio_path) or raw != chapter_path.read_bytes():
+        raise ValueError("Chapter changed during alignment")
     return {
+        "schema": 1,
+        "offset_unit": "utf16",
+        "audio_sha256": audio_hash,
+        "chapter_sha256": hashlib.sha256(raw).hexdigest(),
         "chapter": chapter.chapter,
         "load_seconds": round(load_seconds, 3),
         "analysis_seconds": round(time.perf_counter() - started, 3),
@@ -100,15 +147,42 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
     }
 
 
+def player_file(report: dict) -> dict:
+    result = {key: report[key] for key in (
+        "schema", "offset_unit", "chapter", "chapter_sha256", "audio_sha256",
+    )}
+    result["sentences"] = [
+        {"sid": row["sid"], "status": "aligned" if row["words"] else "fallback",
+         "words": row["words"]}
+        for row in report["sentences"]
+    ]
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model_dir", type=Path)
     parser.add_argument("chapter", type=Path)
     parser.add_argument("audio", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--reference", type=Path, help="Sentence-relative word onsets in CSV")
+    parser.add_argument("--player-file", type=Path, help="Separate timing JSON to import in Player")
     args = parser.parse_args()
+    inputs = {p.resolve() for p in (args.chapter, args.audio, args.reference,
+              args.model_dir / "model.onnx", args.model_dir / "vocab.json") if p}
+    outputs = [p.resolve() for p in (args.output, args.player_file) if p]
+    if inputs.intersection(outputs) or len(set(outputs)) != len(outputs):
+        parser.error("Choose separate files for each input and output")
     report = align_chapter(args.model_dir, args.chapter, args.audio)
+    if args.reference:
+        chapter = ChapterFile.from_dict(json.loads(args.chapter.read_bytes()))
+        report["reference"] = score_references(report, chapter, args.reference)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.player_file:
+        payload = json.dumps(player_file(report), separators=(",", ":")).encode()
+        if len(payload) > 4 * 1024 * 1024 or not any(row["words"] for row in report["sentences"]):
+            parser.error("No usable Player file. Check the report for coverage and chapter size.")
+        args.player_file.write_bytes(payload)
 
 
 if __name__ == "__main__":

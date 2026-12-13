@@ -176,11 +176,13 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 
 **Done when:** tests pass, `uv run pytest -q` is green, and the owner has reviewed the new baseline numbers.
 
-## CA10: Spec for the attribution review screen (routine, Opus or Sonnet; docs only)
+## CA9-4: Standalone quotes after narration
 
-**Why:** the Tauri plan's TS16 waits on this. The screen should make the biggest remaining failure groups fast to fix.
+An open quotation carries its speaker into the next paragraph. Intervening narration interrupts a sequence of alternating speakers. When a paragraph ends with a colon or dash, use its final sentence as a lead-in only if the main speech verb has a named subject. Accepting pronouns across this boundary lost two correct answers in Crime and Punishment. The stricter rule passed all four checks against the CA9-3 scores.
 
-**Steps:** from the final failure groups, write TS16's scope in `docs/plans/V4-TauriShell.md`: what the screen shows, which filters it needs, and any new API route, which goes into `docs/api.md` section 9 first. Mark TS16 routine or high-risk.
+## CA10: Review in Overrides
+
+Use the [TS16 review controls](V4-TauriShell.md#ts16-attribution-review-in-overrides) to find generic voices and repeated assignments across the book. Search and reassignment use the [cast API](../api.md). Local suggestions remain experimental and require an explicit decision for each quote.
 
 ## Baselines (CA4, CA8 and each CA9-n fill this)
 
@@ -191,6 +193,9 @@ Paste each packet into the reviewer LLM and save each answer as `local-gold/prid
 | 2026-12-03 | 4 | C&P (105) + P&P (149), 25 uncertain excluded | 36/254 = 14.2% | 14/59 = 23.7% | CA9-1, `--predictor resolved`, no names map, `local-gold/baseline.json` (promoted from candidate). Per rule: explicit 12/48, pronoun 8/49, alternation 0/5, continuation 5/79, fallback 11/72, unknown 0/1. By book: C&P 13/105, P&P 23/149. In-cast default voice 37 to 35; the other changes move lines between groups (see test-log). |
 | 2026-12-03 | 5 | C&P (105) + P&P (149), 25 uncertain excluded | 52/254 = 20.5% | 30/89 = 33.7% | CA9-2, `--predictor resolved`, names maps, D-228 (CA9-1 re-measured with names maps: 47/254, high 21/59), `local-gold/baseline.json` (promoted from candidate). Gate (c) failed, accepted by owner, D-230. Per rule: explicit 24/70, pronoun 10/53, alternation 2/6, continuation 7/64, fallback 9/53, unknown 0/8. By book: C&P 12/105, P&P 40/149. Strict (no names map): 32/254, high 14/89. Mrs. Bennet over-predicted 29 to 2; other named wrong person 7 to 33 (see test-log). |
 | 2026-12-07 | 5 | C&P (105) + P&P (149), 25 uncertain excluded | 52/254 = 20.5% | 24/70 = 34.3% | CA9-3, production continuation parser, same names maps and gold fingerprint. By book C&P 12/105, P&P 40/149. Local result in `scribe/local-gold/baseline.json` for this worktree. |
+| 2026-12-13 | 6 | C&P (105) + P&P (149), 25 uncertain excluded | 53/254 = 20.9% | 25/71 = 35.2% | CA9-4, resolved with the CA9-3 casts and names maps. C&P 12/105, P&P 41/149. All 279 anchors matched. |
+
+With the same names maps and scripts, `--predictor mv4-real` scored the speaker names before cast resolution. It matched 109/254 certain lines, including 61/71 high-confidence lines. By book, it matched 38/105 in Crime and Punishment and 71/149 in Pride and Prejudice. The [local suggestion study](../perf/local-speaker-review-2026-12-13.md) uses separate casts to measure the effect of adding missing names.
 
 ## Failure groups (CA8)
 

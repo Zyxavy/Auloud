@@ -28,7 +28,9 @@ alias-aware mode against each gold entry's ``surface`` field.
 Rules (plan order):
 
 1. **explicit** (high): a non-pronoun candidate in a narration sentence
-   adjacent to the quote, same block, either side. ``person-entity``
+   adjacent to the quote, same block, either side. A speech tag ending in
+   a colon or dash can introduce a standalone quote in the next paragraph.
+   ``person-entity``
    candidates (listeners such as ``"Bob"`` in ``"whispered to Bob"``) never
    win; they stay emitted by MV3 for character discovery.
 2. **pronoun** (medium): a he/she tag resolved to the most recent history
@@ -38,10 +40,9 @@ Rules (plan order):
    book and chapter as the previous quote), the last two attributed
    speakers are distinct and known, and the run is established: either the
    previous quote is also in a dialogue-only block, or it just completed
-   the pair via an explicit/pronoun tag. The speaker is the other one. A
-   quoteless narration paragraph between bare quotes does NOT break the
-   run in v1 (only quote contexts are tracked), and an action beat with a
-   bare quote (``He left. "Hmm."``) falls through to fallback instead.
+   the pair via an explicit/pronoun tag. The speaker is the other one.
+   A new turn must start in the next block. Open quotes carry on, and
+   intervening narration breaks the run.
 4. **continuation**: the MV2 ``continued`` flag is set, so the speaker (and
    confidence) carry over from the immediately previous quote. Chains link
    via adjacency (previous entry in reading order, same book and chapter);
@@ -121,7 +122,8 @@ from text.speakers import (
 #: fallback never keep a stale speaker from the previous chapter. A pronoun
 #: tag ends its sentence's explicit search (a titled name after it is a
 #: listener), and a pronoun prefers a speaker named earlier in its own block.
-ATTRIBUTION_RULES_VERSION = 5
+#: Version 6: distinguish new turns, open quotes and separate lead-in tags.
+ATTRIBUTION_RULES_VERSION = 6
 
 #: Confidence levels the rules produce (match the eval harness display order).
 CONFIDENCE_HIGH = "high"
@@ -291,10 +293,10 @@ def _tag_candidates(
 ) -> tuple[list[Candidate], list[Candidate], AttributionCue | None]:
     """Candidates and cue from the narration sentences around a quote.
 
-    Only immediately adjacent narration sentences in the same block count:
+    Prefer immediately adjacent narration sentences in the same block:
     index ``last + 1`` when it is narration (the following tag), then index
     ``first - 1`` when it is narration (the preceding tag). Anything else
-    (dialogue sentences, block edges, other blocks) is out of scope. Each
+    except an introductory tag before a standalone quote is out of scope. Each
     adjacent sentence is parsed once; the candidate extraction and the
     emotion cue share that parse. The cue is the following tag's, else the
     preceding tag's (the same following-first order as the tag rules).
@@ -304,6 +306,22 @@ def _tag_candidates(
     following: list[Candidate] = []
     preceding: list[Candidate] = []
     cue: AttributionCue | None = None
+    if (
+        first == 0 and last == len(parsed.sentences) - 1 and not context.continued
+        and context.prev_text.rstrip().endswith((":", "\u2014", "\u2013"))
+    ):
+        previous = split_paragraph_dialogue(context.prev_text).sentences
+        if previous and previous[-1].kind == NARRATION:
+            text = previous[-1].text.rstrip(" \t\r\n:\ufeff\u2014\u2013")
+            doc = _parse(text, nlp)
+            if any(
+                token.dep_ == "ROOT" and token.lemma_.lower() in SPEECH_VERBS
+                and any(c.dep_ == "nsubj" and c.pos_ == "PROPN" for c in token.children)
+                for token in doc
+            ):
+                cue = _cue_from_doc(doc, text)
+                preceding = extract_candidates(text, nlp=nlp, gender_context=gender_ctx, doc=doc)
+        return following, preceding, cue
     for idx, is_following in ((last + 1, True), (first - 1, False)):
         if not 0 <= idx < len(parsed.sentences):
             continue
@@ -496,8 +514,10 @@ def attribute_quotes(
                 pass
             elif (
                 len(history) >= 2
+                and not context.continued
                 and _is_dialogue_only(parsed)
                 and prev_context is not None
+                and context.block == prev_context.block + 1
                 and prev_parsed is not None
                 and prev_context.book == context.book
                 and prev_context.chapter == context.chapter

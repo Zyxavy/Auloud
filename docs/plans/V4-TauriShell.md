@@ -191,9 +191,9 @@ Automated results are in [the test log](../test-log.md). The [runbook](../ui-run
 
 **Complete (2026-12-06):** The shell uses the On Air palette, the local Source Serif 4 and Roboto Condensed fonts, and the workflow rail. The book workflow, Cast, Jobs, Voices, Models, Setup, Settings, Licenses, and halt screens use the shared styles. All 71 Playwright tests passed in each theme, and 22 screen captures were regenerated per theme. Browser checks cover system theme switching, local fonts, reduced motion, and keyboard navigation at 130% text size. Narrator and Windows display scaling remain owner checks.
 
-## TS16: Attribution review screen (UNCLEAR: sharpen before dispatch)
+## TS16: Attribution review in Overrides
 
-**Why:** D-226 makes review the main manual cost. Scope (book text with quotes colored by speaker, click to reassign, search, filter by low confidence) depends on the casting baseline (V4-Casting CA5). Do not dispatch until that task writes this one's spec, including any new API route (contract first in api.md).
+Use the existing Overrides list and Review scene for context. Label speakers with text and color. Search the whole book and filter by resolved speaker or low confidence. Reassign a quote through the existing cast edit. Keep local suggestions experimental. Send one quote to the local model only on request and require an explicit edit before changing the cast. See [the helper contract](../api.md) and [the pilot results](../perf/local-speaker-suggestions-2026-12-09.md).
 
 ## Owner checks (cannot be verified by agents)
 

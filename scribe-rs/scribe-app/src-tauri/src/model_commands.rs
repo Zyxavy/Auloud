@@ -15,6 +15,7 @@ use crate::commands::Host;
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Request {
     Verify,
+    DownloadMissing,
     Download { index: usize },
     Sideload { index: usize },
     Delete { index: usize },
@@ -102,7 +103,7 @@ pub async fn models_run(
     request: Request,
     progress: Channel<ModelProgress>,
 ) -> Result<Option<ModelReport>, String> {
-    let download = matches!(request, Request::Download { .. });
+    let download = matches!(request, Request::Download { .. } | Request::DownloadMissing);
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut slot = task.0.lock().expect("model task lock");
@@ -119,6 +120,7 @@ pub async fn models_run(
         let dir = model_dir(&workspace)?;
         let op = match request {
             Request::Verify => ModelOp::Refresh,
+            Request::DownloadMissing => ModelOp::DownloadMissing,
             Request::Download { index } => ModelOp::Download(index),
             Request::Delete { index } => ModelOp::Delete(index),
             Request::Sideload { index } => {

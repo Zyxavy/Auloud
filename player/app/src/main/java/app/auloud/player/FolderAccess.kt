@@ -90,7 +90,7 @@ class FolderAccess(
         pruneLostGrants()
         noticeLegacySharedFolder()
         refreshFolderState()
-        requestStoragePermissionIfNeeded()
+        requestPermissionIfNeeded()
     }
 
     fun refreshFolderState() {
@@ -119,21 +119,22 @@ class FolderAccess(
     fun requestPermission() {
         // Nothing pending (granted in Settings since the last prompt): a
         // launch would not call back, so report the grant directly.
-        if (storagePermissionPending()) {
-            storagePermissions.launch(StoragePermissions.toRequest(Build.VERSION.SDK_INT))
+        if (!isPermissionGranted()) {
+            storagePermissions.launch(StoragePermissions.required(Build.VERSION.SDK_INT))
         } else {
             onStoragePermissionResult(true)
         }
     }
 
-    /** False for an empty request (API 30-32 need no storage permission). */
-    private fun storagePermissionPending(): Boolean =
-        StoragePermissions.toRequest(Build.VERSION.SDK_INT)
-            .any { activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-
-    private fun requestStoragePermissionIfNeeded() {
-        if (storagePermissionPending()) {
-            storagePermissions.launch(StoragePermissions.toRequest(Build.VERSION.SDK_INT))
+    private fun requestPermissionIfNeeded() {
+        val prefs = activity.getPreferences(Activity.MODE_PRIVATE)
+        val key = "askedForNotifications"
+        val permissions = StoragePermissions.toRequest(Build.VERSION.SDK_INT, prefs.getBoolean(key, false))
+        if (permissions.any { activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            storagePermissions.launch(permissions)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                prefs.edit().putBoolean(key, true).apply()
+            }
         }
     }
 

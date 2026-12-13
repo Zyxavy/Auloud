@@ -3,6 +3,7 @@ package app.auloud.player.playback
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 
 /**
  * ST5: stable service-intent surface for [PlaybackService].
@@ -18,6 +19,20 @@ import android.content.Intent
  * API 24 safe: intents and component names only.
  */
 object PlaybackIntents {
+
+    fun startFromReader(context: Context, intent: Intent): Boolean {
+        val started = try {
+            context.startService(intent) != null
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!started) {
+            Toast.makeText(context, "Could not start playback. Reopen the book and try again.", Toast.LENGTH_LONG).show()
+        }
+        return started
+    }
 
     /** Manifest `id` of the book to load. */
     const val EXTRA_BOOK_ID = "app.auloud.player.extra.BOOK_ID"

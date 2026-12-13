@@ -13,6 +13,10 @@
   let note = $state("");
   let pendingDelete = $state<number | null>(null);
   let keepModel = $state<HTMLButtonElement>();
+  const downloading = $derived(operation?.action === "download" || operation?.action === "download_missing");
+  const missingBytes = $derived(report?.files.reduce(
+    (sum, file) => sum + (file.status === "missing" ? file.size : 0), 0,
+  ) ?? 0);
 
   const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 
@@ -25,7 +29,7 @@
     note = "";
     try {
       const result = await runModels(request, (value) => {
-        if (operation?.action === "download") progress = value;
+        if (downloading) progress = value;
       });
       if (result) {
         report = result;
@@ -42,7 +46,7 @@
   }
 
   async function cancel() {
-    if (operation?.action !== "download" || cancelling) return;
+    if (!downloading || cancelling) return;
     cancelling = true;
     try {
       await invoke("models_cancel");
@@ -67,6 +71,11 @@
   {#if report}
     <p>Folder: {report.folder}</p>
     <p>{report.license}</p>
+    {#if offerTestSample && missingBytes}
+      <button type="button" class="primary" aria-disabled={!!operation}
+        onclick={() => run({ action: "download_missing" })}>Download missing files ({mib(missingBytes)})</button>
+      <p>Scribe downloads missing files from GitHub and keeps existing copies.</p>
+    {/if}
     <ul aria-label="Kokoro model files">
       {#each report.files as file, index (file.name)}
         <li>
@@ -79,7 +88,7 @@
             <span>Present, does not match the pinned release ({file.actual_size.toLocaleString()} bytes)</span>
           {/if}
           <div class="actions">
-            <button type="button" class:primary={file.status === "missing"} aria-label={`Download ${file.name}`} aria-disabled={!!operation}
+            <button type="button" class:primary={!offerTestSample && file.status === "missing"} aria-label={`Download ${file.name}`} aria-disabled={!!operation}
               onclick={() => run({ action: "download", index })}>Download</button>
             {#if file.status === "missing"}
               <button type="button" aria-label={`Sideload ${file.name}`} aria-disabled={!!operation}
@@ -104,12 +113,12 @@
     {:else if operation?.action === "verify"}Verifying models…
     {:else if operation?.action === "sideload"}Sideloading model…
     {:else if operation?.action === "delete"}Deleting model…
-    {:else if operation?.action === "download"}
+    {:else if downloading}
       {#if progress && progress.total === progress.downloaded}Verifying downloaded model…
       {:else}Downloading model…{/if}
     {:else}{note}{/if}
   </p>
-  {#if operation?.action === "download"}
+  {#if downloading}
     {#if progress}
       <progress aria-label="Model download progress" max={progress.total ?? undefined} value={progress.total ? progress.downloaded : undefined}></progress>
       <span>{mib(progress.downloaded)}{progress.total ? ` of ${mib(progress.total)}` : ""}</span>

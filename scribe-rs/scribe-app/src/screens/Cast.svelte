@@ -54,11 +54,11 @@
   });
 
   /** One atomic PATCH. Writes queue so each sends the newest mtime; a stale mtime is a conflict, not a failure. */
-  function send(op: unknown): Promise<void> {
+  function send(op: unknown, reviewedAt?: number): Promise<void> {
     writes = writes.then(async () => {
       if (!alive || !cast) return;
       try {
-        const done = await patch<PatchResult>(base, { ops: [op], expected_mtime: cast.mtime });
+        const done = await patch<PatchResult>(base, { ops: [op], expected_mtime: reviewedAt ?? cast.mtime });
         if (!alive) return;
         adopt(done);
         reportRevision++;

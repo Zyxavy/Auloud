@@ -296,6 +296,8 @@ class PlaybackController(
         if (c.hasPreviousMediaItem()) c.seekToPreviousMediaItem()
     }
 
+    internal var trackRecordedWords = false
+
     private fun startTicker() {
         if (ticker != null) return
         // Caller-owned scope; only this Job is cancelled in release().
@@ -304,7 +306,11 @@ class PlaybackController(
                 // The stream sid rides this poll: 500 ms lagged the highlight
                 // and dropped sentences shorter than one tick.
                 val streamTick = StreamSidMonitor.bookId != null && controller?.isPlaying == true
-                delay(if (streamTick) STREAM_TICKER_MS else TICKER_MS)
+                delay(when {
+                    streamTick -> STREAM_TICKER_MS
+                    trackRecordedWords && controller?.isPlaying == true -> 60L
+                    else -> TICKER_MS
+                })
                 val c = controller ?: continue
                 // Cheap read; holder drops the update when nothing changed,
                 // so a paused screen costs no allocations/recompositions.

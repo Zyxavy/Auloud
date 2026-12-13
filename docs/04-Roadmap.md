@@ -207,7 +207,7 @@ Tauri shell (D-222, D-223, D-227; plan: `docs/plans/V4-TauriShell.md`):
 Installer and first run (D-225; plan: `docs/plans/V4-Installer.md`):
 
 - [x] NSIS per-user installer built by Tauri, with the CPU helper bundle and the WebView2 bootstrapper
-- [ ] First-run Kokoro model download with the pinned size and sha256 checks
+- [x] First-run Kokoro model download with the pinned size and SHA-256 checks
 - [x] GPU opt-in through a `gpu-setup` helper job and an overlay folder
 - [ ] GitHub Releases with the installer and the Player APK, and sideload steps
 - [ ] SignPath Foundation application deferred. [IN8 follow-up tasks](plans/V4-Installer.md#in8-signpath-foundation-application-pack-routine-haiku-prepares-owner-applies)
@@ -217,25 +217,25 @@ Casting (D-226; plan: `docs/plans/V4-Casting.md`):
 
 - [x] Re-anchor the Crime and Punishment gold to the Standard Ebooks edition
 - [x] Pride and Prejudice gold (about 150 lines, blind-labelled)
-- [ ] Baseline measurement of the five rules with `dev/eval_speakers.py --predictor mv4-real`
-- [ ] Rule fixes by largest failure group, each bumping `ATTRIBUTION_RULES_VERSION`
-- [ ] Attribution review screen in the Tauri app (quotes colored by speaker, click to reassign)
+- [x] Baseline measurement of the five rules with `dev/eval_speakers.py --predictor mv4-real`
+- [~] Version 6 improves continuation and speech tags. Further rule fixes need measured gains.
+- [x] Attribution review in Overrides with speaker colors, search, filters, and reassignment
 - [x] Optional local LLM CLI and measured pilot. [Pilot report](perf/local-speaker-suggestions-2026-12-09.md)
-- [ ] Desktop LLM suggestion review, pending reviewed-cast and abstention results
+- [x] Opt-in local suggestions with explicit review. [Measured corrections and regressions](perf/local-speaker-review-2026-12-13.md)
 
 Player platforms (D-224):
 
-- [ ] iOS/iPadOS Player as a native Swift app (`docs/V5-iOS-support.md`); Android Player stays Kotlin
+- [~] Native Swift [iOS feasibility app](../ios/README.md). Build, signing, and iPad acceptance remain open.
 
 ## v4
 
 Android platform work (D-133), next up after v3:
 
-- [ ] Update `targetSdk` and handle newer background-service and notification permission rules
-- [ ] Test on current Android versions and a range of devices
+- [x] Target SDK 36, handle refused service starts, and remember notification denial
+- [~] Android 12 tablet and Android 15 emulator exercised. Android 16 device checks remain open.
 - [ ] Revisit `minSdk` and the tablet-only assumptions
 - [x] Live word-level highlighting with engines that supply range callbacks (API 26+)
-- [ ] Recorded word-level highlighting. [Alignment spike and remaining gates](perf/recorded-word-alignment-2026-12-09.md)
+- [x] Recorded word-level highlighting with a [separate timing import](ui-runbook.md#recorded-word-highlighting) and sentence fallback
 - [ ] Scribe on Android (placeholder; Tauri mobile targets are unproven)
 
 ## Risks to watch per slice

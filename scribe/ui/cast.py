@@ -660,6 +660,13 @@ def _apply_add_override(cast: dict[str, Any], op: dict[str, Any]) -> None:
     overrides = cast.get(OVERRIDES_KEY)
     if not isinstance(overrides, list):
         overrides = cast[OVERRIDES_KEY] = []
+    if has_key:
+        for existing in overrides:
+            if isinstance(existing, dict) and all(
+                existing.get(field) == entry[field] for field in ("chapter", "block", "quote")
+            ):
+                existing["speaker"] = speaker
+                return
     overrides.append(entry)
 
 

@@ -48,6 +48,7 @@ def _ctx(
     chapter: int = 1,
     book: str = "test-book",
     continued: bool = False,
+    prev_text: str = "",
 ) -> QuoteContext:
     return QuoteContext(
         chapter=chapter,
@@ -56,7 +57,7 @@ def _ctx(
         excerpt="x",
         book=book,
         block_text=block_text,
-        prev_text="",
+        prev_text=prev_text,
         next_text="",
         full_quote="x",
         continued=continued,
@@ -220,6 +221,43 @@ def test_alternation_starts_after_an_explicit_pair_and_sustains() -> None:
         "medium",
         RULE_ALTERNATION,
     )
+
+
+def test_open_quote_does_not_switch_to_the_other_speaker() -> None:
+    *_, third = _run(
+        _ctx(1, 1, '"Hello," Alice said.'),
+        _ctx(2, 1, 'Robert said, "Listen.'),
+        _ctx(3, 1, '"There is more."', continued=True),
+    )
+    assert (third.speaker, third.rule) == ("Robert", RULE_CONTINUATION)
+
+
+def test_intervening_narration_breaks_alternation() -> None:
+    *_, third = _run(
+        _ctx(1, 1, '"Hello," Alice said.'),
+        _ctx(2, 1, '"Hi," Robert said.'),
+        _ctx(4, 1, '"Goodbye."'),
+    )
+    assert (third.speaker, third.confidence) == ("Robert", "low")
+
+
+def test_paragraph_ending_in_a_speech_tag_introduces_the_next_quote() -> None:
+    *_, third = _run(
+        _ctx(1, 1, '"Hello," Alice said.'),
+        _ctx(2, 1, '"Hi," Robert said.'),
+        _ctx(4, 1, '"Goodbye."', prev_text="Alice turned away. Mr. Darcy replied firmly\u2014"),
+    )
+    assert (third.speaker, third.rule) == ("Mr. Darcy", RULE_EXPLICIT)
+
+
+def test_paragraph_ending_in_a_name_is_not_a_speech_tag() -> None:
+    (first,) = _run(_ctx(2, 1, '"Hello."', prev_text="A letter for Mr. Darcy:"))
+    assert first.speaker == "unknown"
+
+
+def test_separate_lead_in_does_not_guess_from_a_pronoun_or_a_listener() -> None:
+    (first,) = _run(_ctx(2, 1, '"Hello."', prev_text="She turned to Mr. Darcy and said:"))
+    assert first.speaker == "unknown"
 
 
 def test_alternation_needs_two_distinct_known_speakers() -> None:

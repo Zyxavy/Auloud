@@ -119,8 +119,7 @@ fun PlayerScreen(
     LaunchedEffect(book.id) {
         val intent = PlaybackIntents.serviceIntent(appContext)
             .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
-        appContext.startService(intent)
-        controller.connect()
+        if (PlaybackIntents.startFromReader(appContext, intent)) controller.connect() else onBack()
     }
     DisposableEffect(book.id) {
         onDispose { controller.release() }

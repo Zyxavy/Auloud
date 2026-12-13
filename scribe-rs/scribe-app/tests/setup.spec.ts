@@ -1,6 +1,28 @@
 import { expect, test } from "@playwright/test";
 import { installApi, silentWav } from "./helpers.ts";
 
+test("first run downloads both files, then resumes just the missing file after cancel", async ({ page }) => {
+  await installApi(page);
+  await page.clock.install();
+  await page.goto("/?setup=missing&emptyModels");
+  const setup = page.getByRole("region", { name: "First-run setup" });
+  await setup.getByRole("button", { name: "Continue" }).click();
+  const download = setup.getByRole("button", { name: "Download missing files" });
+  await download.click();
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("max", "353719767");
+  await page.clock.fastForward(5500);
+  await setup.getByRole("button", { name: "Cancel download" }).click();
+  await page.clock.fastForward(5500);
+  await expect(setup).toContainText("Download cancelled");
+  await expect(setup.getByText("Verified", { exact: false })).toHaveCount(1);
+  await expect(setup.getByRole("button", { name: "Play test sample" })).toHaveCount(0);
+  await download.click();
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("max", "28214398");
+  await page.clock.fastForward(5500);
+  await expect(download).toHaveCount(0);
+  await expect(setup.getByRole("button", { name: "Play test sample" })).toBeVisible();
+});
+
 test("first run works by keyboard and saves the chosen render device", async ({ page }) => {
   await installApi(page);
   await page.goto("/?setup=missing");

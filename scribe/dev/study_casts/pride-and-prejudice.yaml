@@ -1,0 +1,25 @@
+narrator: {engine: kokoro, voice: am_onyx, speed: 1.0}
+default_female: {voice: af_bella, speed: 1.0}
+default_male: {voice: am_adam, speed: 1.0}
+characters:
+  Elizabeth Bennet: {voice: bf_isabella, speed: 1.0}
+  Jane Bennet: {voice: af_bella, speed: 1.0}
+  Mary Bennet: {voice: af_bella, speed: 1.0}
+  Kitty Bennet: {voice: af_bella, speed: 1.0}
+  Lydia Bennet: {voice: af_bella, speed: 1.0}
+  Mrs. Bennet: {voice: bf_isabella, speed: 1.0}
+  Mr. Darcy: {voice: am_eric, speed: 1.0}
+  Charles Bingley: {voice: am_adam, speed: 1.0}
+  Caroline Bingley: {voice: af_bella, speed: 1.0}
+  Mrs. Gardiner: {voice: af_bella, speed: 1.0}
+  Charlotte Lucas: {voice: bf_isabella, speed: 1.0}
+  Sir William Lucas: {voice: bm_lewis, speed: 1.0}
+aliases:
+  Elizabeth Bennet: [Elizabeth, Eliza, Lizzy]
+  Jane Bennet: [Jane]
+  Mary Bennet: [Mary]
+  Kitty Bennet: [Kitty, Catherine Bennet]
+  Lydia Bennet: [Lydia]
+  Mr. Darcy: [Darcy]
+  Charlotte Lucas: [Charlotte]
+  Sir William Lucas: [Sir William]

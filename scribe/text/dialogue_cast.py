@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from bundle.models import BundleError, Sentence
-from text.cast import ResolvedVoice, resolve_speaker
+from text.cast import ResolvedVoice, matching_override, resolve_speaker
 from text.speakers import gender_hint_for
 
 
@@ -35,6 +35,13 @@ class DraftQuote:
 
     def voices(self, cast: dict[str, Any]) -> tuple[ResolvedVoice, ...]:
         return tuple(resolve_dialogue_voice(cast, s, self.key[0]) for s in self.sentences)
+
+    def overridden(self, cast: dict[str, Any]) -> bool:
+        chapter, block, quote = self.key
+        return any(
+            matching_override(cast, chapter=chapter, block=block, quote=quote, text=s.text)
+            for s in self.sentences
+        )
 
     def payload(self) -> dict[str, Any]:
         chapter, block, quote = self.key

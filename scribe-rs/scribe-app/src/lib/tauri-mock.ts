@@ -59,12 +59,29 @@ export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown
 let mockModelCancelled = false;
 const mockModelFiles: ModelFile[] = [
   { name: "kokoro-v1.0.onnx", size: 325505369, status: "missing" },
-  { name: "voices-v1.0.bin", size: 28214398, status: "unpinned", actual_size: 10 },
+  query.has("emptyModels")
+    ? { name: "voices-v1.0.bin", size: 28214398, status: "missing" }
+    : { name: "voices-v1.0.bin", size: 28214398, status: "unpinned", actual_size: 10 },
 ];
 
 export async function mockModels(request: ModelRequest, onProgress: (progress: ModelProgress) => void): Promise<ModelReport | null> {
   let note = "";
-  if (request.action !== "verify") {
+  if (request.action === "download_missing") {
+    mockModelCancelled = false;
+    const missing = mockModelFiles.filter((file) => file.status === "missing");
+    const total = missing.reduce((sum, file) => sum + file.size, 0);
+    let downloaded = 0;
+    for (const file of missing) {
+      onProgress({ downloaded: downloaded + file.size / 2, total });
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      if (mockModelCancelled) {
+        note = "Download cancelled";
+        break;
+      }
+      downloaded += file.size;
+      mockModelFiles[mockModelFiles.indexOf(file)] = { ...file, status: "pinned" };
+    }
+  } else if (request.action !== "verify") {
     const file = mockModelFiles[request.index];
     if (request.action === "sideload") return null;
     if (request.action === "download") {

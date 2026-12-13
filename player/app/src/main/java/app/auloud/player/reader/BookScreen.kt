@@ -368,8 +368,7 @@ private fun ReaderSession(
     LaunchedEffect(book.id) {
         val intent = PlaybackIntents.serviceIntent(appContext)
             .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
-        appContext.startService(intent)
-        controller.connect()
+        if (PlaybackIntents.startFromReader(appContext, intent)) controller.connect() else onBack()
     }
     DisposableEffect(book.id) {
         onDispose { controller.release() }
@@ -474,6 +473,8 @@ private fun ReaderSession(
                         book = book,
                         storage = storage,
                         textOptions = textOptions,
+                        showTextOptions = showTextOptions,
+                        dismissOptions = { showTextOptions = false },
                         controller = controller,
                         onBack = onBack
                     )
@@ -482,7 +483,6 @@ private fun ReaderSession(
         }
     }
 
-    if (showTextOptions && readAlong) TextOptionsSheet(textOptions) { showTextOptions = false }
 
     if (showBatteryDialog) {
         BatteryPromptDialog(
@@ -533,6 +533,8 @@ private fun ReaderPane(
     book: BookUiModel,
     storage: BundleStorage,
     textOptions: TextOptionsState,
+    showTextOptions: Boolean,
+    dismissOptions: () -> Unit,
     controller: PlaybackController,
     onBack: () -> Unit
 ) {
@@ -573,9 +575,19 @@ private fun ReaderPane(
     LaunchedEffect(textPaths) {
         if (textPaths != null) viewModel.retryCurrentChapter()
     }
+    val timings = rememberRecordedTimings(
+        book, storage, sourceManifest?.chapters?.getOrNull(readerState.chapterIndex), readerState.chapter
+    )
+    DisposableEffect(controller, timings.words) {
+        controller.trackRecordedWords = timings.words != null
+        onDispose { controller.trackRecordedWords = false }
+    }
+    if (showTextOptions) {
+        TextOptionsSheet(textOptions, timingControls = { timings.Controls() }, onDismiss = dismissOptions)
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         ReaderScreen(
-            state = readerState,
+            state = readerState.copy(spokenRange = timings.words?.at(readerState.currentSid, readerState.positionMs)),
             onBack = onBack,
             showTopBar = false,
             fontSize = textOptions.fontSize,

@@ -65,6 +65,13 @@ class StoragePermissionsTest {
     }
 
     @Test
+    fun declinedNotificationsDoNotPromptAtEveryLaunchOrBlockStorage() {
+        assertTrue(StoragePermissions.toRequest(36, askedForNotifications = true).isEmpty())
+        assertTrue(StoragePermissions.allGranted(36) { false })
+        assertEquals(setOf(read, write), StoragePermissions.toRequest(24, true).toSet())
+    }
+
+    @Test
     fun toRequest_api24_readWrite() {
         assertEquals(setOf(read, write), StoragePermissions.toRequest(24).toSet())
     }
