@@ -35,8 +35,8 @@ object StoragePermissions {
         required(sdkInt).all { isGranted(it) }
 
     /** What to request at launch: [required] plus POST_NOTIFICATIONS on API 33+. */
-    fun toRequest(sdkInt: Int): Array<String> =
-        if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+    fun toRequest(sdkInt: Int, askedForNotifications: Boolean = false): Array<String> =
+        if (sdkInt >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications) {
             required(sdkInt) + Manifest.permission.POST_NOTIFICATIONS
         } else {
             required(sdkInt)

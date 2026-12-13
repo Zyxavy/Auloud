@@ -228,11 +228,13 @@ private fun UnrenderedContent(
                 }
             },
             seekToChapter = { pos ->
-                appContext.startService(
+                PlaybackIntents.startFromReader(
+                    appContext,
                     PlaybackIntents.serviceIntent(appContext)
                         .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
                         .putExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER, pos)
                 )
+                Unit
             },
             nextChapter = controller::streamNextChapter,
             previousChapter = controller::streamPreviousChapter
@@ -286,7 +288,8 @@ private fun UnrenderedContent(
             if (playerState.streamSid != null) controller.play()
             return
         }
-        appContext.startService(
+        val started = PlaybackIntents.startFromReader(
+            appContext,
             PlaybackIntents.serviceIntent(appContext)
                 .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
                 .putExtra(
@@ -294,18 +297,19 @@ private fun UnrenderedContent(
                     unrendered.chapterIndex
                 )
         )
-        controller.play()
+        if (started) controller.play()
     }
     // ST7-fix: "Listen now" opens already playing (hub autoplay target).
     LaunchedEffect(book.id, autoPlayChapter) {
         if (autoPlayChapter != null) {
             debugLog("AuloudStream") { "listen autoplay t=${android.os.SystemClock.elapsedRealtime()}" }
-            appContext.startService(
+            val started = PlaybackIntents.startFromReader(
+                appContext,
                 PlaybackIntents.serviceIntent(appContext)
                     .putExtra(PlaybackIntents.EXTRA_BOOK_ID, book.id)
                     .putExtra(PlaybackIntents.EXTRA_STREAM_CHAPTER, autoPlayChapter)
             )
-            controller.play()
+            if (started) controller.play()
         }
     }
     // Reading prefs read once per session (same rule as the timed reader:
