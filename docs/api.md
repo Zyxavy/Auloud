@@ -201,6 +201,8 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   | {match (regex), speaker}`, `remove_override {index} | {chapter, block,
   quote} | {match}` -> cast payload plus `{affected, applied}`. First error
   wins (`404` only for `cast-not-found`, else `400`).
+  Reassigning a quote replaces its existing keyed override. Regex overrides
+  retain their order and apply when the keyed override is cleared.
 - `GET /api/books/{book_id}/cast/report` -> `200 {book_id, mtime,
   markdown (raw cast_report.md), html (escaped), low_confidence: [{chapter,
   block, quote, text, speaker, confidence}]}`. `404 report-not-found`.
@@ -214,6 +216,24 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `affected.chapters` lists the sorted source chapter numbers with any
   such change, including narration.
   `404 draft-missing` without a script.
+  Optional `search` matches a case-insensitive substring of the quote.
+  Optional `speaker` matches any resolved role in the quote. The helper
+  applies both filters before pagination. Each quote includes `overridden`,
+  true if a keyed or regex override matches any of its sentences.
+- `POST /api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest`
+  (token required, `{model, expected_mtime, text}`) requests one experimental
+  speaker suggestion. Use the current cast's `mtime` and the quote's displayed
+  `text`. Only an unedited, low-confidence quote is eligible. The helper
+  checks for a locally installed Ollama model with cloud disabled before
+  sending the quote, bounded paragraph context and cast names to loopback.
+  It returns `200 {suggested_speaker, evidence, elapsed_ms}`. A null speaker
+  means the model abstained or nearby narration lacked a matching name.
+  `evidence` is the matched name or alias, or null. An explicit acceptance
+  sends the usual `add_override` PATCH with the original cast timestamp.
+  Cancelling discards the reply. An in-flight local request can finish.
+  No suggestion request writes files.
+  Errors include `400 bad-request | suggestion-unavailable`,
+  `404 draft-missing | cast-not-found`, and `409 conflict | suggestion-busy`.
 - `GET /api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene` ->
   `200 {title, mtime, lines: [{text, speaker, selected}]}`. Returns the
   selected quote with nearby sentences in reading order, up to eight

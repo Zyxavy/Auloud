@@ -248,6 +248,13 @@ export interface QuoteEntry {
   rule?: string;
   resolved?: string | null;
   resolved_roles?: string[];
+  overridden?: boolean;
+}
+
+export interface SpeakerSuggestion {
+  suggested_speaker: string | null;
+  evidence: string | null;
+  elapsed_ms: number;
 }
 
 export interface QuotesPage {

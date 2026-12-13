@@ -424,6 +424,7 @@ def create_app(
     app.state.drives_fn = drives_fn
     app.state.open_fn = open_fn
     preview_lock = Lock()
+    suggestion_lock = Lock()
 
     @app.exception_handler(RequestValidationError)
     async def _shaped_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -1862,10 +1863,19 @@ def create_app(
         quotes = read_draft_quotes(script)
         if confidence == "low":
             quotes = [q for q in quotes if q.sentences[0].confidence == "low"]
+        search = params.get("search", "").strip().casefold()
+        if search:
+            quotes = [q for q in quotes if search in q.payload()["text"].casefold()]
         try:
             cast, _, _ = _castmod.read_cast_state(work_dir)
         except Exception:
             cast = None
+        speaker = params.get("speaker", "")
+        if speaker:
+            quotes = [
+                q for q in quotes if cast is not None
+                and any(v.character == speaker for v in q.voices(cast))
+            ]
         total = len(quotes)
         start = (page - 1) * per_page
         items: list[dict[str, Any]] = []
@@ -1875,6 +1885,7 @@ def create_app(
                 if cast is not None else []
             )
             item = {**entry.payload(), "rule": "", "resolved": roles[0] if roles else None}
+            item["overridden"] = cast is not None and entry.overridden(cast)
             if len(roles) > 1:
                 item["resolved_roles"] = roles
             items.append(item)
@@ -1888,6 +1899,59 @@ def create_app(
                 "quotes": items,
             }
         )
+
+    @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest")
+    async def _suggest_quote(
+        book_id: str, chapter: int, block: int, quote: int, payload: dict[str, Any],
+    ) -> JSONResponse:
+        from text.speaker_suggestions import review_quotes
+
+        from . import cast as _castmod
+
+        def error(status: int, rule: str, message: str) -> JSONResponse:
+            return JSONResponse(_error_shape(book_id, rule, message), status_code=status)
+
+        work_dir, bad = _cast_work_dir(book_id)
+        if bad is not None or work_dir is None:
+            return bad if bad is not None else error(404, "draft-missing", "Draft the book first.")
+        model, text = payload.get("model"), payload.get("text")
+        if not isinstance(model, str) or not isinstance(text, str) or not text or not model:
+            return error(400, "bad-request", "Supply the installed model name and quote text.")
+        try:
+            cast, mtime, _ = _castmod.read_cast_state(work_dir)
+        except FileNotFoundError:
+            return error(404, "cast-not-found", "Draft the book to create a cast.")
+        except Exception as exc:
+            return _cast_patch_error(exc, "cast.yaml")
+        if payload.get("expected_mtime") != mtime:
+            return error(409, "conflict", "The cast changed. Reload the book.")
+        script = _read_script(work_dir)
+        if script is None:
+            return error(404, "draft-missing", "Draft the book first.")
+
+        def suggest() -> JSONResponse:
+            if not suggestion_lock.acquire(blocking=False):
+                return error(409, "suggestion-busy", "Wait for the current suggestion to finish.")
+            try:
+                rows = review_quotes(
+                    script, cast, model=model, limit=1, target=(chapter, block, quote),
+                    expected_text=text,
+                )
+            except ValueError as exc:
+                return error(400, "suggestion-unavailable", str(exc))
+            finally:
+                suggestion_lock.release()
+            if not rows:
+                return error(
+                    400, "suggestion-unavailable",
+                    "Choose an unedited low-confidence quote in a book with named characters.",
+                )
+            return JSONResponse(
+                {key: rows[0][key] for key in ("suggested_speaker", "evidence", "elapsed_ms")},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        return await asyncio.to_thread(suggest)
 
     @app.get("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")
     @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")

@@ -30,6 +30,47 @@ test("lists quotes with the window label and speaker choices", async ({ page }) 
   await page.getByRole("region", { name: "Overrides" }).screenshot({ path: "tests/screenshots/overrides.png" });
 });
 
+test("searches across pages and accepts only a reviewed local suggestion", async ({ page }) => {
+  const cast = fixture("cast.json");
+  cast.stats.push({ ...cast.stats[0], character: "Alice", kind: "character" });
+  await installApi(page, {
+    ...overrides,
+    "GET /api/books/book-alice/cast": { body: cast },
+    "POST /api/books/book-alice/quotes/1/8/1/suggest": {
+      body: { suggested_speaker: "Alice", evidence: "Alice", elapsed_ms: 123 },
+    },
+  });
+  const suggestions: unknown[] = [];
+  const patches: unknown[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/suggest")) suggestions.push(req.postDataJSON());
+    if (req.method() === "PATCH") patches.push(req.postDataJSON());
+  });
+  await openOverrides(page);
+  await page.getByLabel("Search quotes").fill("Run!");
+  const searched = page.waitForRequest((req) => new URL(req.url()).searchParams.get("search") === "Run!");
+  await page.getByLabel("Search quotes").press("Enter");
+  await searched;
+  const filtered = page.waitForRequest((req) => new URL(req.url()).searchParams.get("speaker") === "default_female");
+  await page.getByLabel("Current speaker").selectOption("default_female");
+  expect(new URL((await filtered).url()).searchParams.get("page")).toBe("1");
+  const ask = page.getByRole("button", { name: "Suggest speaker for 1.8.1" });
+  await expect(ask).toHaveCount(0);
+  await page.getByLabel("Local speaker suggestions (experimental)").check();
+  expect(suggestions).toEqual([]);
+  await ask.click();
+  await expect(page.getByText(/Suggested speaker: Alice/)).toBeVisible();
+  expect(suggestions).toEqual([{ expected_mtime: cast.mtime, text: "Run!", model: "qwen2.5:3b" }]);
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+  expect(patches).toEqual([]);
+  await ask.click();
+  await page.getByRole("button", { name: "Accept suggestion" }).click();
+  await expect.poll(() => patches).toEqual([{
+    expected_mtime: cast.mtime,
+    ops: [{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "Alice" }],
+  }]);
+});
+
 test("keyboard only: pick a speaker, Override, Clear, Add match", async ({ page }) => {
   const cast = fixture("cast.json");
   cast.stats.push({ ...cast.stats[0], character: "Alice", kind: "character" });
@@ -83,14 +124,16 @@ test("a failed load offers Retry", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-test("Override without touching the select sends the speaker the select shows", async ({ page }) => {
+test("a generic role needs a valid speaker before Override", async ({ page }) => {
   await installApi(page, overrides);
   const ops: unknown[] = [];
   page.on("request", (req) => req.method() === "PATCH" && ops.push(req.postDataJSON().ops));
   await openOverrides(page);
   await expect(page.getByLabel("Speaker for 1.8.1")).toHaveValue("default_female");
+  await expect(page.getByRole("button", { name: "Override 1.8.1" })).toBeDisabled();
+  await page.getByLabel("Speaker for 1.8.1").selectOption("narrator");
   await page.getByRole("button", { name: "Override 1.8.1" }).click();
-  await expect.poll(() => ops).toEqual([[{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "default_female" }]]);
+  await expect.poll(() => ops).toEqual([[{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "narrator" }]]);
 });
 
 test("reviews a quote in context, plays the saved cast and shows affected chapters", async ({ page }) => {
@@ -128,6 +171,7 @@ test("reviews a quote in context, plays the saved cast and shows affected chapte
   await page.getByRole("button", { name: "Play preview" }).click();
   await expect.poll(() => played).toEqual([{ expected_mtime: cast.mtime }]);
   await expect(page.getByText("Playing preview.")).toBeVisible();
+  await page.getByLabel("Speaker for 1.8.1").selectOption("narrator");
   await page.getByRole("button", { name: "Override 1.8.1" }).click();
   await expect(page.getByText("Cast changes saved. Make audio again for chapters 1, 3.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Play preview" })).toBeVisible();

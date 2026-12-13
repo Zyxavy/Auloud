@@ -713,7 +713,9 @@ def test_scene_previews_the_saved_cast_with_narration_and_context(
     with wave.open(io.BytesIO(audio.content)) as wav:
         assert wav.getframerate() == 24_000
         assert wav.getnframes() > 3 * 2400
-    narration_calls = [(before, cast_response["cast"]["narrator"]["voice"], 1.0)] if before.isascii() else []
+    narration_calls = (
+        [(before, cast_response["cast"]["narrator"]["voice"], 1.0)] if before.isascii() else []
+    )
     assert calls == [
         *narration_calls,
         ("Open the door.", cast_response["cast"]["default_male"]["voice"], 1.1),
@@ -813,6 +815,60 @@ def test_quotes_pagination_and_low_filter(tmp_path: Path) -> None:
     assert client.get(
         "/api/books/00000000-0000-0000-0000-000000000000/quotes", headers={**LOCAL}
     ).status_code == 404
+
+
+def test_quote_search_filters_before_paging_and_reassignment_replaces_key(tmp_path: Path) -> None:
+    _, book_id = _draft(tmp_path)
+    client, token = _api_client(tmp_path)
+    base = f"/api/books/{book_id}"
+    query = f"{base}/quotes?search=HELLO&speaker=Alice&per_page=1"
+    result = client.get(query, headers=LOCAL).json()
+    assert result["total"] > 1
+    [entry] = result["quotes"]
+    assert "hello" in entry["text"].lower()
+    assert not entry["overridden"]
+    key = {field: entry[field] for field in ("chapter", "block", "quote")}
+    stamp = _get_mtime(client, book_id)
+    for speaker in ("narrator", "Bob"):
+        op = {"op": "add_override", **key, "speaker": speaker}
+        response = _patch(client, token, book_id, [op], stamp)
+        assert response.status_code == 200, response.text
+        stamp = response.json()["mtime"]
+        path = f"{base}/quotes?speaker={speaker}&search=hello"
+        [changed] = client.get(path, headers=LOCAL).json()["quotes"]
+        assert changed["overridden"]
+        assert changed["resolved"] == speaker
+    assert len(response.json()["cast"]["overrides"]) == 1
+    assert client.get(query, headers=LOCAL).json()["total"] == result["total"] - 1
+
+
+def test_suggestion_requires_token_and_current_cast_and_never_edits(tmp_path, monkeypatch):
+    from text import speaker_suggestions
+
+    _, book_id = _draft_nameless(tmp_path)
+    client, token = _api_client(tmp_path)
+    base = f"/api/books/{book_id}"
+    q = client.get(f"{base}/quotes", headers=LOCAL).json()["quotes"][0]
+    path = f"{base}/quotes/{q['chapter']}/{q['block']}/{q['quote']}/suggest"
+    stamp = _get_mtime(client, book_id)
+    body = {"model": "test:latest", "text": q["text"], "expected_mtime": stamp}
+    before = _cast_text(tmp_path, book_id)
+    calls = []
+
+    def review(script, cast, **kwargs):
+        calls.append(kwargs)
+        return [{"suggested_speaker": None, "evidence": None, "elapsed_ms": 5, "override": None}]
+
+    monkeypatch.setattr(speaker_suggestions, "review_quotes", review)
+    assert client.post(path, headers=LOCAL, json=body).status_code in (401, 403)
+    stale = client.post(path, headers=_auth(token), json={**body, "expected_mtime": stamp - 1})
+    assert stale.status_code == 409
+    assert not calls
+    reply = client.post(path, headers=_auth(token), json=body)
+    assert reply.json() == {"suggested_speaker": None, "evidence": None, "elapsed_ms": 5}
+    assert calls == [{"target": (q["chapter"], q["block"], q["quote"]), "limit": 1,
+                      "expected_text": q["text"], "model": "test:latest"}]
+    assert before == _cast_text(tmp_path, book_id)
 
 
 def test_quotes_low_filter_finds_fallback_lines(tmp_path: Path) -> None:

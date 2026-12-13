@@ -45,6 +45,9 @@ def draft(tmp_path: Path) -> Path:
                 "quote": {"chapter": 1, "block": number, "quote": 1},
             }],
         })
+    blocks[-1]["sentences"].append({
+        "sid": 5, "speaker": "narrator", "text": " Alice looked up.", "kind": "narration",
+    })
     (tmp_path / "script.json").write_text(json.dumps({
         "chapters": [{"spec_version": "1.0", "chapter": 1, "title": "One", "blocks": blocks}],
     }), encoding="utf-8")
@@ -88,6 +91,7 @@ def test_opt_in_skips_high_confidence_and_manual_overrides(draft, ollama):
     [proposal] = json.loads(result.stdout)
     assert proposal["block"] == 4
     assert proposal["suggested_speaker"] == "Alice"
+    assert proposal["evidence"] == "Alice"
     assert [call[0] for call in calls] == ["/api/status", "/api/tags", "/api/show", "/api/generate"]
     prompt = json.loads(calls[-1][1]["prompt"])
     assert prompt["target_quote"] == "Who said this?"
@@ -117,7 +121,9 @@ def test_model_preflight_keeps_quote_local(draft, ollama, endpoint, value):
     assert all(path != "/api/generate" for path, _ in calls)
 
 
-@pytest.mark.parametrize("response", ["not json", '{"speaker":"Made up"}', '{"speaker":"Alice","extra":1}'])
+@pytest.mark.parametrize("response", [
+    "not json", '{"speaker":"Made up"}', '{"speaker":"Alice","extra":1}',
+])
 def test_malformed_response_cannot_supply_an_override(draft, ollama, response):
     responses, _ = ollama
     responses["/api/generate"]["response"] = response
@@ -131,6 +137,28 @@ def test_abstention_has_no_override(draft, ollama):
     [proposal] = suggestions.suggest_speakers(draft, model="test:latest")
     assert proposal["suggested_speaker"] is None
     assert proposal["override"] is None
+
+
+def test_model_name_in_dialogue_or_part_of_a_word_is_not_evidence(draft, ollama):
+    script = json.loads((draft / "script.json").read_text(encoding="utf-8"))
+    sentences = script["chapters"][0]["blocks"][-1]["sentences"]
+    sentences[0]["text"] = "Alice, where are you?"
+    sentences[1]["text"] = " Aliceville was silent."
+    (draft / "script.json").write_text(json.dumps(script), encoding="utf-8")
+    [proposal] = suggestions.suggest_speakers(draft, model="test:latest")
+    assert proposal["model_speaker"] == "Alice"
+    assert proposal["suggested_speaker"] is None
+    assert proposal["override"] is None
+
+
+def test_suggest_one_quote_rejects_stale_text_before_model_request(draft, ollama):
+    _, calls = ollama
+    script = json.loads((draft / "script.json").read_text(encoding="utf-8"))
+    cast, _, _ = read_cast_state(draft)
+    with pytest.raises(ValueError, match="quote changed"):
+        suggestions.review_quotes(script, cast, model="test:latest", limit=1,
+                                  target=(1, 4, 1), expected_text="Old quote")
+    assert not calls
 
 
 def test_cancelled_review_leaves_cast_untouched(draft, monkeypatch):

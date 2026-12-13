@@ -1,0 +1,13 @@
+narrator: {engine: kokoro, voice: am_onyx, speed: 1.0}
+default_female: {voice: af_bella, speed: 1.0}
+default_male: {voice: am_adam, speed: 1.0}
+characters:
+  Raskolnikov: {voice: am_adam, speed: 1.0}
+  Marmeladov: {voice: bm_lewis, speed: 1.0}
+  Razumihin: {voice: am_eric, speed: 1.0}
+  Porfiry: {voice: am_adam, speed: 1.0}
+  Sonia: {voice: af_bella, speed: 1.0}
+  Svidrigaïlov: {voice: am_eric, speed: 1.0}
+  the old woman: {voice: bf_isabella, speed: 1.0}
+  the poor woman: {voice: af_bella, speed: 1.0}
+  the orator: {voice: bm_lewis, speed: 1.0}
