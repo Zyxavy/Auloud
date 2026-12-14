@@ -700,6 +700,7 @@ def build(
         "({event, chapter, sid, cached, rendered, audio_ms, wall_s}) "
         "for detached-job tailing.",
     ),
+    backend_json: Path | None = typer.Option(None, "--backend-json", hidden=True),
     stop_file: Path | None = typer.Option(
         None,
         "--stop-file",
@@ -765,7 +766,7 @@ def build(
         # pretending gain happened.
         typer.echo("emotion: gain is not implemented yet; applying speed only.")
         emotion = "speed"
-    from rust_engine import find_orchestrator_binary, free_vram_mb, resolve_engine
+    from rust_engine import RenderBackend, find_orchestrator_binary, free_vram_mb, resolve_engine
 
     binary = find_orchestrator_binary()
     if engine == "rust" and binary is None:
@@ -778,11 +779,16 @@ def build(
     asked_threads = worker_threads
     asked_device = str(device).strip().lower()
     engine_auto = engine == "auto"
+    if engine_auto and asked_device == "auto" and binary and render_speed != "slow":
+        from device import resolve_device_providers
+
+        if "CUDAExecutionProvider" not in resolve_device_providers("auto"):
+            asked_device = "cpu"
     # Skip the nvidia-smi query when rust is already ruled out: python, or auto on cpu or slow.
     ruled_out = engine == "python" or (
         engine == "auto" and (asked_device == "cpu" or render_speed == "slow")
     )
-    engine, workers, worker_threads, note = resolve_engine(
+    backend = resolve_engine(
         engine,
         asked_device,
         binary,
@@ -792,7 +798,9 @@ def build(
         render_speed=render_speed,
         tier_workers=tier_workers,
     )
-    typer.echo(note)
+    engine, workers, worker_threads, reason = backend
+    layout = f"{workers} workers x {worker_threads} threads" if engine == "rust" else render_speed
+    typer.echo(f"engine: {engine} {layout} ({reason})")
     rust_workers = None
     if engine == "rust":
         # Rust sizes its own workers to VRAM; the Python stage keeps the --render-speed tier.
@@ -824,6 +832,19 @@ def build(
             from progress import JsonlProgressWriter
 
             jsonl_writer = JsonlProgressWriter(events_jsonl)
+        if backend_json is not None:
+            from ui.jobs import _atomic_write_json
+
+            _atomic_write_json(backend_json, backend._asdict())
+
+        def report_progress(event: dict) -> None:
+            if event["event"] == "rust_fallback":
+                if backend_json is not None:
+                    fallback = RenderBackend("python", workers, 1, event["reason"])
+                    _atomic_write_json(backend_json, fallback._asdict())
+            elif jsonl_writer is not None:
+                jsonl_writer(event)
+
         result = run_build(
             book,
             work_root=work_dir,
@@ -838,7 +859,7 @@ def build(
             rust_workers=rust_workers,
             engine_auto=engine_auto,
             worker_threads=worker_threads,
-            progress_listener=jsonl_writer,
+            progress_listener=report_progress if jsonl_writer or backend_json else None,
             stop_file=stop_file,
             force_chapters=force_chapters,
             orchestration=engine,

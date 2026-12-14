@@ -9,7 +9,7 @@ Build from the commit the release tag will point to. Record the commit and the W
 | [Scribe package.json](../scribe-rs/scribe-app/package.json) | Set the desktop version and sync the npm lockfile. |
 | [Tauri configuration](../scribe-rs/scribe-app/src-tauri/tauri.conf.json) | Keep `version` pointing at `../package.json`. This sets the Windows installer version. |
 | [Desktop Cargo.toml](../scribe-rs/scribe-app/src-tauri/Cargo.toml) | Match the desktop package version and sync the Cargo lockfile. |
-| [Scribe pyproject.toml](../scribe/pyproject.toml) | Set the Python helper version when its release version changes, then sync `scribe/uv.lock`. |
+| [Scribe pyproject.toml](../scribe/pyproject.toml) | Match the helper version in `scribe/cli.py` and `scribe-rs/scribe-orchestrator/Cargo.toml`. Sync both lockfiles. |
 | [Player build.gradle.kts](../player/app/build.gradle.kts) | Set `versionName`, increase `versionCode`, and update the tag reference in the [full APK source offer](../player/app/src/full/assets/SOURCE_OFFER.txt). |
 
 Review the lockfile diffs before building. Version changes should leave unrelated dependency pins at their existing versions.
@@ -35,6 +35,7 @@ Keep the CSV with the release review records. Check the [Player license files](.
 ## Build the Windows installer
 
 Run from `scribe-rs/scribe-app` on Windows. Staging builds a fresh CPU helper for the installer, with the hash-pinned GPU requirements kept for opt-in setup.
+It builds the release orchestrator with Cargo, compares its version with Scribe and records its SHA-256 in `helper-manifest.json`.
 
 ```powershell
 npm.cmd run check

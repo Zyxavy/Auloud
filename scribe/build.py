@@ -2158,6 +2158,7 @@ def _run_build_locked(
                 raise BuildError(f"rust orchestration failed: {exc}") from exc
             # Auto chose rust for speed only: the python render below fills what is missing.
             line = f"rust engine failed: {exc}; continuing with the Python engine"
+            _emit({"event": "rust_fallback", "reason": f"Rust engine failed: {exc}"})
             log_lines.append(line)
             _log_now()
             print(line, file=sys.stderr)

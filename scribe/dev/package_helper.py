@@ -23,7 +23,8 @@ Run with ``uv`` from ``scribe/`` (uses the host uv for downloads and the
 
 Layout of ``out``: ``python/`` (standalone distribution), ``site-packages``
 inside it with locked dependencies plus the built Scribe wheel, ``ffmpeg/``
-with ``ffmpeg.exe``/``ffprobe.exe``, ``helper-manifest.json`` (versions and
+with ``ffmpeg.exe``/``ffprobe.exe``, the release ``scribe-orchestrator.exe``,
+``helper-manifest.json`` (versions and
 file hashes). Models stay outside (sideloaded); MSVC runtime DLLs are added
 at HP4 only if the clean machine proves them missing.
 
@@ -468,7 +469,34 @@ def extract_ffmpeg(archive: Path, out: Path) -> Path:
     return target
 
 
-def write_manifest(out: Path, extra: dict, *, variant: str) -> Path:
+def stage_orchestrator(out: Path, version: str) -> dict[str, str]:
+    build = subprocess.run(
+        [
+            "cargo", "build", "--locked", "--release", "-p", "scribe-orchestrator",
+            "--bin", "scribe-orchestrator", "--message-format=json-render-diagnostics",
+        ],
+        cwd=SCRIBE_DIR.parent / "scribe-rs",
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        check=True,
+    )
+    for line in build.stdout.splitlines():
+        artifact = json.loads(line)
+        if artifact.get("executable") and artifact["target"]["name"] == "scribe-orchestrator":
+            binary = Path(artifact["executable"])
+            break
+    else:
+        raise RuntimeError("Cargo produced no scribe-orchestrator executable")
+    identity = subprocess.run(
+        [str(binary), "--version"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if identity != f"scribe-orchestrator {version}":
+        raise RuntimeError(f"{identity!r} does not match Scribe {version}")
+    staged = shutil.copyfile(binary, out / "scribe-orchestrator.exe")
+    return {"version": version, "profile": "release", "sha256": sha256_of(staged)}
+
+
+def write_manifest(out: Path, extra: dict, *, variant: str, orchestrator: dict[str, str]) -> Path:
     """Hash every bundle file into ``helper-manifest.json`` (itself excluded)."""
     entries = []
     for path in sorted(out.rglob("*")):
@@ -492,6 +520,7 @@ def write_manifest(out: Path, extra: dict, *, variant: str) -> Path:
             "license": FFMPEG_LICENSE,
         },
         "scribe": extra,
+        "orchestrator": orchestrator,
         "files": entries,
     }
     dest = out / "helper-manifest.json"
@@ -524,6 +553,8 @@ def build_once(out: Path, cache: Path, work: Path, variant: str = "gpu") -> Path
     cache.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    version = scribe_version()
+    orchestrator = stage_orchestrator(out, version)
     python_archive = fetch(PBS_URL, PBS_SHA256, cache / PBS_ASSET)
     ffmpeg_archive = fetch(FFMPEG_URL, FFMPEG_SHA256, cache / FFMPEG_ASSET)
     python_exe = extract_python(python_archive, out)
@@ -544,8 +575,9 @@ def build_once(out: Path, cache: Path, work: Path, variant: str = "gpu") -> Path
     assert_helper_runs(python_exe, site_packages)
     prepare_bytecode(out, site_packages, python_exe)
     extract_ffmpeg(ffmpeg_archive, out)
-    version = scribe_version()
-    write_manifest(out, {"version": version, "wheel": wheel.name}, variant=variant)
+    write_manifest(
+        out, {"version": version, "wheel": wheel.name}, variant=variant, orchestrator=orchestrator
+    )
     print(f"helper bundle ready: {out} (scribe {version}, {variant} variant)")
     return out
 

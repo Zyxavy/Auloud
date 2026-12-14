@@ -535,7 +535,7 @@ def create_app(
         return {"echo": payload}
 
     @app.get("/api/books")
-    async def _books() -> dict[str, Any]:
+    def _books() -> dict[str, Any]:
         """Workspace scan: sources, work folders, bundles (read-only)."""
         try:
             probe = app.state.validate_probe
@@ -545,7 +545,7 @@ def create_app(
         return {"books": books}
 
     @app.get("/api/books/{book_id}")
-    async def _book_detail(book_id: str) -> JSONResponse:
+    def _book_detail(book_id: str) -> JSONResponse:
         """Stepper state for one book, from work-dir files only."""
         try:
             probe = app.state.validate_probe
@@ -1022,7 +1022,7 @@ def create_app(
             return _job_error_response(exc, job_id)
 
     @app.post("/api/jobs/{job_id}/pause")
-    async def _job_pause(job_id: str) -> JSONResponse:
+    def _job_pause(job_id: str) -> JSONResponse:
         """Graceful stop at a sentence boundary (state ``paused`` on success)."""
         try:
             check_job_id(job_id)

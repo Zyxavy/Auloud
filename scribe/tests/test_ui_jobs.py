@@ -41,6 +41,23 @@ LOCAL = {"host": "127.0.0.1:8137"}
 SENTENCE = "The quiet alder fox crosses the mossy hill at dawn."
 
 
+def test_backend_diagnostics_belong_to_the_saved_job(tmp_path: Path) -> None:
+    from ui.jobs import JobManager, job_dir
+
+    manager = JobManager(tmp_path)
+    for folder, stored in [("valid", "valid"), ("broken", "bad id"), ("wrong", "valid")]:
+        path = job_dir(tmp_path, folder)
+        path.mkdir(parents=True)
+        job = {"id": stored, "kind": "build", "state": "done"}
+        (path / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    backend = {"engine": "python", "workers": 4, "threads": 1, "reason": "device cpu"}
+    (job_dir(tmp_path, "valid") / "backend.json").write_text(json.dumps(backend), encoding="utf-8")
+    assert manager.list_jobs() == [manager.get_job("valid")]
+    assert manager.get_job("valid")["render_backend"] == backend
+    with pytest.raises(KeyError):
+        manager.get_job("wrong")
+
+
 def test_pump_queue_starts_queued_job_exactly_once(tmp_path: Path) -> None:
     """Concurrent pumps cannot both claim the same queued job."""
     from ui.jobs import JobManager, job_dir

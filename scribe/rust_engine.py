@@ -7,6 +7,7 @@ back when it assembles the bundle.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -15,7 +16,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from manifest import write_manifest
 from progress import make_synth_progress
@@ -32,12 +33,32 @@ STOP_POLL_S = 0.5
 STOP_GRACE_S = 5.0
 
 
-def find_orchestrator_binary(root: Path | None = None) -> str | None:
-    """Locate the scribe-orchestrator binary, or ``None``.
+def _installed_release(helper: Path) -> str | None:
+    binary = helper / "scribe-orchestrator.exe"
+    try:
+        manifest = json.loads((helper / "helper-manifest.json").read_bytes())
+        version = manifest["scribe"]["version"]
+        release = manifest["orchestrator"]
+        if not isinstance(version, str) or not version or release["version"] != version:
+            return None
+        if release["profile"] != "release":
+            return None
+        with binary.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return str(binary) if release["sha256"] == digest else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
-    The newest built binary (by mtime) wins, so a fresh debug build is not
-    hidden by an older release one. ``root`` is the repo root (tests pass one).
-    """
+
+def find_orchestrator_binary(root: Path | None = None) -> str | None:
+    """Use the bundled release in an installation, or prefer release builds in a checkout."""
+    python = Path(sys.executable).parent
+    helper = python.parent
+    if root is None and python.name.lower() == "python" and (
+        helper.name.lower() == "helper" or (helper / "helper-manifest.json").is_file()
+    ):
+        return _installed_release(helper)
+
     env = os.environ.get("SCRIBE_ORCHESTRATOR")
     if env and Path(env).is_file():
         return env
@@ -46,14 +67,11 @@ def find_orchestrator_binary(root: Path | None = None) -> str | None:
     repo = root or Path(__file__).resolve().parent.parent
     package = repo / "scribe-rs" / "scribe-orchestrator"
     exe = "scribe-orchestrator.exe" if os.name == "nt" else "scribe-orchestrator"
-    candidates = [
-        target / profile / exe
-        for target in (package.parent / "target", package / "target")
-        for profile in ("debug", "release")
-    ]
-    built = [path for path in candidates if path.is_file()]
-    if built:
-        return str(max(built, key=lambda path: path.stat().st_mtime))
+    for profile in ("release", "debug"):
+        for target in (package.parent / "target", package / "target"):
+            binary = target / profile / exe
+            if binary.is_file():
+                return str(binary)
     return shutil.which("scribe-orchestrator")
 
 
@@ -240,6 +258,13 @@ def fit_workers(requested: int, free_mb: int | None) -> tuple[int, str | None]:
     return fit, f"--workers {requested} needs more VRAM than {free_mb} MB free; using {fit}"
 
 
+class RenderBackend(NamedTuple):
+    engine: str
+    workers: int
+    threads: int
+    reason: str
+
+
 def resolve_engine(
     requested: str,
     device: str,
@@ -250,14 +275,13 @@ def resolve_engine(
     *,
     render_speed: str,
     tier_workers: int,
-) -> tuple[str, int, int, str]:
-    """Pick the engine for one build: ``(engine, workers, threads, note)``.
+) -> RenderBackend:
+    """Pick the engine for one build and explain the decision.
 
     ``auto`` takes rust only when the binary exists, the device is not cpu,
     two workers (AUTO_WORKERS) fit in free VRAM and the render is not ``slow``;
     otherwise python at the ``--render-speed`` tier. Explicit workers and threads
-    always win, and rust workers are capped to free VRAM. ``note`` is the one line
-    the CLI prints.
+    always win, and rust workers are capped to free VRAM.
     """
     layout = (
         plan_rust_layout(free_mb)
@@ -280,7 +304,7 @@ def resolve_engine(
         use_rust, why = blocker is None, blocker or "fits free VRAM"
     if not use_rust:
         workers = explicit_workers if explicit_workers is not None else tier_workers
-        return "python", workers, 1, f"engine: python {render_speed} ({why})"
+        return RenderBackend("python", workers, 1, why)
     workers, threads = layout or (1, DEFAULT_WORKER_THREADS)
     warning = None
     if explicit_workers is not None:
@@ -288,7 +312,4 @@ def resolve_engine(
     if explicit_threads is not None:
         threads = explicit_threads
     vram = f"{free_mb / 1024:.1f} GB free VRAM" if free_mb is not None else "VRAM unknown"
-    note = f"engine: rust {workers} workers x {threads} threads ({vram})"
-    if warning:
-        note += f"; {warning}"
-    return "rust", workers, threads, note
+    return RenderBackend("rust", workers, threads, warning or vram)

@@ -2043,3 +2043,9 @@ The owner approved a separate PC timing file on 2026-12-13. Keep bundle versions
 ### D-243: Verify the audio take before resuming a Scribe chapter
 
 Two takes can have the same duration. For [Scribe rendering WP1](https://github.com/Zyxavy/Auloud/issues/51), stage the MP3 and timed JSON, then replace the MP3 first. Publish the private JSON last. It records the MP3 SHA-256, effective voice settings and fallback silence in milliseconds by sentence ID. A crash between replacements leaves a digest mismatch. Resume checks the digest and sentence timings and retries any chapter with omissions. Older private renders rebuild once and can reuse cached sentence audio. Exported bundles keep their existing format.
+
+### D-244: Select the packaged release orchestrator
+
+For [WP2](https://github.com/Zyxavy/Auloud/issues/52), the installed helper accepts only its own release executable with a matching version and SHA-256 in the helper manifest. A missing or invalid binary leaves automatic builds on Python. In source checkouts, prefer release over debug regardless of modification time, superseding RP4. An explicit `SCRIBE_ORCHESTRATOR` still wins there.
+
+The detached build records its selection and any fallback in the job folder. The Jobs screen polls job status independently because validating existing exports can take longer than a short render. During the first native retry the book scan delayed Pause until the render had finished. The [repeat run](plans/V4-Installer.md#wp2-desktop-rendering) reached the paused state.

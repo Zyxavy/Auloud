@@ -20,6 +20,13 @@ if (!(Test-Path -LiteralPath (Join-Path $install 'scribe-app.exe') -PathType Lea
 }
 $manifest = Get-Content -LiteralPath (Join-Path $helper 'helper-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($manifest.variant -ne 'cpu') { throw 'Expected the CPU helper.' }
+$binary = @($manifest.files | Where-Object path -eq 'scribe-orchestrator.exe')
+if ($binary.Count -ne 1 -or !$manifest.scribe.version -or
+    $manifest.orchestrator.profile -ne 'release' -or
+    $manifest.orchestrator.version -ne $manifest.scribe.version -or
+    $manifest.orchestrator.sha256 -ne $binary[0].sha256) {
+    throw 'Expected a matching release orchestrator in the helper manifest.'
+}
 foreach ($name in 'python/python.exe', 'ffmpeg/ffmpeg.exe', 'ffmpeg/ffprobe.exe', 'gpu-requirements.txt') {
     if ($name -notin $manifest.files.path) { throw "Missing helper entry for $name" }
 }

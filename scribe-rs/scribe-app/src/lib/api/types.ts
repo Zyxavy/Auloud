@@ -150,6 +150,12 @@ export interface Job {
   pid: number | null;
   exit: number | null;
   summary: JobSummary;
+  render_backend?: {
+    engine: "rust" | "python";
+    workers: number;
+    threads: number;
+    reason: string;
+  } | null;
   error: ErrorBody | null;
   chapters: string | null;
   pages: string | null;

@@ -31,19 +31,31 @@ def test_installed_files_must_match_both_manifests(tmp_path):
     helper = tmp_path / "helper"
     licenses = tmp_path / "licenses"
     put(tmp_path / "scribe-app.exe")
-    names = ("python/python.exe", "ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe", "gpu-requirements.txt")
+    names = (
+        "python/python.exe", "ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe",
+        "gpu-requirements.txt", "scribe-orchestrator.exe",
+    )
     files = [{"path": name, "sha256": put(helper / name)} for name in names]
-    put(helper / "helper-manifest.json", json.dumps({"variant": "cpu", "files": files}))
+    manifest = {
+        "variant": "cpu", "files": files, "scribe": {"version": "1.0"},
+        "orchestrator": {"profile": "release", "version": "1.0", "sha256": files[-1]["sha256"]},
+    }
+    put(helper / "helper-manifest.json", json.dumps(manifest))
     docs = ("NOTICE.txt", "SOURCE_OFFER.txt", "THIRD_PARTY_LICENSES.txt", "sbom.cdx.json")
     put(licenses / "MANIFEST.sha256", "".join(f"{put(licenses / n)}  {n}\n" for n in docs))
     args = SCRIPTS / "check-install.ps1", "-InstallDir", tmp_path
     success = powershell(*args)
     assert success.returncode == 0, success.stderr
-    for path in (helper / names[0], licenses / docs[0]):
+    for path in (helper / names[0], licenses / docs[0], helper / "scribe-orchestrator.exe"):
         put(path, "changed")
         failure = powershell(*args)
         assert failure.returncode != 0 and "SHA-256 mismatch" in failure.stderr
         put(path)
+    for field, invalid in (("version", "0.9"), ("profile", "debug"), ("sha256", "0" * 64)):
+        changed = dict(manifest["orchestrator"], **{field: invalid})
+        put(helper / "helper-manifest.json", json.dumps(dict(manifest, orchestrator=changed)))
+        failure = powershell(*args)
+        assert failure.returncode != 0 and "release orchestrator" in failure.stderr
 
 
 def test_release_checks_both_signers_and_lists_every_upload(tmp_path):

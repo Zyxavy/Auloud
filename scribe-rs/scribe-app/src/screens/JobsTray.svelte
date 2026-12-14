@@ -29,23 +29,32 @@
   let quitOpen = $state(false);
   let acting = false;
   let inflight = 0;
+  let scanning = false;
   let generation = 0;
   let returnFocus: HTMLElement | null = null;
 
   const split = $derived(splitJobs(jobs));
 
-  /** Newest request wins, like the Books poll. */
+  async function refreshBooks() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      books = (await get<BooksResponse>("/api/books")).books;
+    } catch {
+      books = [];
+    } finally {
+      scanning = false;
+    }
+  }
+
   async function refresh() {
     const mine = ++generation;
     inflight++;
     try {
-      const [j, b] = await Promise.all([
-        get<JobsResponse>("/api/jobs").then((r) => r.jobs),
-        get<BooksResponse>("/api/books").then((r) => r.books),
-      ]);
+      void refreshBooks();
+      const j = await get<JobsResponse>("/api/jobs");
       if (mine !== generation) return;
-      jobs = j;
-      books = b;
+      jobs = j.jobs;
       unavailable = false;
     } catch {
       if (mine === generation) unavailable = true; // rows would be stale (the helper may be gone)
@@ -127,6 +136,7 @@
     {@const title = jobBookTitle(books, job)}
     {@const label = jobLabel(job)}
     {@const gpu = job.kind === "gpu-setup"}
+    {@const backend = job.render_backend}
     {@const speed = rtf(job.summary)}
     {@const scan = books.find((b) => b.id === job.book_id)?.rendering_percent ?? null}
     <li>
@@ -144,6 +154,14 @@
           <span>scan {scan}%</span>
         {/if}
       </div>{/if}
+      {#if backend}
+        <div class="backend">
+          {backend.engine === "rust" ? "Rust" : "Python"} backend ·
+          {backend.workers} {backend.workers === 1 ? "worker" : "workers"} ·
+          {backend.threads} {backend.threads === 1 ? "thread" : "threads"} per worker
+          {#if backend.reason}<div>{backend.reason}</div>{/if}
+        </div>
+      {/if}
       {#if job.error}<p role="alert">Error {job.error.rule}: {job.error.message}</p>{/if}
       <div class="line">
         {#if !gpu && canPause(job.state)}
@@ -220,5 +238,8 @@
     flex-wrap: wrap;
     gap: var(--space);
     align-items: center;
+  }
+  .backend {
+    overflow-wrap: anywhere;
   }
 </style>

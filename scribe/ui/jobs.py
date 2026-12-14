@@ -83,6 +83,7 @@ from .security import safe_join
 JOBS_DIRNAME = "jobs"
 #: Persisted files inside each job folder.
 JOB_FILENAME = "job.json"
+BACKEND_FILENAME = "backend.json"
 EVENTS_FILENAME = "events.jsonl"
 LOG_FILENAME = "build.log"
 STOP_FILENAME = "stop"
@@ -459,8 +460,8 @@ class JobManager:
         return out
 
     def _load(self, job_id: str) -> dict[str, Any] | None:
-        check_job_id(job_id)
-        return _read_job_file(job_dir(self.workspace, job_id) / JOB_FILENAME)
+        data = _read_job_file(job_dir(self.workspace, job_id) / JOB_FILENAME)
+        return data if data and data.get("id") == job_id else None
 
     def _save(self, job: dict[str, Any]) -> None:
         job["updated"] = _now_iso()
@@ -471,7 +472,7 @@ class JobManager:
         jobs: list[dict[str, Any]] = []
         for folder in self._all_job_dirs():
             data = _read_job_file(folder / JOB_FILENAME)
-            if isinstance(data, dict) and isinstance(data.get("id"), str):
+            if data and data.get("id") == folder.name:
                 jobs.append(self._public(data))
         jobs.sort(key=lambda j: str(j.get("created", "")), reverse=True)
         return jobs
@@ -484,9 +485,13 @@ class JobManager:
             raise KeyError(f"{job_id}: job-not-found: no such job")
         return self._public(data)
 
-    @staticmethod
-    def _public(job: dict[str, Any]) -> dict[str, Any]:
+    def _public(self, job: dict[str, Any]) -> dict[str, Any]:
         """API view of a stored record (stable keys, no internals)."""
+        backend = None
+        if job.get("kind") == "build" and job.get("state") != "queued":
+            path = job_dir(self.workspace, job["id"]) / BACKEND_FILENAME
+            if path.is_file():
+                backend = _read_job_file(path)
         return {
             "id": job.get("id"),
             "book_id": job.get("book_id"),
@@ -502,6 +507,7 @@ class JobManager:
             "chapters": job.get("chapters"),
             "pages": job.get("pages"),
             "device": job.get("device"),
+            "render_backend": backend,
             "source_file": job.get("source_file"),
             # UI7 voices-sample fields (None for build/draft jobs).
             "voices": job.get("voices"),
@@ -1091,6 +1097,8 @@ class JobManager:
             str(out_root / str(job["book_id"])),
             "--events-jsonl",
             str(events_path),
+            "--backend-json",
+            str(folder / BACKEND_FILENAME),
             "--stop-file",
             str(folder / STOP_FILENAME),
             "--no-progress",
@@ -1806,6 +1814,7 @@ class JobManager:
         folder = job_dir(self.workspace, job_id)
         try:
             (folder / STOP_FILENAME).unlink(missing_ok=True)
+            (folder / BACKEND_FILENAME).unlink(missing_ok=True)
         except OSError:
             pass
         job["state"] = "queued"

@@ -49,6 +49,23 @@ After both model files verify, **Play test sample** in first-run setup generates
 
 **Done when:** `uv run pytest tests/test_package_helper.py -q` passes.
 
+## WP2 desktop rendering
+
+On 2026-12-14 the release Tauri app ran from a temporary directory outside the checkout on the development PC. WebView2 automation drove Make audio and Jobs. The app inherited a Windows-only PATH and no Python or orchestrator override. The CPU helper used the five pinned CUDA packages from the local wheel cache in an isolated GPU overlay. The desktop host supplied the overlay and bundled ffmpeg paths.
+
+The manifest and running executable identified release 0.1.0, SHA-256 `87a6217c1be52d172249e36b5e02f107d03e8fc18674bec8f62feb76af76832f`. Both workers reported CUDA on the RTX 4050. The fixture was a synthetic 221-chapter EPUB with repeated sentences. These are functional checks. Repetition allows cache hits even on the cold run.
+
+| Native Jobs check | Observed result |
+| --- | --- |
+| Cold range 201-220 | Rust selected two workers with four threads each. Synthesis reached 520/520. The final counts were 30 rendered and 490 cached. Peak sampled GPU memory was 5,349 MiB. |
+| Same range warm | All 20 chapters skipped. No synthesis events. Peak sampled GPU memory was 686 MiB. |
+| Retry after invalidating only chapter 207's private digest | Pause reached the paused state. Holding the test executable open for writing during Resume forced Windows error 32. Jobs showed the error and Python with four workers and one thread each. The retry reused 26 cached sentences, rendered zero new sentences and skipped 19 chapters. |
+| Export integrity | Both exports passed `scribe validate`. All MP3 and chapter JSON bytes matched. Both manifests and the private render folder contained only the requested source chapters. |
+
+GPU memory is device-wide `nvidia-smi` memory used, sampled about every 0.6 seconds during each job. A shorter spike could go unobserved.
+
+**Open Windows check.** On a clean Windows machine with an eligible NVIDIA GPU, install the NSIS build and follow the [release checks](../release.md#check-a-clean-windows-install). Enable GPU support and restart the helper. With at least 5,800 MiB free, run the cold and warm range in Make audio. Record the Jobs diagnostics, executable path and hash, sampled VRAM, progress and source indices. Validate the export before and after Pause and Resume.
+
 ## IN2: NSIS bundle with the helper as resources (routine, Haiku; owner runs the build if it exceeds the agent's time)
 
 **Why:** this task proves that the bundler can carry about 12,000 files and 500 MB before anything depends on it.
