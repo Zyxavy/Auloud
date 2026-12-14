@@ -1,13 +1,60 @@
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('scribe')]
+    [ValidateSet('scribe', 'player', 'desktop')]
     [string]$Project,
-    [switch]$Quick
+    [switch]$Quick,
+    [ValidatePattern('^emulator-[0-9]+$')]
+    [string]$Serial
 )
 
 $ErrorActionPreference = 'Stop'
-Push-Location (Join-Path $PSScriptRoot "../$Project")
+if ($Serial -and $Project -ne 'player') { throw '-Serial requires player.' }
+$directory = if ($Project -eq 'desktop') { 'scribe-rs/scribe-app' } else { $Project }
+Push-Location (Join-Path $PSScriptRoot "../$directory")
 try {
+    if ($Project -eq 'player') {
+        uv run --no-project --python 3.13 python -m unittest discover -s tools
+        if ($LASTEXITCODE) { throw 'Player automation tests failed.' }
+        $tasks = @(':app:testCoreDebugUnitTest', ':app:testFullDebugUnitTest')
+        if (-not $Quick) {
+            $tasks += @(':app:lintCoreDebug', ':app:lintFullDebug',
+                ':app:assembleCoreRelease', ':app:assembleFullRelease',
+                ':app:licenseScan', ':app:releaseManifestCheck')
+        }
+        if ($Serial) { $tasks += ':app:assembleCoreDebug' }
+        .\gradlew.bat --no-daemon @tasks
+        if ($LASTEXITCODE) { throw 'Player Gradle verification failed.' }
+        if ($Serial) {
+            adb -s $Serial install -r app/build/outputs/apk/core/debug/app-core-debug.apk
+            if ($LASTEXITCODE) { throw 'Core debug install failed.' }
+            uv run --no-project --python 3.13 python tools/player_smoke.py --serial $Serial --evidence
+            if ($LASTEXITCODE) { throw 'Player UI verification failed. See player/build/smoke.' }
+        } else {
+            Write-Host 'Player UI skipped. Supply -Serial for a dedicated emulator.'
+        }
+        return
+    }
+
+    if ($Project -eq 'desktop') {
+        npm.cmd run check
+        if ($LASTEXITCODE) { throw 'Desktop type check failed.' }
+        npm.cmd test
+        if ($LASTEXITCODE) { throw 'Desktop frontend tests failed.' }
+        if ($Quick) {
+            Write-Host 'Quick check only. Skipping desktop builds, Rust tests, and Chromium.'
+            return
+        }
+        npm.cmd run build
+        if ($LASTEXITCODE) { throw 'Desktop frontend build failed.' }
+        cargo build --manifest-path ../Cargo.toml --locked -p scribe-app
+        if ($LASTEXITCODE) { throw 'Desktop Rust build failed.' }
+        cargo test --manifest-path ../Cargo.toml --locked -p scribe-app -p scribe-host
+        if ($LASTEXITCODE) { throw 'Desktop Rust tests failed.' }
+        .\node_modules\.bin\playwright.cmd test --workers=4
+        if ($LASTEXITCODE) { throw 'Desktop UI tests failed. See scribe-rs/scribe-app/playwright-report.' }
+        return
+    }
+
     foreach ($tool in 'uv', 'ffmpeg', 'ffprobe') {
         Get-Command $tool -CommandType Application -ErrorAction Stop | Out-Null
     }

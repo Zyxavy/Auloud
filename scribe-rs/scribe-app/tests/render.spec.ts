@@ -19,7 +19,7 @@ async function open(page: Page, extra: Record<string, Answer> = {}) {
   await expect(page.getByRole("region", { name: "Make audio" })).toBeVisible();
 }
 
-test("keyboard only: pick a chapter, check the plan, start the render", async ({ page }) => {
+test("keyboard only: pick a chapter, check the plan, start the render", async ({ page }, testInfo) => {
   const bodies: Record<string, string> = {};
   page.on("request", (req) => {
     if (req.method() === "POST" && /\/(plan|build)$/.test(req.url())) bodies[req.url().split("/").pop()!] = req.postData() ?? "";
@@ -34,11 +34,15 @@ test("keyboard only: pick a chapter, check the plan, start the render", async ({
   await render.getByRole("button", { name: "Check plan" }).focus();
   await page.keyboard.press("Enter");
   await expect(render.getByLabel("Plan")).toContainText("chapters cached: 0, to render: 1");
-  await render.screenshot({ path: "tests/screenshots/render.png" });
+  await testInfo.attach("Checked plan", {
+    body: await render.screenshot({ path: "tests/screenshots/render.png" }),
+    contentType: "image/png",
+  });
   await render.getByRole("button", { name: "Make audio" }).focus();
   await page.keyboard.press("Enter");
   await expect(render.getByRole("status")).toContainText("Audio queued (job-1277fdfd42e1)");
   await expect(render.getByLabel("Plan")).toBeHidden();
+  await testInfo.attach("Audio queued", { body: await render.screenshot(), contentType: "image/png" });
   expect(JSON.parse(bodies.plan)).toEqual({ device: "auto", chapters: "1" });
   expect(JSON.parse(bodies.build)).toEqual({ device: "auto", chapters: "1" });
 });
