@@ -33,7 +33,7 @@ mismatch or missing version on legacy scripts) re-drafts. ``cast.yaml``
 edits NEVER trigger a re-draft (editing cast needs only build).
 
 Multi-voice rendering (MV7, decisions 4-5): every sentence resolves to
-``(character, voice, speed)`` via :func:`resolve_sentence_voice`
+``(character, engine, voice, speed, gain)`` via :func:`resolve_sentence_voice`
 (narration sentences take the narrator entry; dialogue sentences go
 through :func:`text.cast.resolve_speaker` with their chapter/block/quote
 key and text). The gender hint is re-derived at build with
@@ -65,10 +65,8 @@ constant values read live from their modules plus manual
 ffprobe duration agrees within 50 ms and whose frames are intact CBR. Skipped chapters are never
 re-synthesized, re-assembled, or re-encoded — finished files are untouched,
 and sentence-audio cache hits make even re-rendered chapters cheap.
-Render files are only written after a successful encode, so a kill
-mid-chapter can only leave a torn MP3 (duration drift or broken CBR frames,
-re-rendered) or a missing/corrupt JSON (re-rendered), never a silently
-stale chapter.
+The JSON commits the MP3 digest and any fallback silence. Resume retries
+chapters with omissions, missing evidence or a different take on disk.
 
 Strictness: ``--strict`` aborts the whole build on the first chapter error
 (no bundle is written). Non-strict renders every remaining chapter, then
@@ -113,9 +111,9 @@ import threading
 import math
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -127,7 +125,13 @@ from audio.encode import encode_assembled_chapter
 import audio.assemble as assemble_mod
 import audio.encode as encode_mod
 from bundle.models import Block, ChapterFile, Sentence, Voice
-from bundle.validate import AudioProbeError, DURATION_TOLERANCE_MS, probe_audio_ffprobe
+from bundle.validate import (
+    AudioProbeError,
+    DURATION_TOLERANCE_MS,
+    ValidationResult,
+    probe_audio_ffprobe,
+    validate_sentence_timings,
+)
 from bundle.writer import VOICE_PITCH, write_bundle
 from draft import (
     CAST_FILENAME,
@@ -137,6 +141,7 @@ from draft import (
     format_duration,
     format_range_compact,
     run_draft,
+    sha256_of_file,
 )
 from text.cast import (
     NARRATOR,
@@ -146,7 +151,6 @@ from text.cast import (
     cast_engines,
     read_cast,
     validate_cast,
-    parse_emotion_modifiers,
 )
 from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
@@ -252,6 +256,7 @@ class BuildResult:
     rendered: int
     skipped: int
     failed: list[int] = field(default_factory=list)
+    omitted_sentences: dict[int, list[int]] = field(default_factory=dict)
     total_sentences: int = 0
     total_audio_ms: int = 0
     wall_seconds: float = 0.0
@@ -285,10 +290,10 @@ class ChapterOutcome:
     audio_ms: int = 0
     stats: CacheStats | None = None
     sentences: int = 0
-    skipped_sentences: int = 0
+    omitted_sids: list[int] = field(default_factory=list)
     wall_s: float = 0.0
     error: str | None = None  # chapter-level failure reason (non-strict)
-    encode_future: Any = None  # async MP3 encode future (Stage C)
+    encode_future: Future[None] | None = None
 
 
 @dataclass
@@ -614,7 +619,7 @@ def resolve_sentence_voice(
     narrator_engine: str = NARRATOR_ENGINE,
     emotion: str = "off",
 ) -> ResolvedVoice:
-    """Resolve one script sentence to its final ``(character, voice, speed)``.
+    """Resolve one script sentence to its synthesis settings and assembly gain.
 
     Narration (any ``kind`` other than ``dialogue``, which covers legacy
     pre-MV6 scripts whose sentences all default to narration) takes the
@@ -629,7 +634,7 @@ def resolve_sentence_voice(
 
     ``emotion`` is the CLI mode (``off``/``speed``/``speed+gain``). The
     per-sentence tag is the draft-persisted ``sentence.emotion``; ``off``
-    forces ``NEUTRAL`` (no modulation).
+    disables both speed and gain modulation.
     """
     if sentence.kind != "dialogue":
         return ResolvedVoice(
@@ -638,12 +643,12 @@ def resolve_sentence_voice(
             speed=narrator_speed,
             engine=narrator_engine,
         )
-    # The draft persists the tag on the sentence (script.json); "off" mode
-    # forces NEUTRAL so an untagged or opted-out build is byte-identical.
-    tag = "NEUTRAL"
-    if str(emotion).strip().lower() != "off" and getattr(sentence, "emotion", None):
-        tag = str(sentence.emotion)
-    return resolve_dialogue_voice(cast, sentence, chapter_index, emotion=tag)
+    mode = emotion.strip().lower()
+    tag = (sentence.emotion or "") if mode != "off" else ""
+    resolved = resolve_dialogue_voice(cast, sentence, chapter_index, emotion=tag)
+    if mode != "speed+gain" and resolved.gain != 1.0:
+        return replace(resolved, gain=1.0)
+    return resolved
 
 
 
@@ -894,7 +899,7 @@ def _fingerprint(
     """Render fingerprint for one chapter: everything (besides sentence
     text) that can change its audio or its shipped JSON. The cast half is
     the per-sentence resolution (``[sid, character, engine, voice, speed,
-    kind, split_pair]`` in document order via :func:`resolve_chapter` plus
+    kind, split_pair, gain]`` in document order via :func:`resolve_chapter` plus
     the script ``kind``/``split_pair``), so a cast edit re-renders
     exactly the chapters holding affected sentences — and within them the
     sentence cache re-synthesizes only the changed lines. ``kind`` selects
@@ -936,6 +941,7 @@ def _fingerprint(
             resolved.speed,
             by_sid.get(sid).kind if by_sid.get(sid) is not None else "narration",
             by_sid.get(sid).split_pair if by_sid.get(sid) is not None else None,
+            resolved.gain,
         ]
         for sid, resolved in plan.items()
     ]
@@ -943,12 +949,6 @@ def _fingerprint(
     return {
         "voices": voices,
         "pitch": VOICE_PITCH,
-        "emotion": emotion,
-        "emotion_modifiers": (
-            {k: [v.speed_mult, v.gain_db] for k, v in parse_emotion_modifiers(cast).items()}
-            if isinstance(cast, dict)
-            else {}
-        ),
         "engine_versions": {
             name: (engine.engine_version if engine is not None else "unknown")
             for name, engine in engines.items()
@@ -1004,6 +1004,8 @@ def chapter_up_to_date(
         raw = _read_json(json_path)
         if not isinstance(raw, dict) or raw.get(RENDER_FINGERPRINT_KEY) != fingerprint:
             return None
+        if raw.get("fallback_silence_ms") != {}:
+            return None
         chapter = ChapterFile.from_dict(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -1016,11 +1018,18 @@ def chapter_up_to_date(
         return None
     if chapter.blocks is None or script_chapter.blocks is None:
         return None
-    stored = [_sentence_key(s) for s in chapter.sentences_in_order()]
+    sentences = chapter.sentences_in_order()
+    stored = [_sentence_key(s) for s in sentences]
     current = [_sentence_key(s) for s in script_chapter.sentences_in_order()]
     if not current or stored != current:
         return None
+    validation = ValidationResult()
+    validate_sentence_timings(json_path.name, chapter, sentences, validation)
+    if not validation.ok:
+        return None
     try:
+        if raw.get("audio_sha256") != sha256_of_file(mp3_path):
+            return None
         probe = probe_audio_ffprobe(mp3_path)
     except (AudioProbeError, OSError):
         return None
@@ -1189,6 +1198,8 @@ def format_summary(result: BuildResult) -> str:
         )
     if result.page_resolution:
         lines.append(result.page_resolution)
+    for index, sids in sorted(result.omitted_sentences.items()):
+        lines.append(f"chapter {index}: fallback silence for sentence IDs {', '.join(map(str, sids))}")
     return "\n".join(lines)
 
 
@@ -1827,6 +1838,7 @@ def _run_build_locked(
     rendered_this_run = 0
     cache_hits = cache_misses = 0
     failed: list[int] = []
+    omitted_sentences: dict[int, list[int]] = {}
     failure_reasons: dict[int, str] = {}
     stats_entries: list[dict[str, Any]] = []
 
@@ -1835,7 +1847,7 @@ def _run_build_locked(
     # Stage C encode pool: created before _render_chapter so the closure can
     # submit as soon as a chapter's sentences are assembled.
     encode_pool = ThreadPoolExecutor(max_workers=2)
-    chapter_encode_futures: dict[int, Any] = {}
+    chapter_encode_futures: dict[int, Future[None]] = {}
 
     def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
@@ -1898,7 +1910,7 @@ def _run_build_locked(
             )
         chapter_stats = CacheStats()
         chapter_wall = time.monotonic()
-        chapter_skipped = 0
+        omitted_sids: list[int] = []
         try:
             # Sentence-level stop + progress: wrap synth to emit per
             # sentence so the Rich bar and the JSONL tail see the same
@@ -1906,7 +1918,6 @@ def _run_build_locked(
             base_synth = _synth_fn(plan, chapter_stats, index)
 
             def _emit_synth(sentence: Sentence) -> np.ndarray:
-                nonlocal chapter_skipped
                 hits0, misses0 = chapter_stats.hits, chapter_stats.misses
                 try:
                     audio = base_synth(sentence)
@@ -1926,7 +1937,7 @@ def _run_build_locked(
                     # timings contiguous. Strict mode keeps aborting.
                     if strict:
                         raise
-                    chapter_skipped += 1
+                    omitted_sids.append(sentence.sid)
                     log_lines.append(
                         f"chapter {index} {chapter.title}: sentence "
                         f"{sentence.sid} skipped "
@@ -1941,30 +1952,12 @@ def _run_build_locked(
                 _emit_sentence(index, sentence, chapter_stats, hits0, misses0)
                 return audio
 
-            modifiers = parse_emotion_modifiers(cast)
-
-            def _gain_of(sentence: Sentence) -> float:
-                if str(emotion).strip().lower() != "speed+gain":
-                    return 1.0
-                tag = getattr(sentence, "emotion", None)
-                if not isinstance(tag, str) or not tag.strip():
-                    return 1.0
-                mod = modifiers.get(tag.strip().upper())
-                if mod is None:
-                    return 1.0
-                db = float(getattr(mod, "gain_db", 0.0))
-                if db > 3.0:
-                    db = 3.0
-                elif db < -3.0:
-                    db = -3.0
-                return 10.0 ** (db / 20.0)
-
             with stage_times.timed("assemble"):
                 assembled = assemble_chapter(
                     chapter,
                     _emit_synth,
                     voice_of=lambda sentence: plan[sentence.sid].voice,
-                    gain_of=_gain_of,
+                    gain_of=lambda sentence: plan[sentence.sid].gain,
                 )
             loud = apply_loudness_gain(assembled.pcm)
             to_encode = AssembledChapter(
@@ -1975,45 +1968,44 @@ def _run_build_locked(
                 sample_rate=assembled.sample_rate,
             )
             timed_chapter = _with_timings(chapter, assembled.timings, assembled.duration_ms)
-            payload = dict(timed_chapter.to_dict())
-            payload[RENDER_FINGERPRINT_KEY] = fingerprint
-            _write_json(json_path, payload)
+            validation = ValidationResult()
+            validate_sentence_timings(
+                stem, timed_chapter, timed_chapter.sentences_in_order(), validation
+            )
+            if not validation.ok:
+                raise BuildError("; ".join(validation.errors))
 
-            # Stage C: encode asynchronously so MP3 encoding overlaps with
-            # synthesis of later chapters. Cap is enforced by encode_pool.
-            encode_future = None
-            try:
-                def _do_encode() -> None:
-                    try:
-                        with stage_times.timed("encode"):
-                            encode_assembled_chapter(to_encode, mp3_path, chapter_label=stem)
-                    except Exception:
-                        mp3_path.unlink(missing_ok=True)
-                        raise
+            def _do_encode() -> None:
+                staged_audio = mp3_path.with_suffix(".pending.mp3")
+                staged_text = json_path.with_suffix(".pending.json")
+                try:
+                    with stage_times.timed("encode"):
+                        encode_assembled_chapter(to_encode, staged_audio, chapter_label=stem)
+                    payload = timed_chapter.to_dict()
+                    payload[RENDER_FINGERPRINT_KEY] = fingerprint
+                    payload["fallback_silence_ms"] = {
+                        str(sid): assemble_mod.PAUSE_SENTENCE_MS for sid in omitted_sids
+                    }
+                    payload["audio_sha256"] = sha256_of_file(staged_audio)
+                    _write_json(staged_text, payload)
+                    if stopped_fn():
+                        raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
+                    staged_audio.replace(mp3_path)
+                    staged_text.replace(json_path)
+                finally:
+                    staged_audio.unlink(missing_ok=True)
+                    staged_text.unlink(missing_ok=True)
 
-                encode_future = encode_pool.submit(_do_encode)
-                chapter_encode_futures[index] = encode_future
-            except Exception:
-                mp3_path.unlink(missing_ok=True)
-                raise
+            encode_future = encode_pool.submit(_do_encode)
             chapter_wall_s = time.monotonic() - chapter_wall
         except BuildStoppedError:
-            # Atomicity: partial chapter output removed so resume
-            # re-renders it fully (render files are only complete after
-            # a successful encode; a stop mid-sentences leaves nothing,
-            # a stop mid-encode leaves a torn MP3 — both deleted).
-            mp3_path.unlink(missing_ok=True)
-            json_path.unlink(missing_ok=True)
             log_lines.append(
                 f"chapter {index} {chapter.title}: stopped (partial cleaned)"
             )
             _log_now()
             raise
         except Exception as exc:  # chapter-level: strict aborts, else record
-            # A stop checked late (e.g. encode took long) still cleans.
             if stopped_fn():
-                mp3_path.unlink(missing_ok=True)
-                json_path.unlink(missing_ok=True)
                 log_lines.append(
                     f"chapter {index} {chapter.title}: stopped (partial cleaned)"
                 )
@@ -2038,7 +2030,7 @@ def _run_build_locked(
             audio_ms=assembled.duration_ms,
             stats=chapter_stats,
             sentences=len(timed_chapter.sentences_in_order()),
-            skipped_sentences=chapter_skipped,
+            omitted_sids=omitted_sids,
             wall_s=chapter_wall_s,
             encode_future=encode_future,
         )
@@ -2065,6 +2057,8 @@ def _run_build_locked(
             _emit_chapter("chapter_skipped", index, outcome.title, outcome.audio_ms)
             return
         assert outcome.stats is not None
+        assert outcome.encode_future is not None
+        chapter_encode_futures[index] = outcome.encode_future
         rendered += 1
         rendered_this_run += 1
         cache_hits += outcome.stats.hits
@@ -2078,9 +2072,10 @@ def _run_build_locked(
                 "workers": workers,
             }
         )
-        skip_note = (
-            f", {outcome.skipped_sentences} skipped" if outcome.skipped_sentences else ""
-        )
+        skip_note = ""
+        if outcome.omitted_sids:
+            omitted_sentences[index] = outcome.omitted_sids
+            skip_note = f", {len(outcome.omitted_sids)} skipped"
         log_lines.append(
             f"chapter {index} {outcome.title}: rendered "
             f"({outcome.audio_ms} ms, {outcome.sentences} sentences; "
@@ -2166,7 +2161,8 @@ def _run_build_locked(
             log_lines.append(line)
             _log_now()
             print(line, file=sys.stderr)
-        rust_rendered = rendered_sentences(work_dir / "build_results.json")
+        else:
+            rust_rendered = rendered_sentences(work_dir / "build_results.json")
 
     # Stage C encode pool: caps concurrent ffmpeg processes at 2. Created
     # before rendering so _render_chapter can submit as soon as a chapter's
@@ -2212,22 +2208,23 @@ def _run_build_locked(
         # Wait for any in-flight MP3 encodes to finish before writing the
         # bundle (and surface their failures loudly).
         encode_failures: list[tuple[int, str]] = []
-        for idx, fut in list(chapter_encode_futures.items()):
+        for idx, fut in chapter_encode_futures.items():
             try:
                 fut.result()
+            except BuildStoppedError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 encode_failures.append((idx, f"{type(exc).__name__}: {exc}"))
         if encode_failures:
             details = ", ".join(f"chapter {i}: {r}" for i, r in encode_failures)
-            for idx, _ in encode_failures:
-                stem = f"ch{idx:0{width}d}"
-                (render_audio / f"{stem}.mp3").unlink(missing_ok=True)
-                (render_text / f"{stem}.json").unlink(missing_ok=True)
             log_lines.append(f"build failed: {len(encode_failures)} chapter(s) FAILED to encode: {details}")
             _log_now()
             raise BuildError(f"{len(encode_failures)} chapter(s) failed to encode, no bundle written: {details}")
     finally:
         encode_pool.shutdown(wait=True, cancel_futures=True)
+
+    if stopped_fn():
+        raise BuildStoppedError("build: stopped before bundle export")
 
     ordered_audio = [audio_paths[i] for i in selected]
     ordered_plans = [plans[i] for i in selected]
@@ -2342,6 +2339,7 @@ def _run_build_locked(
         rendered=rendered,
         skipped=skipped,
         failed=[],
+        omitted_sentences=omitted_sentences,
         total_sentences=total_sentences,
         total_audio_ms=total_audio_ms,
         wall_seconds=wall_seconds,

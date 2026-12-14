@@ -504,7 +504,7 @@ def test_rust_stop_ends_the_build_as_stopped_not_as_a_failure(
     assert not list((tmp_path / "out").rglob("manifest.json"))
 
 
-def test_rust_fills_count_as_rendered_in_the_build_result(
+def test_rust_fills_count_only_in_the_build_that_rendered_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The render loop sees the orchestrator's fills as cache hits; the result must say rendered."""
@@ -530,13 +530,24 @@ def test_rust_fills_count_as_rendered_in_the_build_result(
         out.write_text(json.dumps({"book_id": kwargs["book_id"], "chapters": chapters}), encoding="utf-8")
 
     monkeypatch.setattr(rust_engine, "run_rust_build", fake_orchestrator)
-    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     result = run_build(
         epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
         show_progress=False, orchestration="rust",
     )
     assert sentences_total and result.cache_misses == sum(sentences_total)
     assert result.cache_hits == 0
+
+    _rust_fails(monkeypatch, RuntimeError("worker failed before writing results"))
+    events = []
+    retry = run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "retry", engine=FakeEngine(),
+        show_progress=False, orchestration="rust", engine_auto=True, chapters="2",
+        force_chapters="2", progress_listener=events.append,
+    )
+    assert retry.rendered == 1
+    assert (retry.cache_hits, retry.cache_misses) == (retry.total_sentences, 0)
+    assert (events[-1]["cached"], events[-1]["rendered"]) == (retry.total_sentences, 0)
 
 
 # DE3: --engine auto is the default; explicit flags win (resolve_engine is pure)

@@ -337,7 +337,7 @@ def get_or_synth(
                 for part in parts
                 if part.strip()
             ]
-            if not chunks:
+            if not chunks or any(chunk.size == 0 for chunk in chunks):
                 return np.zeros(0, dtype=np.float32)
             return np.concatenate(chunks).astype(np.float32, copy=False)
 
@@ -345,7 +345,7 @@ def get_or_synth(
     path = cache_path(cache_dir, key)
     with timer("cache_read"):
         cached = _read_cached(path, engine.sample_rate)
-    if cached is not None:
+    if cached is not None and cached.size:
         if stats is not None:
             stats.hits += 1
         return cached
@@ -359,7 +359,8 @@ def get_or_synth(
             audio = np.zeros(0, dtype=np.float32)
         else:
             raise
-    audio = audio.astype(np.float32, copy=False)
+    if not audio.size:
+        return audio
     with timer("cache_write"):
         _store_cached(path, audio, engine.sample_rate)
     if stats is not None:

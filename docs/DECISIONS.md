@@ -2039,3 +2039,7 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 ### D-242: Import recorded word timings into a private Player cache
 
 The owner approved a separate PC timing file on 2026-12-13. Keep bundle versions and transfers unchanged. Import one chapter in Text options. Bind the cached record to the book and chapter and verify the exact chapter JSON and encoded audio with SHA-256 before use. Treat missing, stale, or uncertain timings as sentence-only. Use UTF-16 offsets with an exclusive end and chapter-relative millisecond onsets. The cache is disposable.
+
+### D-243: Verify the audio take before resuming a Scribe chapter
+
+Two takes can have the same duration. For [Scribe rendering WP1](https://github.com/Zyxavy/Auloud/issues/51), stage the MP3 and timed JSON, then replace the MP3 first. Publish the private JSON last. It records the MP3 SHA-256, effective voice settings and fallback silence in milliseconds by sentence ID. A crash between replacements leaves a digest mismatch. Resume checks the digest and sentence timings and retries any chapter with omissions. Older private renders rebuild once and can reuse cached sentence audio. Exported bundles keep their existing format.

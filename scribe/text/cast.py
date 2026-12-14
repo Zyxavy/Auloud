@@ -146,7 +146,7 @@ import hashlib
 import math
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -284,12 +284,13 @@ def read_cast(path: Path | str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class ResolvedVoice:
-    """Final voice for one dialogue quote: engine, character key, voice id, speed."""
+    """Voice settings for synthesis and the linear gain for assembly."""
 
     character: str
     voice: str
     speed: float
     engine: str = NARRATOR_ENGINE
+    gain: float = 1.0
 
 
 def canonicalize_speaker(
@@ -535,14 +536,9 @@ def _voice_for_canonical(
     return None
 
 
-def _modulate_emotion(resolved, cast, emotion):
-    """Apply the tag's speed modifier from the cast's ``emotion_modifiers``.
-
-    ``emotion`` is the detector tag (``ANGRY``...), not a mode: the ``off``
-    mode arrives as ``NEUTRAL`` here and is a no-op. The cast table defaults
-    to :data:`text.emotion.EMOTION_MODIFIERS` and overrides it per tag, so a
-    ``emotion_modifiers:`` entry actually changes the resolved speed.
-    """
+def _modulate_emotion(
+    resolved: ResolvedVoice, cast: dict[str, Any], emotion: object
+) -> ResolvedVoice:
     if not isinstance(emotion, str) or not emotion.strip():
         return resolved
     tag = emotion.strip().upper()
@@ -555,10 +551,12 @@ def _modulate_emotion(resolved, cast, emotion):
         return resolved
     from text.emotion import apply_speed
 
-    new_speed = apply_speed(resolved.speed, tag, modifiers)
-    if new_speed == resolved.speed:
-        return resolved
-    return ResolvedVoice(character=resolved.character, voice=resolved.voice, speed=new_speed, engine=resolved.engine)
+    db = max(-3.0, min(3.0, modifiers[tag].gain_db))
+    return replace(
+        resolved,
+        speed=apply_speed(resolved.speed, tag, modifiers),
+        gain=10.0 ** (db / 20.0),
+    )
 
 
 def resolve_speaker(

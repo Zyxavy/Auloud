@@ -229,6 +229,10 @@ Player platforms (D-224):
 
 ## v4
 
+Scribe rendering
+
+- [x] [WP1](https://github.com/Zyxavy/Auloud/issues/51) Resume chapters safely after failed speech or interrupted encoding ([D-243](DECISIONS.md#d-243-verify-the-audio-take-before-resuming-a-scribe-chapter), [range regression](../scribe/tests/test_resume_range.py))
+
 Android platform work (D-133), next up after v3:
 
 - [x] Target SDK 36, handle refused service starts, and remember notification denial
