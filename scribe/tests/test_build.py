@@ -213,6 +213,11 @@ def test_kill_resume_identical_bundle(tmp_path: Path) -> None:
     assert isinstance(resumed, BuildResult)
     assert (resumed.skipped, resumed.rendered) == (1, 2)
     assert resumed.failed == []
+    for name in ("ch001.json", "ch002.json", "ch003.json"):
+        private = json.loads((render1 / "text" / name).read_text(encoding="utf-8"))
+        exported = json.loads((out_kill / "text" / name).read_text(encoding="utf-8"))
+        assert build_module.RENDER_FINGERPRINT_KEY in private
+        assert build_module.RENDER_FINGERPRINT_KEY not in exported
 
     # Finished chapters untouched: chapter-1 artifacts bit-identical.
     assert _sha(render1 / "audio" / "ch001.mp3") == mp3_before

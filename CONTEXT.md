@@ -18,6 +18,6 @@ The change and checks live with the owning project. The plan and roadmap track v
 
 ## Check
 
-Check the diff and recorded results against the work-package acceptance criteria before marking it complete. Record tablet or Windows owner checks in the plan when those checks still need to run.
+For each acceptance criterion, report the command or artifact, observed result, and any skips or gaps. Reproduce defects before fixing them when practical. Turn recurring corrections into a design constraint or regression check. Review the diff and record outstanding tablet or Windows owner checks in the plan before marking work complete.
 
 The build roots keep their toolchain names because CI, Gradle, Cargo, and tests use those paths. The work-package sequence is defined here and in the slice plans.
