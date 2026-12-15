@@ -586,7 +586,7 @@ def scan_books(
     # Bundles (validity + mapping back to books).
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
-            if not child.is_dir():
+            if child.suffix in {".tmp", ".bak"} or not child.is_dir():
                 continue
             manifest = _read_json_file(child / "manifest.json")
             if manifest is None:
@@ -708,7 +708,7 @@ def get_book_detail(
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
-            if not child.is_dir():
+            if child.suffix in {".tmp", ".bak"} or not child.is_dir():
                 continue
             manifest = _read_json_file(child / "manifest.json")
             if manifest is None:

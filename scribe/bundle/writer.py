@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -225,6 +226,19 @@ def pages_from_sentences(chapter: ChapterFile) -> list[PageEntry] | None:
         seen.add(page)
         marks.append(PageEntry(page=page, start_ms=sentence.start_ms))
     return marks or None
+
+
+def _move_previous(bundle: Path, backup: Path) -> None:
+    # Windows can block the directory rename while a desktop scan probes an MP3.
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            bundle.replace(backup)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 def write_bundle(
@@ -504,7 +518,7 @@ def write_bundle(
         shutil.rmtree(backup, ignore_errors=True)
         moved_old = False
         if bundle.exists() or bundle.is_symlink():
-            bundle.replace(backup)
+            _move_previous(bundle, backup)
             moved_old = True
         staging.replace(bundle)
     except OSError as exc:

@@ -69,6 +69,7 @@ from pathlib import Path
 
 import numpy as np
 
+from range_trace import span
 from tts.base import TTSEngine, resample_mono
 
 logger = logging.getLogger(__name__)
@@ -343,7 +344,7 @@ def get_or_synth(
 
     key = cache_key(text, voice, speed, pitch, engine.engine_version)
     path = cache_path(cache_dir, key)
-    with timer("cache_read"):
+    with timer("cache_read"), span("cache_read"):
         cached = _read_cached(path, engine.sample_rate)
     if cached is not None and cached.size:
         if stats is not None:
@@ -351,7 +352,7 @@ def get_or_synth(
         return cached
 
     try:
-        with timer("synth_total"):
+        with timer("synth_total"), span("synthesis"):
             synthesized = engine.synth(text, voice, speed)
         audio = np.asarray(synthesized, dtype=np.float32).ravel()
     except Exception as exc:  # noqa: BLE001 - kokoro raises on un-phonemizable text
@@ -361,7 +362,7 @@ def get_or_synth(
             raise
     if not audio.size:
         return audio
-    with timer("cache_write"):
+    with timer("cache_write"), span("cache_write"):
         _store_cached(path, audio, engine.sample_rate)
     if stats is not None:
         stats.misses += 1

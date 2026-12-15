@@ -143,6 +143,7 @@ from draft import (
     run_draft,
     sha256_of_file,
 )
+from range_trace import enabled, event, span
 from text.cast import (
     NARRATOR,
     NARRATOR_ENGINE,
@@ -1651,14 +1652,15 @@ def _run_build_locked(
     except (OSError, ValueError) as exc:
         raise BuildError(f"{cast_path.name}: cannot read cast: {exc}") from exc
 
-    engines = _resolve_engines(
-        cast,
-        engine,
-        extra_engines,
-        models_dir,
-        normalized_device,
-        strict=True,
-    )
+    with span("model"):
+        engines = _resolve_engines(
+            cast,
+            engine,
+            extra_engines,
+            models_dir,
+            normalized_device,
+            strict=True,
+        )
     # Synthesis routes per sentence through ``engines`` (a piper-only cast
     # needs no Kokoro); the log line below lists every used engine version.
 
@@ -1849,7 +1851,7 @@ def _run_build_locked(
     encode_pool = ThreadPoolExecutor(max_workers=2)
     chapter_encode_futures: dict[int, Future[None]] = {}
 
-    def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
+    def _up_to_date(chapter: ChapterFile, *, report_reuse: bool) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
 
         Shared by the Rust-manifest builder and :func:`_render_chapter` so
@@ -1859,12 +1861,16 @@ def _run_build_locked(
         if index in forced_chapters_set:
             return None
         stem = f"ch{index:0{width}d}"
-        return chapter_up_to_date(
-            chapter,
-            render_text / f"{stem}.json",
-            render_audio / f"{stem}.mp3",
-            _fingerprint(cast, engines, chapter, emotion=emotion),
-        )
+        with span("validation", chapter=index):
+            hit = chapter_up_to_date(
+                chapter,
+                render_text / f"{stem}.json",
+                render_audio / f"{stem}.mp3",
+                _fingerprint(cast, engines, chapter, emotion=emotion),
+            )
+        if hit is not None and report_reuse:
+            event("validated", chapter=index, reused=True, audio_ms=hit.duration_ms)
+        return hit
 
     def _render_chapter(chapter: ChapterFile) -> ChapterOutcome:
         """Render one chapter (one unit of work) without touching run state.
@@ -1875,6 +1881,7 @@ def _run_build_locked(
         ``error`` (non-strict) or raises :class:`BuildError` (strict).
         """
         index = chapter.chapter
+        event("started", chapter=index)
         if stopped_fn():
             log_lines.append(
                 "build stopped: cooperative stop before chapter "
@@ -1897,7 +1904,8 @@ def _run_build_locked(
             emotion=emotion,
         )
         fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
-        hit = _up_to_date(chapter)
+        # Rust already checked and reported reusable chapters before synthesis.
+        hit = _up_to_date(chapter, report_reuse=orchestration != "rust")
         if hit is not None:
             return ChapterOutcome(
                 index=index,
@@ -1920,7 +1928,8 @@ def _run_build_locked(
             def _emit_synth(sentence: Sentence) -> np.ndarray:
                 hits0, misses0 = chapter_stats.hits, chapter_stats.misses
                 try:
-                    audio = base_synth(sentence)
+                    with span("sentence", chapter=index):
+                        audio = base_synth(sentence)
                     if np.asarray(audio).size == 0:
                         raise ValueError(
                             f"sentence {sentence.sid} synthesized to empty audio"
@@ -1952,14 +1961,15 @@ def _run_build_locked(
                 _emit_sentence(index, sentence, chapter_stats, hits0, misses0)
                 return audio
 
-            with stage_times.timed("assemble"):
-                assembled = assemble_chapter(
-                    chapter,
-                    _emit_synth,
-                    voice_of=lambda sentence: plan[sentence.sid].voice,
-                    gain_of=lambda sentence: plan[sentence.sid].gain,
-                )
-            loud = apply_loudness_gain(assembled.pcm)
+            with span("assembly", chapter=index):
+                with stage_times.timed("assemble"):
+                    assembled = assemble_chapter(
+                        chapter,
+                        _emit_synth,
+                        voice_of=lambda sentence: plan[sentence.sid].voice,
+                        gain_of=lambda sentence: plan[sentence.sid].gain,
+                    )
+                loud = apply_loudness_gain(assembled.pcm)
             to_encode = AssembledChapter(
                 pcm=loud,
                 timings=assembled.timings,
@@ -1979,7 +1989,7 @@ def _run_build_locked(
                 staged_audio = mp3_path.with_suffix(".pending.mp3")
                 staged_text = json_path.with_suffix(".pending.json")
                 try:
-                    with stage_times.timed("encode"):
+                    with stage_times.timed("encode"), span("encode", chapter=index):
                         encode_assembled_chapter(to_encode, staged_audio, chapter_label=stem)
                     payload = timed_chapter.to_dict()
                     payload[RENDER_FINGERPRINT_KEY] = fingerprint
@@ -1992,6 +2002,12 @@ def _run_build_locked(
                         raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
                     staged_audio.replace(mp3_path)
                     staged_text.replace(json_path)
+                    if enabled() and not omitted_sids:
+                        with span("validation", chapter=index):
+                            verified = chapter_up_to_date(chapter, json_path, mp3_path, fingerprint)
+                        if verified is None:
+                            raise BuildError(f"chapter {index} failed validation after encode")
+                        event("validated", chapter=index, reused=False, audio_ms=verified.duration_ms)
                 finally:
                     staged_audio.unlink(missing_ok=True)
                     staged_text.unlink(missing_ok=True)
@@ -2100,7 +2116,7 @@ def _run_build_locked(
     # files Python reads), so the render loop below finds cache hits and only
     # assembles, encodes and writes. Chapters resume would skip are left out.
     if orchestration == "rust":
-        todo = [c for c in render_chapters if _up_to_date(c) is None]
+        todo = [c for c in render_chapters if _up_to_date(c, report_reuse=True) is None]
     else:
         todo = []
     rust_rendered = 0  # sentences the orchestrator synthesized (cache misses it saw as hits)
@@ -2134,19 +2150,20 @@ def _run_build_locked(
                 }
             )
         try:
-            run_rust_build(
-                book_id=script.book_id,
-                chapters=manifest_chapters,
-                models_dir=str(models_dir),
-                device=normalized_device,
-                work_dir=work_dir,
-                cache_dir=str(cache_dir),
-                workers=workers if rust_workers is None else rust_workers,
-                batch_size=32,
-                worker_threads=worker_threads,
-                progress_listener=progress_listener,
-                stopped_fn=stopped_fn,
-            )
+            with span("rust"):
+                run_rust_build(
+                    book_id=script.book_id,
+                    chapters=manifest_chapters,
+                    models_dir=str(models_dir),
+                    device=normalized_device,
+                    work_dir=work_dir,
+                    cache_dir=str(cache_dir),
+                    workers=workers if rust_workers is None else rust_workers,
+                    batch_size=32,
+                    worker_threads=worker_threads,
+                    progress_listener=progress_listener,
+                    stopped_fn=stopped_fn,
+                )
         except BuildStoppedError:
             log_lines.append("rust orchestration stopped (orchestrator terminated; sentence cache kept)")
             _log_now()
@@ -2178,13 +2195,15 @@ def _run_build_locked(
                 # Serial path stays inline on the calling thread, so Ctrl-C and
                 # exception flow at n=1 behave exactly as before the pool.
                 for chapter in render_chapters:
+                    event("queued", chapter=chapter.chapter)
                     _fold(_render_chapter(chapter))
                     _check_hook()
             else:
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = [
-                        pool.submit(_render_chapter, chapter) for chapter in render_chapters
-                    ]
+                    futures = []
+                    for chapter in render_chapters:
+                        event("queued", chapter=chapter.chapter)
+                        futures.append(pool.submit(_render_chapter, chapter))
                     try:
                         for future in as_completed(futures):
                             _fold(future.result())
@@ -2330,6 +2349,12 @@ def _run_build_locked(
         )
     )
 
+    event(
+        "counts",
+        hits=cache_hits,
+        misses=cache_misses,
+        omitted=sum(len(sids) for sids in omitted_sentences.values()),
+    )
     return BuildResult(
         book_id=bundle_id,
         title=script.title,

@@ -233,6 +233,7 @@ Scribe rendering
 
 - [x] [WP1](https://github.com/Zyxavy/Auloud/issues/51) Resume chapters safely after failed speech or interrupted encoding ([D-243](DECISIONS.md#d-243-verify-the-audio-take-before-resuming-a-scribe-chapter), [range regression](../scribe/tests/test_resume_range.py))
 - [~] [WP2](https://github.com/Zyxavy/Auloud/issues/52) Ship the release orchestrator and show backend selection in Jobs. [Native Windows checks](plans/V4-Installer.md#wp2-desktop-rendering) passed in an isolated layout. Clean-machine installation remains open.
+- [~] [WP3](https://github.com/Zyxavy/Auloud/issues/53) Measure [desktop range rendering](perf/desktop-ranges.md) through first validated chapter and final export. Repeat on an installer-provisioned GPU machine.
 
 Android platform work (D-133), next up after v3:
 

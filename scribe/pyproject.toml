@@ -87,6 +87,7 @@ packages = []
 "manifest.py" = "scribe/manifest.py"
 "rust_engine.py" = "scribe/rust_engine.py"
 "worker.py" = "scribe/worker.py"
+"range_trace.py" = "scribe/range_trace.py"
 "qc.py" = "scribe/qc.py"
 "export" = "scribe/export"
 "extract" = "scribe/extract"

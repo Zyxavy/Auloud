@@ -2049,3 +2049,9 @@ Two takes can have the same duration. For [Scribe rendering WP1](https://github.
 For [WP2](https://github.com/Zyxavy/Auloud/issues/52), the installed helper accepts only its own release executable with a matching version and SHA-256 in the helper manifest. A missing or invalid binary leaves automatic builds on Python. In source checkouts, prefer release over debug regardless of modification time, superseding RP4. An explicit `SCRIBE_ORCHESTRATOR` still wins there.
 
 The detached build records its selection and any fallback in the job folder. The Jobs screen polls job status independently because validating existing exports can take longer than a short render. During the first native retry the book scan delayed Pause until the render had finished. The [repeat run](plans/V4-Installer.md#wp2-desktop-rendering) reached the paused state.
+
+### D-245: Measure range rendering through verified publication
+
+For [WP3](perf/desktop-ranges.md), time the native Make audio action through an independent validation of the exported range. Use source chapter IDs for reuse and rebuild counts. Keep the optional numeric traces outside the bundle. Distinguish selected audio from actual synthesis, especially after Pause when the new process reports only its own cache misses.
+
+The first warm 20-chapter desktop experiment failed to move the published directory on Windows. Book scans could probe the previous export and the writer's staging directory while the writer tried to rename them. Exclude staging and backup folders from book scans. Retry a transient Windows access or sharing violation for up to three seconds when moving the previous export. Keep the existing rollback path for failed swaps.
