@@ -2055,3 +2055,7 @@ The detached build records its selection and any fallback in the job folder. The
 For [WP3](perf/desktop-ranges.md), time the native Make audio action through an independent validation of the exported range. Use source chapter IDs for reuse and rebuild counts. Keep the optional numeric traces outside the bundle. Distinguish selected audio from actual synthesis, especially after Pause when the new process reports only its own cache misses.
 
 The first warm 20-chapter desktop experiment failed to move the published directory on Windows. Book scans could probe the previous export and the writer's staging directory while the writer tried to rename them. Exclude staging and backup folders from book scans. Retry a transient Windows access or sharing violation for up to three seconds when moving the previous export. Keep the existing rollback path for failed swaps.
+
+### D-246: Bound chapter audio and keep fixed GPU dispatch
+
+The [WP4 desktop comparison](perf/dispatch.md) found a 0.7% difference in median cold export time. Shared dispatch reduced idle time on uneven dialogue but used more GPU memory. Keep fixed round robin as the default and expose shared dispatch for experiments through `SCRIBE_DISPATCH=shared`. Both modes claim one frame per worker at a time and validate each reply before reporting progress. Limit pending chapter renders to the render thread count and outstanding encodes to two so slow encoding cannot retain an entire selection in memory.

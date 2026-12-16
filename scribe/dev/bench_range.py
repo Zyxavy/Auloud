@@ -43,6 +43,20 @@ def edit(script):
     script.write_text(json.dumps(data), encoding="utf-8")
 
 
+def uneven_dialogue(script):
+    data = read(script)
+    for i, chapter in enumerate(data["chapters"][200:206]):
+        for block in chapter["blocks"]:
+            for sentence in block.get("sentences", []):
+                sid = sentence["sid"]
+                if sid > 1:
+                    sentence["text"] = (
+                        f'"Please check cabin {100 * i + sid} before we leave for the station," she said. '
+                        if i % 2 == 0 else '"Yes." '
+                    )
+    script.write_text(json.dumps(data), encoding="utf-8")
+
+
 def click(port, chapters, device, action, job=""):
     command = ["node", DRIVER, str(port), chapters, device, action, job]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as driver:
@@ -65,10 +79,31 @@ def wait_for(probe, timeout=900):
 
 
 def reached(job, state):
-    actual = read(job / "job.json")["state"]
+    try:
+        actual = read(job / "job.json")["state"]
+    except PermissionError:
+        return False
     if actual in ("failed", "cancelled", "interrupted") or (actual == "done" and state != actual):
         raise RuntimeError(f"{job.name} reached {actual} while waiting for {state}")
     return actual == state
+
+
+def check_export(bundle, info, script):
+    draft = read(script)["chapters"]
+    boundaries = []
+    digest = hashlib.sha256()
+    for item in info:
+        raw = (bundle / item["text"]).read_bytes()
+        chapter = json.loads(raw)
+        source = draft[item["source_index"] - 1]
+        sentences = [s for b in chapter["blocks"] for s in b.get("sentences", [])]
+        expected = [s for b in source["blocks"] for s in b.get("sentences", [])]
+        for actual, original in zip(sentences, expected, strict=True):
+            if (actual["sid"], actual["text"]) != (original["sid"], original["text"]):
+                raise ValueError("Exported sentences differ from the selected script")
+            boundaries.extend([actual["start_ms"], actual["end_ms"]])
+        digest.update(raw)
+    return digest.hexdigest(), boundaries
 
 
 def measure(case, chapters, device, port, workspace, script, helper):
@@ -103,22 +138,35 @@ def measure(case, chapters, device, port, workspace, script, helper):
     a, _, b = chapters.partition("-")
     if ids != list(range(int(a), int(b or a) + 1)):
         raise ValueError("Wrong range exported")
+    timing, boundaries = check_export(bundle, info, script)
     result = dict(
         case=case,
         device=device,
         selected=ids,
         times=times,
         valid=True,
+        text_timing_sha256=timing,
+        boundaries_ms=boundaries,
         audio_ms=sum(item["duration_ms"] for item in info),
         backend=read(job / "backend.json"),
         script_sha256=digest(script),
         job=job.name,
     )
+    if device == "auto" and result["backend"]["engine"] != "rust":
+        raise ValueError(f"GPU trial used another backend: {result['backend']}")
+    if device == "auto" and case != "warm":
+        manifest = read(script.parent / "build_manifest.json")
+        results = read(script.parent / "build_results.json")
+        expected = [(c["index"], [s["sid"] for s in c["sentences"]]) for c in manifest["chapters"]]
+        actual = [(c["index"], [s["index"] for s in c["results"]]) for c in results["chapters"]]
+        if actual != expected or manifest["batch_size"] != 32:
+            raise ValueError("Unexpected worker results or frame size")
+        result["dispatched"] = [index for index, _ in actual]
     (workspace / f"{case}.json").write_text(json.dumps(result), encoding="utf-8")
     print("validated", round(times["end"] - start, 2), flush=True)
 
 
-def series(args, script, device, trial, size):
+def series(args, script, device, trial, size, dispatch=None):
     helper = args.app.parent / "helper"
     workspace = args.out / f"{trial}-{device}-{size}"
     workspace.mkdir()
@@ -127,6 +175,8 @@ def series(args, script, device, trial, size):
     shutil.copyfile(args.out / "book.epub", workspace / "book.epub")
     target = workspace / ".scribe" / script.parent.name
     shutil.copytree(script.parent, target)
+    if size == "dialogue":
+        uneven_dialogue(target / script.name)
     models = workspace / "models"
     models.mkdir()
     for name in ["kokoro-v1.0.onnx", "voices-v1.0.bin"]:
@@ -151,6 +201,8 @@ def series(args, script, device, trial, size):
     )
     for key in ("PYTHONPATH", "SCRIBE_ORCHESTRATOR", "PYTHONHOME"):
         env.pop(key, None)
+    if dispatch:
+        env["SCRIBE_DISPATCH"] = dispatch
     with (workspace / "desktop.log").open("w") as log:
         app = subprocess.Popen(
             [args.app], cwd=args.app.parent, env=env, stdout=log, stderr=subprocess.STDOUT
@@ -180,6 +232,8 @@ def series(args, script, device, trial, size):
 
 
 def cases_for(size):
+    if size == "dialogue":
+        return [("cold", "201-206")]
     if size == "pause":
         return [("pause", "201-220")]
     chapters = {"1": "201", "5": "201-205", "20": "201-220"}[size]
@@ -194,13 +248,16 @@ def main():
     for key in ("app", "models", "local", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--compare-dispatch", action="store_true")
     parser.add_argument("--devices", nargs="+", choices=["auto", "cpu"], default=["auto", "cpu"])
     parser.add_argument(
-        "--sizes", nargs="+", choices=["1", "5", "20", "pause"], default=["1", "5", "20", "pause"]
+        "--sizes", nargs="+", choices=["1", "5", "20", "pause", "dialogue"], default=["1", "5", "20", "pause"]
     )
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
+    if args.compare_dispatch and args.devices != ["auto"]:
+        parser.error("--compare-dispatch requires --devices auto")
     args.out.mkdir(parents=True)
     helper = args.app.parent / "helper"
     manifest = read(helper / "helper-manifest.json")
@@ -209,24 +266,27 @@ def main():
     if release["profile"] != "release" or digest(binary) != release["sha256"]:
         raise ValueError("Release orchestrator hash mismatch")
     script = prepare(args.out, helper / "python/python.exe")
+    modes = ["fixed", "shared"] if args.compare_dispatch else [None]
+    trials = list(enumerate(modes * args.runs, 1))
     metadata = dict(
+        dispatch={trial: mode for trial, mode in trials if mode},
         orchestrator=manifest["orchestrator"],
         scribe=manifest["scribe"],
         app_sha256=digest(args.app),
         source_sha256=digest(args.out / "book.epub"),
         expected=[
             f"{trial}-{device}-{size}/{case}.json"
-            for trial in range(1, args.runs + 1)
+            for trial, _ in trials
             for size in args.sizes
             for device in args.devices
             for case, _ in cases_for(size)
         ],
     )
     (args.out / "input.json").write_text(json.dumps(metadata), encoding="utf-8")
-    for trial in range(1, args.runs + 1):
+    for trial, mode in trials:
         for size in args.sizes:
             for device in args.devices:
-                series(args, script, device, trial, size)
+                series(args, script, device, trial, size, mode)
 
 
 if __name__ == "__main__":

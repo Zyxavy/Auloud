@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from dev.bench_range import edit
+from dev import bench_range
+from dev.bench_range import check_export, edit, uneven_dialogue
 from dev.range_report import report, stages, summarize
 
 
@@ -26,6 +27,77 @@ def test_report_rejects_missing_trials(tmp_path):
     (tmp_path / "input.json").write_text(json.dumps({"expected": ["1-cpu-1/cold.json"]}))
     with pytest.raises(ValueError, match="Incomplete"):
         report(tmp_path)
+
+
+def test_poll_retries_a_locked_job_file_but_surfaces_job_failure(tmp_path, monkeypatch):
+    replies = iter([PermissionError(), {"state": "done"}, {"state": "failed"}])
+
+    def read(path):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(bench_range, "read", read)
+    assert bench_range.wait_for(lambda: bench_range.reached(tmp_path, "done"), timeout=2)
+    with pytest.raises(RuntimeError, match="reached failed"):
+        bench_range.reached(tmp_path, "done")
+
+
+def test_export_compares_source_order_and_keeps_millisecond_boundaries(tmp_path):
+    script = tmp_path / "script.json"
+    sentences = [
+        dict(sid=1, text="One.", start_ms=0, end_ms=800),
+        dict(sid=2, text="Two.", start_ms=900, end_ms=1100),
+    ]
+    chapter = {"blocks": [{"sentences": sentences}]}
+    script.write_text(json.dumps({"chapters": [{}, chapter]}))
+    info = [{"source_index": 2, "text": "ch001.json"}]
+    path = tmp_path / "ch001.json"
+    path.write_text(json.dumps(chapter))
+    assert check_export(tmp_path, info, script)[1] == [0, 800, 900, 1100]
+    sentences.reverse()
+    path.write_text(json.dumps(chapter))
+    with pytest.raises(ValueError, match="sentences differ"):
+        check_export(tmp_path, info, script)
+
+
+def test_dialogue_alternates_long_and_short_frames_without_changing_ids(tmp_path):
+    chapters = [{"blocks": [{"sentences": [{"sid": 1, "text": "Heading"},
+                                           {"sid": 2, "text": "Original"}]}]} for _ in range(207)]
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps({"chapters": chapters}))
+    uneven_dialogue(script)
+    after = json.loads(script.read_bytes())["chapters"]
+    assert after[:200] == chapters[:200] and after[206:] == chapters[206:]
+    for i, chapter in enumerate(after[200:206]):
+        heading, line = chapter["blocks"][0]["sentences"]
+        assert heading == {"sid": 1, "text": "Heading"}
+        assert line["sid"] == 2
+        assert ("cabin" in line["text"]) == (i % 2 == 0)
+
+
+def test_idle_includes_worker_that_exits_early_and_rejects_extra_work():
+    result = dict(
+        case="cold", device="auto", selected=[201, 202], dispatched=[201, 202], valid=True,
+        audio_ms=24000, script_sha256="abc", backend=dict(engine="rust", workers=2, threads=4),
+        times=dict(start=10, export=15, end=16),
+    )
+    rows = [
+        dict(name="frame", pid=1, start=10, end=14),
+        dict(name="frame", pid=2, start=11, end=12),
+        dict(name="validated", start=14, end=14, chapter=201, audio_ms=12000, reused=False),
+        dict(name="validated", start=14, end=14, chapter=202, audio_ms=12000, reused=False),
+        dict(name="counts", start=15, end=15, hits=51, misses=1, omitted=0),
+    ]
+    samples = [(9, 2**30, 12), (12, 2**20, 3), (17, 2**30, 12)]
+    assert summarize(result, rows, samples)["idle_worker_s"] == 3
+    with pytest.raises(ValueError, match="Dispatched"):
+        summarize(dict(result, dispatched=[201, 202, 203]), rows, samples)
+    with pytest.raises(ValueError, match="one worker frame"):
+        summarize(result, rows[1:], samples)
+    with pytest.raises(ValueError, match="outside"):
+        summarize(result, rows + [dict(name="encode", chapter=200, start=12, end=13)], samples)
 
 
 def test_overlapping_assembly_excludes_only_its_own_callbacks():

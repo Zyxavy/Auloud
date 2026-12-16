@@ -111,10 +111,11 @@ import threading
 import math
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -1846,9 +1847,9 @@ def _run_build_locked(
 
     hook = fail_after if fail_after is not None and fail_after >= 1 else None
 
-    # Stage C encode pool: created before _render_chapter so the closure can
-    # submit as soon as a chapter's sentences are assembled.
-    encode_pool = ThreadPoolExecutor(max_workers=2)
+    encoders = 2
+    encode_pool = ThreadPoolExecutor(max_workers=encoders)
+    encode_slots = threading.BoundedSemaphore(encoders)
     chapter_encode_futures: dict[int, Future[None]] = {}
 
     def _up_to_date(chapter: ChapterFile, *, report_reuse: bool) -> ChapterFile | None:
@@ -2012,7 +2013,15 @@ def _run_build_locked(
                     staged_audio.unlink(missing_ok=True)
                     staged_text.unlink(missing_ok=True)
 
-            encode_future = encode_pool.submit(_do_encode)
+            while not encode_slots.acquire(timeout=0.1):
+                if stopped_fn():
+                    raise BuildStoppedError(f"build: stopped waiting to encode chapter {index}")
+            try:
+                encode_future = encode_pool.submit(_do_encode)
+            except BaseException:
+                encode_slots.release()
+                raise
+            encode_future.add_done_callback(lambda _: encode_slots.release())
             chapter_wall_s = time.monotonic() - chapter_wall
         except BuildStoppedError:
             log_lines.append(
@@ -2182,9 +2191,6 @@ def _run_build_locked(
         else:
             rust_rendered = rendered_sentences(work_dir / "build_results.json")
 
-    # Stage C encode pool: caps concurrent ffmpeg processes at 2. Created
-    # before rendering so _render_chapter can submit as soon as a chapter's
-    # sentences are assembled.
     try:
         rich_ctx = rich_bar if show_progress else None
         # Enter Rich context manually so events flow even when disabled.
@@ -2200,14 +2206,19 @@ def _run_build_locked(
                     _check_hook()
             else:
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = []
-                    for chapter in render_chapters:
-                        event("queued", chapter=chapter.chapter)
-                        futures.append(pool.submit(_render_chapter, chapter))
+                    remaining = iter(render_chapters)
+                    futures = set()
                     try:
-                        for future in as_completed(futures):
-                            _fold(future.result())
-                            _check_hook()
+                        while True:
+                            for chapter in islice(remaining, workers - len(futures)):
+                                event("queued", chapter=chapter.chapter)
+                                futures.add(pool.submit(_render_chapter, chapter))
+                            if not futures:
+                                break
+                            done, futures = wait(futures, return_when=FIRST_COMPLETED)
+                            for future in done:
+                                _fold(future.result())
+                                _check_hook()
                     except BaseException:
                         # Stop/strict abort: drop the queued chapters; in-flight
                         # ones clean up and return at their next sentence boundary

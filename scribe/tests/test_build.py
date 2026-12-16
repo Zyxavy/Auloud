@@ -1008,6 +1008,47 @@ def test_interrupted_recast_never_reuses_wrong_take(tmp_path, monkeypatch, after
     assert _sha(first.bundle_dir / "audio/ch001.mp3") == original
 
 
+def test_slow_encoders_bound_assembled_chapters(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", [f"Chapter {i}" for i in range(8)])
+    assemble = build_module.assemble_chapter
+    encode = build_module.encode_assembled_chapter
+    lock = threading.Lock()
+    full = threading.Event()
+    overflow = threading.Event()
+    pending = 0
+
+    def count_assembly(*args, **kwargs):
+        nonlocal pending
+        result = assemble(*args, **kwargs)
+        with lock:
+            pending += 1
+            if pending == 4:
+                full.set()
+            if pending > 4:
+                overflow.set()
+        return result
+
+    def slow_encode(*args, **kwargs):
+        nonlocal pending
+        assert full.wait(10)
+        overflow.wait(0.25)
+        result = encode(*args, **kwargs)
+        with lock:
+            pending -= 1
+        return result
+
+    monkeypatch.setattr(build_module, "assemble_chapter", count_assembly)
+    monkeypatch.setattr(build_module, "encode_assembled_chapter", slow_encode)
+    result = run_build(
+        source, engine=FakeEngine(), workers=2, work_root=tmp_path / "work",
+        out_dir=tmp_path / "out", show_progress=False,
+    )
+    assert not overflow.is_set()
+    assert pending == 0
+    assert validate_bundle(result.bundle_dir).ok
+
+
 def test_cancel_during_encode_preserves_completed_take(tmp_path, monkeypatch):
     _needs_ffmpeg()
     source = _make_epub(tmp_path / "book.epub", ["Chapter One"])

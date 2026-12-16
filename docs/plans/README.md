@@ -1,5 +1,7 @@
 # Slice plans
 
+[Scribe rendering WP4](../perf/dispatch.md) compares fixed and shared GPU dispatch on the [WP3 desktop benchmark](../perf/desktop-ranges.md). The rendering work packages use a separate numbering sequence from the reader features.
+
 Open plans live here, including the Tauri app plans `V4-TauriShell.md` (desktop shell, D-222, D-223), `V4-Installer.md` (installer and first run, D-225) and `V4-Casting.md` (casting accuracy, D-226).
 
 [Reader and Scribe next work packages](ReaderAndScribeNext.md) proposes the Player reading features, local LLM attribution, and the next render batching benchmark. `RenderThroughput.md` records the earlier RT5 proposal. D-216 rejected that multi-sentence inference approach after a benchmark.

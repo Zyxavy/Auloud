@@ -73,6 +73,10 @@ def summarize(result, rows, samples):
     }
     if case in expected and reused != expected[case]:
         raise ValueError(f"Unexpected {case} reuse: {reused}")
+    if "dispatched" in result and result["dispatched"] != rebuilt:
+        raise ValueError("Dispatched chapters differ from rebuilt chapters")
+    if any(r["chapter"] not in selected for r in rows if "chapter" in r):
+        raise ValueError("Work outside the selection")
     if case == "edit" and counts["misses"] != 1:
         raise ValueError("The edit must synthesize exactly one sentence")
     if case in ("cold", "overlap") and not counts["misses"]:
@@ -116,6 +120,15 @@ def summarize(result, rows, samples):
             prior_calls=sum(r["name"] == "synthesis" and r["end"] < t["resume"] for r in rows),
             resume_s=round(end - t["resume"], 4),
         )
+    if "text_timing_sha256" in result:
+        metrics["text_timing_sha256"] = result["text_timing_sha256"]
+    frames = [r for r in rows if r["name"] == "frame"]
+    if engine == "rust" and case != "pause" and len(frames) != len(rebuilt):
+        raise ValueError("Expected exactly one worker frame per rebuilt fixture chapter")
+    if frames and case != "pause":
+        window = max(r["end"] for r in frames) - min(r["start"] for r in frames)
+        busy = sum(r["end"] - r["start"] for r in frames)
+        metrics["idle_worker_s"] = round(window * backend["workers"] - busy, 5)
     if rebuilt:
         first_new = min(r["end"] for r in final if not r["reused"])
         metrics["first_rebuilt_s"] = round(first_new - start, 4)
@@ -124,6 +137,7 @@ def summarize(result, rows, samples):
 
 def report(root):
     grouped = defaultdict(list)
+    reference = {}
     metadata = json.loads((root / "input.json").read_bytes())
     expected = metadata.pop("expected")
     if not expected or any(not (root / path).is_file() for path in expected):
@@ -150,6 +164,7 @@ def report(root):
             samples = [
                 (int(t) / int(freq), int(ram), int(gpu) if gpu else None)
                 for t, freq, ram, gpu in csv.reader(f)
+                if ram or int(t) / int(freq) <= result["times"]["end"]
             ]
         metrics = summarize(result, rows, samples)
         job = path.parent / "jobs" / result["job"]
@@ -184,11 +199,30 @@ def report(root):
             raise ValueError("Desktop summary and trace counters disagree")
         metrics["trial"] = int(trial)
         key = f"{device}-{size}" if size == "pause" else f"{device}-{size}-{result['case']}"
+        mode = metadata.get("dispatch", {}).get(trial)
+        if mode:
+            if "boundaries_ms" in result:
+                script, boundaries = reference.setdefault(
+                    key, (result["script_sha256"], result["boundaries_ms"])
+                )
+                if result["script_sha256"] != script:
+                    raise ValueError("Different scripts in dispatch comparison")
+                metrics["max_boundary_delta_ms"] = max(
+                    abs(a - b) for a, b in zip(boundaries, result["boundaries_ms"], strict=True)
+                )
+            if metrics["rebuilt"] and f"dispatch={mode}".encode() not in log:
+                raise ValueError("Missing dispatch evidence")
+            if (metrics["workers"], metrics["threads"]) != (2, 4):
+                raise ValueError("Unexpected GPU worker layout")
+            key = f"{mode}-{key}"
         grouped[key].append(metrics)
     for name, runs in grouped.items():
         print(name, len(runs), end=" ")
-        for field in ["first_s", "wall_s", "selected_x", "ram_mib", "vram_mib"]:
-            values = [r[field] for r in runs if r[field] is not None]
+        for field in [
+            "first_s", "wall_s", "selected_x", "ram_mib", "vram_mib",
+            "idle_worker_s", "max_boundary_delta_ms",
+        ]:
+            values = [r[field] for r in runs if r.get(field) is not None]
             if values:
                 bounds = f"[{min(values):.2f}, {max(values):.2f}]"
                 print(f"{field} {median(values):.2f} {bounds}", end=" ")
