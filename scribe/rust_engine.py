@@ -20,6 +20,7 @@ from typing import Callable, NamedTuple
 
 from manifest import write_manifest
 from progress import make_synth_progress
+from range_trace import event as trace_event
 
 # D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each); idle free on the 6141 MiB card is 5921 MB.
 PER_WORKER_MB = 2650
@@ -112,12 +113,16 @@ def run_rust_build(
     worker_threads: int = 1,
     progress_listener: Callable[[dict], None] | None = None,
     stopped_fn: Callable[[], bool] | None = None,
+    chapter_ready: Callable[[int], None] | None = None,
+    on_idle: Callable[[], None] | None = None,
 ) -> None:
     """Fill the sentence cache through the Rust orchestrator.
 
     Raises :class:`RuntimeError` when the binary is missing, the orchestrator
     reports an error, or it exits non-zero. Batch progress is forwarded to
-    ``progress_listener`` as ``synth_progress`` events; other lines are ignored.
+    ``progress_listener`` as ``synth_progress`` events. A chapter callback admits
+    one complete source chapter for assembly before the next acknowledgement.
+    The idle callback collects completed encodes during long synthesis batches.
     When ``stopped_fn`` turns true the orchestrator is terminated (its workers
     die with its Job Object) and :class:`build.BuildStoppedError` is raised;
     the sentence cache keeps every file that finished.
@@ -153,12 +158,16 @@ def run_rust_build(
     if worker_threads > 1:
         # Sent only above 1, so a default build keeps the pre-RP2 command line.
         cmd += ["--worker-threads", str(worker_threads)]
+    pending = {chapter["index"] for chapter in chapters}
+    if chapter_ready is not None:
+        cmd.append("--chapter-ready")
 
     error: str | None = None
     lines: queue.Queue = queue.Queue()
     # stderr stays inherited: the orchestrator and its workers log there, and
     # a piped-but-unread stderr would block them once the pipe fills.
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+    stdin = subprocess.PIPE if chapter_ready is not None else None
+    with subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE) as proc:
         # A reader thread keeps stdout drained and lets this loop poll for a stop
         # even while the orchestrator is silent.
         threading.Thread(target=_pump_lines, args=(proc.stdout, lines), daemon=True).start()
@@ -169,6 +178,8 @@ def run_rust_build(
                 try:
                     raw = lines.get(timeout=STOP_POLL_S)
                 except queue.Empty:
+                    if on_idle is not None:
+                        on_idle()
                     continue
                 if raw is None:
                     break
@@ -177,11 +188,24 @@ def run_rust_build(
                     continue
                 try:
                     event = json.loads(line)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as exc:
+                    if chapter_ready is not None:
+                        raise RuntimeError("invalid orchestrator event") from exc
                     continue
+                if not isinstance(event, dict):
+                    raise RuntimeError("invalid orchestrator event")
                 kind = event.get("type")
                 if kind == "error":
                     error = error or str(event.get("message", "orchestrator error"))
+                elif kind == "chapter_ready" and chapter_ready is not None:
+                    index = event.get("chapter")
+                    if type(index) is not int or index not in pending:
+                        raise RuntimeError(f"unexpected ready chapter: {index!r}")
+                    pending.remove(index)
+                    trace_event("chapter_ready", chapter=index)
+                    chapter_ready(index)
+                    proc.stdin.write(b"ok\n")
+                    proc.stdin.flush()
                 elif kind == "progress" and progress_listener is not None:
                     done, total = event.get("done"), event.get("total")
                     if done is None or total is None:
@@ -199,6 +223,8 @@ def run_rust_build(
         raise RuntimeError(error)
     if proc.returncode != 0:
         raise RuntimeError(f"orchestrator failed (exit {proc.returncode})")
+    if chapter_ready is not None and pending:
+        raise RuntimeError(f"orchestrator omitted ready chapters: {sorted(pending)}")
 
 
 def rendered_sentences(results_path: Path | str) -> int:

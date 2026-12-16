@@ -70,6 +70,9 @@ fn main() -> io::Result<()> {
         match frame["type"].as_str() {
             Some("hello") => {
                 worker = id.strip_prefix("hello-").unwrap_or_default().to_owned();
+                if mode == "record_hello" {
+                    fs::write(format!("hello-{worker}"), "")?;
+                }
                 let reply_id = if mode == "wrong_ready_id" {
                     "wrong-ready-id"
                 } else {
@@ -106,6 +109,13 @@ fn main() -> io::Result<()> {
                     ("oom", Some("oom")) => {
                         batch_error(&mut out, &frame, "CUDA out of memory (simulated)")?;
                         continue;
+                    }
+                    ("chapter_ready", Some(text)) => {
+                        if let Some(marker) = text.strip_prefix("wait:") {
+                            wait_for(marker)?;
+                        } else if let Some(marker) = text.strip_prefix("mark:") {
+                            fs::write(marker, "")?;
+                        }
                     }
                     _ => {}
                 }

@@ -6,7 +6,7 @@ pub use protocol::*;
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
 /// Longest wait for a worker's Ready reply (loading a model on CPU can be slow).
@@ -18,8 +18,15 @@ pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 /// One batch of work: chapter index, batch id, items.
 pub type Batch = (usize, String, Vec<BatchItem>);
-/// Per-batch totals for the progress loop: (sentences, audio_ms, cache_hits).
-pub type Progress = (u64, u64, u64);
+
+/// Per-batch totals reported after a validated batch finishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub chapter: usize,
+    pub sentences: u64,
+    pub audio_ms: u64,
+    pub cache_hits: u64,
+}
 /// What a worker's reader thread hands over: one frame, or why the stream ended.
 pub type Frame = Result<Envelope, FrameError>;
 
@@ -106,7 +113,7 @@ pub fn run_worker<W: Write>(
     mut link: WorkerLink<W>,
     work: impl IntoIterator<Item = Batch>,
     stop: &AtomicBool,
-    progress: &Sender<Progress>,
+    progress: &SyncSender<Progress>,
 ) -> Result<Vec<(usize, Vec<ResultItem>)>, String> {
     let mut finished = Vec::new();
     let mut work = work.into_iter();
@@ -120,9 +127,18 @@ pub fn run_worker<W: Write>(
         match synth_batch(&mut link, batch_id, items) {
             Ok(results) => {
                 let audio_ms = results.iter().map(|r| r.duration_ms).sum();
-                let hits = results.iter().filter(|r| r.cache_hit).count() as u64;
-                let _ = progress.send((results.len() as u64, audio_ms, hits));
+                let cache_hits = results.iter().filter(|r| r.cache_hit).count() as u64;
+                let update = Progress {
+                    chapter,
+                    sentences: results.len() as u64,
+                    audio_ms,
+                    cache_hits,
+                };
                 finished.push((chapter, results));
+                if progress.send(update).is_err() {
+                    stop.store(true, Ordering::SeqCst);
+                    break;
+                }
             }
             Err(e) => {
                 stop.store(true, Ordering::SeqCst);
@@ -329,7 +345,7 @@ mod tests {
             timeout: Duration::from_millis(50),
         };
         let stop = AtomicBool::new(false);
-        let (progress, progress_rx) = mpsc::channel();
+        let (progress, progress_rx) = mpsc::sync_channel(1);
         let work = std::iter::once(batch_with_sentences())
             .chain(std::iter::once_with(|| panic!("worker pulled work after timing out")));
         let err = run_worker(link, work, &stop, &progress).unwrap_err();
@@ -344,7 +360,7 @@ mod tests {
         tx.send(batch_error("ch1-b0", "boom")).unwrap();
         let link = WorkerLink { index: 0, stdin: Vec::new(), frames: rx, timeout: Duration::from_secs(5) };
         let stop = AtomicBool::new(false);
-        let (progress, _progress_rx) = mpsc::channel();
+        let (progress, _progress_rx) = mpsc::sync_channel(1);
         assert_eq!(run_worker(link, one_batch(), &stop, &progress).unwrap_err(), "boom");
         assert!(stop.load(Ordering::SeqCst));
     }
@@ -355,7 +371,7 @@ mod tests {
         let mut sent = Vec::new();
         let link = WorkerLink { index: 1, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
         let stop = AtomicBool::new(true);
-        let (progress, _progress_rx) = mpsc::channel();
+        let (progress, _progress_rx) = mpsc::sync_channel(1);
         let work = std::iter::once_with(|| panic!("stopped worker pulled work"));
         assert!(run_worker(link, work, &stop, &progress).unwrap().is_empty());
         let mut sink = Cursor::new(sent);
@@ -370,7 +386,7 @@ mod tests {
         let mut sent = Vec::new();
         let link = WorkerLink { index: 1, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
         let stop = AtomicBool::new(false);
-        let (progress, _progress_rx) = mpsc::channel();
+        let (progress, _progress_rx) = mpsc::sync_channel(1);
         let work = std::iter::once_with(|| {
             stop.store(true, Ordering::SeqCst);
             batch_with_sentences()
@@ -388,14 +404,22 @@ mod tests {
         let mut sent = Vec::new();
         let link = WorkerLink { index: 0, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
         let stop = AtomicBool::new(false);
-        let (progress, progress_rx) = mpsc::channel();
+        let (progress, progress_rx) = mpsc::sync_channel(1);
         let finished = run_worker(link, [batch_with_sentences()], &stop, &progress).unwrap();
         let [(chapter, results)] = finished.as_slice() else {
             panic!("expected one finished batch");
         };
         assert_eq!(*chapter, 1);
         assert_eq!(results.iter().map(|result| result.index).collect::<Vec<_>>(), [2, 1]);
-        assert_eq!(progress_rx.try_recv().unwrap(), (2, 1000, 2));
+        assert_eq!(
+            progress_rx.try_recv().unwrap(),
+            Progress {
+                chapter: 1,
+                sentences: 2,
+                audio_ms: 1000,
+                cache_hits: 2,
+            }
+        );
         assert!(!stop.load(Ordering::SeqCst));
     }
 
@@ -418,7 +442,7 @@ mod tests {
             tx.send(reply).unwrap();
             let link = WorkerLink { index: 0, stdin: Vec::new(), frames: rx, timeout: Duration::from_secs(5) };
             let stop = AtomicBool::new(false);
-            let (progress, progress_rx) = mpsc::channel();
+            let (progress, progress_rx) = mpsc::sync_channel(1);
             let error = run_worker(link, [batch_with_sentences()], &stop, &progress).unwrap_err();
             assert!(error.contains(expected), "{error}");
             assert!(stop.load(Ordering::SeqCst));

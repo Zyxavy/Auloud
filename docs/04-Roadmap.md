@@ -235,6 +235,7 @@ Scribe rendering
 - [~] [WP2](https://github.com/Zyxavy/Auloud/issues/52) Ship the release orchestrator and show backend selection in Jobs. [Native Windows checks](plans/V4-Installer.md#wp2-desktop-rendering) passed in an isolated layout. Clean-machine installation remains open.
 - [~] [WP3](https://github.com/Zyxavy/Auloud/issues/53) Measure [desktop range rendering](perf/desktop-ranges.md) through first validated chapter and final export. Repeat on an installer-provisioned GPU machine.
 - [x] [WP4](https://github.com/Zyxavy/Auloud/issues/54) Bound GPU work and retained chapter audio. [Five paired desktop trials](perf/dispatch.md) kept fixed dispatch as the default.
+- [x] [WP5](https://github.com/Zyxavy/Auloud/issues/55) Validate [private chapters during synthesis](perf/chapter-pipeline.md) and publish the complete range in source order.
 
 Android platform work (D-133), next up after v3:
 

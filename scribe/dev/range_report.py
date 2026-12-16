@@ -123,12 +123,21 @@ def summarize(result, rows, samples):
     if "text_timing_sha256" in result:
         metrics["text_timing_sha256"] = result["text_timing_sha256"]
     frames = [r for r in rows if r["name"] == "frame"]
+    ready = sorted(r["chapter"] for r in rows if r["name"] == "chapter_ready")
+    if "peak_rms_dbfs" in result:
+        metrics["peak_rms_dbfs"] = result["peak_rms_dbfs"]
+        metrics["ready"] = ready
+        first = next(r["end"] for r in final if r["chapter"] == selected[0])
+        last_synthesis = max(r["end"] for r in rows if r["name"] == "synthesis")
+        metrics["first_selected_s"] = round(first - start, 4)
+        metrics["synthesis_after_first_s"] = round(last_synthesis - first, 4)
     if engine == "rust" and case != "pause" and len(frames) != len(rebuilt):
         raise ValueError("Expected exactly one worker frame per rebuilt fixture chapter")
     if frames and case != "pause":
         window = max(r["end"] for r in frames) - min(r["start"] for r in frames)
         busy = sum(r["end"] - r["start"] for r in frames)
-        metrics["idle_worker_s"] = round(window * backend["workers"] - busy, 5)
+        workers = min(backend["workers"], len(frames)) if ready else backend["workers"]
+        metrics["idle_worker_s"] = round(window * workers - busy, 5)
     if rebuilt:
         first_new = min(r["end"] for r in final if not r["reused"])
         metrics["first_rebuilt_s"] = round(first_new - start, 4)
@@ -175,9 +184,8 @@ def report(root):
                 b"CUDAExecutionProvider" not in line for line in ready
             ):
                 raise ValueError("CUDA unavailable")
-            if metrics["rebuilt"] and (
-                len(ready) < metrics["workers"] or not metrics["frame_workers"]
-            ):
+            required = min(metrics["workers"], len(metrics["rebuilt"]))
+            if required and (len(ready) < required or not metrics["frame_workers"]):
                 raise ValueError("Missing CUDA worker evidence")
         state = json.loads((job / "job.json").read_bytes())
         ids = metrics["selected"]
@@ -199,18 +207,24 @@ def report(root):
             raise ValueError("Desktop summary and trace counters disagree")
         metrics["trial"] = int(trial)
         key = f"{device}-{size}" if size == "pause" else f"{device}-{size}-{result['case']}"
-        mode = metadata.get("dispatch", {}).get(trial)
+        pipeline = metadata.get("pipeline", {}).get(trial)
+        mode = pipeline or metadata.get("dispatch", {}).get(trial)
         if mode:
+            if pipeline:
+                expected_ready = metrics["rebuilt"] if pipeline == "overlap" else []
+                if metrics["ready"] != expected_ready:
+                    raise ValueError("Unexpected chapter readiness signals")
             if "boundaries_ms" in result:
                 script, boundaries = reference.setdefault(
                     key, (result["script_sha256"], result["boundaries_ms"])
                 )
                 if result["script_sha256"] != script:
-                    raise ValueError("Different scripts in dispatch comparison")
+                    raise ValueError("Different scripts in benchmark comparison")
                 metrics["max_boundary_delta_ms"] = max(
                     abs(a - b) for a, b in zip(boundaries, result["boundaries_ms"], strict=True)
                 )
-            if metrics["rebuilt"] and f"dispatch={mode}".encode() not in log:
+            dispatch = "fixed" if pipeline else mode
+            if metrics["rebuilt"] and f"dispatch={dispatch}".encode() not in log:
                 raise ValueError("Missing dispatch evidence")
             if (metrics["workers"], metrics["threads"]) != (2, 4):
                 raise ValueError("Unexpected GPU worker layout")
@@ -220,7 +234,7 @@ def report(root):
         print(name, len(runs), end=" ")
         for field in [
             "first_s", "wall_s", "selected_x", "ram_mib", "vram_mib",
-            "idle_worker_s", "max_boundary_delta_ms",
+            "idle_worker_s", "max_boundary_delta_ms", "first_selected_s", "synthesis_after_first_s",
         ]:
             values = [r[field] for r in runs if r.get(field) is not None]
             if values:

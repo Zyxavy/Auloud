@@ -115,7 +115,6 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +143,7 @@ from draft import (
     run_draft,
     sha256_of_file,
 )
-from range_trace import enabled, event, span
+from range_trace import event, span
 from text.cast import (
     NARRATOR,
     NARRATOR_ENGINE,
@@ -984,6 +983,8 @@ def chapter_up_to_date(
     render_json: Path | str,
     render_mp3: Path | str,
     fingerprint: dict[str, Any],
+    *,
+    expected_silence: dict[str, int] | None = None,
 ) -> ChapterFile | None:
     """Return the stored timed chapter when the render artifacts are fresh.
 
@@ -1006,7 +1007,7 @@ def chapter_up_to_date(
         raw = _read_json(json_path)
         if not isinstance(raw, dict) or raw.get(RENDER_FINGERPRINT_KEY) != fingerprint:
             return None
-        if raw.get("fallback_silence_ms") != {}:
+        if raw.get("fallback_silence_ms") != (expected_silence or {}):
             return None
         chapter = ChapterFile.from_dict(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -1850,9 +1851,8 @@ def _run_build_locked(
     encoders = 2
     encode_pool = ThreadPoolExecutor(max_workers=encoders)
     encode_slots = threading.BoundedSemaphore(encoders)
-    chapter_encode_futures: dict[int, Future[None]] = {}
 
-    def _up_to_date(chapter: ChapterFile, *, report_reuse: bool) -> ChapterFile | None:
+    def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
 
         Shared by the Rust-manifest builder and :func:`_render_chapter` so
@@ -1869,11 +1869,11 @@ def _run_build_locked(
                 render_audio / f"{stem}.mp3",
                 _fingerprint(cast, engines, chapter, emotion=emotion),
             )
-        if hit is not None and report_reuse:
+        if hit is not None:
             event("validated", chapter=index, reused=True, audio_ms=hit.duration_ms)
         return hit
 
-    def _render_chapter(chapter: ChapterFile) -> ChapterOutcome:
+    def _render_chapter(chapter: ChapterFile, hit: ChapterFile | None = None) -> ChapterOutcome:
         """Render one chapter (one unit of work) without touching run state.
 
         Returns an outcome for :func:`_fold` to apply. A cooperative stop
@@ -1906,7 +1906,8 @@ def _run_build_locked(
         )
         fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
         # Rust already checked and reported reusable chapters before synthesis.
-        hit = _up_to_date(chapter, report_reuse=orchestration != "rust")
+        if orchestration != "rust":
+            hit = _up_to_date(chapter)
         if hit is not None:
             return ChapterOutcome(
                 index=index,
@@ -1999,15 +2000,18 @@ def _run_build_locked(
                     }
                     payload["audio_sha256"] = sha256_of_file(staged_audio)
                     _write_json(staged_text, payload)
+                    with span("validation", chapter=index):
+                        verified = chapter_up_to_date(
+                            chapter, staged_text, staged_audio, fingerprint,
+                            expected_silence=payload["fallback_silence_ms"],
+                        )
+                    if verified is None:
+                        raise BuildError(f"chapter {index} failed validation after encode")
                     if stopped_fn():
                         raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
                     staged_audio.replace(mp3_path)
                     staged_text.replace(json_path)
-                    if enabled() and not omitted_sids:
-                        with span("validation", chapter=index):
-                            verified = chapter_up_to_date(chapter, json_path, mp3_path, fingerprint)
-                        if verified is None:
-                            raise BuildError(f"chapter {index} failed validation after encode")
+                    if not omitted_sids:
                         event("validated", chapter=index, reused=False, audio_ms=verified.duration_ms)
                 finally:
                     staged_audio.unlink(missing_ok=True)
@@ -2083,7 +2087,6 @@ def _run_build_locked(
             return
         assert outcome.stats is not None
         assert outcome.encode_future is not None
-        chapter_encode_futures[index] = outcome.encode_future
         rendered += 1
         rendered_this_run += 1
         cache_hits += outcome.stats.hits
@@ -2121,19 +2124,89 @@ def _run_build_locked(
                 f"simulated failure after {hook} chapter(s) (test hook; rerun resumes)"
             )
 
-    # Rust orchestration: the orchestrator fills the sentence cache (the same
-    # files Python reads), so the render loop below finds cache hits and only
-    # assembles, encodes and writes. Chapters resume would skip are left out.
-    if orchestration == "rust":
-        todo = [c for c in render_chapters if _up_to_date(c, report_reuse=True) is None]
-    else:
-        todo = []
-    rust_rendered = 0  # sentences the orchestrator synthesized (cache misses it saw as hits)
-    if todo:
+    remaining = {c.chapter: c for c in render_chapters}
+    rendering: set[Future[ChapterOutcome]] = set()
+    encoding: dict[Future[None], ChapterOutcome] = {}
+    render_pool = ThreadPoolExecutor(max_workers=workers)
+
+    def _assembled(outcome: ChapterOutcome) -> None:
+        if outcome.encode_future is None:
+            _fold(outcome)
+        else:
+            encoding[outcome.encode_future] = outcome
+
+    def _drain(*, admit: bool = False, finish: bool = False) -> None:
+        """Poll on Rust ticks, wait for room on admission, or finish all work."""
+        while rendering or encoding:
+            full = len(rendering) >= workers or len(rendering) + len(encoding) >= workers + encoders
+            block = finish or (admit and (full or hook is not None))
+            done, _ = wait(
+                [*rendering, *encoding], timeout=0.1 if block else 0, return_when=FIRST_COMPLETED
+            )
+            if stopped_fn():
+                raise BuildStoppedError("build: stopped waiting for chapter completion")
+            if not done and not block:
+                return
+            for future in done:
+                if future in rendering:
+                    rendering.remove(future)
+                    _assembled(future.result())
+                    continue
+                outcome = encoding.pop(future)
+                try:
+                    future.result()
+                except BuildStoppedError:
+                    raise
+                except Exception as exc:
+                    if strict:
+                        log_lines.append(f"chapter {outcome.index}: FAILED to encode: {exc}")
+                        log_lines.append(f"build aborted (strict): chapter {outcome.index} failed")
+                        _log_now()
+                        raise BuildError(f"chapter {outcome.index} failed to encode: {exc}") from exc
+                    outcome.error = f"failed to encode: {exc}"
+                _fold(outcome)
+                _check_hook()
+
+    def _submit(index: int) -> None:
+        _drain(admit=True)
+        chapter = remaining.pop(index)
+        event("queued", chapter=index)
+        if workers == 1 and orchestration != "rust":
+            _assembled(_render_chapter(chapter))
+        else:
+            rendering.add(render_pool.submit(_render_chapter, chapter))
+
+    def _run_rust() -> int:
         from rust_engine import rendered_sentences, run_rust_build
 
+        callback_failed = False
+
+        def _guard(callback: Callable[..., None]) -> Callable[..., None]:
+            def _invoke(*args: Any) -> None:
+                nonlocal callback_failed
+                try:
+                    callback(*args)
+                except Exception:
+                    callback_failed = True
+                    raise
+
+            return _invoke
+
+        def _rust_progress(message: dict[str, Any]) -> None:
+            _drain()
+            if progress_listener is not None:
+                with emit_lock:
+                    progress_listener(message)
+
         manifest_chapters = []
-        for chapter in todo:
+        for chapter in render_chapters:
+            if stopped_fn():
+                raise BuildStoppedError("build: stopped preparing Rust chapters")
+            hit = _up_to_date(chapter)
+            if hit is not None:
+                event("queued", chapter=chapter.chapter)
+                _fold(_render_chapter(remaining.pop(chapter.chapter), hit))
+                continue
             plan = resolve_chapter(
                 cast,
                 chapter,
@@ -2158,6 +2231,9 @@ def _run_build_locked(
                     ],
                 }
             )
+        if not manifest_chapters:
+            return 0
+        pipeline = os.environ.get("SCRIBE_PIPELINE") != "sequential"
         try:
             with span("rust"):
                 run_rust_build(
@@ -2170,7 +2246,9 @@ def _run_build_locked(
                     workers=workers if rust_workers is None else rust_workers,
                     batch_size=32,
                     worker_threads=worker_threads,
-                    progress_listener=progress_listener,
+                    progress_listener=_guard(_rust_progress),
+                    chapter_ready=_guard(_submit) if pipeline else None,
+                    on_idle=_guard(_drain) if pipeline else None,
                     stopped_fn=stopped_fn,
                 )
         except BuildStoppedError:
@@ -2178,57 +2256,36 @@ def _run_build_locked(
             _log_now()
             raise
         except Exception as exc:
+            if callback_failed:
+                raise
             if not engine_auto:
                 log_lines.append(f"rust orchestration failed: {exc}")
                 _log_now()
                 raise BuildError(f"rust orchestration failed: {exc}") from exc
             # Auto chose rust for speed only: the python render below fills what is missing.
             line = f"rust engine failed: {exc}; continuing with the Python engine"
-            _emit({"event": "rust_fallback", "reason": f"Rust engine failed: {exc}"})
+            with emit_lock:
+                _emit({"event": "rust_fallback", "reason": f"Rust engine failed: {exc}"})
             log_lines.append(line)
             _log_now()
             print(line, file=sys.stderr)
-        else:
-            rust_rendered = rendered_sentences(work_dir / "build_results.json")
+            return 0
+        return rendered_sentences(work_dir / "build_results.json")
 
+    rust_rendered = 0
     try:
-        rich_ctx = rich_bar if show_progress else None
-        # Enter Rich context manually so events flow even when disabled.
-        if rich_ctx is not None:
-            rich_ctx.__enter__()
+        if show_progress:
+            rich_bar.__enter__()
         try:
-            if workers <= 1:
-                # Serial path stays inline on the calling thread, so Ctrl-C and
-                # exception flow at n=1 behave exactly as before the pool.
-                for chapter in render_chapters:
-                    event("queued", chapter=chapter.chapter)
-                    _fold(_render_chapter(chapter))
-                    _check_hook()
-            else:
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    remaining = iter(render_chapters)
-                    futures = set()
-                    try:
-                        while True:
-                            for chapter in islice(remaining, workers - len(futures)):
-                                event("queued", chapter=chapter.chapter)
-                                futures.add(pool.submit(_render_chapter, chapter))
-                            if not futures:
-                                break
-                            done, futures = wait(futures, return_when=FIRST_COMPLETED)
-                            for future in done:
-                                _fold(future.result())
-                                _check_hook()
-                    except BaseException:
-                        # Stop/strict abort: drop the queued chapters; in-flight
-                        # ones clean up and return at their next sentence boundary
-                        # (the pool's exit waits for them).
-                        for future in futures:
-                            future.cancel()
-                        raise
+            if orchestration == "rust":
+                rust_rendered = _run_rust()
+            for index in list(remaining):
+                _submit(index)
+            _drain(finish=True)
         finally:
-            if rich_ctx is not None:
-                rich_ctx.__exit__(None, None, None)
+            render_pool.shutdown(wait=True, cancel_futures=True)
+            if show_progress:
+                rich_bar.__exit__(None, None, None)
 
         if failed:
             details = ", ".join(f"chapter {i}: {failure_reasons[i]}" for i in failed)
@@ -2236,21 +2293,6 @@ def _run_build_locked(
             _log_now()
             raise BuildError(f"{len(failed)} chapter(s) failed, no bundle written: {details}")
 
-        # Wait for any in-flight MP3 encodes to finish before writing the
-        # bundle (and surface their failures loudly).
-        encode_failures: list[tuple[int, str]] = []
-        for idx, fut in chapter_encode_futures.items():
-            try:
-                fut.result()
-            except BuildStoppedError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                encode_failures.append((idx, f"{type(exc).__name__}: {exc}"))
-        if encode_failures:
-            details = ", ".join(f"chapter {i}: {r}" for i, r in encode_failures)
-            log_lines.append(f"build failed: {len(encode_failures)} chapter(s) FAILED to encode: {details}")
-            _log_now()
-            raise BuildError(f"{len(encode_failures)} chapter(s) failed to encode, no bundle written: {details}")
     finally:
         encode_pool.shutdown(wait=True, cancel_futures=True)
 

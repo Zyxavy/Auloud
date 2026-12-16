@@ -25,6 +25,7 @@ engine cannot load (which would otherwise report a silent no-op build).
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -440,6 +441,67 @@ class _FakeOrchestrator:
     def wait(self, timeout=None):
         self._exited = True
         return self.returncode
+
+
+@pytest.mark.parametrize(
+    "signals, error",
+    [
+        ([220, 201], None),
+        ([201], "omitted ready chapters"),
+        ([201, 201], "unexpected ready chapter"),
+        ([221], "unexpected ready chapter"),
+        ([201.0], "unexpected ready chapter"),
+    ],
+)
+def test_ready_chapters_are_acknowledged_only_after_admission(tmp_path, monkeypatch, signals, error):
+    fake = _FakeOrchestrator(
+        json.dumps({"type": "chapter_ready", "chapter": index}).encode() for index in signals
+    )
+    fake.stdin = io.BytesIO()
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+
+    def launch(cmd, **kwargs):
+        assert "--chapter-ready" in cmd
+        assert kwargs["stdin"] == subprocess.PIPE
+        return fake
+
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", launch)
+    admitted = []
+
+    def accept(index):
+        assert fake.stdin.getvalue() == b"ok\n" * len(admitted)
+        admitted.append(index)
+
+    def run():
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[{"index": 201}, {"index": 220}],
+            models_dir="models", device="cpu", work_dir=tmp_path, cache_dir="cache",
+            chapter_ready=accept,
+        )
+
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            run()
+        assert admitted == ([201] if type(signals[0]) is int and signals[0] == 201 else [])
+    else:
+        run()
+        assert admitted == signals
+    assert fake.stdin.getvalue() == b"ok\n" * len(admitted)
+
+
+def test_silent_worker_allows_completion_and_cancellation(tmp_path, monkeypatch):
+    fake = _FakeOrchestrator(hang=True)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+    monkeypatch.setattr(rust_engine, "STOP_POLL_S", 0.01)
+    completed = threading.Event()
+    with pytest.raises(BuildStoppedError):
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", on_idle=completed.set,
+            stopped_fn=completed.is_set,
+        )
+    assert completed.is_set() and fake.terminated
 
 
 def test_orchestrator_progress_reaches_events_jsonl_as_synth_progress(

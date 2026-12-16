@@ -92,6 +92,9 @@ def test_idle_includes_worker_that_exits_early_and_rejects_extra_work():
     ]
     samples = [(9, 2**30, 12), (12, 2**20, 3), (17, 2**30, 12)]
     assert summarize(result, rows, samples)["idle_worker_s"] == 3
+    result["backend"]["workers"] = 4
+    signals = [dict(name="chapter_ready", chapter=i, start=14, end=14) for i in (201, 202)]
+    assert summarize(result, rows + signals, samples)["idle_worker_s"] == 3
     with pytest.raises(ValueError, match="Dispatched"):
         summarize(dict(result, dispatched=[201, 202, 203]), rows, samples)
     with pytest.raises(ValueError, match="one worker frame"):
@@ -118,6 +121,30 @@ def test_overlapping_assembly_excludes_only_its_own_callbacks():
     assert result["assembly"] == [7, 9]
     assert result["synthesis"] == [4, 6]
     assert result["queue"] == [1, 1]
+
+
+def test_pipeline_distinguishes_first_selected_from_first_completed():
+    result = dict(
+        case="cold", device="auto", selected=[201, 202], valid=True,
+        audio_ms=24000, script_sha256="abc", backend=dict(engine="rust", workers=2, threads=4),
+        times=dict(start=10, export=15, end=16), peak_rms_dbfs=[[-1, -12], [-2, -13]],
+    )
+    rows = [
+        dict(name="frame", pid=1, start=10, end=11),
+        dict(name="frame", pid=2, start=10, end=12),
+        dict(name="synthesis", start=11, end=11.5),
+        dict(name="chapter_ready", start=11, end=11, chapter=202),
+        dict(name="validated", start=11.1, end=11.1, chapter=202, audio_ms=12000, reused=False),
+        dict(name="chapter_ready", start=12, end=12, chapter=201),
+        dict(name="validated", start=13, end=13, chapter=201, audio_ms=12000, reused=False),
+        dict(name="counts", start=15, end=15, hits=51, misses=1, omitted=0),
+    ]
+    metrics = summarize(result, rows, [(9, 1, 2), (12, 1, 2), (17, 1, 2)])
+    assert metrics["ready"] == [201, 202]
+    assert metrics["first_s"] == 1.1
+    assert metrics["first_selected_s"] == 3
+    assert metrics["synthesis_after_first_s"] == -1.5
+    assert metrics["peak_rms_dbfs"] == result["peak_rms_dbfs"]
 
 
 def test_resume_keeps_prior_synthesis_separate_and_uses_selected_audio():

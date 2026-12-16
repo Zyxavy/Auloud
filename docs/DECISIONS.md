@@ -2059,3 +2059,7 @@ The first warm 20-chapter desktop experiment failed to move the published direct
 ### D-246: Bound chapter audio and keep fixed GPU dispatch
 
 The [WP4 desktop comparison](perf/dispatch.md) found a 0.7% difference in median cold export time. Shared dispatch reduced idle time on uneven dialogue but used more GPU memory. Keep fixed round robin as the default and expose shared dispatch for experiments through `SCRIBE_DISPATCH=shared`. Both modes claim one frame per worker at a time and validate each reply before reporting progress. Limit pending chapter renders to the render thread count and outstanding encodes to two so slow encoding cannot retain an entire selection in memory.
+
+### D-247: Validate private chapters as synthesis finishes
+
+[WP5](perf/chapter-pipeline.md) lets Python start assembly after Rust accounts for the last batch of a chapter. The caller acknowledges admission only when the bounded render pool has room. Python owns completion and reports a chapter after validating its private audio and timed text. On automatic fallback it submits only chapters still waiting for admission. Export uses the original selection order and waits for the entire range. Set `SCRIBE_PIPELINE=sequential` to measure the same build with a barrier after synthesis.

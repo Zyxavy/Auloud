@@ -106,7 +106,21 @@ def check_export(bundle, info, script):
     return digest.hexdigest(), boundaries
 
 
-def measure(case, chapters, device, port, workspace, script, helper):
+def decoded_levels(ffmpeg, path):
+    import numpy as np
+
+    raw = subprocess.check_output(
+        [ffmpeg, "-v", "error", "-i", path, "-f", "f32le", "-"]
+    )
+    pcm = np.frombuffer(raw, dtype="<f4")
+    peak = np.max(np.abs(pcm))
+    rms = np.sqrt(np.mean(pcm * pcm, dtype=np.float64))
+    if not (0 < rms <= peak < np.inf):
+        raise ValueError("Invalid decoded chapter audio")
+    return [round(float(20 * np.log10(level)), 4) for level in (peak, rms)]
+
+
+def measure(case, chapters, device, port, workspace, script, helper, *, levels=False):
     print(workspace.name, case, chapters, flush=True)
     if case == "edit":
         edit(script)
@@ -154,6 +168,10 @@ def measure(case, chapters, device, port, workspace, script, helper):
     )
     if device == "auto" and result["backend"]["engine"] != "rust":
         raise ValueError(f"GPU trial used another backend: {result['backend']}")
+    if levels:
+        result["peak_rms_dbfs"] = [
+            decoded_levels(helper / "ffmpeg/ffmpeg.exe", bundle / item["audio"]) for item in info
+        ]
     if device == "auto" and case != "warm":
         manifest = read(script.parent / "build_manifest.json")
         results = read(script.parent / "build_results.json")
@@ -166,7 +184,7 @@ def measure(case, chapters, device, port, workspace, script, helper):
     print("validated", round(times["end"] - start, 2), flush=True)
 
 
-def series(args, script, device, trial, size, dispatch=None):
+def series(args, script, device, trial, size, dispatch=None, pipeline=None):
     helper = args.app.parent / "helper"
     workspace = args.out / f"{trial}-{device}-{size}"
     workspace.mkdir()
@@ -203,6 +221,9 @@ def series(args, script, device, trial, size, dispatch=None):
         env.pop(key, None)
     if dispatch:
         env["SCRIBE_DISPATCH"] = dispatch
+    if pipeline:
+        env["SCRIBE_DISPATCH"] = "fixed"
+        env["SCRIBE_PIPELINE"] = pipeline
     with (workspace / "desktop.log").open("w") as log:
         app = subprocess.Popen(
             [args.app], cwd=args.app.parent, env=env, stdout=log, stderr=subprocess.STDOUT
@@ -222,7 +243,8 @@ def series(args, script, device, trial, size, dispatch=None):
         )
         try:
             for case, selection in cases_for(size):
-                measure(case, selection, device, port, workspace, target / script.name, helper)
+                measure(case, selection, device, port, workspace, target / script.name, helper,
+                        levels=bool(pipeline))
         finally:
             if app.poll() is None:
                 click(port, "", device, "quit")
@@ -232,6 +254,8 @@ def series(args, script, device, trial, size, dispatch=None):
 
 
 def cases_for(size):
+    if size == "range":
+        return [("cold", "201-220")]
     if size == "dialogue":
         return [("cold", "201-206")]
     if size == "pause":
@@ -248,7 +272,10 @@ def main():
     for key in ("app", "models", "local", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--compare-dispatch", action="store_true")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-dispatch", action="store_true")
+    comparison.add_argument("--compare-pipeline", action="store_true",
+                            help="Alternate sequential and overlapping cold GPU renders of 201-220")
     parser.add_argument("--devices", nargs="+", choices=["auto", "cpu"], default=["auto", "cpu"])
     parser.add_argument(
         "--sizes", nargs="+", choices=["1", "5", "20", "pause", "dialogue"], default=["1", "5", "20", "pause"]
@@ -258,6 +285,9 @@ def main():
         parser.error("--runs must be positive")
     if args.compare_dispatch and args.devices != ["auto"]:
         parser.error("--compare-dispatch requires --devices auto")
+    if args.compare_pipeline:
+        args.devices = ["auto"]
+        args.sizes = ["range"]
     args.out.mkdir(parents=True)
     helper = args.app.parent / "helper"
     manifest = read(helper / "helper-manifest.json")
@@ -267,9 +297,12 @@ def main():
         raise ValueError("Release orchestrator hash mismatch")
     script = prepare(args.out, helper / "python/python.exe")
     modes = ["fixed", "shared"] if args.compare_dispatch else [None]
+    if args.compare_pipeline:
+        modes = ["sequential", "overlap"]
     trials = list(enumerate(modes * args.runs, 1))
     metadata = dict(
-        dispatch={trial: mode for trial, mode in trials if mode},
+        dispatch={trial: mode for trial, mode in trials if args.compare_dispatch},
+        pipeline={trial: mode for trial, mode in trials if args.compare_pipeline},
         orchestrator=manifest["orchestrator"],
         scribe=manifest["scribe"],
         app_sha256=digest(args.app),
@@ -286,7 +319,10 @@ def main():
     for trial, mode in trials:
         for size in args.sizes:
             for device in args.devices:
-                series(args, script, device, trial, size, mode)
+                if args.compare_pipeline:
+                    series(args, script, device, trial, size, pipeline=mode)
+                else:
+                    series(args, script, device, trial, size, mode)
 
 
 if __name__ == "__main__":

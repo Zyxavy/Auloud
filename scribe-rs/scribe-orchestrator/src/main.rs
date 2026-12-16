@@ -1,7 +1,7 @@
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::str::FromStr;
@@ -43,6 +43,9 @@ struct Args {
     log_level: String,
     #[arg(long)]
     results: Option<String>,
+    /// Emit `chapter_ready` events as source chapters complete and wait for `ok\n` on stdin after each.
+    #[arg(long)]
+    chapter_ready: bool,
 }
 
 #[derive(Deserialize)]
@@ -249,6 +252,14 @@ fn emit_state(state: &str) {
     emit_json(serde_json::json!({"type": "state", "state": state}));
 }
 
+fn emit_chapter_ready(chapter: usize, workers: &mut [WorkerProcess], stop: &AtomicBool) {
+    emit_json(serde_json::json!({"type": "chapter_ready", "chapter": chapter}));
+    if let Err(e) = wait_for_ack(&mut io::stdin().lock()) {
+        kill_workers(workers, stop);
+        fail("chapter_ready", &e);
+    }
+}
+
 fn emit_error(kind: &str, message: &str) {
     emit_json(serde_json::json!({"type": "error", "kind": kind, "message": message}));
 }
@@ -256,6 +267,73 @@ fn emit_error(kind: &str, message: &str) {
 fn fail(kind: &str, message: &str) -> ! {
     emit_error(kind, message);
     std::process::exit(1);
+}
+
+fn effective_worker_count(
+    arg_workers: usize,
+    manifest_workers: usize,
+    total_batches: usize,
+    chapter_ready: bool,
+) -> usize {
+    let requested = arg_workers.min(manifest_workers).max(1);
+    if chapter_ready {
+        requested.min(total_batches)
+    } else {
+        requested
+    }
+}
+
+struct ChapterReady {
+    remaining: HashMap<usize, usize>,
+    empty_chapters: Vec<usize>,
+}
+
+impl ChapterReady {
+    fn new(chapters: &[ManifestChapter], batch_size: usize) -> Self {
+        let mut remaining = HashMap::new();
+        let mut empty_chapters = Vec::new();
+        for chapter in chapters {
+            let batches = chapter.sentences.len().div_ceil(batch_size);
+            if batches == 0 {
+                empty_chapters.push(chapter.index);
+            } else {
+                *remaining.entry(chapter.index).or_insert(0) += batches;
+            }
+        }
+        Self {
+            remaining,
+            empty_chapters,
+        }
+    }
+
+    fn record_batch(&mut self, chapter: usize) -> bool {
+        let Some(left) = self.remaining.get_mut(&chapter) else {
+            return false;
+        };
+        *left -= 1;
+        if *left == 0 {
+            self.remaining.remove(&chapter);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn wait_for_ack(reader: &mut impl BufRead) -> Result<(), String> {
+    let mut line = String::new();
+    let bytes = reader
+        .read_line(&mut line)
+        .map_err(|e| format!("failed to read chapter_ready acknowledgement: {e}"))?;
+    if bytes == 0 {
+        return Err("stdin closed while waiting for chapter_ready acknowledgement".to_string());
+    }
+    if line != "ok\n" {
+        return Err(format!(
+            "unexpected chapter_ready acknowledgement: {line:?}"
+        ));
+    }
+    Ok(())
 }
 
 fn main() {
@@ -290,9 +368,19 @@ fn main() {
         Err(e) => fail("supervisor", &format!("failed to create supervisor: {e}")),
     };
 
-    // One worker takes one chunk at a time; never fewer than one.
-    let worker_count = args.workers.min(manifest.workers).max(1);
     let batch_size = args.batch_size.min(manifest.batch_size).max(1);
+    let chapter_ready = args
+        .chapter_ready
+        .then(|| ChapterReady::new(&manifest.chapters, batch_size));
+    let total_batches = chapter_ready
+        .as_ref()
+        .map_or(0, |c| c.remaining.values().sum());
+    let worker_count = effective_worker_count(
+        args.workers,
+        manifest.workers,
+        total_batches,
+        args.chapter_ready,
+    );
 
     let dispatch = Dispatch::from_env();
     tracing::info!("dispatch={}", dispatch.name());
@@ -313,7 +401,7 @@ fn main() {
         .sum();
 
     emit_state("running");
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(0);
     let stop = Arc::new(AtomicBool::new(false));
     let shared_next = Arc::new(AtomicUsize::new(0));
     let mut workers = Vec::new();
@@ -361,7 +449,7 @@ fn main() {
     }
     drop(tx);
 
-    let mut by_chapter = collect_workers(workers, rx, total_sentences);
+    let mut by_chapter = collect_workers(workers, rx, total_sentences, &stop, chapter_ready);
 
     let results = ResultsFile {
         book_id: manifest.book_id.clone(),
@@ -395,20 +483,35 @@ fn main() {
     std::mem::forget(_supervisor);
 }
 
+fn kill_workers(workers: &mut [WorkerProcess], stop: &AtomicBool) {
+    stop.store(true, Ordering::SeqCst);
+    for worker in workers {
+        let _ = worker.child.kill();
+    }
+}
+
 fn collect_workers(
     mut workers: Vec<WorkerProcess>,
     progress: Receiver<Progress>,
     total_sentences: u64,
+    stop: &AtomicBool,
+    mut chapter_ready: Option<ChapterReady>,
 ) -> HashMap<usize, Vec<ResultItem>> {
+    if let Some(tracker) = chapter_ready.as_mut() {
+        for chapter in tracker.empty_chapters.drain(..) {
+            emit_chapter_ready(chapter, &mut workers, stop);
+        }
+    }
+
     let start = Instant::now();
     let (mut done, mut audio_ms, mut hits) = (0u64, 0u64, 0u64);
     let mut by_chapter = HashMap::new();
     loop {
         match progress.recv_timeout(SUPERVISOR_POLL) {
-            Ok((n, ms, hit)) => {
-                done += n;
-                audio_ms += ms;
-                hits += hit;
+            Ok(update) => {
+                done += update.sentences;
+                audio_ms += update.audio_ms;
+                hits += update.cache_hits;
                 let elapsed = start.elapsed().as_secs_f64();
                 let rtf = if elapsed > 0.0 {
                     audio_ms as f64 / 1000.0 / elapsed
@@ -431,6 +534,11 @@ fn collect_workers(
                     0.0
                 };
                 emit_progress(done, total_sentences, rtf, eta, hit_rate);
+                if let Some(tracker) = chapter_ready.as_mut() {
+                    if tracker.record_batch(update.chapter) {
+                        emit_chapter_ready(update.chapter, &mut workers, stop);
+                    }
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) if workers.is_empty() => return by_chapter,
@@ -444,9 +552,7 @@ fn collect_workers(
                 }
                 Ok(false) => index += 1,
                 Err(e) => {
-                    for worker in &mut workers {
-                        let _ = worker.child.kill();
-                    }
+                    kill_workers(&mut workers, stop);
                     fail("worker", &e);
                 }
             }
@@ -660,6 +766,35 @@ mod tests {
         assert!(argv.windows(2).any(|w| w == ["--threads", "4"]), "{argv:?}");
         let default = worker_argv(Path::new("worker.py"), &manifest, 1);
         assert!(!default.iter().any(|a| a == "--threads"), "{default:?}");
+    }
+
+    #[test]
+    fn chapter_ready_flag_defaults_off_and_can_be_enabled() {
+        assert!(!parse(&[]).unwrap().chapter_ready);
+        assert!(parse(&["--chapter-ready"]).unwrap().chapter_ready);
+    }
+
+    #[test]
+    fn worker_count_is_capped_to_available_frames_only_in_chapter_ready_mode() {
+        assert_eq!(effective_worker_count(2, 2, 0, false), 2);
+        assert_eq!(effective_worker_count(2, 2, 1, false), 2);
+        assert_eq!(effective_worker_count(2, 2, 0, true), 0);
+        assert_eq!(effective_worker_count(2, 2, 1, true), 1);
+        assert_eq!(effective_worker_count(4, 3, 5, true), 3);
+        assert_eq!(effective_worker_count(1, 3, 5, true), 1);
+    }
+
+    #[test]
+    fn wait_for_ack_requires_exact_ok_newline() {
+        let mut ok = io::Cursor::new(b"ok\nok\n");
+        assert!(wait_for_ack(&mut ok).is_ok());
+        assert!(wait_for_ack(&mut ok).is_ok());
+        assert!(wait_for_ack(&mut ok).is_err());
+
+        for bad in [&b"ok\r\n"[..], b"ok", b"no\n", b"\n", b""] {
+            let mut cursor = io::Cursor::new(bad);
+            assert!(wait_for_ack(&mut cursor).is_err(), "accepted {bad:?}");
+        }
     }
 
     #[test]
