@@ -1,6 +1,5 @@
 package app.auloud.player.render
 
-import app.auloud.player.bundle.BundleParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,17 +32,16 @@ class RenderBookReaderTest {
     }
 
     @Test
-    fun dialogueFlags_marksDialogueChapters_andUnreadableAsFalse() {
-        val m = BundleParser.parseText(RenderBookFixtures.manifest(3)).getOrThrow()
+    fun chapterRoles_distinguishesUnreadableTextFromNarration() {
         val r = reader(
             mapOf(
                 "$dir/text/ch1.json" to RenderBookFixtures.chapter("narrator"),
                 "$dir/text/ch2.json" to RenderBookFixtures.chapter("dialogue")
-                // ch3 missing
             )
         )
-        val flags = r.dialogueFlags(dir, m.chapters.sortedBy { it.index })
-        assertEquals(mapOf(0 to false, 1 to true, 2 to false), flags)
+        assertEquals(setOf("narrator"), r.chapterRoles(dir, "text/ch1.json"))
+        assertEquals(setOf("dialogue"), r.chapterRoles(dir, "text/ch2.json"))
+        assertNull(r.chapterRoles(dir, "text/ch3.json"))
     }
 
     @Test

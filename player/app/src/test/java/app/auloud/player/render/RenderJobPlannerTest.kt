@@ -43,7 +43,7 @@ class RenderJobPlannerTest {
     private val planner = RenderJobPlanner(
         reader = RenderBookReader(storage),
         fileIo = io,
-        versionOf = { null },
+        versionOf = { "1" },
         notifier = object : RenderJobNotifier {
             override fun done(title: String, text: String) { done.add(title to text) }
             override fun error(title: String, text: String) { errors.add(title to text) }
@@ -197,6 +197,27 @@ class RenderJobPlannerTest {
         assertEquals("Can't make new audio right now", errors.single().first)
         assertTrue(published.isEmpty())
         assertNull(RenderStateStore.load(dir, io).getOrThrow())
+    }
+
+    @Test
+    fun dialogueChangeIncludesUnreadableChaptersButSkipsKnownNarration() {
+        putManifest(4, rendered = setOf(0, 1, 2, 3))
+        val manifest = RenderBookReader(storage).readManifest(dir)!!
+        val voices = app.auloud.player.tts.BookVoices.read(manifest, Globals())
+        val previous = RenderStaleness.expectedFingerprint(
+            voices.copy(dialogueVoiceId = "system:previous"),
+            { "1" },
+            setOf("narrator", "dialogue")
+        )!!.toJsonObject()
+        val path = "$dir/manifest.json"
+        storage.files[path] = storage.files.getValue(path).replace(
+            "\"duration_ms\": 60000",
+            "\"duration_ms\": 60000, \"render_fingerprint\": $previous"
+        )
+        storage.files["$dir/text/ch1.json"] = RenderBookFixtures.chapter("narrator")
+        storage.files["$dir/text/ch2.json"] = RenderBookFixtures.chapter("dialogue")
+        storage.files["$dir/text/ch3.json"] = "invalid"
+        assertEquals(listOf(1, 2, 3), planner.computeRerenderSelection(dir, voices))
     }
 
     @Test

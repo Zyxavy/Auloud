@@ -1,5 +1,6 @@
 package app.auloud.player.render
 
+import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.playback.PlaybackQueue
 import app.auloud.player.tts.BookVoices
 import app.auloud.player.tts.EngineRegistry
@@ -210,7 +211,6 @@ internal class RenderJobPlanner(
             }
         }
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = reader.dialogueFlags(bundleDir, sorted)
         val mode = when (modeName) {
             RenderService.RERENDER_FROM_HERE -> RerenderMode.FROM_HERE
             RenderService.RERENDER_ALL -> RerenderMode.ALL
@@ -221,15 +221,7 @@ internal class RenderJobPlanner(
             chapterCount = sorted.size,
             readingChapter = readingChapter,
             mode = mode,
-            staleState = { pos ->
-                val entry = sorted.getOrNull(pos) ?: return@plan ChapterStaleState.NOT_RENDERED
-                RenderStaleness.classifyChapter(
-                    entry = entry,
-                    bookVoices = bookVoices,
-                    versionOf = versionOf,
-                    hasDialogue = hasDialogue[pos] == true
-                )
-            }
+            staleState = { pos -> classify(bundleDir, sorted[pos], bookVoices) }
         )
         if (plan.orderedChapters.isEmpty()) {
             info("rerender plan empty book=$bookId mode=$modeName (nothing stale)")
@@ -290,21 +282,24 @@ internal class RenderJobPlanner(
         val manifest = reader.readManifest(bundleDir)
             ?: throw IllegalStateException("manifest unreadable")
         val sorted = manifest.chapters.sortedBy { it.index }
-        val hasDialogue = reader.dialogueFlags(bundleDir, sorted)
-        val savedPos = readingChapter
         return RerenderPlanner.select(
             chapterCount = sorted.size,
-            readingChapter = savedPos,
+            readingChapter = readingChapter,
             mode = RerenderMode.STALE_ONLY,
-            staleState = { pos ->
-                val entry = sorted.getOrNull(pos) ?: return@select ChapterStaleState.NOT_RENDERED
-                RenderStaleness.classifyChapter(
-                    entry = entry,
-                    bookVoices = voices,
-                    versionOf = versionOf,
-                    hasDialogue = hasDialogue[pos] == true
-                )
-            }
+            staleState = { pos -> classify(bundleDir, sorted[pos], voices) }
+        )
+    }
+
+    private fun classify(bundleDir: String, entry: ChapterInfo, voices: BookVoices): ChapterStaleState {
+        if (entry.durationMs == null) return ChapterStaleState.NOT_RENDERED
+        val fingerprint = entry.renderFingerprint ?: return ChapterStaleState.STALE
+        return RenderStaleness.classifyChapter(
+            durationMs = entry.durationMs,
+            storedJson = fingerprint,
+            bookVoices = voices,
+            versionOf = versionOf,
+            usedRoles = reader.chapterRoles(bundleDir, entry.text)
+                ?: RenderStaleness.usedRolesFor(hasNarrator = true, hasDialogue = true)
         )
     }
 }
