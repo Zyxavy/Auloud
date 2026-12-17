@@ -88,8 +88,6 @@ class RenderPanelViewModel(
     private val stallTimeoutMs: Long = STALL_TIMEOUT_MS,
     /** OPEN3/OPEN5: where the guarded load runs (tests pin it). */
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    /** How often a pending start looks for the job file (tests shorten it). */
-    private val startPollMs: Long = 1_000L,
     dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
 
@@ -180,23 +178,22 @@ class RenderPanelViewModel(
         _state.update { it.copy(error = null, startRequested = true) }
         val before = loadJob()?.updatedAt
         onStartRender(current.readingChapter, scopeName(current.option), current.nextN)
-        reloadJobOnly()
         watchStart(before)
     }
 
     /** The job file appears only after the service plans (can take minutes): poll until it does. */
     private fun watchStart(oldUpdatedAt: Long?) {
         scope.launch {
+            publishJob(loadJob())
             repeat(START_WATCH_POLLS) {
-                delay(startPollMs)
+                delay(1_000L)
                 val job = loadJob()
                 // A job that already failed or was cancelled this start ends the wait too
                 // (an older failed job file, unchanged, does not).
                 val ended = job != null && job.updatedAt != oldUpdatedAt &&
                     (job.state == RenderJobState.FAILED || job.state == RenderJobState.CANCELLED)
                 if (job?.state in ACTIVE_JOB_STATES || ended) {
-                    reloadJobOnly()
-                    _state.update { it.copy(startRequested = false) }
+                    publishJob(job, startObserved = true)
                     return@launch
                 }
             }
@@ -458,21 +455,23 @@ class RenderPanelViewModel(
     }
 
     private fun reloadJobOnly() {
-        scope.launch {
-            val job = loadJob()
-            _state.update { current ->
-                val renderedSet = current.renderedPositions.toSet()
-                current.copy(
-                    jobState = job?.state,
-                    jobDone = job?.completedChapters?.size ?: 0,
-                    jobTotal = job?.plan?.orderedChapters?.size ?: 0,
-                    jobError = job?.error,
-                    jobCurrentNumber = job?.currentChapter?.let { current.sortedNumbers.getOrNull(it) },
-                    chapterStates = current.sortedNumbers.indices.associateWith { pos ->
-                        chapterStateFor(pos, pos in renderedSet, job)
-                    }
-                )
-            }
+        scope.launch { publishJob(loadJob()) }
+    }
+
+    private fun publishJob(job: RenderJob?, startObserved: Boolean = false) {
+        _state.update { current ->
+            val renderedSet = current.renderedPositions.toSet()
+            current.copy(
+                startRequested = current.startRequested && !startObserved,
+                jobState = job?.state,
+                jobDone = job?.completedChapters?.size ?: 0,
+                jobTotal = job?.plan?.orderedChapters?.size ?: 0,
+                jobError = job?.error,
+                jobCurrentNumber = job?.currentChapter?.let { current.sortedNumbers.getOrNull(it) },
+                chapterStates = current.sortedNumbers.indices.associateWith { pos ->
+                    chapterStateFor(pos, pos in renderedSet, job)
+                }
+            )
         }
     }
 
