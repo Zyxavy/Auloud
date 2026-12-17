@@ -512,8 +512,7 @@ def _validate_chapter_entry_audio(
         return
     if has_duration and (isinstance(entry.duration_ms, bool) or entry.duration_ms <= 0):
         result.errors.append(
-            f"manifest.json: chapter {entry.index} has "
-            f"non-positive duration_ms {entry.duration_ms}"
+            f"manifest.json: chapter {entry.index} has non-positive duration_ms {entry.duration_ms}"
         )
 
 
@@ -556,9 +555,7 @@ def _validate_device_fields(manifest: Manifest, result: ValidationResult) -> Non
     is_20 = manifest.spec_version == "2.0"
     if manifest.gain_db is not None:
         if not is_20:
-            result.errors.append(
-                "manifest.json: gain_db is 2.0-only (absent in 1.x bundles)"
-            )
+            result.errors.append("manifest.json: gain_db is 2.0-only (absent in 1.x bundles)")
         else:
             if not manifest.gain_db:
                 result.errors.append(
@@ -572,13 +569,10 @@ def _validate_device_fields(manifest: Manifest, result: ValidationResult) -> Non
                     )
                 elif not math.isfinite(value):
                     result.errors.append(
-                        f"manifest.json: gain_db.{role} must be a finite number "
-                        f"(got {value!r})"
+                        f"manifest.json: gain_db.{role} must be a finite number (got {value!r})"
                     )
     if manifest.encoder_offset_ms is not None and not is_20:
-        result.errors.append(
-            "manifest.json: encoder_offset_ms is 2.0-only (absent in 1.x bundles)"
-        )
+        result.errors.append("manifest.json: encoder_offset_ms is 2.0-only (absent in 1.x bundles)")
     for entry in manifest.chapters:
         fingerprint = entry.render_fingerprint
         if fingerprint is None:
@@ -605,9 +599,7 @@ def _validate_fingerprint(
 
     label = f"manifest.json: chapter {entry.index} render_fingerprint"
     if not fingerprint.engine.strip():
-        result.errors.append(
-            f"{label}.engine must be a non-empty string (namespaced engine id)"
-        )
+        result.errors.append(f"{label}.engine must be a non-empty string (namespaced engine id)")
     for role in RESERVED_SPEAKERS:
         voice = fingerprint.voices.get(role)
         if not isinstance(voice, str) or not voice.strip():
@@ -624,8 +616,7 @@ def _validate_fingerprint(
         speed = fingerprint.speeds.get(role)
         if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not speed > 0:
             result.errors.append(
-                f"{label}.speeds missing or invalid speed for role '{role}' "
-                "(need a number above 0)"
+                f"{label}.speeds missing or invalid speed for role '{role}' (need a number above 0)"
             )
     for role in fingerprint.speeds:
         if role not in RESERVED_SPEAKERS:
@@ -634,14 +625,12 @@ def _validate_fingerprint(
             )
     if not fingerprint.engine_versions:
         result.errors.append(
-            f"{label}.engine_versions present but empty "
-            "(need one version string per engine used)"
+            f"{label}.engine_versions present but empty (need one version string per engine used)"
         )
     for key, value in fingerprint.engine_versions.items():
         if not key.strip() or not value.strip():
             result.errors.append(
-                f"{label}.engine_versions has a blank engine or version "
-                "(need non-empty strings)"
+                f"{label}.engine_versions has a blank engine or version (need non-empty strings)"
             )
 
 
@@ -834,9 +823,7 @@ def _validate_source(root: Path, manifest: Manifest, result: ValidationResult) -
         return
     path = _bundle_path(root, source.file)
     if path is None:
-        result.errors.append(
-            f"{source.file}: path escapes bundle (listed in manifest source)"
-        )
+        result.errors.append(f"{source.file}: path escapes bundle (listed in manifest source)")
         return
     if not path.is_file():
         result.errors.append(f"{source.file}: file missing (listed in manifest source)")
@@ -932,8 +919,7 @@ def _validate_chapter_content(
         isinstance(chapter.source_index, bool) or chapter.source_index < 1
     ):
         result.errors.append(
-            f"{label}: invalid source_index {chapter.source_index!r} "
-            "(need 1-based source chapter)"
+            f"{label}: invalid source_index {chapter.source_index!r} (need 1-based source chapter)"
         )
     if (entry.source_index is None) != (chapter.source_index is None):
         result.errors.append(
@@ -1029,16 +1015,12 @@ def _validate_chapter_duration_presence(
     """
     if chapter.duration_ms is None and entry.duration_ms is None:
         if manifest.spec_version in V1_SPEC_VERSIONS:
-            result.errors.append(
-                f"{label}: missing required field 'duration_ms' (absent)"
-            )
+            result.errors.append(f"{label}: missing required field 'duration_ms' (absent)")
             return False
         return True
     if chapter.duration_ms is not None and entry.duration_ms is not None:
         if chapter.duration_ms <= 0:
-            result.errors.append(
-                f"{label}: non-positive duration_ms {chapter.duration_ms}"
-            )
+            result.errors.append(f"{label}: non-positive duration_ms {chapter.duration_ms}")
         tolerance = (
             AAC_DURATION_TOLERANCE_MS
             if _audio_format_for_extension(entry.audio) == "m4a"
@@ -1123,9 +1105,7 @@ def _validate_unrendered_sentences(
                 "but the chapter has no duration_ms "
                 "(unrendered chapters omit start_ms and end_ms everywhere)"
             )
-        if sentence.page is not None and (
-            isinstance(sentence.page, bool) or sentence.page < 1
-        ):
+        if sentence.page is not None and (isinstance(sentence.page, bool) or sentence.page < 1):
             result.errors.append(
                 f"{label}: sentence {sentence.sid} has invalid page {sentence.page!r} "
                 "(need 1-based source page)"
@@ -1187,9 +1167,7 @@ def validate_sentence_timings(
             )
         if prev_end is not None and sentence.start_ms < prev_end:
             result.errors.append(f"{label}: sentence {sentence.sid} overlaps sentence {prev_sid}")
-        if sentence.page is not None and (
-            isinstance(sentence.page, bool) or sentence.page < 1
-        ):
+        if sentence.page is not None and (isinstance(sentence.page, bool) or sentence.page < 1):
             result.errors.append(
                 f"{label}: sentence {sentence.sid} has invalid page {sentence.page!r} "
                 "(need 1-based source page)"
@@ -1274,9 +1252,7 @@ def _validate_pages_with_blocks(
     seen: set[int] = set()
     for pos, entry in enumerate(pages):
         if entry.page < 1:
-            result.errors.append(
-                f"{label}: page entry {pos} has non-positive page {entry.page}"
-            )
+            result.errors.append(f"{label}: page entry {pos} has non-positive page {entry.page}")
         if entry.start_ms < 0 or entry.start_ms > chapter.duration_ms:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} outside "
@@ -1284,13 +1260,10 @@ def _validate_pages_with_blocks(
             )
         if prev_page is not None and entry.page <= prev_page:
             result.errors.append(
-                f"{label}: page entry {pos} page {entry.page} out of order "
-                f"(previous {prev_page})"
+                f"{label}: page entry {pos} page {entry.page} out of order (previous {prev_page})"
             )
         if prev_start is None and entry.start_ms != 0:
-            result.errors.append(
-                f"{label}: first page start_ms is {entry.start_ms}, expected 0"
-            )
+            result.errors.append(f"{label}: first page start_ms is {entry.start_ms}, expected 0")
         if prev_start is not None and entry.start_ms <= prev_start:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} out of order "
@@ -1301,9 +1274,7 @@ def _validate_pages_with_blocks(
         seen.add(entry.page)
         expected = first_start.get(entry.page)
         if expected is None:
-            result.errors.append(
-                f"{label}: page entry {pos} page {entry.page} has no sentences"
-            )
+            result.errors.append(f"{label}: page entry {pos} page {entry.page} has no sentences")
         elif expected != entry.start_ms:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} "
@@ -1314,8 +1285,7 @@ def _validate_pages_with_blocks(
     for sentence in sentences:
         if sentence.page is not None and sentence.page not in seen:
             result.errors.append(
-                f"{label}: sentence {sentence.sid} page {sentence.page} "
-                "missing from pages marks"
+                f"{label}: sentence {sentence.sid} page {sentence.page} missing from pages marks"
             )
 
 

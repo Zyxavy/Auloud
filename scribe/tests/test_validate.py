@@ -333,9 +333,10 @@ def test_non_spec_audio_declarations_rejected(tmp_path: Path) -> None:
         root = write_ok_bundle(tmp_path / f"case_{needle}")
         _rewrite_manifest(root, lambda m, p=patch: m["audio"].update(p))
         result = validate_bundle(root, probe=make_probe())
-        assert any(
-            "manifest.json" in e and needle in e for e in result.errors
-        ), (needle, result.errors)
+        assert any("manifest.json" in e and needle in e for e in result.errors), (
+            needle,
+            result.errors,
+        )
 
 
 def test_missing_audio_and_text_files_named(tmp_path: Path) -> None:
@@ -389,79 +390,55 @@ def test_source_file_missing(tmp_path: Path) -> None:
 
 
 def test_unknown_speaker_names_sentence(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 0, 1500, speaker="Ghost")]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 0, 1500, speaker="Ghost")])
     result = validate_bundle(root, probe=make_probe())
-    assert any(
-        "ch001.json" in e and "unknown speaker" in e and "Ghost" in e
-        for e in result.errors
-    )
+    assert any("ch001.json" in e and "unknown speaker" in e and "Ghost" in e for e in result.errors)
 
 
 def test_sid_gap_rejected(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(3, 1500, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(3, 1500, 2800)])
     result = validate_bundle(root, probe=make_probe())
     assert any("ch001.json" in e and "expected 2, got 3" in e for e in result.errors)
 
 
 def test_sid_must_start_at_1(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(2, 0, 1500), _sentence(3, 1500, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(2, 0, 1500), _sentence(3, 1500, 2800)])
     result = validate_bundle(root, probe=make_probe())
     assert any("expected 1, got 2" in e for e in result.errors)
 
 
 def test_first_sentence_must_start_at_0(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 100, 1500), _sentence(2, 1500, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 100, 1500), _sentence(2, 1500, 2800)])
     result = validate_bundle(root, probe=make_probe())
     assert any("first sentence start_ms is 100" in e for e in result.errors)
 
 
 def test_start_after_end_rejected(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 1500, 1500), _sentence(2, 1500, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 1500, 1500), _sentence(2, 1500, 2800)])
     result = validate_bundle(root, probe=make_probe())
     assert any("start_ms 1500 >= end_ms 1500" in e for e in result.errors)
 
 
 def test_negative_start_rejected(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, -5, 1500), _sentence(2, 1500, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, -5, 1500), _sentence(2, 1500, 2800)])
     result = validate_bundle(root, probe=make_probe())
     assert any("negative start_ms" in e for e in result.errors)
 
 
 def test_end_beyond_duration_rejected(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(2, 1500, 9999)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(2, 1500, 9999)])
     result = validate_bundle(root, probe=make_probe())
     assert any("exceeds duration_ms" in e for e in result.errors)
 
 
 def test_overlap_names_both_sentences(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(2, 1400, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 0, 1500), _sentence(2, 1400, 2800)])
     result = validate_bundle(root, probe=make_probe())
-    assert any(
-        "ch001.json" in e and "sentence 2 overlaps sentence 1" in e
-        for e in result.errors
-    )
+    assert any("ch001.json" in e and "sentence 2 overlaps sentence 1" in e for e in result.errors)
 
 
 def test_gap_between_sentences_allowed(tmp_path: Path) -> None:
-    root = write_ok_bundle(
-        tmp_path, sentences=[_sentence(1, 0, 1000), _sentence(2, 2000, 2800)]
-    )
+    root = write_ok_bundle(tmp_path, sentences=[_sentence(1, 0, 1000), _sentence(2, 2000, 2800)])
     assert validate_bundle(root, probe=make_probe()).ok
 
 
@@ -569,9 +546,7 @@ def test_span_start_after_end_rejected(tmp_path: Path) -> None:
     root = write_ok_bundle(
         tmp_path,
         sentences=[
-            _sentence(
-                1, 0, 1500, text="Hello.", spans=[{"start": 4, "end": 2, "style": "bold"}]
-            ),
+            _sentence(1, 0, 1500, text="Hello.", spans=[{"start": 4, "end": 2, "style": "bold"}]),
             _sentence(2, 1500, 2800),
         ],
     )
@@ -588,9 +563,7 @@ def test_heading_level_out_of_range(tmp_path: Path) -> None:
 
 def test_unknown_block_type_rejected(tmp_path: Path) -> None:
     root = write_ok_bundle(tmp_path)
-    _rewrite_chapter(
-        root, "ch001.json", lambda c: c["blocks"].append({"id": 9, "type": "sidebar"})
-    )
+    _rewrite_chapter(root, "ch001.json", lambda c: c["blocks"].append({"id": 9, "type": "sidebar"}))
     result = validate_bundle(root, probe=make_probe())
     assert any("invalid block type 'sidebar'" in e for e in result.errors)
 
@@ -653,9 +626,10 @@ def test_audio_property_mismatches_named(tmp_path: Path) -> None:
         ({"codec": "aac"}, "codec"),
     ]:
         result = validate_bundle(root, probe=make_probe(None, **kwargs))
-        assert any(
-            "audio/ch001.mp3" in e and needle in e for e in result.errors
-        ), (kwargs, result.errors)
+        assert any("audio/ch001.mp3" in e and needle in e for e in result.errors), (
+            kwargs,
+            result.errors,
+        )
 
 
 def test_non_cbr_frames_rejected(tmp_path: Path) -> None:
@@ -705,9 +679,7 @@ def _stub_ffprobe(
         calls.append(list(cmd))
         if timeout:
             raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-        return subprocess.CompletedProcess(
-            args=cmd, returncode=0, stdout=info, stderr=""
-        )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=info, stderr="")
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
     return calls
@@ -778,9 +750,7 @@ def test_probe_no_audio_stream_with_rc0_raises(
 def test_probe_invalid_packets_raise(
     monkeypatch: pytest.MonkeyPatch, packets: list[dict[str, str]], error: str
 ) -> None:
-    info = json.dumps(
-        {"streams": [{"channels": 1, "sample_rate": "24000"}], "packets": packets}
-    )
+    info = json.dumps({"streams": [{"channels": 1, "sample_rate": "24000"}], "packets": packets})
     _stub_ffprobe(monkeypatch, info=info)
     with pytest.raises(AudioProbeError, match=error):
         probe_audio_ffprobe(Path("audio/ch001.mp3"))
