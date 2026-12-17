@@ -19,26 +19,112 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: player-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  verify:
-    runs-on: windows-latest
-    timeout-minutes: 45
+  unit-tests:
+    name: unit tests (core + full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - name: Install uv
-        run: python -m pip install uv
+      - name: Read pinned Gradle version
+        id: gradle-ver
+        run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle-ver.outputs.version }}
       - name: Install Android platform
-        run: '& "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-36"'
-      - name: Verify both Player flavors
-        run: ./scripts/verify.ps1 player
-      - name: Save JVM and lint reports
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+      - name: Run Player automation tests
+        working-directory: player
+        run: python3 -m unittest discover -s tools
+      - name: Run JVM unit tests
+        working-directory: player
+        run: gradle --no-daemon -Pkotlin.daemon.jvmargs=-Xmx4g :app:testCoreDebugUnitTest :app:testFullDebugUnitTest
+      - name: Save unit test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: player-reports
-          path: player/app/build/reports/
+          name: player-unit-reports
+          path: player/app/build/reports/tests/
           retention-days: 7
+
+  lint:
+    name: lint (${{ matrix.flavor }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: core
+            cap: Core
+          - flavor: full
+            cap: Full
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Read pinned Gradle version
+        id: gradle-ver
+        run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle-ver.outputs.version }}
+      - name: Install Android platform
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+      - name: Lint ${{ matrix.flavor }} debug
+        working-directory: player
+        run: gradle --no-daemon -Pkotlin.daemon.jvmargs=-Xmx4g :app:lint${{ matrix.cap }}Debug
+      - name: Save lint report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: player-lint-${{ matrix.flavor }}
+          path: player/app/build/reports/lint-results-${{ matrix.flavor }}Debug.*
+          retention-days: 7
+
+  release-verify:
+    name: release + license check (${{ matrix.flavor }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: core
+            cap: Core
+          - flavor: full
+            cap: Full
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Read pinned Gradle version
+        id: gradle-ver
+        run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle-ver.outputs.version }}
+      - name: Install Android platform
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+      - name: Assemble and audit ${{ matrix.flavor }} release
+        working-directory: player
+        run: gradle --no-daemon -Pkotlin.daemon.jvmargs=-Xmx4g -PauditFlavor=${{ matrix.flavor }} :app:assemble${{ matrix.cap }}Release :app:licenseScan :app:releaseManifestCheck

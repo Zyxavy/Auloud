@@ -1,0 +1,62 @@
+#!/usr/bin/env sh
+set -eu
+
+zero="0000000000000000000000000000000000000000"
+changed=""
+
+cr=$(printf '\r')
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  remote_sha=${remote_sha%"$cr"}
+  [ -z "$local_sha" ] || [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+      files=$(git diff --name-only "origin/main...$local_sha")
+    else
+      files=$(git diff-tree --no-commit-id --name-only -r "$local_sha")
+    fi
+  else
+    files=$(git diff --name-only "$remote_sha..$local_sha")
+  fi
+  if [ -n "$files" ]; then
+    changed="${changed}${changed:+
+}${files}"
+  fi
+done
+
+[ -z "$changed" ] && exit 0
+
+run_pwsh() {
+  if command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify.ps1 "$@"
+  else
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify.ps1 "$@"
+  fi
+}
+
+has_match() {
+  printf '%s\n' "$changed" | grep -Eq "$1"
+}
+
+if has_match '^(scribe/|spec/)'; then
+  echo "[pre-push] Scribe quick check..."
+  run_pwsh scribe -Quick
+fi
+
+if has_match '^scribe-rs/scribe-app/'; then
+  echo "[pre-push] Desktop quick check..."
+  run_pwsh desktop -Quick
+fi
+
+if has_match '^scribe-rs/.*(\.rs$|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$)'; then
+  echo "[pre-push] Rust clippy check..."
+  cargo clippy --manifest-path scribe-rs/Cargo.toml --workspace --all-targets --locked -- -D warnings
+fi
+
+if has_match '^(player/|spec/)'; then
+  if [ "${AULOUD_SKIP_PLAYER_HOOK:-0}" = "1" ]; then
+    echo "[pre-push] Skipping Player quick check (AULOUD_SKIP_PLAYER_HOOK=1)."
+  else
+    echo "[pre-push] Player quick check..."
+    run_pwsh player -Quick
+  fi
+fi

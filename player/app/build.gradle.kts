@@ -233,8 +233,14 @@ tasks.register("licenseScan") {
         }
         // Latin-1 keeps every byte readable for marker search (no decode fail).
         fun ByteArray.asSearchable(): String = String(this, Charsets.ISO_8859_1)
+        val requestedFlavor = providers.gradleProperty("auditFlavor").orNull
+        val flavors = when (requestedFlavor) {
+            null -> listOf("core", "full")
+            "core", "full" -> listOf(requestedFlavor)
+            else -> throw GradleException("licenseScan: auditFlavor must be 'core' or 'full', got '$requestedFlavor'")
+        }
         var failures = 0
-        for (flavor in listOf("core", "full")) {
+        for (flavor in flavors) {
             val found = archives(flavor)
             if (found.isEmpty()) {
                 logger.error(
@@ -289,11 +295,17 @@ tasks.register("releaseManifestCheck") {
     group = "verification"
     description = "VC2/TR1: fail when a merged core/full release manifest lacks INTERNET (Wi-Fi receive needs it)."
     doLast {
+        val requestedFlavor = providers.gradleProperty("auditFlavor").orNull
+        val wantedTokens = when (requestedFlavor) {
+            null -> listOf("coreRelease", "fullRelease")
+            "core", "full" -> listOf("${requestedFlavor}Release")
+            else -> throw GradleException("releaseManifestCheck: auditFlavor must be 'core' or 'full', got '$requestedFlavor'")
+        }
         val merged = layout.buildDirectory.dir("intermediates/merged_manifest").get().asFile
         val manifests = if (merged.isDirectory) {
             merged.walkTopDown().filter {
                 it.isFile && it.name == "AndroidManifest.xml" &&
-                    (it.path.contains("coreRelease") || it.path.contains("fullRelease"))
+                    wantedTokens.any { token -> it.path.contains(token) }
             }.toList()
         } else {
             emptyList()

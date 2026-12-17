@@ -7,6 +7,7 @@
 *.md text eol=lf
 *.toml text eol=lf
 *.rs text eol=lf
+.githooks/* text eol=lf
 *.mp3 binary
 *.m4a binary
 *.wav binary
