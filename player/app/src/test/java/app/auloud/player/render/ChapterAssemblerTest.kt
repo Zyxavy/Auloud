@@ -113,6 +113,22 @@ class ChapterAssemblerTest {
     }
 
     @Test
+    fun mixedRatesPreserveInputWhenApplyingGains() {
+        val native = FloatArray(2400) { -0.25f }
+        val lower = FloatArray(1600) { 0.125f }
+        val (result, sink) = assembleSimple(
+            listOf(paraBlock(1, meta(1), meta(2, rate = 16000, samples = lower.size))),
+            mapOf(1 to native, 2 to lower),
+            gains = mapOf("narrator" to 2.0)
+        )
+        assertTrue(native.all { it == -0.25f })
+        assertTrue(lower.all { it == 0.125f })
+        assertEquals(0.5, result.peakBeforeCap, 0.0)
+        assertEquals(0.5, sink.peak, 0.0)
+        assertEquals(950, result.durationMs)
+    }
+
+    @Test
     fun mixedRates_resampleThenCountLandsOnExactMs() {
         val blocks = listOf(
             AssemblyBlockMeta(

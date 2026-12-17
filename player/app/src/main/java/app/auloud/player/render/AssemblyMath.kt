@@ -117,7 +117,6 @@ object AssemblyMath {
         if (samples.size == 1) {
             return FloatArray(outLen) { samples[0] }
         }
-        val src = DoubleArray(samples.size) { samples[it].toDouble() }
         val out = FloatArray(outLen)
         if (outLen == 1) {
             out[0] = samples[0]
@@ -129,7 +128,7 @@ object AssemblyMath {
             val lo = pos.toInt()
             val hi = minOf(lo + 1, samples.size - 1)
             val frac = pos - lo.toDouble()
-            out[j] = (src[lo] * (1.0 - frac) + src[hi] * frac).toFloat()
+            out[j] = (samples[lo].toDouble() * (1.0 - frac) + samples[hi].toDouble() * frac).toFloat()
         }
         return out
     }

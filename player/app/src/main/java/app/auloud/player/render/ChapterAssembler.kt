@@ -437,9 +437,13 @@ object ChapterAssembler {
         var peak = 0.0
         for (item in ordered) {
             val native = loadChecked(chapterNumber, item.meta, pcmFor)
-            val resampled = AssemblyMath.resampleMono(native, item.meta.nativeRateHz)
+            val samples = if (item.meta.nativeRateHz == AssemblyMath.SAMPLE_RATE_HZ) {
+                native
+            } else {
+                AssemblyMath.resampleMono(native, item.meta.nativeRateHz)
+            }
             val gain = bookGainsLinear[item.meta.role] ?: 1.0
-            for (sample in resampled) {
+            for (sample in samples) {
                 val gained = (sample.toDouble() * gain).toFloat()
                 if (!gained.isFinite()) {
                     throw IllegalArgumentException(
