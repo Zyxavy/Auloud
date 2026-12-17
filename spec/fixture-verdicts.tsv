@@ -1,0 +1,57 @@
+fixture	scribe_file	scribe_rule	player_diagnostic
+bad-1x-fields	manifest.json	ENCODER-1X	manifest.json: render_state "complete" must be absent in 1.x bundles (2.0 only)
+bad-2.0-complete	manifest.json	GAIN-EMPTY	manifest.json: gain_db present but empty (need one number per role)
+bad-2.0-none	manifest.json	AUDIO-NONE-FORBIDDEN	manifest.json: audio must be absent when render_state is 'none' (unrendered books carry no audio)
+bad-2.0-noneaudio	manifest.json	AUDIO-NONE-FORBIDDEN	manifest.json: audio must be absent when render_state is 'none' (unrendered books carry no audio)
+bad-2.0-partial	manifest.json	ENTRY-AUDIO-WITHOUT-DURATION	manifest.json: chapter 1 render_fingerprint.engine must be a non-empty string (namespaced engine id)
+bad-2.0-partialall	manifest.json	ENTRY-AUDIO-EXT-2X	text/ch001.json: spec_version "1.1" does not match manifest spec_version '2.0' (2.0 chapters belong to 2.0
+bad-2.0-state	manifest.json	AUDIO-MISSING-2X	manifest.json: render_state "half" must be one of none, partial, complete
+bad-2.0-voices	manifest.json	VOICES-RESERVED-MISSING	text/ch001.json: voices missing reserved speaker 'dialogue' (2.0 books need both narrator and dialogue))
+bad-audio	audio/ch001.mp3	AUDIO-CODEC-MP3	manifest.json: chapter 9 audio file "audio/ch009.m4a" must end in .mp3 (m4a audio needs spec 2.0)
+bad-blank	manifest.json	MANIFEST-BLANK-FIELD	manifest.json: missing required field title
+bad-chapter	manifest.json	ENTRY-DURATION-ABSENT-1X	text/ch001.json: sids [1, 3, 4, 5, 6, 7, 8, 9]: must run 1..8 in order
+bad-empty	manifest.json	NO-CHAPTERS	manifest.json: no chapters listed
+bad-json	manifest.json	JSON-SYNTAX-MANIFEST	manifest.json: invalid or incomplete manifest
+bad-manifest	manifest.json	AUDIO-BITRATE	manifest.json: audio.format "ogg" must be "mp3" or "m4a"
+bad-noaudio	manifest.json	AUDIO-MISSING-1X	manifest.json: missing required field audio (absent)
+bad-source	manifest.json	SRC-SHA-NOT-HEX	manifest.json: source sha256 is not a 64-char hex string
+bad-vers	manifest.json	VERS-GATE-MANIFEST	manifest.json: spec_version "9.9" must be "1.0", "1.1", "1.2" or "2.0"
+missing-field	manifest.json	SHAPE-REQ-STR	manifest.json: invalid or incomplete manifest: Field 'title'
+missing-mp3	manifest.json	AUDIO-FILE-MISSING	manifest.json: chapter 1 text file missing text/ch001.json
+multivoice-golden	-	-	-
+partial-aac-golden	-	-	-
+partial-golden	-	-	-
+pdf-golden	-	-	-
+rendered-aac-golden	-	-	-
+scribe-golden	-	-	-
+shape-audio-req	manifest.json	SHAPE-AUDIO-REQUIRED	manifest.json: invalid or incomplete manifest
+shape-chapter	manifest.json	SHAPE-CHAPTER-ENTRY	manifest.json: invalid or incomplete manifest
+shape-chapters	manifest.json	SHAPE-REQ-LIST	manifest.json: invalid or incomplete manifest
+shape-dur	manifest.json	ENTRY-DURATION-NONPOS	manifest.json: chapter 1 has non-positive duration_ms 0
+shape-durfile	manifest.json	ENTRY-DURATION-ABSENT-1X	manifest.json: chapter 1 missing required field duration_ms (absent)
+shape-fp	manifest.json	SHAPE-FP-OBJECT	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-speeds	manifest.json	SHAPE-FP-SPEEDS-OBJECT	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-speedsmap	manifest.json	SHAPE-FP-SPEEDS-MAP	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-versions	manifest.json	SHAPE-FP-VERSIONS-OBJECT	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-versionsmap	manifest.json	SHAPE-FP-VERSIONS-MAP	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-voices	manifest.json	SHAPE-FP-VOICES-OBJECT	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-fp-voicesmap	manifest.json	SHAPE-FP-VOICES-MAP	manifest.json: chapter 1 render_fingerprint is 2.0-only (absent in 1.x bundles)
+shape-gain	manifest.json	SHAPE-GAIN-OBJECT	manifest.json: chapter 1 audio file missing audio/ch001.mp3
+shape-gainmap	manifest.json	SHAPE-GAIN-MAP	manifest.json: chapter 1 audio file missing audio/ch001.mp3
+shape-manifest	manifest.json	SHAPE-MANIFEST-OBJECT	manifest.json: invalid or incomplete manifest
+shape-optbool	manifest.json	SHAPE-OPT-BOOL	manifest.json: invalid or incomplete manifest
+shape-optfloat	manifest.json	SHAPE-OPT-FLOAT	manifest.json: chapter 1 audio file missing audio/ch001.mp3
+shape-optint	manifest.json	SHAPE-OPT-INT	manifest.json: chapter 1 audio file missing audio/ch001.mp3
+shape-optstr	manifest.json	SHAPE-OPT-STR	manifest.json: invalid or incomplete manifest
+shape-reqint	manifest.json	SHAPE-REQ-INT	manifest.json: invalid or incomplete manifest: Field 'index'
+shape-reqlist	manifest.json	SHAPE-REQ-LIST	manifest.json: invalid or incomplete manifest
+shape-reqstr	manifest.json	SHAPE-REQ-STR	manifest.json: invalid or incomplete manifest: Field 'spec_version'
+shape-source	manifest.json	SHAPE-SOURCE-OBJECT	manifest.json: invalid or incomplete manifest
+shape-src	text/ch001.json	CHAPTER-SRC-ABSENT-MISMATCH	text/ch001.json: invalid source_index 0 (need 1-based source chapter))
+shape-srcfile	source/book.epub	SRC-FILE-MISSING	source/book.epub: file missing (listed in manifest source)
+shape-srcrange	manifest.json	SRC-IDX-DUP	manifest.json: chapter 2 missing source_index (range bundles need source_index on every chapter)
+shape-vers	text/ch001.json	VERS-GATE-CHAPTER	text/ch001.json: spec_version "9.9" must be "1.0", "1.1", "1.2" or "2.0")
+shape-voice	manifest.json	SHAPE-VOICE-ENTRY	manifest.json: invalid or incomplete manifest
+shape-voices	manifest.json	SHAPE-VOICES-OBJECT	manifest.json: invalid or incomplete manifest
+unrendered-golden	-	-	-
+valid-bundle	-	-	-

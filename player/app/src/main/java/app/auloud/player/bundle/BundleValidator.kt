@@ -70,23 +70,12 @@ object BundleValidator {
     /** CP4: text files over this size are refused without parsing (8 MB). */
     const val MAX_TEXT_BYTES = 8 * 1024 * 1024
 
-    /** Spec versions this Player reads (IN1: 2.0 joins the 1.x line). */
-    val SUPPORTED_VERSIONS = setOf("1.0", "1.1", "1.2", "2.0")
-
-    /** 1.x versions: audio and timings are required, never conditional. */
-    val V1_VERSIONS = setOf("1.0", "1.1", "1.2")
-
-    /** IN1: manifest `render_state` values (spec 2.0 section 3). */
-    val RENDER_STATES = setOf("none", "partial", "complete")
-
-    /** IN1: reserved 2.0 speakers (spec 2.0 section 3). */
-    val RESERVED_SPEAKERS = setOf("narrator", "dialogue")
-
-    /** RN1: manifest `audio.format` values (spec 2.0 part 2 section 2). */
-    val AUDIO_FORMATS = setOf("mp3", "m4a")
-
-    /** RN1: roles carrying per-role gain (spec 2.0 part 2 section 3). */
-    val GAIN_ROLES = setOf("narrator", "dialogue")
+    val SUPPORTED_VERSIONS = BundleRules.ALLOWED_SPEC_VERSIONS
+    val V1_VERSIONS = BundleRules.V1_SPEC_VERSIONS
+    val RENDER_STATES = BundleRules.RENDER_STATES
+    val RESERVED_SPEAKERS = BundleRules.RESERVED_SPEAKERS
+    val AUDIO_FORMATS = BundleRules.AUDIO_FORMATS
+    val GAIN_ROLES = RESERVED_SPEAKERS
 
     /**
      * RN1: `mp3`/`m4a` from a chapter `audio` path extension, null for
@@ -381,36 +370,17 @@ object BundleValidator {
         }
         val rendered = manifest.chapters.count { it.durationMs != null }
         val unrendered = manifest.chapters.size - rendered
-        return when (manifest.renderState) {
-            "none" ->
-                if (rendered > 0) {
-                    listOf(
-                        "manifest.json: render_state 'none' but $rendered chapter(s) carry " +
-                            "duration_ms (unrendered books omit audio and duration_ms everywhere)"
-                    )
-                } else {
-                    emptyList()
-                }
-            "complete" ->
-                if (unrendered > 0) {
-                    listOf(
-                        "manifest.json: render_state 'complete' but $unrendered chapter(s) omit " +
-                            "duration_ms (rendered books carry audio and duration_ms everywhere)"
-                    )
-                } else {
-                    emptyList()
-                }
-            else ->
-                if (rendered > 0 && unrendered > 0) {
-                    emptyList()
-                } else {
-                    listOf(
-                        "manifest.json: render_state 'partial' needs at least one rendered and " +
-                            "one unrendered chapter " +
-                            "(got $rendered rendered, $unrendered unrendered)"
-                    )
-                }
+        val allowed = BundleRules.allowedStates.getValue((rendered > 0) to (unrendered > 0))
+        if (manifest.renderState in allowed) return emptyList()
+        val error = when (manifest.renderState) {
+            "none" -> "manifest.json: render_state 'none' but $rendered chapter(s) carry " +
+                "duration_ms (unrendered books omit audio and duration_ms everywhere)"
+            "complete" -> "manifest.json: render_state 'complete' but $unrendered chapter(s) omit " +
+                "duration_ms (rendered books carry audio and duration_ms everywhere)"
+            else -> "manifest.json: render_state 'partial' needs at least one rendered and " +
+                "one unrendered chapter (got $rendered rendered, $unrendered unrendered)"
         }
+        return listOf(error)
     }
 
     /**

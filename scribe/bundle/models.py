@@ -38,10 +38,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-#: Spec 2.0 book render states (manifest ``render_state``; IN1, D-082).
-RENDER_STATES = ("none", "partial", "complete")
-#: Spec 2.0 reserved on-device speakers (every 2.0 sentence uses one).
-RESERVED_SPEAKERS = ("narrator", "dialogue")
+from bundle.rules import RENDER_STATES as RENDER_STATES
+from bundle.rules import RESERVED_SPEAKERS as RESERVED_SPEAKERS
 
 
 class BundleError(ValueError):
@@ -547,9 +545,7 @@ class Sentence:
                 quote = None
         pair_raw = data.get("split_pair")
         split_pair = (
-            pair_raw
-            if isinstance(pair_raw, int) and not isinstance(pair_raw, bool)
-            else None
+            pair_raw if isinstance(pair_raw, int) and not isinstance(pair_raw, bool) else None
         )
         return cls(
             sid=_require_int(data, "sid"),

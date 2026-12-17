@@ -50,6 +50,7 @@ from bundle.models import (
     RenderFingerprint,
     Sentence,
 )
+from bundle.rules import ALLOWED_SPEC_VERSIONS, ALLOWED_STATES, AUDIO_FORMATS, V1_SPEC_VERSIONS
 from draft import sha256_of_file
 from proc import no_window_kwargs
 
@@ -68,15 +69,7 @@ FORMAT_BITRATE_TOLERANCE_BPS = 8000
 AAC_BITRATE_TOLERANCE_BPS = 16000
 ALLOWED_SAMPLE_RATES = (24000, 22050)
 ALLOWED_SPAN_STYLES = ("italic", "bold")
-#: Manifest ``audio.format`` values (spec 2.0 part 2; 1.x books always mp3).
-AUDIO_FORMATS = ("mp3", "m4a")
-#: Roles carrying per-role gain (spec 2.0 part 2, same keys as D-095).
-GAIN_ROLES = ("narrator", "dialogue")
-#: Bundle contract versions accepted (spec v1.2 additive: range builds write "1.2";
-#: spec v2.0 major: unrendered books write "2.0", IN1 D-082).
-ALLOWED_SPEC_VERSIONS = ("1.0", "1.1", "1.2", "2.0")
-#: 1.x versions (rendered books with required audio and timings).
-V1_SPEC_VERSIONS = ("1.0", "1.1", "1.2")
+GAIN_ROLES = RESERVED_SPEAKERS
 
 FFPROBE_HELP = "Install ffmpeg (provides ffprobe), then re-run: winget install ffmpeg"
 
@@ -646,17 +639,19 @@ def _validate_render_state_consistency(manifest: Manifest, result: ValidationRes
     rendered = sum(1 for e in manifest.chapters if e.duration_ms is not None)
     unrendered = len(manifest.chapters) - rendered
     state = manifest.render_state
-    if state == "none" and rendered:
+    if state in ALLOWED_STATES[rendered > 0, unrendered > 0]:
+        return
+    if state == "none":
         result.errors.append(
             f"manifest.json: render_state 'none' but {rendered} chapter(s) carry "
             "duration_ms (unrendered books omit audio and duration_ms everywhere)"
         )
-    elif state == "complete" and unrendered:
+    elif state == "complete":
         result.errors.append(
             f"manifest.json: render_state 'complete' but {unrendered} chapter(s) omit "
             "duration_ms (rendered books carry audio and duration_ms everywhere)"
         )
-    elif state == "partial" and not (rendered and unrendered):
+    else:
         result.errors.append(
             "manifest.json: render_state 'partial' needs at least one rendered and "
             "one unrendered chapter "
