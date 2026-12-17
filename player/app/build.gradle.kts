@@ -198,6 +198,11 @@ dependencies {
 // constants (tts/KittenPack.kt, tts/ModelPacks.kt) carry that string.
 // Uses only the JDK zip API (no dependency).
 tasks.register("licenseScan") {
+    // Wait for requested builds, while still allowing scans of existing archives.
+    mustRunAfter(
+        "assembleCoreDebug", "assembleFullDebug", "assembleCoreRelease", "assembleFullRelease",
+        "bundleCoreDebug", "bundleFullDebug", "bundleCoreRelease", "bundleFullRelease",
+    )
     group = "verification"
     description = "VC1: fail when core ships sherpa/onnxruntime/espeak files or markers, or full lacks its notices."
     doLast {
@@ -280,6 +285,7 @@ tasks.register("licenseScan") {
 // (from player/):
 // .\gradlew.bat --no-daemon :app:assembleCoreRelease :app:assembleFullRelease :app:releaseManifestCheck
 tasks.register("releaseManifestCheck") {
+    mustRunAfter("assembleCoreRelease", "assembleFullRelease", "bundleCoreRelease", "bundleFullRelease")
     group = "verification"
     description = "VC2/TR1: fail when a merged core/full release manifest lacks INTERNET (Wi-Fi receive needs it)."
     doLast {
