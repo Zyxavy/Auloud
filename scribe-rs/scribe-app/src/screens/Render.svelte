@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SpeechReview from "./SpeechReview.svelte";
   import { get, post, put } from "../lib/api/client.ts";
   import type { BookDetail, BuildResult, PlanResult, Settings } from "../lib/api/types.ts";
   import { emptyForm, finishedLines, setPages, setRange, SPEEDS, toggle, toSelection } from "../lib/logic/render.ts";
@@ -91,6 +92,9 @@
 <section aria-labelledby="render-heading">
   <h3 id="render-heading" tabindex="-1">Make audio</h3>
   {#if note}<p role="status">{note}</p>{/if}
+  {#if detail.speech_review?.length}
+    <SpeechReview {base} findings={detail.speech_review} />
+  {/if}
   {#if finished.length > 0}
     <ul aria-label="Finished audiobooks">
       {#each finished as line (line)}<li>{line}</li>{/each}

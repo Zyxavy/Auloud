@@ -116,6 +116,15 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   title, sentences, est_seconds}]`, `cast` summary, `bundles: [{id, path,
   chapters, duration_ms, valid, errors}]`, `validation`, `on_tablet`,
   transfer record. `400 path-traversal` on a bad id; `404 book-not-found`.
+  The `speech_review` array lists pending findings for the latest selection.
+  Each row includes `id`, `request`, source `chapter`, `sid`, `text`, `reasons`,
+  `failure` (known synthesis failure) and `retried`.
+- `POST /api/books/{book_id}/speech/{identity}/{action}` requires the token.
+  Use the finding's `id` as `identity`. `listen` returns a private mono WAV.
+  `accept` records the current take and `retry` queues one replacement.
+  Both return the remaining findings. A stale finding or second retry gives
+  `409 speech-review`. A build paused with exit 3 resumes with the same
+  selection after review. A replacement can itself need acceptance.
 - `POST /api/books/upload` (token required; multipart field `file`, `.epub`
   or `.pdf` only, 100 MiB cap) -> `202 {book_id, filename,
   status: "drafting", job_id}` (queues a draft job on the FIFO).

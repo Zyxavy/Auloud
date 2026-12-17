@@ -162,6 +162,9 @@
           {#if backend.reason}<div>{backend.reason}</div>{/if}
         </div>
       {/if}
+      {#if job.kind === "build" && job.state === "paused" && job.exit === 3}
+        <p>Review flagged sentences in Make audio, then resume this job.</p>
+      {/if}
       {#if job.error}<p role="alert">Error {job.error.rule}: {job.error.message}</p>{/if}
       <div class="line">
         {#if !gpu && canPause(job.state)}

@@ -120,6 +120,8 @@ from typing import Any
 
 import numpy as np
 
+from audio import review
+from audio.speech_check import inspect_speech
 from audio.assemble import AssembledChapter, apply_loudness_gain, assemble_chapter
 from audio.encode import encode_assembled_chapter
 import audio.assemble as assemble_mod
@@ -214,11 +216,16 @@ def _assembly_fingerprint() -> dict[str, Any]:
             "bitrate_kbps": encode_mod.BITRATE_KBPS,
         },
         "buffer": BUFFER_VERSION,
+        "speech_check": 1,
     }
 
 
 class BuildError(ValueError):
     """``scribe build`` cannot proceed or a chapter failed (see message)."""
+
+
+class SpeechReviewRequired(BuildError):
+    """The selected chapters are ready for review before publication."""
 
 
 class BuildStoppedError(BuildError):
@@ -1055,6 +1062,12 @@ def chapter_up_to_date(
             return None
         if raw.get("fallback_silence_ms") != (expected_silence or {}):
             return None
+        for issue in raw.get("speech_issues", []):
+            work = json_path.parent.parent.parent
+            if not review.preview_path(work, issue["id"]).is_file():
+                return None
+            if not issue["retried"] and review.retry_dir(work, issue["request"]).exists():
+                return None
         chapter = ChapterFile.from_dict(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -1472,6 +1485,7 @@ def run_build(
     extra_engines: dict[str, TTSEngine] | None = None,
     models_dir: Path | str = Path("models"),
     strict: bool = False,
+    review_speech: bool = False,
     fail_after: int | None = None,
     workers: int = 1,
     worker_threads: int = 1,
@@ -1514,6 +1528,7 @@ def run_build(
         ``None`` constructs a needed Piper engine from ``models_dir``.
         Tests inject fakes here for mixed-engine casts.
     :param strict: abort the whole build on the first chapter error.
+    :param review_speech: hold export while selected sentences need review.
         Non-strict renders every remaining chapter first, then raises
         :class:`BuildError` listing all failures (no bundle either way —
         gaps cannot be represented, so the failure is recorded instead).
@@ -1615,6 +1630,7 @@ def run_build(
             extra_engines=extra_engines,
             models_dir=models_dir,
             strict=strict,
+            review_speech=review_speech,
             fail_after=fail_after,
             workers=workers,
             worker_threads=worker_threads,
@@ -1650,6 +1666,7 @@ def _run_build_locked(
     extra_engines: dict[str, TTSEngine] | None,
     models_dir: Path | str,
     strict: bool,
+    review_speech: bool,
     fail_after: int | None,
     workers: int,
     worker_threads: int = 1,
@@ -1836,12 +1853,19 @@ def _run_build_locked(
                 | {"title": title, "chapters_total": len(render_chapters)}
             )
 
+    issues = {index: [] for index in selected}
+    engine_versions = {name: engine.engine_version for name, engine in engines.items() if engine}
+    has_retries = (work_dir / "speech" / "retry").exists()
+
+    def _request(index: int, sentence: Sentence, resolved: ResolvedVoice) -> str:
+        return review.request_id(index, sentence, resolved, engine_versions[resolved.engine], VOICE_PITCH)
+
     def _synth_fn(
         plan: dict[int, ResolvedVoice],
         stats: CacheStats,
         chapter_index: int,
-    ) -> Callable[[Sentence], np.ndarray]:
-        def _synth(sentence: Sentence) -> np.ndarray:
+    ) -> Callable[[Sentence, Path | None], np.ndarray]:
+        def _synth(sentence: Sentence, retry: Path | None) -> np.ndarray:
             if stopped_fn():
                 raise BuildStoppedError(
                     f"build: stopped: cooperative stop at chapter {chapter_index} "
@@ -1853,6 +1877,10 @@ def _run_build_locked(
                 raise BuildError(
                     f"build: no {resolved.engine} engine for "
                     f"{resolved.character} (sentence {sentence.sid})"
+                )
+            if retry is not None:
+                return review.replacement(
+                    retry, synth_engine, sentence.text, resolved, VOICE_PITCH, stats, stage_times.timed
                 )
             audio = get_or_synth(
                 synth_engine,
@@ -1919,6 +1947,7 @@ def _run_build_locked(
                 _fingerprint(cast, engines, chapter, emotion=emotion),
             )
         if hit is not None:
+            issues[index] = _read_json(render_text / f"{stem}.json").get("speech_issues", [])
             event("validated", chapter=index, reused=True, audio_ms=hit.duration_ms)
         return hit
 
@@ -1978,37 +2007,43 @@ def _run_build_locked(
 
             def _emit_synth(sentence: Sentence) -> np.ndarray:
                 hits0, misses0 = chapter_stats.hits, chapter_stats.misses
+                resolved = plan[sentence.sid]
+                request = _request(index, sentence, resolved)
+                retry = review.retry_dir(work_dir, request) if has_retries else None
+                if retry is not None and not retry.is_dir():
+                    retry = None
                 try:
                     with span("sentence", chapter=index):
-                        audio = base_synth(sentence)
+                        audio = base_synth(sentence, retry)
                     if np.asarray(audio).size == 0:
                         raise ValueError(
                             f"sentence {sentence.sid} synthesized to empty audio"
                         )
-                except BuildStoppedError:
-                    raise
-                except BuildError:
-                    # Config errors (no engine for a voice) fail loud:
-                    # skipping those would ship chapters of silence.
+                except (BuildStoppedError, BuildError):
                     raise
                 except Exception as exc:
-                    # One bad sentence (no phonemes, empty audio) must
-                    # not kill its chapter: brief silence keeps sids and
-                    # timings contiguous. Strict mode keeps aborting.
+                    audio = np.zeros(
+                        assemble_mod.samples_for_ms(assemble_mod.PAUSE_SENTENCE_MS), dtype=np.float32
+                    )
+                    issues[index].append(review.record(
+                        work_dir, index, sentence, request, audio, ["synthesis_failed"],
+                        failure=True, retried=retry is not None,
+                    ))
                     if strict:
                         raise
                     omitted_sids.append(sentence.sid)
                     log_lines.append(
                         f"chapter {index} {chapter.title}: sentence "
-                        f"{sentence.sid} skipped "
-                        f"({type(exc).__name__}: {exc})"
+                        f"{sentence.sid} skipped ({type(exc).__name__}: {exc})"
                     )
-                    audio = np.zeros(
-                        assemble_mod.samples_for_ms(
-                            assemble_mod.PAUSE_SENTENCE_MS
-                        ),
-                        dtype=np.float32,
-                    )
+                else:
+                    with span("speech_check", chapter=index):
+                        reasons = inspect_speech(audio, sentence.text, resolved.speed)
+                    if reasons:
+                        issues[index].append(review.record(
+                            work_dir, index, sentence, request, audio, reasons,
+                            failure=False, retried=retry is not None,
+                        ))
                 _emit_sentence(index, sentence, chapter_stats, hits0, misses0)
                 return audio
 
@@ -2044,6 +2079,7 @@ def _run_build_locked(
                         encode_assembled_chapter(to_encode, staged_audio, chapter_label=stem)
                     payload = timed_chapter.to_dict()
                     payload[RENDER_FINGERPRINT_KEY] = fingerprint
+                    payload["speech_issues"] = issues[index]
                     payload["fallback_silence_ms"] = {
                         str(sid): assemble_mod.PAUSE_SENTENCE_MS for sid in omitted_sids
                     }
@@ -2275,6 +2311,11 @@ def _run_build_locked(
                 emotion=emotion,
             )
             kokoro = {sid: v for sid, v in plan.items() if v.engine == NARRATOR_ENGINE}
+            if has_retries:
+                for sentence in chapter.sentences_in_order():
+                    resolved = kokoro.get(sentence.sid)
+                    if resolved and review.retry_dir(work_dir, _request(chapter.chapter, sentence, resolved)).exists():
+                        del kokoro[sentence.sid]
             items, owners = speech.requests(chapter, kokoro, engines)
             if not owners:
                 _submit(chapter.chapter)
@@ -2348,6 +2389,20 @@ def _run_build_locked(
 
     finally:
         encode_pool.shutdown(wait=True, cancel_futures=True)
+        review.save(work_dir, issues)
+
+    pending_review = review.findings(work_dir)
+    if pending_review:
+        failures = sum(row["failure"] for row in pending_review)
+        message = (
+            f"speech review: {failures} failures, {len(pending_review) - failures} warnings. "
+            f"See {work_dir / 'speech-review.json'}"
+        )
+        log_lines.append(message)
+        _log_now()
+        if review_speech:
+            raise SpeechReviewRequired(message + ". Review the flagged sentences before export.")
+        print(message, file=sys.stderr)
 
     if stopped_fn():
         raise BuildStoppedError("build: stopped before bundle export")

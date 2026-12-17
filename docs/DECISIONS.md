@@ -2067,3 +2067,7 @@ The [WP4 desktop comparison](perf/dispatch.md) found a 0.7% difference in median
 ### D-248: Keep speech reuse independent of export identity
 
 Use the range ID for the desktop export directory and the source book ID for private work. A render fingerprint decides whether to rebuild a chapter. The sentence cache key decides whether each clause needs synthesis. Resolve cast changes for the whole draft before saving, then render only the requested chapters. [WP6](perf/speech-reuse.md) compares scoped and retained preview engines. Keep model sessions scoped to a render or preview and reuse the audio on disk.
+
+### D-249: Review the sentence before adding chapter pauses
+
+[WP7](perf/speech-review.md) inspects synthesized or cached audio before assembly adds deliberate pauses. Keep findings and previews private. Bind acceptance to the sentence request, the preview audio and the reasons. Give each source sentence and voice configuration one isolated retry so a repair cannot change identical lines elsewhere. Desktop builds pause before publication for unresolved findings. CLI builds report them and offer the same pause with `--review-speech`. Strict mode still aborts on synthesis errors.

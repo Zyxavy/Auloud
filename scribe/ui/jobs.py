@@ -1093,6 +1093,7 @@ class JobManager:
             "--stop-file",
             str(folder / STOP_FILENAME),
             "--no-progress",
+            "--review-speech",
         )
         if job.get("chapters"):
             cmd += ["--chapters", str(job["chapters"])]
@@ -1580,11 +1581,8 @@ class JobManager:
             self._finish_cancelled(job, folder, code)
             self._pump_queue()
             return
-        if pausing:
-            # Graceful stop requested: the child saw the sentinel and left
-            # through BuildStoppedError (non-zero exit). Treat any exit here
-            # as paused — the cache is intact by construction — and drop the
-            # fulfilled request file.
+        if pausing or (code == 3 and job.get("kind") == "build"):
+            # Both a requested pause and a speech review hold keep the cache resumable.
             try:
                 (folder / STOP_FILENAME).unlink(missing_ok=True)
             except OSError:

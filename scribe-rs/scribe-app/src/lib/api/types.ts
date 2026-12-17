@@ -66,7 +66,18 @@ export interface CastSummary {
   has_narrator: boolean;
 }
 
+export interface SpeechFinding {
+  id: string;
+  chapter: number;
+  sid: number;
+  text: string;
+  reasons: string[];
+  failure: boolean;
+  retried: boolean;
+}
+
 export interface BookDetail {
+  speech_review?: SpeechFinding[];
   id: string;
   title: string;
   author: string | null;

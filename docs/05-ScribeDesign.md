@@ -161,6 +161,7 @@ scribe/
 ## 13. Errors and logging
 
 - Fail early on missing ffmpeg or models; print how to install.
+- [Speech review](perf/speech-review.md) checks sentence audio before assembly. Desktop builds and `scribe build --review-speech` pause before export for unresolved warnings or missing speech (exit 3). Listen, accept or queue a single retry in Make audio, then resume the job or repeat the CLI command with the same work folder. Without the flag the CLI reports findings and continues.
 - A bad chapter logs a warning and, in strict mode (`--strict`), aborts.
 - Every run writes `scribe.log` with counts: chapters, sentences, dialogue lines, low-confidence lines, seconds of audio, real-time factor.
 

@@ -1249,6 +1249,25 @@ def create_app(
                 _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
             )
 
+    @app.post("/api/books/{book_id}/speech/{identity}/{action}")
+    def _speech_review(book_id: str, identity: str, action: str) -> Response:
+        from audio import review
+
+        work, bad = _cast_work_dir(book_id)
+        if bad is not None or work is None:
+            return bad
+        if not work.is_dir():
+            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+        try:
+            if action == "listen":
+                review.lookup(work, identity)
+                wav = safe_join(work, "speech", f"{identity}.wav")
+                return Response(wav.read_bytes(), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+            review.decide(work, identity, action)
+            return JSONResponse(review.findings(work))
+        except (ValueError, OSError) as exc:
+            return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
+
     def _read_script(work_dir: Path) -> dict[str, Any] | None:
         path = work_dir / "script.json"
         if not path.is_file():

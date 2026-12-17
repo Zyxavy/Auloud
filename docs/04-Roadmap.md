@@ -237,6 +237,7 @@ Scribe rendering
 - [x] [WP4](https://github.com/Zyxavy/Auloud/issues/54) Bound GPU work and retained chapter audio. [Five paired desktop trials](perf/dispatch.md) kept fixed dispatch as the default.
 - [x] [WP5](https://github.com/Zyxavy/Auloud/issues/55) Validate [private chapters during synthesis](perf/chapter-pipeline.md) and publish the complete range in source order.
 - [x] [WP6](https://github.com/Zyxavy/Auloud/issues/56) Keep separate range exports, [reuse verified speech](perf/speech-reuse.md) and preview the cost of cast changes.
+- [x] [WP7](https://github.com/Zyxavy/Auloud/issues/57) [Review suspicious speech](perf/speech-review.md) before export and retry individual sentences.
 
 Android platform work (D-133), next up after v3:
 

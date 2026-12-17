@@ -272,6 +272,9 @@ class FakeProcess:
                 pass
             self._exit = 1
             return
+        if self.behavior.get("review"):
+            self._exit = 3
+            return
         done = {
             "event": "build_done",
             "chapter": 0,
@@ -417,6 +420,21 @@ def test_build_failure_shapes_error(tmp_path: Path) -> None:
     final = _wait_job(client, job_id, headers, {"failed"})
     assert set(final["error"]) == {"file", "rule", "message"}
     assert final["error"]["rule"] == "fake-rule"
+
+
+def test_speech_review_pauses_build_and_resumes_same_selection(tmp_path):
+    spawner = FakeSpawner(tmp_path, [{"review": True}, {}])
+    client, token, _ = _api_client(tmp_path, spawner)
+    headers = _auth(token)
+    source = _make_epub(tmp_path / "src.epub", ["One", "Two"])
+    uploaded = _upload_epub(client, headers, source)
+    _draft_done_client(client, headers, uploaded)
+    result = client.post(f"/api/books/{uploaded['book_id']}/build", json={"chapters": "2"}, headers=headers)
+    job_id = result.json()["job_id"]
+    paused = _wait_job(client, job_id, headers, {"paused", "failed"})
+    assert paused["state"] == "paused" and paused["exit"] == 3
+    assert client.post(f"/api/jobs/{job_id}/resume", headers=headers).status_code == 200
+    assert _wait_job(client, job_id, headers, {"done"})["chapters"] == "2"
 
 
 def test_pause_then_resume_completes(tmp_path: Path) -> None:
@@ -968,6 +986,7 @@ def test_spawn_build_passes_workspace_out_dir(
     )
     assert len(seen) == 1
     cmd = seen[0]
+    assert "--review-speech" in cmd
     assert "--bundle-root" in cmd
     assert cmd[cmd.index("--bundle-root") + 1] == str(manager.workspace / "bundles")
     # Detached children inherit the helper's cwd, never the workspace: the

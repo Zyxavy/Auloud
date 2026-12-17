@@ -641,6 +641,9 @@ def build(
         "--models-dir",
         help="Directory holding kokoro-v1.0.onnx + voices-v1.0.bin.",
     ),
+    review_speech: bool = typer.Option(
+        False, "--review-speech", help="Hold export until flagged speech is reviewed.",
+    ),
     strict: bool = typer.Option(
         False,
         "--strict",
@@ -728,6 +731,7 @@ def build(
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
         BuildError,
+        SpeechReviewRequired,
         format_plan,
         format_summary,
         plan_build,
@@ -853,6 +857,7 @@ def build(
             bundle_root=bundle_root,
             models_dir=models_dir,
             strict=strict,
+            review_speech=review_speech,
             show_progress=not no_progress,
             chapters=chapters,
             pages=pages,
@@ -867,6 +872,9 @@ def build(
             orchestration=engine,
             emotion=emotion,
         )
+    except SpeechReviewRequired as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=3)
     except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
         typer.echo(f"build failed: {exc}", err=True)
         raise typer.Exit(code=1)

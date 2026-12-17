@@ -846,6 +846,8 @@ def get_book_detail(
             raw_sha = script.get("source_sha256")
             source_sha = raw_sha if isinstance(raw_sha, str) else None
 
+    from audio.review import findings
+
     validation_errors: list[dict[str, str]] = []
     for bundle in mapped_bundles:
         validation_errors.extend(bundle["errors"])
@@ -891,6 +893,7 @@ def get_book_detail(
         "total_sentences": total_sentences,
         "cast": cast,
         "bundles": mapped_bundles,
+        "speech_review": findings(work_dir),
         "bundles_dir": str(bundles),
         "valid": valid,
         "validation": validation_errors,

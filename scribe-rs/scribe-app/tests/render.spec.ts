@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { installApi, type Answer } from "./helpers.ts";
 
@@ -116,4 +117,26 @@ test("a PDF book shows Pages and sends pages", async ({ page }) => {
   await render.getByRole("button", { name: "Check plan" }).click();
   await expect(render.getByLabel("Plan")).toBeVisible();
   expect(JSON.parse(body)).toEqual({ device: "auto", pages: "5-6" });
+});
+
+test("reviews a source sentence and queues only one retry", async ({ page }) => {
+  const detail = JSON.parse(readFileSync(new URL("./fixtures/book-detail.json", import.meta.url), "utf8"));
+  const warning = { id: "a", chapter: 207, sid: 3, text: "The bell rang.", failure: false, retried: false, reasons: ["gap"] };
+  detail.speech_review = [warning, { ...warning, id: "b", sid: 4, failure: true, retried: true, reasons: ["synthesis_failed"] }];
+  const path = "/api/books/book-alice/speech/";
+  await open(page, {
+    "GET /api/books/book-alice": { body: detail },
+    ["POST " + path + "a/retry"]: { body: [] },
+    ["POST " + path + "b/accept"]: { body: [] },
+  });
+  const review = page.getByRole("region", { name: /Review speech/ });
+  await expect(review).toContainText("Chapter 207, sentence 3");
+  await expect(review).toContainText("Long gap");
+  await expect(review.getByRole("button", { name: "Listen" })).toHaveCount(2);
+  await expect(review.getByText("Retry sentence")).toHaveCount(1);
+  await review.getByText("Retry sentence").click();
+  await expect(review).toContainText("Retry queued");
+  await expect(review).toContainText("Speech missing");
+  await review.getByText("Accept silence").click();
+  await expect(review).toContainText("Take accepted");
 });
