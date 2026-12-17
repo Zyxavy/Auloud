@@ -695,8 +695,7 @@ def _stub_ffprobe(
     monkeypatch: pytest.MonkeyPatch,
     *,
     info: str,
-    packets: str | None = None,
-    timeout_on: str | None = None,
+    timeout: bool = False,
 ) -> list[list[str]]:
     """Fake ffprobe: stub which() and subprocess.run; return captured argv."""
     monkeypatch.setattr(shutil, "which", lambda _name: r"C:\fake\ffprobe.exe")
@@ -704,17 +703,10 @@ def _stub_ffprobe(
 
     def _fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(list(cmd))
-        is_packets = "packet=size" in " ".join(cmd)
-        if (timeout_on == "packets") == is_packets and timeout_on is not None:
-            raise subprocess.TimeoutExpired(cmd, 60)
-        if is_packets:
-            payload = packets if packets is not None else json.dumps(
-                {"packets": [{"size": "192"}] * 8}
-            )
-        else:
-            payload = info
+        if timeout:
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
         return subprocess.CompletedProcess(
-            args=cmd, returncode=0, stdout=payload, stderr=""
+            args=cmd, returncode=0, stdout=info, stderr=""
         )
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
@@ -722,7 +714,9 @@ def _stub_ffprobe(
 
 
 def _info_stdout(stream: dict[str, Any], fmt: dict[str, Any]) -> str:
-    return json.dumps({"streams": [stream], "format": fmt})
+    return json.dumps(
+        {"streams": [stream], "format": fmt, "packets": [{"size": "192"}, {"size": "193"}]}
+    )
 
 
 def test_probe_falls_back_to_format_bitrate(
@@ -732,8 +726,10 @@ def test_probe_falls_back_to_format_bitrate(
         {"codec_name": "mp3", "channels": 1, "sample_rate": "24000"},
         {"duration": "3.000000", "bit_rate": "65653"},
     )
-    _stub_ffprobe(monkeypatch, info=info)
+    calls = _stub_ffprobe(monkeypatch, info=info)
     probe = probe_audio_ffprobe(Path("audio/ch001.mp3"))
+    assert len(calls) == 1
+    assert probe.cbr_frames
     assert probe.bit_rate_bps == 65653
     assert probe.bit_rate_from_stream is False
     assert probe.duration_ms == 3000
@@ -772,15 +768,26 @@ def test_probe_no_audio_stream_with_rc0_raises(
         probe_audio_ffprobe(Path("audio/ch001.mp3"))
 
 
-@pytest.mark.parametrize("timeout_on", ["info", "packets"])
-def test_probe_timeout_has_install_help(
-    monkeypatch: pytest.MonkeyPatch, timeout_on: str
+@pytest.mark.parametrize(
+    ("packets", "error"),
+    [
+        ([], "no audio packets"),
+        ([{"size": "192"}, {"size": "196"}, {}], "packet output unreadable"),
+    ],
+)
+def test_probe_invalid_packets_raise(
+    monkeypatch: pytest.MonkeyPatch, packets: list[dict[str, str]], error: str
 ) -> None:
-    info = _info_stdout(
-        {"codec_name": "mp3", "channels": 1, "sample_rate": "24000", "bit_rate": "64000"},
-        {"duration": "3.0", "bit_rate": "64000"},
+    info = json.dumps(
+        {"streams": [{"channels": 1, "sample_rate": "24000"}], "packets": packets}
     )
-    _stub_ffprobe(monkeypatch, info=info, timeout_on=timeout_on)
+    _stub_ffprobe(monkeypatch, info=info)
+    with pytest.raises(AudioProbeError, match=error):
+        probe_audio_ffprobe(Path("audio/ch001.mp3"))
+
+
+def test_probe_timeout_has_install_help(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_ffprobe(monkeypatch, info="", timeout=True)
     with pytest.raises(AudioProbeError) as excinfo:
         probe_audio_ffprobe(Path("audio/ch001.mp3"))
     assert "timed out" in str(excinfo.value)

@@ -156,11 +156,13 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
             "stream=codec_name,channels,sample_rate,bit_rate",
             "-show_entries",
             "format=duration,format_name,bit_rate",
+            "-show_entries",
+            "packet=size",
             "-of",
             "json",
             str(path),
         ],
-        60,
+        120,
     )
     if info_raw.returncode != 0:
         detail = (info_raw.stderr or "").strip().splitlines()
@@ -194,7 +196,7 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
         duration_ms = round(float(fmt["duration"]) * 1000)
     except (KeyError, TypeError, ValueError):
         duration_ms = None
-    cbr_frames = _check_cbr_frames(ffprobe, path)
+    cbr_frames = _check_cbr_frames(info.get("packets", []))
     container = str(fmt.get("format_name", "") or "")
     return AudioProbe(
         codec=str(stream.get("codec_name", "")),
@@ -208,38 +210,27 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
     )
 
 
-def _check_cbr_frames(ffprobe: str, path: Path) -> bool:
+def _check_cbr_frames(packets: list[dict[str, str]]) -> bool:
     """True when all MP3 frame sizes are (near-)constant, as CBR requires.
 
     CBR MP3 frames have identical size (up to 1 byte of padding); VBR
     frames vary widely. Raises :class:`AudioProbeError` when sizes cannot
     be read at all.
     """
-    packets_raw = _run_ffprobe(
-        ffprobe,
-        [
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "packet=size",
-            "-of",
-            "json",
-            str(path),
-        ],
-        120,
-    )
-    if packets_raw.returncode != 0:
-        raise AudioProbeError("ffprobe failed: could not read audio packets")
     try:
-        packets = json.loads(packets_raw.stdout).get("packets", [])
-        sizes = [int(p["size"]) for p in packets]
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        sizes = (int(packet["size"]) for packet in packets)
+        smallest = next(sizes, None)
+        if smallest is None:
+            raise AudioProbeError("ffprobe found no audio packets")
+        largest = smallest
+        for size in sizes:
+            if size < smallest:
+                smallest = size
+            elif size > largest:
+                largest = size
+    except (KeyError, TypeError, ValueError) as exc:
         raise AudioProbeError(f"ffprobe packet output unreadable: {exc}") from exc
-    if not sizes:
-        raise AudioProbeError("ffprobe found no audio packets")
-    return max(sizes) - min(sizes) <= 1
+    return largest - smallest <= 1
 
 
 ProbeFn = Callable[[Path], AudioProbe]
