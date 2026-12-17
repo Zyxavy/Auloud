@@ -4,9 +4,7 @@
 use std::slice;
 
 pub fn peak(samples: &[f32]) -> Option<f32> {
-    samples.iter().try_fold(0.0_f32, |level, x| {
-        x.is_finite().then(|| level.max(x.abs()))
-    })
+    player_audio::peak(samples.iter().copied())
 }
 
 pub fn pcm16(samples: &[f32], voice: f32, chapter: f32, output: &mut [i16]) -> Option<usize> {
