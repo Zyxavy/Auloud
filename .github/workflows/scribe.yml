@@ -35,15 +35,15 @@ jobs:
     env:
       UV_PYTHON: "3.13"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: "scribe/uv.lock"
           # Keep the uv cache on the runner temp drive (D:) so hardlinks succeed on Windows.
           cache-local-path: ${{ runner.temp }}/uv-cache
       - name: Cache pinned FFmpeg archive
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ffmpeg-cache
           key: scribe-ffmpeg-${{ hashFiles('scribe/dev/package_helper.py') }}

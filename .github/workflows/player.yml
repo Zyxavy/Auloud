@@ -29,15 +29,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
       - name: Read pinned Gradle version
         id: gradle-ver
         run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.gradle-ver.outputs.version }}
       - name: Install Android platform
@@ -71,15 +71,15 @@ jobs:
           - flavor: full
             cap: Full
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
       - name: Read pinned Gradle version
         id: gradle-ver
         run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.gradle-ver.outputs.version }}
       - name: Install Android platform
@@ -110,15 +110,15 @@ jobs:
           - flavor: full
             cap: Full
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
       - name: Read pinned Gradle version
         id: gradle-ver
         run: echo "version=$(sed -n 's/.*gradle-\([0-9.]*\)-.*\.zip/\1/p' player/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.gradle-ver.outputs.version }}
       - name: Install Android platform

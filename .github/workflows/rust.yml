@@ -32,7 +32,7 @@ jobs:
       run:
         working-directory: scribe-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read pinned Rust channel
         id: rust-ver
@@ -68,9 +68,9 @@ jobs:
       run:
         working-directory: scribe-rs/scribe-app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
@@ -81,7 +81,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('scribe-rs/scribe-app/package-lock.json') }}
