@@ -260,7 +260,7 @@ class ChapterAssemblerTest {
             chapter = chapter,
             index = index,
             loadPcm = { entry ->
-                FloatArray(entry.samples) { 0.4f }
+                SpoolPcm.encodeFloatToPcm16(FloatArray(entry.samples) { 0.4f })
             },
             sink = sink
         )
@@ -315,7 +315,7 @@ class ChapterAssemblerTest {
             index = index,
             loadPcm = { entry ->
                 loads += 1
-                FloatArray(entry.samples) { 0.4f }
+                SpoolPcm.encodeFloatToPcm16(FloatArray(entry.samples) { 0.4f })
             },
             sink = sink
         )
@@ -356,7 +356,7 @@ class ChapterAssemblerTest {
                 chapterNumber = 1,
                 chapter = chapter,
                 index = index,
-                loadPcm = { FloatArray(it.samples) { 0.1f } },
+                loadPcm = { ByteArray(it.samples * 2) },
                 sink = CollectingEncoderSink()
             )
             fail("expected missing spool failure")

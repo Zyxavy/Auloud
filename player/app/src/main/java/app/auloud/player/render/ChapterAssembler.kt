@@ -1,5 +1,6 @@
 package app.auloud.player.render
 
+import app.auloud.player.BuildConfig
 import app.auloud.player.bundle.ChapterText
 
 /**
@@ -244,6 +245,42 @@ object ChapterAssembler {
         targetPeak: Double = AssemblyMath.PEAK_TARGET,
         sink: ChapterEncoderSink
     ): AssembledChapterResult {
+        return assembleWith(chapterNumber, blocks, bookGainsLinear, targetPeak, sink) { meta, gain, cap ->
+            val pcm = loadChecked(chapterNumber, meta, pcmFor)
+            val samples = if (cap == null && meta.nativeRateHz == AssemblyMath.SAMPLE_RATE_HZ) {
+                pcm
+            } else {
+                AssemblyMath.resampleMono(pcm, meta.nativeRateHz)
+            }
+            var peak = 0f
+            for (i in samples.indices) {
+                val gained = (samples[i].toDouble() * gain).toFloat()
+                require(gained.isFinite()) {
+                    "chapter $chapterNumber: sentence ${meta.sid} gain overflows to non-finite."
+                }
+                val value = if (cap == null) gained else (gained.toDouble() * cap).toFloat()
+                if (cap != null) samples[i] = value
+                peak = maxOf(peak, kotlin.math.abs(value))
+            }
+            Processed(peak, if (cap == null) null else samples)
+        }
+    }
+
+    private data class Processed(val peak: Float, val samples: FloatArray?)
+
+    private fun interface SentenceProcessor {
+        // A null cap requests only the first-pass peak.
+        fun process(meta: AssemblySentenceMeta, gain: Double, cap: Double?): Processed
+    }
+
+    private fun assembleWith(
+        chapterNumber: Int,
+        blocks: List<AssemblyBlockMeta>,
+        bookGainsLinear: Map<String, Double>,
+        targetPeak: Double,
+        sink: ChapterEncoderSink,
+        processor: SentenceProcessor
+    ): AssembledChapterResult {
         require(chapterNumber >= 1) { "chapterNumber must be 1-based, got $chapterNumber." }
         require(targetPeak.isFinite() && targetPeak > 0.0) {
             "target_peak must be finite and positive, got $targetPeak."
@@ -268,32 +305,25 @@ object ChapterAssembler {
             )
         }
 
-        val peakBeforeCap = measurePeak(chapterNumber, ordered, pcmFor, bookGainsLinear)
+        val peakBeforeCap = ordered.maxOf { meta ->
+            val gain = bookGainsLinear[meta.role] ?: 1.0
+            processor.process(meta, gain, null).peak.toDouble()
+        }
         val capGain = AssemblyMath.capGainFor(peakBeforeCap, targetPeak)
         return streamChapter(
-            chapterNumber, blocks, ordered, pcmFor, bookGainsLinear, capGain, peakBeforeCap, sink
+            chapterNumber, blocks, ordered.size, processor, bookGainsLinear, capGain, peakBeforeCap, sink
         )
     }
 
-    /**
-     * Spool-backed assembly helper (reads RN4 types, modifies none).
-     *
-     * Builds block metas from [chapter] (types and order) plus [index]
-     * (rate, split pair and role per sid) and streams through [assemble]
-     * with [loadPcm] decoding each spool entry (16-bit mono via
-     * `SpoolPcm.decodePcm16` in production, map lookup in tests). Fails
-     * naming chapter plus sid when a spool entry is missing, the role
-     * disagrees with the chapter speaker, or the decoded length drifts
-     * from the index.
-     */
     fun assembleFromSpool(
         chapterNumber: Int,
         chapter: ChapterText,
         index: SpoolChapterIndex,
-        loadPcm: (SpoolSentenceEntry) -> FloatArray,
+        loadPcm: (SpoolSentenceEntry) -> ByteArray,
         bookGainsLinear: Map<String, Double> = emptyMap(),
         targetPeak: Double = AssemblyMath.PEAK_TARGET,
-        sink: ChapterEncoderSink
+        sink: ChapterEncoderSink,
+        useNative: Boolean = BuildConfig.NATIVE_AUDIO && NativeSentence.available
     ): AssembledChapterResult {
         val bySid = index.sentences.associateBy { it.sid }
         val blocks = ArrayList<AssemblyBlockMeta>(chapter.blocks.size)
@@ -327,39 +357,34 @@ object ChapterAssembler {
             }
             blocks.add(AssemblyBlockMeta(id = block.id, type = block.type, sentences = metas))
         }
-        return assemble(
-            chapterNumber = chapterNumber,
-            blocks = blocks,
-            pcmFor = { meta ->
-                val entry = bySid[meta.sid] ?: throw IllegalArgumentException(
-                    "chapter $chapterNumber sentence ${meta.sid}: missing spool entry"
-                )
-                val pcm = loadPcm(entry)
-                if (pcm.size != entry.samples) {
-                    throw IllegalArgumentException(
-                        "chapter $chapterNumber sentence ${meta.sid}: " +
-                            "spool PCM has ${pcm.size} samples, index says ${entry.samples}"
-                    )
-                }
-                pcm
-            },
-            bookGainsLinear = bookGainsLinear,
-            targetPeak = targetPeak,
-            sink = sink
-        )
-    }
+        fun read(meta: AssemblySentenceMeta): ByteArray {
+            val bytes = loadPcm(bySid.getValue(meta.sid))
+            require(bytes.size.toLong() == 2L * meta.nativeSamplesExpected) {
+                "chapter $chapterNumber sentence ${meta.sid}: invalid spool PCM length ${bytes.size}"
+            }
+            return bytes
+        }
 
-    private data class OrderedSentence(
-        val blockId: Int,
-        val blockType: String,
-        val meta: AssemblySentenceMeta
-    )
+        if (!useNative) {
+            return assemble(
+                chapterNumber, blocks, { SpoolPcm.decodePcm16(read(it)) },
+                bookGainsLinear, targetPeak, sink
+            )
+        }
+        return assembleWith(chapterNumber, blocks, bookGainsLinear, targetPeak, sink) { meta, gain, cap ->
+            val bytes = read(meta)
+            val count = AssemblyMath.resampledLength(meta.nativeSamplesExpected, meta.nativeRateHz)
+            val output = if (cap == null) null else FloatArray(count)
+            val peak = NativeSentence.process(bytes, count, gain, cap ?: 1.0, output)
+            Processed(peak, output)
+        }
+    }
 
     private fun flattenAndValidate(
         chapterNumber: Int,
         blocks: List<AssemblyBlockMeta>
-    ): List<OrderedSentence> {
-        val ordered = ArrayList<OrderedSentence>()
+    ): List<AssemblySentenceMeta> {
+        val ordered = ArrayList<AssemblySentenceMeta>()
         val seenSids = ArrayList<Int>()
         for (block in blocks) {
             if (block.type == "break") continue
@@ -386,7 +411,7 @@ object ChapterAssembler {
                             "has role \"${meta.role}\" (need narrator or dialogue)"
                     )
                 }
-                ordered.add(OrderedSentence(block.id, block.type, meta))
+                ordered.add(meta)
                 seenSids.add(meta.sid)
             }
         }
@@ -428,48 +453,17 @@ object ChapterAssembler {
         return pcm
     }
 
-    private fun measurePeak(
-        chapterNumber: Int,
-        ordered: List<OrderedSentence>,
-        pcmFor: (AssemblySentenceMeta) -> FloatArray,
-        bookGainsLinear: Map<String, Double>
-    ): Double {
-        var peak = 0.0
-        for (item in ordered) {
-            val native = loadChecked(chapterNumber, item.meta, pcmFor)
-            val samples = if (item.meta.nativeRateHz == AssemblyMath.SAMPLE_RATE_HZ) {
-                native
-            } else {
-                AssemblyMath.resampleMono(native, item.meta.nativeRateHz)
-            }
-            val gain = bookGainsLinear[item.meta.role] ?: 1.0
-            for (sample in samples) {
-                val gained = (sample.toDouble() * gain).toFloat()
-                if (!gained.isFinite()) {
-                    throw IllegalArgumentException(
-                        "chapter $chapterNumber: sentence ${item.meta.sid} " +
-                            "gain overflows to non-finite."
-                    )
-                }
-                val magnitude = if (gained < 0f) -gained.toDouble() else gained.toDouble()
-                if (magnitude > peak) peak = magnitude
-            }
-        }
-        return peak
-    }
-
-    @Suppress("LoopToCallChain")
     private fun streamChapter(
         chapterNumber: Int,
         blocks: List<AssemblyBlockMeta>,
-        ordered: List<OrderedSentence>,
-        pcmFor: (AssemblySentenceMeta) -> FloatArray,
+        sentenceCount: Int,
+        processor: SentenceProcessor,
         bookGainsLinear: Map<String, Double>,
         capGain: Double,
         peakBeforeCap: Double,
         sink: ChapterEncoderSink
     ): AssembledChapterResult {
-        val timings = ArrayList<AssemblySentenceTiming>(ordered.size)
+        val timings = ArrayList<AssemblySentenceTiming>(sentenceCount)
         var offset = 0L
         var peakAfterCap = 0.0
         val gainsApplied = LinkedHashMap<String, Double>()
@@ -488,17 +482,9 @@ object ChapterAssembler {
                 val meta = block.sentences[pos]
                 val gain = bookGainsLinear[meta.role] ?: 1.0
                 gainsApplied[meta.role] = gain
-                val native = loadChecked(chapterNumber, meta, pcmFor)
-                val resampled = AssemblyMath.resampleMono(native, meta.nativeRateHz)
-                for (i in resampled.indices) {
-                    var value = (resampled[i].toDouble() * gain).toFloat()
-                    if (capGain != 1.0) {
-                        value = (value.toDouble() * capGain).toFloat()
-                    }
-                    resampled[i] = value
-                    val magnitude = if (value < 0f) -value.toDouble() else value.toDouble()
-                    if (magnitude > peakAfterCap) peakAfterCap = magnitude
-                }
+                val processed = processor.process(meta, gain, capGain)
+                val resampled = checkNotNull(processed.samples)
+                peakAfterCap = maxOf(peakAfterCap, processed.peak.toDouble())
                 val startMs = AssemblyMath.msForSamples(offset)
                 offset += resampled.size.toLong()
                 val endMs = AssemblyMath.msForSamples(offset)

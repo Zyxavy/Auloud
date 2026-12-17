@@ -226,11 +226,8 @@ internal class RenderChapterRunner(
                     )
                 }
                 val audioRel = RenderFinalize.deviceAudioRel(number)
-                val encoded = assembleAndEncode(bundleDir, spoolDir, number, chapter, audioRel)
-                    ?: run {
-                        host.failJob(job, bundleDir, "chapter $number: assembly or encode failed")
-                        return ChapterStepV2.Stop
-                    }
+                val encoded = assembleAndEncode(job, bundleDir, spoolDir, number, chapter, audioRel)
+                    ?: return ChapterStepV2.Stop
                 val gainDb = try {
                     val peaks = LinkedHashMap<String, Float>()
                     if (usedRoles.contains("narrator")) peaks["narrator"] = summary.peakNarrator
@@ -297,11 +294,8 @@ internal class RenderChapterRunner(
             host.failJob(job, bundleDir, "chapter $number: versioned name failed (${e.message})")
             return ChapterStepV2.Stop
         }
-        val encoded = assembleAndEncode(bundleDir, spoolDir, number, oldChapter, newAudioRel)
-            ?: run {
-                host.failJob(job, bundleDir, "chapter $number: assembly or encode failed")
-                return ChapterStepV2.Stop
-            }
+        val encoded = assembleAndEncode(job, bundleDir, spoolDir, number, oldChapter, newAudioRel)
+            ?: return ChapterStepV2.Stop
         var didGain = false
         val gainForManifest: Map<String, Double>? = if (rerenderGainsDone) {
             rerenderGainDb
@@ -376,8 +370,11 @@ internal class RenderChapterRunner(
         host.refreshProgress()
         return ChapterStepV2.Done(advanced, didGain)
     }
-    /** Assembly plus platform encode for one chapter (null on any failure). */
-    fun assembleAndEncode(
+
+    private class AssemblyStopped : Exception()
+
+    private fun assembleAndEncode(
+        job: RenderJob,
         bundleDir: String,
         spoolDir: String,
         number: Int,
@@ -387,7 +384,7 @@ internal class RenderChapterRunner(
         val encoder = try {
             AndroidAudioEncoder(number, resolveInBook(bundleDir, audioRel))
         } catch (e: Exception) {
-            warn("chapter $number: ${e.message}")
+            host.failJob(job, bundleDir, "chapter $number: encoder failed (${e.message})")
             return null
         }
         val adapter = AudioEncoderSinkAdapter(encoder, number)
@@ -400,7 +397,8 @@ internal class RenderChapterRunner(
                 chapter = chapter,
                 index = index,
                 loadPcm = { entry ->
-                    val bytes = try {
+                    if (host.pauseRequested || host.cancelRequested) throw AssemblyStopped()
+                    try {
                         File(SpoolFiles.path(spoolDir, entry.file)).readBytes()
                     } catch (e: Exception) {
                         throw IllegalArgumentException(
@@ -408,7 +406,6 @@ internal class RenderChapterRunner(
                                 "spool file ${entry.file} unreadable (${e.message})"
                         )
                     }
-                    SpoolPcm.decodePcm16(bytes)
                 },
                 bookGainsLinear = host.bookGainsLinear,
                 sink = adapter
@@ -426,7 +423,13 @@ internal class RenderChapterRunner(
                 encoder.abort()
             } catch (_: Exception) {
             }
-            warn("chapter $number: assembly or encode failed (${e.message})")
+            when {
+                e !is AssemblyStopped -> host.failJob(
+                    job, bundleDir, "chapter $number: assembly or encode failed (${e.message})"
+                )
+                host.cancelRequested -> host.cancelJob(job, bundleDir)
+                else -> host.pauseJob(job, bundleDir)
+            }
             null
         }
     }
