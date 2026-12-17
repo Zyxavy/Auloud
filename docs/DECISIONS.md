@@ -2091,3 +2091,11 @@ On the Galaxy Tab A7, Android 12's `c2.android.aac.encoder` produced two extra 1
 ### D-254: Keep Player audio independent of Scribe licensing
 
 The Apache-2.0 `player-audio` crate has no third-party dependencies. Scribe calls its peak function. Player links only the Apache-2.0 crate and the JNI bridge. Keep the Android build opt-in while the 32-bit device path and battery cost remain unmeasured. Kotlin owns storage, timing, cancellation and encoding in both paths.
+
+### D-255: Generate shared validation tables from scribe-spec
+
+Scribe and Player now consume the same accepted versions, reserved speakers, render states, formats and duration-presence rules. The Rust bindings test compares both checked-in tables against the rules. Neither application needs an extra process or native library to validate a bundle. Each platform keeps its own storage checks and diagnostics. FFprobe remains authoritative. Native frame counts included 64 ms of padding on both measured MP3 encodes, exceeding the 50 ms duration tolerance.
+
+### D-256: Keep a bounded Kotlin search index while the dialog is open
+
+A disk copy of chapter text cost more I/O than the original scan. Instead, retain a 2 KiB trigram filter per chapter for at most 1,024 chapters and the last result. Verify the manifest and each relevant source by content before reuse. Reopening the dialog starts fresh. This leaves no book text in a separate persistent cache and needs no database migration. See the [Phase 4 measurements](perf/rust-migration-phase4.md).
