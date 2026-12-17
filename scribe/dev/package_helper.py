@@ -59,7 +59,7 @@ PBS_URL = (
 PBS_SHA256 = "6c03535bfa5888dd73b0c0ebd91b76a2fdfa06eedaa411b0c4c9e664db6b4bb4"
 FFMPEG_VERSION = "9.0.2"
 FFMPEG_ASSET = "ffmpeg-9.0.2-essentials_build.zip"
-FFMPEG_URL = f"https://www.gyan.dev/ffmpeg/builds/packages/{FFMPEG_ASSET}"
+FFMPEG_URL = f"https://github.com/GyanD/codexffmpeg/releases/download/{FFMPEG_VERSION}/{FFMPEG_ASSET}"
 FFMPEG_SHA256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
 # Gyan builds are GPLv3 (essentials includes libmp3lame and friends); the
 # source-offer decision lands in Slice 22, recorded here so it is not lost.
