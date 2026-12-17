@@ -199,3 +199,31 @@ def test_split_requests_share_only_identical_effective_inputs(tmp_path):
     assert plan.requests(chapter, {1: piper}, engines) == (items, {2})
     engines["kokoro"] = FakeEngine("new model")
     assert plan.requests(chapter, {1: voice}, engines) == (items, {2})
+
+
+def test_continue_prioritizes_target_despite_out_of_order_rust_completion(tmp_path, monkeypatch):
+    from ui.listening import chapters, listen
+
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", [f"Chapter {n}" for n in range(1, 6)])
+    work = tmp_path / "work" / book_id_for_file(source)[0]
+    job = tmp_path / "job"
+    out = tmp_path / "out"
+
+    def run(**kwargs):
+        target, later, earlier = kwargs["chapters"]
+        assert [c["index"] for c in kwargs["chapters"]] == [3, 4, 2]
+        _ready(kwargs, later)
+        _ready(kwargs, target)
+        assert chapters(job, work)[0] == {"chapter": 3, "state": "ready"}
+        assert listen(job, work, 3) == (work / "render/audio/ch003.mp3").read_bytes()
+        assert not (out / "manifest.json").exists()
+        _ready(kwargs, earlier)
+
+    _install_rust(monkeypatch, run)
+    run_build(source, work_root=work.parent, out_dir=out, engine=FakeEngine(),
+              chapters="2-4", orchestration="rust", mode="continue", position=3,
+              preview_dir=job, show_progress=False)
+    assert validate_bundle(out).ok
+    manifest = json.loads((out / "manifest.json").read_bytes())
+    assert [c["source_index"] for c in manifest["chapters"]] == [2, 3, 4]

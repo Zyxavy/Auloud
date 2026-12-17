@@ -130,6 +130,12 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   status: "drafting", job_id}` (queues a draft job on the FIFO).
   `400 bad-extension | path-traversal | empty-file | draft-failed`,
   `409 name-taken` past 1000 copies, `413 too-large`.
+- `GET /api/jobs/{job_id}/chapters` returns `{chapters: [{chapter, state}]}` in
+  playback order. Source chapters are `pending`, `rendering`, `ready` or `failed`.
+  The list is empty before initialization, after cancellation or after a recast.
+- `POST /api/jobs/{job_id}/chapters/{chapter}/listen` requires a token.
+  Returns `audio/mpeg` with `Cache-Control: no-store` for a ready source chapter.
+  Unavailable, changed and unselected chapters return `409 not-ready`.
 - `POST /api/books/{book_id}/build` (token required; optional JSON
   `{chapters?, pages?, device?, render_speed?}`, present fields must be
   strings) -> `202 {job_id, book_id, state}`. `render_speed` is
@@ -137,6 +143,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   missing means `balanced` (the CLI default), and an unknown tier is
   `400 bad-speed`. `409 work-lock-held` when the book is busy;
   `404 book-not-found`.
+  Optional `mode` accepts `throughput` (default), `listen` or `continue`.
+  Only `continue` uses the optional integer `position` (source chapter).
+  The job keeps both values on resume. Planning and bundle order are unchanged.
 - `DELETE /api/books/{book_id}` (token required; cancels live jobs first,
   then removes sources, work dir, bundles, job dirs, transfer record, and
   the in-memory draft entry) -> `200 {book_id, removed}`. `400

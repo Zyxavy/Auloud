@@ -697,6 +697,9 @@ def build(
         help="Dry run: print cached vs to-render counts plus a time "
         "estimate from recent RTF; render no audio.",
     ),
+    mode: str = typer.Option("throughput", "--mode", help="Chapter priority: listen, continue or throughput."),
+    position: int | None = typer.Option(None, "--position", help="Source chapter for continue mode."),
+    preview_dir: Path | None = typer.Option(None, "--preview-dir", hidden=True),
     events_jsonl: Path | None = typer.Option(
         None,
         "--events-jsonl",
@@ -858,6 +861,9 @@ def build(
             models_dir=models_dir,
             strict=strict,
             review_speech=review_speech,
+            mode=mode,
+            position=position,
+            preview_dir=preview_dir,
             show_progress=not no_progress,
             chapters=chapters,
             pages=pages,

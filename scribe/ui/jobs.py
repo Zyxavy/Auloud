@@ -386,7 +386,7 @@ def _checked_transfer_target(job: dict[str, Any], src: Path, workspace: Path) ->
     return stored
 
 
-def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int) -> list[str]:
+def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int, *, staged: bool = False) -> list[str]:
     """Delete torn render files for ``chapter`` (best effort; returns removed).
 
     Cooperative stops already clean up; terminate (cancel) can leave a torn
@@ -404,7 +404,7 @@ def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int) -> lis
         return removed
     work = _book_work_dir(workspace, book_id)
     for width in (3, 4):
-        stem = f"ch{index:0{width}d}"
+        stem = f"ch{index:0{width}d}" + (".pending" if staged else "")
         for sub, suffix in (("audio", ".mp3"), ("text", ".json")):
             path = work / "render" / sub / f"{stem}{suffix}"
             try:
@@ -505,6 +505,8 @@ class JobManager:
             or {"cached": 0, "rendered": 0, "audio_ms": 0, "wall_s": 0.0},
             "error": job.get("error"),
             "chapters": job.get("chapters"),
+            "mode": job.get("mode", "throughput"),
+            "position": job.get("position"),
             "pages": job.get("pages"),
             "device": job.get("device"),
             "render_backend": backend,
@@ -576,12 +578,17 @@ class JobManager:
         book_id: str,
         source_file: str,
         *,
+        mode: str = "throughput",
+        position: int | None = None,
         chapters: str | None = None,
         pages: str | None = None,
         device: str = "cpu",
         render_speed: str = "balanced",
     ) -> dict[str, Any]:
         """Queue a build job (202 shape via the API; raises ``ValueError``)."""
+        from audio.listening import playback_order
+
+        playback_order([], mode, position)
         normalized_device = str(device or "cpu").strip().lower()
         if normalized_device not in _VALID_DEVICES:
             raise ValueError(
@@ -613,6 +620,8 @@ class JobManager:
             "summary": {"cached": 0, "rendered": 0, "audio_ms": 0, "wall_s": 0.0},
             "error": None,
             "chapters": chapters,
+            "mode": mode,
+            "position": position,
             "pages": pages,
             "device": normalized_device,
             "render_speed": normalized_speed,
@@ -1094,7 +1103,11 @@ class JobManager:
             str(folder / STOP_FILENAME),
             "--no-progress",
             "--review-speech",
+            "--preview-dir", str(folder),
+            "--mode", job.get("mode", "throughput"),
         )
+        if job.get("position") is not None:
+            cmd += ["--position", str(job["position"])]
         if job.get("chapters"):
             cmd += ["--chapters", str(job["chapters"])]
         if job.get("pages"):
@@ -1678,8 +1691,17 @@ class JobManager:
                 chapter = int(tail.get("chapter") or 0)
             except (TypeError, ValueError):
                 chapter = 0
-        if job.get("kind") == "build" and chapter > 0:
-            _cleanup_partial_chapter(self.workspace, str(job.get("book_id") or ""), chapter)
+        if job.get("kind") == "build":
+            work = _book_work_dir(self.workspace, job["book_id"])
+            if (folder / "playback.jsonl").is_file():
+                from .listening import chapters
+
+                # Progress can end on an already committed chapter.
+                for row in chapters(folder, work):
+                    if row["state"] == "rendering":
+                        _cleanup_partial_chapter(self.workspace, job["book_id"], row["chapter"], staged=True)
+            elif chapter > 0:
+                _cleanup_partial_chapter(self.workspace, job["book_id"], chapter)
         if job.get("kind") == "draft":
             err = {
                 "file": str(job.get("source_file") or job["id"]),

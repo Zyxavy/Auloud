@@ -850,6 +850,8 @@ def create_app(
             job = manager.create_build(
                 book_id,
                 source_rel,
+                mode=body.get("mode", "throughput"),
+                position=body.get("position"),
                 chapters=chapters,
                 pages=pages,
                 device=device,
@@ -1020,6 +1022,42 @@ def create_app(
             return JSONResponse(manager.get_job(job_id))
         except (KeyError, ValueError) as exc:
             return _job_error_response(exc, job_id)
+
+    def _playback(job_id: str, chapter: int | None = None) -> Response:
+        from . import listening
+        from .jobs import job_dir
+
+        try:
+            job = manager.get_job(job_id)
+            folder = job_dir(root, job_id)
+        except (KeyError, ValueError) as exc:
+            return _job_error_response(exc, job_id)
+        work, bad = _cast_work_dir(job["book_id"])
+        if bad is not None:
+            return bad
+        active = job["kind"] == "build" and job["state"] not in ("queued", "cancelled")
+        if chapter is None:
+            rows = listening.chapters(folder, work) if active else []
+            if job["state"] != "running":
+                for row in rows:
+                    if row["state"] == "rendering":
+                        row["state"] = "failed" if job["state"] == "failed" else "pending"
+            return JSONResponse({"chapters": rows})
+        if active:
+            try:
+                data = listening.listen(folder, work, chapter)
+                return Response(data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+            except ValueError:
+                pass
+        return JSONResponse(_error_shape(job_id, "not-ready", "Chapter unavailable"), status_code=409)
+
+    @app.get("/api/jobs/{job_id}/chapters")
+    def _job_chapters(job_id: str) -> Response:
+        return _playback(job_id)
+
+    @app.post("/api/jobs/{job_id}/chapters/{chapter}/listen")
+    def _job_listen(job_id: str, chapter: int) -> Response:
+        return _playback(job_id, chapter)
 
     @app.post("/api/jobs/{job_id}/pause")
     def _job_pause(job_id: str) -> JSONResponse:

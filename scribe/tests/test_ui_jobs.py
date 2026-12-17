@@ -446,7 +446,7 @@ def test_pause_then_resume_completes(tmp_path: Path) -> None:
     _draft_done_client(client, headers, uploaded)
     resp = client.post(
         f"/api/books/{uploaded['book_id']}/build",
-        json={"render_speed": "fast"},
+        json={"render_speed": "fast", "mode": "continue", "position": 217},
         headers=headers,
     )
     job_id = resp.json()["job_id"]
@@ -472,6 +472,7 @@ def test_pause_then_resume_completes(tmp_path: Path) -> None:
     # RP1: resume rebuilds the argv from the stored record, so the tier
     # a job started with survives pause and resume.
     assert [c["render_speed"] for c in builds] == ["fast", "fast"]
+    assert [(c["mode"], c["position"]) for c in builds] == [("continue", 217)] * 2
 
 
 def test_cancel_running_cleans_partial_output(tmp_path: Path) -> None:
@@ -981,12 +982,16 @@ def test_spawn_build_passes_workspace_out_dir(
     (tmp_path / "alice.epub").write_bytes(b"")
     manager = JobManager(tmp_path, pid_alive_fn=lambda _pid: False)
     manager._spawn_detached(
-        {"kind": "build", "book_id": "book-1", "source_file": "alice.epub", "device": "cpu"},
+        {"kind": "build", "book_id": "book-1", "source_file": "alice.epub", "device": "cpu",
+         "mode": "continue", "position": 217},
         tmp_path / "jobs" / "job-1",
     )
     assert len(seen) == 1
     cmd = seen[0]
     assert "--review-speech" in cmd
+    assert cmd[cmd.index("--mode") + 1] == "continue"
+    assert cmd[cmd.index("--position") + 1] == "217"
+    assert cmd[cmd.index("--preview-dir") + 1] == str(tmp_path / "jobs" / "job-1")
     assert "--bundle-root" in cmd
     assert cmd[cmd.index("--bundle-root") + 1] == str(manager.workspace / "bundles")
     # Detached children inherit the helper's cwd, never the workspace: the

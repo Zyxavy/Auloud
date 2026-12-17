@@ -2071,3 +2071,7 @@ Use the range ID for the desktop export directory and the source book ID for pri
 ### D-249: Review the sentence before adding chapter pauses
 
 [WP7](perf/speech-review.md) inspects synthesized or cached audio before assembly adds deliberate pauses. Keep findings and previews private. Bind acceptance to the sentence request, the preview audio and the reasons. Give each source sentence and voice configuration one isolated retry so a repair cannot change identical lines elsewhere. Desktop builds pause before publication for unresolved findings. CLI builds report them and offer the same pause with `--review-speech`. Strict mode still aborts on synthesis errors.
+
+### D-250: Keep listening order separate from export order
+
+[WP8](perf/listen.md) rotates the resolved selection to start at the requested source chapter. Reserve the first assembly and encode for that chapter in listening modes. Throughput mode keeps all slots available. A private job log records validated MP3 hashes after both files commit. Serve those bytes while later chapters render. Export uses the original selection and still waits for validation and speech review.

@@ -112,11 +112,15 @@ export interface DeleteResult {
   removed: string[];
 }
 
+export type BuildMode = "listen" | "continue" | "throughput";
+
 export interface BuildRequest {
   chapters?: string;
   pages?: string;
   device?: string;
   render_speed?: "slow" | "balanced" | "fast";
+  mode?: BuildMode;
+  position?: number;
 }
 
 export interface BuildResult {
@@ -187,6 +191,17 @@ export interface Job {
 
 export interface JobsResponse {
   jobs: Job[];
+}
+
+export type JobChapterState = "ready" | "rendering" | "pending" | "failed";
+
+export interface JobChapterStatus {
+  chapter: number;
+  state: JobChapterState;
+}
+
+export interface JobChaptersResponse {
+  chapters: JobChapterStatus[];
 }
 
 /** One SSE event body (api.md section 4); phase markers add more keys. */

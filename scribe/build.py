@@ -121,6 +121,7 @@ from typing import Any
 import numpy as np
 
 from audio import review
+from audio.listening import Playback, playback_order
 from audio.speech_check import inspect_speech
 from audio.assemble import AssembledChapter, apply_loudness_gain, assemble_chapter
 from audio.encode import encode_assembled_chapter
@@ -1486,6 +1487,9 @@ def run_build(
     models_dir: Path | str = Path("models"),
     strict: bool = False,
     review_speech: bool = False,
+    mode: str = "throughput",
+    position: int | None = None,
+    preview_dir: Path | None = None,
     fail_after: int | None = None,
     workers: int = 1,
     worker_threads: int = 1,
@@ -1528,6 +1532,9 @@ def run_build(
         ``None`` constructs a needed Piper engine from ``models_dir``.
         Tests inject fakes here for mixed-engine casts.
     :param strict: abort the whole build on the first chapter error.
+    :param mode: throughput, listen or continue.
+    :param position: preferred selected source chapter for continue mode.
+    :param preview_dir: optional job folder for private playback state.
     :param review_speech: hold export while selected sentences need review.
         Non-strict renders every remaining chapter first, then raises
         :class:`BuildError` listing all failures (no bundle either way —
@@ -1631,6 +1638,9 @@ def run_build(
             models_dir=models_dir,
             strict=strict,
             review_speech=review_speech,
+            mode=mode,
+            position=position,
+            preview_dir=preview_dir,
             fail_after=fail_after,
             workers=workers,
             worker_threads=worker_threads,
@@ -1667,6 +1677,9 @@ def _run_build_locked(
     models_dir: Path | str,
     strict: bool,
     review_speech: bool,
+    mode: str,
+    position: int | None,
+    preview_dir: Path | None,
     fail_after: int | None,
     workers: int,
     worker_threads: int = 1,
@@ -1708,8 +1721,11 @@ def _run_build_locked(
         all_chapters, chapters_spec=chapters, pages_spec=pages
     )
     is_range = selected != list(range(1, len(all_chapters) + 1))
-    selected_set = set(selected)
-    render_chapters = [c for c in all_chapters if c.chapter in selected_set]
+    order = playback_order(selected, mode, position)
+    by_index = {chapter.chapter: chapter for chapter in all_chapters}
+    render_chapters = [by_index[index] for index in order]
+    width = 4 if len(all_chapters) > 999 else 3
+    playback = Playback(preview_dir, work_dir, order, width)
     # Force-chapters: bypass the resume-cache read for these source chapters.
     forced_chapters_set = _parse_forced_chapters(force_chapters, len(all_chapters))
     bundle_id = book_id_for_range(script.sha256, selected) if is_range else script.book_id
@@ -1752,8 +1768,6 @@ def _run_build_locked(
     render_text = work_dir / RENDER_DIRNAME / "text"
     render_audio.mkdir(parents=True, exist_ok=True)
     render_text.mkdir(parents=True, exist_ok=True)
-
-    width = 4 if len(all_chapters) > 999 else 3
 
     # Render orphan cleanup up front (not after the loop): a shorter script
     # must not leave stale chNNN files behind even when this run aborts.
@@ -1947,7 +1961,9 @@ def _run_build_locked(
                 _fingerprint(cast, engines, chapter, emotion=emotion),
             )
         if hit is not None:
-            issues[index] = _read_json(render_text / f"{stem}.json").get("speech_issues", [])
+            metadata = _read_json(render_text / f"{stem}.json")
+            issues[index] = metadata.get("speech_issues", [])
+            playback.mark(index, "ready", metadata["audio_sha256"])
             event("validated", chapter=index, reused=True, audio_ms=hit.duration_ms)
         return hit
 
@@ -1996,6 +2012,7 @@ def _run_build_locked(
                 audio_path=mp3_path,
                 audio_ms=hit.duration_ms,
             )
+        playback.mark(index, "rendering")
         chapter_stats = CacheStats()
         chapter_wall = time.monotonic()
         omitted_sids: list[int] = []
@@ -2096,7 +2113,10 @@ def _run_build_locked(
                         raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
                     staged_audio.replace(mp3_path)
                     staged_text.replace(json_path)
-                    if not omitted_sids:
+                    if omitted_sids:
+                        playback.mark(index, "failed")
+                    else:
+                        playback.mark(index, "ready", payload["audio_sha256"])
                         event("validated", chapter=index, reused=False, audio_ms=verified.duration_ms)
                 finally:
                     staged_audio.unlink(missing_ok=True)
@@ -2128,6 +2148,7 @@ def _run_build_locked(
                     f"build: stopped: cooperative stop at chapter {index} "
                     "(partial chapter cleaned; resume re-renders)"
                 ) from exc
+            playback.mark(index, "failed")
             reason = f"{type(exc).__name__}: {exc}"
             if strict:
                 log_lines.append(f"chapter {index} {chapter.title}: FAILED {reason}")
@@ -2243,6 +2264,7 @@ def _run_build_locked(
                 except BuildStoppedError:
                     raise
                 except Exception as exc:
+                    playback.mark(outcome.index, "failed")
                     if strict:
                         log_lines.append(f"chapter {outcome.index}: FAILED to encode: {exc}")
                         log_lines.append(f"build aborted (strict): chapter {outcome.index} failed")
@@ -2287,11 +2309,26 @@ def _run_build_locked(
         dependents: dict[int, list[int]] = {}
         pending: dict[int, int] = {}
 
+        deferred: list[int] = []
+
+        def _admit(index: int) -> None:
+            # A later batch can finish first. Keep the encoder free for the
+            # requested chapter without blocking Rust's acknowledgement loop.
+            if mode != "throughput" and order[0] in remaining and index != order[0]:
+                deferred.append(index)
+                return
+            _submit(index)
+            if mode != "throughput" and index == order[0]:
+                _drain(finish=True)
+                for waiting in deferred:
+                    _submit(waiting)
+                deferred.clear()
+
         def _ready(owner: int) -> None:
             for index in dependents.pop(owner):
                 pending[index] -= 1
                 if not pending[index]:
-                    _submit(index)
+                    _admit(index)
 
         manifest_chapters = []
         for chapter in render_chapters:
@@ -2318,7 +2355,7 @@ def _run_build_locked(
                         del kokoro[sentence.sid]
             items, owners = speech.requests(chapter, kokoro, engines)
             if not owners:
-                _submit(chapter.chapter)
+                _admit(chapter.chapter)
                 continue
             pending[chapter.chapter] = len(owners)
             for owner in owners:
@@ -2327,6 +2364,7 @@ def _run_build_locked(
                 manifest_chapters.append(dict(index=chapter.chapter, title=chapter.title, sentences=items))
         if not manifest_chapters:
             return 0
+        playback.mark(manifest_chapters[0]["index"], "rendering")
         pipeline = os.environ.get("SCRIBE_PIPELINE") != "sequential"
         try:
             with span("rust"):
@@ -2375,6 +2413,8 @@ def _run_build_locked(
                 rust_rendered = _run_rust()
             for index in list(remaining):
                 _submit(index)
+                if mode != "throughput" and index == order[0]:
+                    _drain(finish=True)
             _drain(finish=True)
         finally:
             render_pool.shutdown(wait=True, cancel_futures=True)

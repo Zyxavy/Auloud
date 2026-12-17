@@ -21,6 +21,20 @@ export function silentWav(): Buffer {
   return wav;
 }
 
+/** ~2.1 seconds of silent MPEG1 Layer 3 mono audio (128 kbps, 44.1 kHz). */
+export function silentMp3(frames = 80): Buffer {
+  const frameSize = 417;
+  const mp3 = Buffer.alloc(frameSize * frames);
+  for (let i = 0; i < frames; i++) {
+    const off = i * frameSize;
+    mp3[off] = 0xff;
+    mp3[off + 1] = 0xfb;
+    mp3[off + 2] = 0x90;
+    mp3[off + 3] = 0xc4;
+  }
+  return mp3;
+}
+
 /** A fixture file name, or an inline answer. Error fixtures ({status, body}) set the status. */
 export type Answer = string | { status?: number; body: unknown };
 
