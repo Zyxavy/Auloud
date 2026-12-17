@@ -721,7 +721,11 @@ def test_scene_previews_the_saved_cast_with_narration_and_context(
         ("Open the door.", cast_response["cast"]["default_male"]["voice"], 1.1),
         ("She turned.", cast_response["cast"]["narrator"]["voice"], 1.0),
     ]
-    assert sorted(p.relative_to(work) for p in work.rglob("*")) == previous_files
+    assert sorted(p.relative_to(work) for p in work.rglob("*") if "cache" not in p.relative_to(work).parts) == previous_files
+    calls.clear()
+    replay = client.post(path, json={"expected_mtime": cast_response["mtime"]}, headers=_auth(token))
+    assert replay.status_code == 200
+    assert calls == []
     assert client.get(path.replace("/1/scene", "/99/scene"), headers=LOCAL).status_code == 404
 
 
@@ -754,7 +758,7 @@ def test_only_one_scene_synthesis_runs_at_a_time(
     started = Event()
     finish = Event()
 
-    def render(_scene, _models):
+    def render(_scene, _models, _cache):
         started.set()
         assert finish.wait(10)
         return b"wave"
@@ -1094,3 +1098,43 @@ def test_frontend_cast_view_offline_tokens_and_mounts() -> None:
         "whole covering chapters",
     ):
         assert needle in text, needle
+
+
+def test_cast_preview_matches_deferred_range_work(tmp_path, monkeypatch):
+    from build import run_build
+    from test_build import FakeEngine, _make_epub, _needs_ffmpeg
+    from draft import book_id_for_file, run_draft
+    from ui import scene
+
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "cast.epub", ["First chapter", "Second chapter"])
+    run_draft(source, work_root=tmp_path / ".scribe")
+    book_id, _ = book_id_for_file(source)
+    client, token = _api_client(tmp_path)
+    engine = FakeEngine()
+    monkeypatch.setattr(scene, "load_preview_engine", lambda name, models: engine)
+    options = dict(work_root=tmp_path / ".scribe", bundle_root=tmp_path / "bundles",
+                   engine=engine, show_progress=False)
+    run_build(source, **options)
+    engine.calls.clear()
+    path = f"/api/books/{book_id}/cast"
+    edit = {"ops": [{"op": "set_speed", "character": "narrator", "speed": 1.2}],
+            "expected_mtime": _get_mtime(client, book_id)}
+    before = _cast_text(tmp_path, book_id)
+    preview = client.patch(path + "?preview=true", json=edit, headers=_auth(token))
+    assert preview.status_code == 200, preview.text
+    impact = preview.json()
+    assert impact["chapters"] == [1, 2]
+    assert impact["sentences"] > impact["requests"] > 0
+    assert impact["estimated_seconds"] > 0
+    assert not engine.calls and _cast_text(tmp_path, book_id) == before
+    assert client.patch(path, json=edit, headers=_auth(token)).status_code == 200
+    assert client.patch(path + "?preview=true", json=edit, headers=_auth(token)).status_code == 409
+    first = run_build(source, chapters="1", **options)
+    assert all("Second chapter" not in text for text, _, _ in engine.calls)
+    second = run_build(source, chapters="2", **options)
+    assert any("Second chapter" in text for text, _, _ in engine.calls)
+    assert first.cache_misses + second.cache_misses == len(engine.calls) == impact["requests"]
+    assert first.bundle_dir != second.bundle_dir
+    from bundle.validate import validate_bundle
+    assert validate_bundle(first.bundle_dir).ok and validate_bundle(second.bundle_dir).ok

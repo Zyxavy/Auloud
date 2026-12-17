@@ -367,7 +367,7 @@ def cargo_allowed() -> set[str]:
 
 
 def rust_components(app: str = "scribe-ui") -> list[Component]:
-    """The app's Rust crates (normal and build edges)."""
+    """The app and its embedded orchestrator's Rust crates (normal and build edges)."""
     root = REPO_DIR / "scribe-rs"
     tree = run(
         [
@@ -376,6 +376,8 @@ def rust_components(app: str = "scribe-ui") -> list[Component]:
             "--locked",
             "-p",
             app,
+            "-p",
+            "scribe-orchestrator",
             "--edges",
             "normal,build",
             "--prefix",

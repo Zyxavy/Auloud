@@ -234,18 +234,24 @@ def test_scan_rendering_lock_and_percent(tmp_path: Path) -> None:
 
 
 def test_scan_valid_bundle_maps_by_source_sha(tmp_path: Path) -> None:
-    from ui.books import scan_books
+    from draft import book_id_for_file
+    from ui.books import get_book_detail, scan_books
 
     (tmp_path / "empty.epub").write_bytes(b"")
     target = tmp_path / "bundles" / "b1"
     shutil.copytree(FIXTURES / "valid-bundle", target)
     (target / "source").mkdir(exist_ok=True)
     (target / "source" / "book.epub").write_bytes(b"")
+    for suffix in (".tmp", ".bak"):
+        shutil.copytree(target, target.with_suffix(suffix))
     probe = _stub_probe({"ch001.mp3": 1832400, "ch002.mp3": 1640100})
     books = scan_books(tmp_path, probe=probe)
     assert len(books) == 1
     assert books[0]["bundles"] == 1
     assert books[0]["valid"] is True
+    book_id, _ = book_id_for_file(tmp_path / "empty.epub")
+    detail = get_book_detail(tmp_path, book_id, probe=probe)
+    assert len(detail["bundles"]) == 1
 
 
 def test_scan_invalid_bundle_is_not_valid(tmp_path: Path) -> None:

@@ -33,7 +33,7 @@ mismatch or missing version on legacy scripts) re-drafts. ``cast.yaml``
 edits NEVER trigger a re-draft (editing cast needs only build).
 
 Multi-voice rendering (MV7, decisions 4-5): every sentence resolves to
-``(character, voice, speed)`` via :func:`resolve_sentence_voice`
+``(character, engine, voice, speed, gain)`` via :func:`resolve_sentence_voice`
 (narration sentences take the narrator entry; dialogue sentences go
 through :func:`text.cast.resolve_speaker` with their chapter/block/quote
 key and text). The gender hint is re-derived at build with
@@ -65,10 +65,8 @@ constant values read live from their modules plus manual
 ffprobe duration agrees within 50 ms and whose frames are intact CBR. Skipped chapters are never
 re-synthesized, re-assembled, or re-encoded — finished files are untouched,
 and sentence-audio cache hits make even re-rendered chapters cheap.
-Render files are only written after a successful encode, so a kill
-mid-chapter can only leave a torn MP3 (duration drift or broken CBR frames,
-re-rendered) or a missing/corrupt JSON (re-rendered), never a silently
-stale chapter.
+The JSON commits the MP3 digest and any fallback silence. Resume retries
+chapters with omissions, missing evidence or a different take on disk.
 
 Strictness: ``--strict`` aborts the whole build on the first chapter error
 (no bundle is written). Non-strict renders every remaining chapter, then
@@ -113,21 +111,31 @@ import threading
 import math
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from audio import review
+from audio.listening import Playback, playback_order
+from audio.narration import Narration, PROFILES
+from audio.speech_check import inspect_speech
 from audio.assemble import AssembledChapter, apply_loudness_gain, assemble_chapter
 from audio.encode import encode_assembled_chapter
 import audio.assemble as assemble_mod
 import audio.encode as encode_mod
 from bundle.models import Block, ChapterFile, Sentence, Voice
-from bundle.validate import AudioProbeError, DURATION_TOLERANCE_MS, probe_audio_ffprobe
+from bundle.validate import (
+    AudioProbeError,
+    DURATION_TOLERANCE_MS,
+    ValidationResult,
+    probe_audio_ffprobe,
+    validate_sentence_timings,
+)
 from bundle.writer import VOICE_PITCH, write_bundle
 from draft import (
     CAST_FILENAME,
@@ -137,7 +145,9 @@ from draft import (
     format_duration,
     format_range_compact,
     run_draft,
+    sha256_of_file,
 )
+from range_trace import event, span
 from text.cast import (
     NARRATOR,
     NARRATOR_ENGINE,
@@ -146,11 +156,10 @@ from text.cast import (
     cast_engines,
     read_cast,
     validate_cast,
-    parse_emotion_modifiers,
 )
 from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
-from tts.cache import CacheStats, get_or_synth
+from tts.cache import CacheStats, cache_key, cached_audio, get_or_synth, speech_parts
 
 #: Work-folder layout under ``<work_root>/<book-id>/``.
 CACHE_DIRNAME = "cache"
@@ -209,11 +218,16 @@ def _assembly_fingerprint() -> dict[str, Any]:
             "bitrate_kbps": encode_mod.BITRATE_KBPS,
         },
         "buffer": BUFFER_VERSION,
+        "speech_check": 1,
     }
 
 
 class BuildError(ValueError):
     """``scribe build`` cannot proceed or a chapter failed (see message)."""
+
+
+class SpeechReviewRequired(BuildError):
+    """The selected chapters are ready for review before publication."""
 
 
 class BuildStoppedError(BuildError):
@@ -252,6 +266,7 @@ class BuildResult:
     rendered: int
     skipped: int
     failed: list[int] = field(default_factory=list)
+    omitted_sentences: dict[int, list[int]] = field(default_factory=dict)
     total_sentences: int = 0
     total_audio_ms: int = 0
     wall_seconds: float = 0.0
@@ -285,10 +300,10 @@ class ChapterOutcome:
     audio_ms: int = 0
     stats: CacheStats | None = None
     sentences: int = 0
-    skipped_sentences: int = 0
+    omitted_sids: list[int] = field(default_factory=list)
     wall_s: float = 0.0
     error: str | None = None  # chapter-level failure reason (non-strict)
-    encode_future: Any = None  # async MP3 encode future (Stage C)
+    encode_future: Future[None] | None = None
 
 
 @dataclass
@@ -614,7 +629,7 @@ def resolve_sentence_voice(
     narrator_engine: str = NARRATOR_ENGINE,
     emotion: str = "off",
 ) -> ResolvedVoice:
-    """Resolve one script sentence to its final ``(character, voice, speed)``.
+    """Resolve one script sentence to its synthesis settings and assembly gain.
 
     Narration (any ``kind`` other than ``dialogue``, which covers legacy
     pre-MV6 scripts whose sentences all default to narration) takes the
@@ -629,7 +644,7 @@ def resolve_sentence_voice(
 
     ``emotion`` is the CLI mode (``off``/``speed``/``speed+gain``). The
     per-sentence tag is the draft-persisted ``sentence.emotion``; ``off``
-    forces ``NEUTRAL`` (no modulation).
+    disables both speed and gain modulation.
     """
     if sentence.kind != "dialogue":
         return ResolvedVoice(
@@ -638,12 +653,12 @@ def resolve_sentence_voice(
             speed=narrator_speed,
             engine=narrator_engine,
         )
-    # The draft persists the tag on the sentence (script.json); "off" mode
-    # forces NEUTRAL so an untagged or opted-out build is byte-identical.
-    tag = "NEUTRAL"
-    if str(emotion).strip().lower() != "off" and getattr(sentence, "emotion", None):
-        tag = str(sentence.emotion)
-    return resolve_dialogue_voice(cast, sentence, chapter_index, emotion=tag)
+    mode = emotion.strip().lower()
+    tag = (sentence.emotion or "") if mode != "off" else ""
+    resolved = resolve_dialogue_voice(cast, sentence, chapter_index, emotion=tag)
+    if mode != "speed+gain" and resolved.gain != 1.0:
+        return replace(resolved, gain=1.0)
+    return resolved
 
 
 
@@ -677,6 +692,44 @@ def resolve_chapter(
     return plan
 
 
+@dataclass
+class SpeechPlan:
+    """Each missing cache key belongs to its first requesting source chapter."""
+
+    cache_dir: Path
+    owners: dict[str, int | None] = field(default_factory=dict)
+    characters: int = 0
+    narration: Narration = Narration()
+
+    def requests(
+        self, chapter: ChapterFile, voices: dict[int, ResolvedVoice],
+        engines: Mapping[str, TTSEngine | None],
+    ) -> tuple[list[dict[str, Any]], set[int]]:
+        versions = {name: engine.engine_version for name, engine in engines.items() if engine}
+        items = []
+        waits_for = set()
+        for sentence in chapter.sentences_in_order():
+            voice = voices.get(sentence.sid)
+            if voice is None:
+                continue
+            engine = engines.get(voice.engine)
+            if engine is None:
+                raise BuildError(f"Missing engine {voice.engine}")
+            for part in speech_parts(self.narration.spoken(sentence.text)):
+                key = cache_key(part, voice.voice, voice.speed, VOICE_PITCH, versions[voice.engine])
+                if key not in self.owners:
+                    if cached_audio(self.cache_dir, key, engine.sample_rate):
+                        self.owners[key] = None
+                    else:
+                        self.owners[key] = chapter.chapter
+                        self.characters += len(part.strip())
+                        items.append(dict(sid=len(items), text=part, voice=voice.voice, speed=voice.speed))
+                owner = self.owners[key]
+                if owner is not None:
+                    waits_for.add(owner)
+        return items, waits_for
+
+
 def _resolve_engines(
     cast: dict[str, Any],
     primary: TTSEngine | None,
@@ -703,7 +756,15 @@ def _resolve_engines(
             engines[NARRATOR_ENGINE] = primary
         else:
             try:
-                engines[NARRATOR_ENGINE] = create_engine(models_dir, device=device)
+                from tts.kokoro import DeferredKokoro
+
+                def load_kokoro() -> TTSEngine:
+                    return create_engine(models_dir, device=device)
+
+                try:
+                    engines[NARRATOR_ENGINE] = DeferredKokoro(models_dir, load_kokoro)
+                except (FileNotFoundError, OSError, ValueError):
+                    engines[NARRATOR_ENGINE] = load_kokoro()
             except BuildError:
                 if strict:
                     raise
@@ -890,11 +951,12 @@ def _fingerprint(
     chapter: ChapterFile,
     *,
     emotion: str = "off",
+    narration: Narration = Narration(),
 ) -> dict[str, Any]:
     """Render fingerprint for one chapter: everything (besides sentence
     text) that can change its audio or its shipped JSON. The cast half is
     the per-sentence resolution (``[sid, character, engine, voice, speed,
-    kind, split_pair]`` in document order via :func:`resolve_chapter` plus
+    kind, split_pair, gain]`` in document order via :func:`resolve_chapter` plus
     the script ``kind``/``split_pair``), so a cast edit re-renders
     exactly the chapters holding affected sentences — and within them the
     sentence cache re-synthesizes only the changed lines. ``kind`` selects
@@ -936,22 +998,26 @@ def _fingerprint(
             resolved.speed,
             by_sid.get(sid).kind if by_sid.get(sid) is not None else "narration",
             by_sid.get(sid).split_pair if by_sid.get(sid) is not None else None,
+            resolved.gain,
         ]
         for sid, resolved in plan.items()
     ]
     blocks = [[block.id, block.type, block.level, block.text] for block in chapter.blocks or []]
+    changes = {}
+    if narration.profile != "default":
+        changes["pauses"] = vars(PROFILES[narration.profile])
+    if narration.rules:
+        spoken = [[sid, text] for sid, s in by_sid.items() if (text := narration.spoken(s.text)) != s.text]
+        if spoken:
+            changes["spoken"] = spoken
     return {
+        **changes,
         "voices": voices,
         "pitch": VOICE_PITCH,
-        "emotion": emotion,
-        "emotion_modifiers": (
-            {k: [v.speed_mult, v.gain_db] for k, v in parse_emotion_modifiers(cast).items()}
-            if isinstance(cast, dict)
-            else {}
-        ),
         "engine_versions": {
             name: (engine.engine_version if engine is not None else "unknown")
             for name, engine in engines.items()
+            if name in {voice.engine for voice in plan.values()}
         },
         "assembly": _assembly_fingerprint(),
         "title": chapter.title,
@@ -982,6 +1048,8 @@ def chapter_up_to_date(
     render_json: Path | str,
     render_mp3: Path | str,
     fingerprint: dict[str, Any],
+    *,
+    expected_silence: dict[str, int] | None = None,
 ) -> ChapterFile | None:
     """Return the stored timed chapter when the render artifacts are fresh.
 
@@ -1004,6 +1072,14 @@ def chapter_up_to_date(
         raw = _read_json(json_path)
         if not isinstance(raw, dict) or raw.get(RENDER_FINGERPRINT_KEY) != fingerprint:
             return None
+        if raw.get("fallback_silence_ms") != (expected_silence or {}):
+            return None
+        for issue in raw.get("speech_issues", []):
+            work = json_path.parent.parent.parent
+            if not review.preview_path(work, issue["id"]).is_file():
+                return None
+            if not issue["retried"] and review.retry_dir(work, issue["request"]).exists():
+                return None
         chapter = ChapterFile.from_dict(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -1016,11 +1092,18 @@ def chapter_up_to_date(
         return None
     if chapter.blocks is None or script_chapter.blocks is None:
         return None
-    stored = [_sentence_key(s) for s in chapter.sentences_in_order()]
+    sentences = chapter.sentences_in_order()
+    stored = [_sentence_key(s) for s in sentences]
     current = [_sentence_key(s) for s in script_chapter.sentences_in_order()]
     if not current or stored != current:
         return None
+    validation = ValidationResult()
+    validate_sentence_timings(json_path.name, chapter, sentences, validation)
+    if not validation.ok:
+        return None
     try:
+        if raw.get("audio_sha256") != sha256_of_file(mp3_path):
+            return None
         probe = probe_audio_ffprobe(mp3_path)
     except (AudioProbeError, OSError):
         return None
@@ -1189,6 +1272,8 @@ def format_summary(result: BuildResult) -> str:
         )
     if result.page_resolution:
         lines.append(result.page_resolution)
+    for index, sids in sorted(result.omitted_sentences.items()):
+        lines.append(f"chapter {index}: fallback silence for sentence IDs {', '.join(map(str, sids))}")
     return "\n".join(lines)
 
 
@@ -1290,6 +1375,7 @@ def plan_build(
         # still correct, estimate may be None).
         engines = {}
 
+    narration = Narration.load(work_dir)
     forced_set = _parse_forced_chapters(force_chapters, len(script.chapters))
 
     width = 4 if len(script.chapters) > 999 else 3
@@ -1305,7 +1391,7 @@ def plan_build(
         fingerprint: dict[str, Any] | None = None
         if engines:
             try:
-                fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
+                fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
             except Exception:
                 fingerprint = None
         hit = None
@@ -1407,10 +1493,15 @@ def run_build(
     *,
     work_root: Path | str = Path(".scribe"),
     out_dir: Path | str | None = None,
+    bundle_root: Path | str = "bundles",
     engine: TTSEngine | None = None,
     extra_engines: dict[str, TTSEngine] | None = None,
     models_dir: Path | str = Path("models"),
     strict: bool = False,
+    review_speech: bool = False,
+    mode: str = "throughput",
+    position: int | None = None,
+    preview_dir: Path | None = None,
     fail_after: int | None = None,
     workers: int = 1,
     worker_threads: int = 1,
@@ -1453,6 +1544,10 @@ def run_build(
         ``None`` constructs a needed Piper engine from ``models_dir``.
         Tests inject fakes here for mixed-engine casts.
     :param strict: abort the whole build on the first chapter error.
+    :param mode: throughput, listen or continue.
+    :param position: preferred selected source chapter for continue mode.
+    :param preview_dir: optional job folder for private playback state.
+    :param review_speech: hold export while selected sentences need review.
         Non-strict renders every remaining chapter first, then raises
         :class:`BuildError` listing all failures (no bundle either way —
         gaps cannot be represented, so the failure is recorded instead).
@@ -1549,10 +1644,15 @@ def run_build(
             source,
             work_root=work_root,
             out_dir=out_dir,
+            bundle_root=bundle_root,
             engine=engine,
             extra_engines=extra_engines,
             models_dir=models_dir,
             strict=strict,
+            review_speech=review_speech,
+            mode=mode,
+            position=position,
+            preview_dir=preview_dir,
             fail_after=fail_after,
             workers=workers,
             worker_threads=worker_threads,
@@ -1583,10 +1683,15 @@ def _run_build_locked(
     *,
     work_root: Path | str,
     out_dir: Path | str | None,
+    bundle_root: Path | str,
     engine: TTSEngine | None,
     extra_engines: dict[str, TTSEngine] | None,
     models_dir: Path | str,
     strict: bool,
+    review_speech: bool,
+    mode: str,
+    position: int | None,
+    preview_dir: Path | None,
     fail_after: int | None,
     workers: int,
     worker_threads: int = 1,
@@ -1628,8 +1733,12 @@ def _run_build_locked(
         all_chapters, chapters_spec=chapters, pages_spec=pages
     )
     is_range = selected != list(range(1, len(all_chapters) + 1))
-    selected_set = set(selected)
-    render_chapters = [c for c in all_chapters if c.chapter in selected_set]
+    narration = Narration.load(work_dir)
+    order = playback_order(selected, mode, position)
+    by_index = {chapter.chapter: chapter for chapter in all_chapters}
+    render_chapters = [by_index[index] for index in order]
+    width = 4 if len(all_chapters) > 999 else 3
+    playback = Playback(preview_dir, work_dir, order, width)
     # Force-chapters: bypass the resume-cache read for these source chapters.
     forced_chapters_set = _parse_forced_chapters(force_chapters, len(all_chapters))
     bundle_id = book_id_for_range(script.sha256, selected) if is_range else script.book_id
@@ -1640,14 +1749,15 @@ def _run_build_locked(
     except (OSError, ValueError) as exc:
         raise BuildError(f"{cast_path.name}: cannot read cast: {exc}") from exc
 
-    engines = _resolve_engines(
-        cast,
-        engine,
-        extra_engines,
-        models_dir,
-        normalized_device,
-        strict=True,
-    )
+    with span("model"):
+        engines = _resolve_engines(
+            cast,
+            engine,
+            extra_engines,
+            models_dir,
+            normalized_device,
+            strict=True,
+        )
     # Synthesis routes per sentence through ``engines`` (a piper-only cast
     # needs no Kokoro); the log line below lists every used engine version.
 
@@ -1671,8 +1781,6 @@ def _run_build_locked(
     render_text = work_dir / RENDER_DIRNAME / "text"
     render_audio.mkdir(parents=True, exist_ok=True)
     render_text.mkdir(parents=True, exist_ok=True)
-
-    width = 4 if len(all_chapters) > 999 else 3
 
     # Render orphan cleanup up front (not after the loop): a shorter script
     # must not leave stale chNNN files behind even when this run aborts.
@@ -1772,12 +1880,23 @@ def _run_build_locked(
                 | {"title": title, "chapters_total": len(render_chapters)}
             )
 
+    issues = {index: [] for index in selected}
+    engine_versions = {name: engine.engine_version for name, engine in engines.items() if engine}
+    has_retries = (work_dir / "speech" / "retry").exists()
+
+    def _spoken(sentence: Sentence) -> Sentence:
+        text = narration.spoken(sentence.text)
+        return sentence if text == sentence.text else replace(sentence, text=text)
+
+    def _request(index: int, sentence: Sentence, resolved: ResolvedVoice) -> str:
+        return review.request_id(index, sentence, resolved, engine_versions[resolved.engine], VOICE_PITCH)
+
     def _synth_fn(
         plan: dict[int, ResolvedVoice],
         stats: CacheStats,
         chapter_index: int,
-    ) -> Callable[[Sentence], np.ndarray]:
-        def _synth(sentence: Sentence) -> np.ndarray:
+    ) -> Callable[[Sentence, Path | None], np.ndarray]:
+        def _synth(sentence: Sentence, retry: Path | None) -> np.ndarray:
             if stopped_fn():
                 raise BuildStoppedError(
                     f"build: stopped: cooperative stop at chapter {chapter_index} "
@@ -1789,6 +1908,10 @@ def _run_build_locked(
                 raise BuildError(
                     f"build: no {resolved.engine} engine for "
                     f"{resolved.character} (sentence {sentence.sid})"
+                )
+            if retry is not None:
+                return review.replacement(
+                    retry, synth_engine, sentence.text, resolved, VOICE_PITCH, stats, stage_times.timed
                 )
             audio = get_or_synth(
                 synth_engine,
@@ -1827,15 +1950,15 @@ def _run_build_locked(
     rendered_this_run = 0
     cache_hits = cache_misses = 0
     failed: list[int] = []
+    omitted_sentences: dict[int, list[int]] = {}
     failure_reasons: dict[int, str] = {}
     stats_entries: list[dict[str, Any]] = []
 
     hook = fail_after if fail_after is not None and fail_after >= 1 else None
 
-    # Stage C encode pool: created before _render_chapter so the closure can
-    # submit as soon as a chapter's sentences are assembled.
-    encode_pool = ThreadPoolExecutor(max_workers=2)
-    chapter_encode_futures: dict[int, Any] = {}
+    encoders = 2
+    encode_pool = ThreadPoolExecutor(max_workers=encoders)
+    encode_slots = threading.BoundedSemaphore(encoders)
 
     def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
@@ -1847,14 +1970,21 @@ def _run_build_locked(
         if index in forced_chapters_set:
             return None
         stem = f"ch{index:0{width}d}"
-        return chapter_up_to_date(
-            chapter,
-            render_text / f"{stem}.json",
-            render_audio / f"{stem}.mp3",
-            _fingerprint(cast, engines, chapter, emotion=emotion),
-        )
+        with span("validation", chapter=index):
+            hit = chapter_up_to_date(
+                chapter,
+                render_text / f"{stem}.json",
+                render_audio / f"{stem}.mp3",
+                _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration),
+            )
+        if hit is not None:
+            metadata = _read_json(render_text / f"{stem}.json")
+            issues[index] = metadata.get("speech_issues", [])
+            playback.mark(index, "ready", metadata["audio_sha256"])
+            event("validated", chapter=index, reused=True, audio_ms=hit.duration_ms)
+        return hit
 
-    def _render_chapter(chapter: ChapterFile) -> ChapterOutcome:
+    def _render_chapter(chapter: ChapterFile, hit: ChapterFile | None = None) -> ChapterOutcome:
         """Render one chapter (one unit of work) without touching run state.
 
         Returns an outcome for :func:`_fold` to apply. A cooperative stop
@@ -1863,6 +1993,7 @@ def _run_build_locked(
         ``error`` (non-strict) or raises :class:`BuildError` (strict).
         """
         index = chapter.chapter
+        event("started", chapter=index)
         if stopped_fn():
             log_lines.append(
                 "build stopped: cooperative stop before chapter "
@@ -1884,8 +2015,10 @@ def _run_build_locked(
             narrator_engine=narrator_engine,
             emotion=emotion,
         )
-        fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
-        hit = _up_to_date(chapter)
+        fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
+        # Rust already checked and reported reusable chapters before synthesis.
+        if orchestration != "rust":
+            hit = _up_to_date(chapter)
         if hit is not None:
             return ChapterOutcome(
                 index=index,
@@ -1896,9 +2029,10 @@ def _run_build_locked(
                 audio_path=mp3_path,
                 audio_ms=hit.duration_ms,
             )
+        playback.mark(index, "rendering")
         chapter_stats = CacheStats()
         chapter_wall = time.monotonic()
-        chapter_skipped = 0
+        omitted_sids: list[int] = []
         try:
             # Sentence-level stop + progress: wrap synth to emit per
             # sentence so the Rich bar and the JSONL tail see the same
@@ -1906,67 +2040,58 @@ def _run_build_locked(
             base_synth = _synth_fn(plan, chapter_stats, index)
 
             def _emit_synth(sentence: Sentence) -> np.ndarray:
-                nonlocal chapter_skipped
                 hits0, misses0 = chapter_stats.hits, chapter_stats.misses
+                resolved = plan[sentence.sid]
+                spoken = _spoken(sentence)
+                request = _request(index, spoken, resolved)
+                retry = review.retry_dir(work_dir, request) if has_retries else None
+                if retry is not None and not retry.is_dir():
+                    retry = None
                 try:
-                    audio = base_synth(sentence)
+                    with span("sentence", chapter=index):
+                        audio = base_synth(spoken, retry)
                     if np.asarray(audio).size == 0:
                         raise ValueError(
                             f"sentence {sentence.sid} synthesized to empty audio"
                         )
-                except BuildStoppedError:
-                    raise
-                except BuildError:
-                    # Config errors (no engine for a voice) fail loud:
-                    # skipping those would ship chapters of silence.
+                except (BuildStoppedError, BuildError):
                     raise
                 except Exception as exc:
-                    # One bad sentence (no phonemes, empty audio) must
-                    # not kill its chapter: brief silence keeps sids and
-                    # timings contiguous. Strict mode keeps aborting.
+                    audio = np.zeros(
+                        assemble_mod.samples_for_ms(assemble_mod.PAUSE_SENTENCE_MS), dtype=np.float32
+                    )
+                    issues[index].append(review.record(
+                        work_dir, index, sentence, request, audio, ["synthesis_failed"],
+                        failure=True, retried=retry is not None,
+                    ))
                     if strict:
                         raise
-                    chapter_skipped += 1
+                    omitted_sids.append(sentence.sid)
                     log_lines.append(
                         f"chapter {index} {chapter.title}: sentence "
-                        f"{sentence.sid} skipped "
-                        f"({type(exc).__name__}: {exc})"
+                        f"{sentence.sid} skipped ({type(exc).__name__}: {exc})"
                     )
-                    audio = np.zeros(
-                        assemble_mod.samples_for_ms(
-                            assemble_mod.PAUSE_SENTENCE_MS
-                        ),
-                        dtype=np.float32,
-                    )
+                else:
+                    with span("speech_check", chapter=index):
+                        reasons = inspect_speech(audio, spoken.text, resolved.speed)
+                    if reasons:
+                        issues[index].append(review.record(
+                            work_dir, index, sentence, request, audio, reasons,
+                            failure=False, retried=retry is not None,
+                        ))
                 _emit_sentence(index, sentence, chapter_stats, hits0, misses0)
                 return audio
 
-            modifiers = parse_emotion_modifiers(cast)
-
-            def _gain_of(sentence: Sentence) -> float:
-                if str(emotion).strip().lower() != "speed+gain":
-                    return 1.0
-                tag = getattr(sentence, "emotion", None)
-                if not isinstance(tag, str) or not tag.strip():
-                    return 1.0
-                mod = modifiers.get(tag.strip().upper())
-                if mod is None:
-                    return 1.0
-                db = float(getattr(mod, "gain_db", 0.0))
-                if db > 3.0:
-                    db = 3.0
-                elif db < -3.0:
-                    db = -3.0
-                return 10.0 ** (db / 20.0)
-
-            with stage_times.timed("assemble"):
-                assembled = assemble_chapter(
-                    chapter,
-                    _emit_synth,
-                    voice_of=lambda sentence: plan[sentence.sid].voice,
-                    gain_of=_gain_of,
-                )
-            loud = apply_loudness_gain(assembled.pcm)
+            with span("assembly", chapter=index):
+                with stage_times.timed("assemble"):
+                    assembled = assemble_chapter(
+                        chapter,
+                        _emit_synth,
+                        profile=narration.profile,
+                        voice_of=lambda sentence: plan[sentence.sid].voice,
+                        gain_of=lambda sentence: plan[sentence.sid].gain,
+                    )
+                loud = apply_loudness_gain(assembled.pcm)
             to_encode = AssembledChapter(
                 pcm=loud,
                 timings=assembled.timings,
@@ -1975,45 +2100,65 @@ def _run_build_locked(
                 sample_rate=assembled.sample_rate,
             )
             timed_chapter = _with_timings(chapter, assembled.timings, assembled.duration_ms)
-            payload = dict(timed_chapter.to_dict())
-            payload[RENDER_FINGERPRINT_KEY] = fingerprint
-            _write_json(json_path, payload)
+            validation = ValidationResult()
+            validate_sentence_timings(
+                stem, timed_chapter, timed_chapter.sentences_in_order(), validation
+            )
+            if not validation.ok:
+                raise BuildError("; ".join(validation.errors))
 
-            # Stage C: encode asynchronously so MP3 encoding overlaps with
-            # synthesis of later chapters. Cap is enforced by encode_pool.
-            encode_future = None
+            def _do_encode() -> None:
+                staged_audio = mp3_path.with_suffix(".pending.mp3")
+                staged_text = json_path.with_suffix(".pending.json")
+                try:
+                    with stage_times.timed("encode"), span("encode", chapter=index):
+                        encode_assembled_chapter(to_encode, staged_audio, chapter_label=stem)
+                    payload = timed_chapter.to_dict()
+                    payload[RENDER_FINGERPRINT_KEY] = fingerprint
+                    payload["speech_issues"] = issues[index]
+                    payload["fallback_silence_ms"] = {
+                        str(sid): assemble_mod.PAUSE_SENTENCE_MS for sid in omitted_sids
+                    }
+                    payload["audio_sha256"] = sha256_of_file(staged_audio)
+                    _write_json(staged_text, payload)
+                    with span("validation", chapter=index):
+                        verified = chapter_up_to_date(
+                            chapter, staged_text, staged_audio, fingerprint,
+                            expected_silence=payload["fallback_silence_ms"],
+                        )
+                    if verified is None:
+                        raise BuildError(f"chapter {index} failed validation after encode")
+                    if stopped_fn():
+                        raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
+                    staged_audio.replace(mp3_path)
+                    staged_text.replace(json_path)
+                    if omitted_sids:
+                        playback.mark(index, "failed")
+                    else:
+                        playback.mark(index, "ready", payload["audio_sha256"])
+                        event("validated", chapter=index, reused=False, audio_ms=verified.duration_ms)
+                finally:
+                    staged_audio.unlink(missing_ok=True)
+                    staged_text.unlink(missing_ok=True)
+
+            while not encode_slots.acquire(timeout=0.1):
+                if stopped_fn():
+                    raise BuildStoppedError(f"build: stopped waiting to encode chapter {index}")
             try:
-                def _do_encode() -> None:
-                    try:
-                        with stage_times.timed("encode"):
-                            encode_assembled_chapter(to_encode, mp3_path, chapter_label=stem)
-                    except Exception:
-                        mp3_path.unlink(missing_ok=True)
-                        raise
-
                 encode_future = encode_pool.submit(_do_encode)
-                chapter_encode_futures[index] = encode_future
-            except Exception:
-                mp3_path.unlink(missing_ok=True)
+            except BaseException:
+                encode_slots.release()
                 raise
+            encode_future.add_done_callback(lambda _: encode_slots.release())
             chapter_wall_s = time.monotonic() - chapter_wall
         except BuildStoppedError:
-            # Atomicity: partial chapter output removed so resume
-            # re-renders it fully (render files are only complete after
-            # a successful encode; a stop mid-sentences leaves nothing,
-            # a stop mid-encode leaves a torn MP3 — both deleted).
-            mp3_path.unlink(missing_ok=True)
-            json_path.unlink(missing_ok=True)
             log_lines.append(
                 f"chapter {index} {chapter.title}: stopped (partial cleaned)"
             )
             _log_now()
             raise
         except Exception as exc:  # chapter-level: strict aborts, else record
-            # A stop checked late (e.g. encode took long) still cleans.
             if stopped_fn():
-                mp3_path.unlink(missing_ok=True)
-                json_path.unlink(missing_ok=True)
                 log_lines.append(
                     f"chapter {index} {chapter.title}: stopped (partial cleaned)"
                 )
@@ -2022,6 +2167,7 @@ def _run_build_locked(
                     f"build: stopped: cooperative stop at chapter {index} "
                     "(partial chapter cleaned; resume re-renders)"
                 ) from exc
+            playback.mark(index, "failed")
             reason = f"{type(exc).__name__}: {exc}"
             if strict:
                 log_lines.append(f"chapter {index} {chapter.title}: FAILED {reason}")
@@ -2038,7 +2184,7 @@ def _run_build_locked(
             audio_ms=assembled.duration_ms,
             stats=chapter_stats,
             sentences=len(timed_chapter.sentences_in_order()),
-            skipped_sentences=chapter_skipped,
+            omitted_sids=omitted_sids,
             wall_s=chapter_wall_s,
             encode_future=encode_future,
         )
@@ -2065,6 +2211,7 @@ def _run_build_locked(
             _emit_chapter("chapter_skipped", index, outcome.title, outcome.audio_ms)
             return
         assert outcome.stats is not None
+        assert outcome.encode_future is not None
         rendered += 1
         rendered_this_run += 1
         cache_hits += outcome.stats.hits
@@ -2078,9 +2225,10 @@ def _run_build_locked(
                 "workers": workers,
             }
         )
-        skip_note = (
-            f", {outcome.skipped_sentences} skipped" if outcome.skipped_sentences else ""
-        )
+        skip_note = ""
+        if outcome.omitted_sids:
+            omitted_sentences[index] = outcome.omitted_sids
+            skip_note = f", {len(outcome.omitted_sids)} skipped"
         log_lines.append(
             f"chapter {index} {outcome.title}: rendered "
             f"({outcome.audio_ms} ms, {outcome.sentences} sentences; "
@@ -2101,19 +2249,115 @@ def _run_build_locked(
                 f"simulated failure after {hook} chapter(s) (test hook; rerun resumes)"
             )
 
-    # Rust orchestration: the orchestrator fills the sentence cache (the same
-    # files Python reads), so the render loop below finds cache hits and only
-    # assembles, encodes and writes. Chapters resume would skip are left out.
-    if orchestration == "rust":
-        todo = [c for c in render_chapters if _up_to_date(c) is None]
-    else:
-        todo = []
-    rust_rendered = 0  # sentences the orchestrator synthesized (cache misses it saw as hits)
-    if todo:
+    remaining = {c.chapter: c for c in render_chapters}
+    rendering: set[Future[ChapterOutcome]] = set()
+    encoding: dict[Future[None], ChapterOutcome] = {}
+    render_pool = ThreadPoolExecutor(max_workers=workers)
+
+    def _assembled(outcome: ChapterOutcome) -> None:
+        if outcome.encode_future is None:
+            _fold(outcome)
+        else:
+            encoding[outcome.encode_future] = outcome
+
+    def _drain(*, admit: bool = False, finish: bool = False) -> None:
+        """Poll on Rust ticks, wait for room on admission, or finish all work."""
+        while rendering or encoding:
+            full = len(rendering) >= workers or len(rendering) + len(encoding) >= workers + encoders
+            block = finish or (admit and (full or hook is not None))
+            done, _ = wait(
+                [*rendering, *encoding], timeout=0.1 if block else 0, return_when=FIRST_COMPLETED
+            )
+            if stopped_fn():
+                raise BuildStoppedError("build: stopped waiting for chapter completion")
+            if not done and not block:
+                return
+            for future in done:
+                if future in rendering:
+                    rendering.remove(future)
+                    _assembled(future.result())
+                    continue
+                outcome = encoding.pop(future)
+                try:
+                    future.result()
+                except BuildStoppedError:
+                    raise
+                except Exception as exc:
+                    playback.mark(outcome.index, "failed")
+                    if strict:
+                        log_lines.append(f"chapter {outcome.index}: FAILED to encode: {exc}")
+                        log_lines.append(f"build aborted (strict): chapter {outcome.index} failed")
+                        _log_now()
+                        raise BuildError(f"chapter {outcome.index} failed to encode: {exc}") from exc
+                    outcome.error = f"failed to encode: {exc}"
+                _fold(outcome)
+                _check_hook()
+
+    def _submit(index: int) -> None:
+        _drain(admit=True)
+        chapter = remaining.pop(index)
+        event("queued", chapter=index)
+        if workers == 1 and orchestration != "rust":
+            _assembled(_render_chapter(chapter))
+        else:
+            rendering.add(render_pool.submit(_render_chapter, chapter))
+
+    def _run_rust() -> int:
         from rust_engine import rendered_sentences, run_rust_build
 
+        callback_failed = False
+
+        def _guard(callback: Callable[..., None]) -> Callable[..., None]:
+            def _invoke(*args: Any) -> None:
+                nonlocal callback_failed
+                try:
+                    callback(*args)
+                except Exception:
+                    callback_failed = True
+                    raise
+
+            return _invoke
+
+        def _rust_progress(message: dict[str, Any]) -> None:
+            _drain()
+            if progress_listener is not None:
+                with emit_lock:
+                    progress_listener(message)
+
+        speech = SpeechPlan(cache_dir, narration=narration)
+        dependents: dict[int, list[int]] = {}
+        pending: dict[int, int] = {}
+
+        deferred: list[int] = []
+
+        def _admit(index: int) -> None:
+            # A later batch can finish first. Keep the encoder free for the
+            # requested chapter without blocking Rust's acknowledgement loop.
+            if mode != "throughput" and order[0] in remaining and index != order[0]:
+                deferred.append(index)
+                return
+            _submit(index)
+            if mode != "throughput" and index == order[0]:
+                _drain(finish=True)
+                for waiting in deferred:
+                    _submit(waiting)
+                deferred.clear()
+
+        def _ready(owner: int) -> None:
+            for index in dependents.pop(owner):
+                pending[index] -= 1
+                if not pending[index]:
+                    _admit(index)
+
         manifest_chapters = []
-        for chapter in todo:
+        for chapter in render_chapters:
+            if stopped_fn():
+                raise BuildStoppedError("build: stopped preparing Rust chapters")
+            hit = _up_to_date(chapter)
+            if hit is not None:
+                event("queued", chapter=chapter.chapter)
+                _fold(_render_chapter(remaining.pop(chapter.chapter), hit))
+                continue
             plan = resolve_chapter(
                 cast,
                 chapter,
@@ -2122,86 +2366,79 @@ def _run_build_locked(
                 narrator_engine=narrator_engine,
                 emotion=emotion,
             )
-            manifest_chapters.append(
-                {
-                    "index": chapter.chapter,
-                    "title": chapter.title,
-                    "sentences": [
-                        {
-                            "sid": sentence.sid,
-                            "text": sentence.text,
-                            "voice": plan[sentence.sid].voice,
-                            "speed": plan[sentence.sid].speed,
-                        }
-                        for sentence in chapter.sentences_in_order()
-                        if sentence.sid in plan
-                    ],
-                }
-            )
+            kokoro = {sid: v for sid, v in plan.items() if v.engine == NARRATOR_ENGINE}
+            if has_retries:
+                for sentence in chapter.sentences_in_order():
+                    resolved = kokoro.get(sentence.sid)
+                    if resolved and review.retry_dir(work_dir, _request(chapter.chapter, _spoken(sentence), resolved)).exists():
+                        del kokoro[sentence.sid]
+            items, owners = speech.requests(chapter, kokoro, engines)
+            if not owners:
+                _admit(chapter.chapter)
+                continue
+            pending[chapter.chapter] = len(owners)
+            for owner in owners:
+                dependents.setdefault(owner, []).append(chapter.chapter)
+            if items:
+                manifest_chapters.append(dict(index=chapter.chapter, title=chapter.title, sentences=items))
+        if not manifest_chapters:
+            return 0
+        playback.mark(manifest_chapters[0]["index"], "rendering")
+        pipeline = os.environ.get("SCRIBE_PIPELINE") != "sequential"
         try:
-            run_rust_build(
-                book_id=script.book_id,
-                chapters=manifest_chapters,
-                models_dir=str(models_dir),
-                device=normalized_device,
-                work_dir=work_dir,
-                cache_dir=str(cache_dir),
-                workers=workers if rust_workers is None else rust_workers,
-                batch_size=32,
-                worker_threads=worker_threads,
-                progress_listener=progress_listener,
-                stopped_fn=stopped_fn,
-            )
+            with span("rust"):
+                run_rust_build(
+                    book_id=script.book_id,
+                    chapters=manifest_chapters,
+                    models_dir=str(models_dir),
+                    device=normalized_device,
+                    work_dir=work_dir,
+                    cache_dir=str(cache_dir),
+                    workers=workers if rust_workers is None else rust_workers,
+                    batch_size=32,
+                    worker_threads=worker_threads,
+                    progress_listener=_guard(_rust_progress),
+                    chapter_ready=_guard(_ready) if pipeline else None,
+                    on_idle=_guard(_drain) if pipeline else None,
+                    stopped_fn=stopped_fn,
+                )
         except BuildStoppedError:
             log_lines.append("rust orchestration stopped (orchestrator terminated; sentence cache kept)")
             _log_now()
             raise
         except Exception as exc:
+            if callback_failed:
+                raise
             if not engine_auto:
                 log_lines.append(f"rust orchestration failed: {exc}")
                 _log_now()
                 raise BuildError(f"rust orchestration failed: {exc}") from exc
             # Auto chose rust for speed only: the python render below fills what is missing.
             line = f"rust engine failed: {exc}; continuing with the Python engine"
+            with emit_lock:
+                _emit({"event": "rust_fallback", "reason": f"Rust engine failed: {exc}"})
             log_lines.append(line)
             _log_now()
             print(line, file=sys.stderr)
-        rust_rendered = rendered_sentences(work_dir / "build_results.json")
+            return 0
+        return rendered_sentences(work_dir / "build_results.json")
 
-    # Stage C encode pool: caps concurrent ffmpeg processes at 2. Created
-    # before rendering so _render_chapter can submit as soon as a chapter's
-    # sentences are assembled.
+    rust_rendered = 0
     try:
-        rich_ctx = rich_bar if show_progress else None
-        # Enter Rich context manually so events flow even when disabled.
-        if rich_ctx is not None:
-            rich_ctx.__enter__()
+        if show_progress:
+            rich_bar.__enter__()
         try:
-            if workers <= 1:
-                # Serial path stays inline on the calling thread, so Ctrl-C and
-                # exception flow at n=1 behave exactly as before the pool.
-                for chapter in render_chapters:
-                    _fold(_render_chapter(chapter))
-                    _check_hook()
-            else:
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = [
-                        pool.submit(_render_chapter, chapter) for chapter in render_chapters
-                    ]
-                    try:
-                        for future in as_completed(futures):
-                            _fold(future.result())
-                            _check_hook()
-                    except BaseException:
-                        # Stop/strict abort: drop the queued chapters; in-flight
-                        # ones clean up and return at their next sentence boundary
-                        # (the pool's exit waits for them).
-                        for future in futures:
-                            future.cancel()
-                        raise
+            if orchestration == "rust":
+                rust_rendered = _run_rust()
+            for index in list(remaining):
+                _submit(index)
+                if mode != "throughput" and index == order[0]:
+                    _drain(finish=True)
+            _drain(finish=True)
         finally:
-            if rich_ctx is not None:
-                rich_ctx.__exit__(None, None, None)
+            render_pool.shutdown(wait=True, cancel_futures=True)
+            if show_progress:
+                rich_bar.__exit__(None, None, None)
 
         if failed:
             details = ", ".join(f"chapter {i}: {failure_reasons[i]}" for i in failed)
@@ -2209,25 +2446,25 @@ def _run_build_locked(
             _log_now()
             raise BuildError(f"{len(failed)} chapter(s) failed, no bundle written: {details}")
 
-        # Wait for any in-flight MP3 encodes to finish before writing the
-        # bundle (and surface their failures loudly).
-        encode_failures: list[tuple[int, str]] = []
-        for idx, fut in list(chapter_encode_futures.items()):
-            try:
-                fut.result()
-            except Exception as exc:  # noqa: BLE001
-                encode_failures.append((idx, f"{type(exc).__name__}: {exc}"))
-        if encode_failures:
-            details = ", ".join(f"chapter {i}: {r}" for i, r in encode_failures)
-            for idx, _ in encode_failures:
-                stem = f"ch{idx:0{width}d}"
-                (render_audio / f"{stem}.mp3").unlink(missing_ok=True)
-                (render_text / f"{stem}.json").unlink(missing_ok=True)
-            log_lines.append(f"build failed: {len(encode_failures)} chapter(s) FAILED to encode: {details}")
-            _log_now()
-            raise BuildError(f"{len(encode_failures)} chapter(s) failed to encode, no bundle written: {details}")
     finally:
         encode_pool.shutdown(wait=True, cancel_futures=True)
+        review.save(work_dir, issues)
+
+    pending_review = review.findings(work_dir)
+    if pending_review:
+        failures = sum(row["failure"] for row in pending_review)
+        message = (
+            f"speech review: {failures} failures, {len(pending_review) - failures} warnings. "
+            f"See {work_dir / 'speech-review.json'}"
+        )
+        log_lines.append(message)
+        _log_now()
+        if review_speech:
+            raise SpeechReviewRequired(message + ". Review the flagged sentences before export.")
+        print(message, file=sys.stderr)
+
+    if stopped_fn():
+        raise BuildStoppedError("build: stopped before bundle export")
 
     ordered_audio = [audio_paths[i] for i in selected]
     ordered_plans = [plans[i] for i in selected]
@@ -2274,7 +2511,7 @@ def _run_build_locked(
     if out_dir is not None:
         bundle_dir = Path(out_dir)
     else:
-        bundle_dir = Path("bundles") / bundle_id
+        bundle_dir = Path(bundle_root) / bundle_id
     write_bundle(
         bundle_numbered,
         ordered_audio,
@@ -2332,6 +2569,12 @@ def _run_build_locked(
         )
     )
 
+    event(
+        "counts",
+        hits=cache_hits,
+        misses=cache_misses,
+        omitted=sum(len(sids) for sids in omitted_sentences.values()),
+    )
     return BuildResult(
         book_id=bundle_id,
         title=script.title,
@@ -2342,6 +2585,7 @@ def _run_build_locked(
         rendered=rendered,
         skipped=skipped,
         failed=[],
+        omitted_sentences=omitted_sentences,
         total_sentences=total_sentences,
         total_audio_ms=total_audio_ms,
         wall_seconds=wall_seconds,

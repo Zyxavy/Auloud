@@ -213,6 +213,11 @@ def test_kill_resume_identical_bundle(tmp_path: Path) -> None:
     assert isinstance(resumed, BuildResult)
     assert (resumed.skipped, resumed.rendered) == (1, 2)
     assert resumed.failed == []
+    for name in ("ch001.json", "ch002.json", "ch003.json"):
+        private = json.loads((render1 / "text" / name).read_text(encoding="utf-8"))
+        exported = json.loads((out_kill / "text" / name).read_text(encoding="utf-8"))
+        assert build_module.RENDER_FINGERPRINT_KEY in private
+        assert {build_module.RENDER_FINGERPRINT_KEY, "audio_sha256", "fallback_silence_ms"}.isdisjoint(exported)
 
     # Finished chapters untouched: chapter-1 artifacts bit-identical.
     assert _sha(render1 / "audio" / "ch001.mp3") == mp3_before
@@ -484,24 +489,23 @@ def test_build_cli_prints_totals(
     assert "workers=4" in log
 
 
-def test_resolve_engines_genuine_typeerror_propagates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """FP6: no TypeError back-compat may mask a genuine engine bug.
+def test_resolve_engines_genuine_typeerror_propagates(tmp_path, monkeypatch):
+    from tts.kokoro import MODEL_FILES
 
-    The double takes the real two-arg shape but fails inside; its
-    TypeError must reach the caller verbatim (the deleted branch would
-    have retried single-arg and hidden it behind a missing-argument
-    error instead).
-    """
-    import build as build_module
+    model, voices = (tmp_path / name for name in MODEL_FILES)
+    model.touch()
+    with voices.open("wb") as f:
+        np.savez(f, af_heart=np.zeros(1))
 
-    def _buggy(_models_dir: object, device: object) -> object:
+    def buggy(models_dir, device):
         raise TypeError("genuine engine bug")
 
-    monkeypatch.setattr(build_module, "create_engine", _buggy)
+    monkeypatch.setattr(build_module, "create_engine", buggy)
+    engines = build_module._resolve_engines({}, None, None, tmp_path, "auto", strict=True)
+    engine = engines["kokoro"]
+    assert engine.voices == ("af_heart",)
     with pytest.raises(TypeError, match="genuine engine bug"):
-        build_module._resolve_engines({}, None, None, Path("models"), "auto", strict=True)
+        engine.synth("Hello.", "af_heart", 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -961,6 +965,135 @@ def test_half_written_bundle_from_aborted_run_repairs(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("after_replace", [False, True])
+def test_interrupted_recast_never_reuses_wrong_take(tmp_path, monkeypatch, after_replace):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    options = dict(work_root=tmp_path / "work", show_progress=False)
+    first = run_build(source, engine=FakeEngine(), out_dir=tmp_path / "original", **options)
+    mp3 = first.work_dir / "render/audio/ch001.mp3"
+    original = _sha(mp3)
+
+    class NewTake(FakeEngine):
+        def synth(self, *args):
+            return -super().synth(*args)
+
+    class PowerLoss(BaseException):
+        pass
+
+    replace = Path.replace
+
+    def interrupt_replace(path, target):
+        result = replace(path, target)
+        if target == mp3:
+            raise PowerLoss
+        return result
+
+    def interrupt_encode(*args, **kwargs):
+        raise PowerLoss
+
+    with monkeypatch.context() as patch, pytest.raises(PowerLoss):
+        if after_replace:
+            patch.setattr(Path, "replace", interrupt_replace)
+        else:
+            patch.setattr(build_module, "encode_assembled_chapter", interrupt_encode)
+        run_build(source, engine=NewTake("new"), out_dir=tmp_path / "aborted", **options)
+
+    assert (_sha(mp3) != original) == after_replace
+    engine = FakeEngine() if after_replace else NewTake("new")
+    result = run_build(source, engine=engine, out_dir=tmp_path / "retry", **options)
+    assert result.rendered == 1
+    assert (_sha(result.bundle_dir / "audio/ch001.mp3") == original) == after_replace
+    assert _sha(first.bundle_dir / "audio/ch001.mp3") == original
+
+
+def test_slow_encoders_bound_assembled_chapters(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", [f"Chapter {i}" for i in range(8)])
+    assemble = build_module.assemble_chapter
+    encode = build_module.encode_assembled_chapter
+    lock = threading.Lock()
+    full = threading.Event()
+    overflow = threading.Event()
+    pending = 0
+
+    def count_assembly(*args, **kwargs):
+        nonlocal pending
+        result = assemble(*args, **kwargs)
+        with lock:
+            pending += 1
+            if pending == 4:
+                full.set()
+            if pending > 4:
+                overflow.set()
+        return result
+
+    def slow_encode(*args, **kwargs):
+        nonlocal pending
+        assert full.wait(10)
+        overflow.wait(0.25)
+        result = encode(*args, **kwargs)
+        with lock:
+            pending -= 1
+        return result
+
+    monkeypatch.setattr(build_module, "assemble_chapter", count_assembly)
+    monkeypatch.setattr(build_module, "encode_assembled_chapter", slow_encode)
+    result = run_build(
+        source, engine=FakeEngine(), workers=2, work_root=tmp_path / "work",
+        out_dir=tmp_path / "out", show_progress=False,
+    )
+    assert not overflow.is_set()
+    assert pending == 0
+    assert validate_bundle(result.bundle_dir).ok
+
+
+def test_cancel_during_encode_preserves_completed_take(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    options = dict(work_root=tmp_path / "work", out_dir=tmp_path / "out", show_progress=False)
+    first = run_build(source, engine=FakeEngine(), **options)
+    original = _sha(first.bundle_dir / "audio/ch001.mp3")
+    stop = threading.Event()
+    encode = build_module.encode_assembled_chapter
+
+    def cancel(*args, **kwargs):
+        encode(*args, **kwargs)
+        stop.set()
+
+    with monkeypatch.context() as patch, pytest.raises(BuildStoppedError):
+        patch.setattr(build_module, "encode_assembled_chapter", cancel)
+        run_build(source, engine=FakeEngine("new"), stop_event=stop, **options)
+    assert _sha(first.bundle_dir / "audio/ch001.mp3") == original
+    assert run_build(source, engine=FakeEngine(), **options).skipped == 1
+
+
+@pytest.mark.parametrize("damage", ["missing", "overlap", "bounds", "legacy", "wrong_audio"])
+def test_resume_repairs_only_damaged_chapter(tmp_path, damage):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two"])
+    options = dict(work_root=tmp_path / "work", out_dir=tmp_path / "out",
+                   engine=FakeEngine(), show_progress=False)
+    first = run_build(source, **options)
+    path = first.work_dir / "render/text/ch002.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    sentences = [s for b in raw["blocks"] for s in b.get("sentences", [])]
+    if damage == "missing":
+        del sentences[0]["start_ms"]
+    elif damage == "overlap":
+        sentences[1]["start_ms"] = 0
+    elif damage == "bounds":
+        sentences[-1]["end_ms"] = raw["duration_ms"] + 1
+    elif damage == "legacy":
+        raw.pop("audio_sha256", None)
+    else:
+        raw["audio_sha256"] = "0" * 64
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    retry = run_build(source, **options)
+    assert (retry.rendered, retry.skipped) == (1, 1)
+    assert validate_bundle(retry.bundle_dir).ok
+
+
 def test_missing_cbr_attribute_rerenders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -992,8 +1125,9 @@ def test_missing_cbr_attribute_rerenders(
     mp3_path = tmp_path / "ch001.mp3"
     payload = dict(script_chapter.to_dict())
     payload[build_module.RENDER_FINGERPRINT_KEY] = fingerprint
-    json_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
     mp3_path.write_bytes(b"\xff\xfb" * 100)
+    payload.update(audio_sha256=_sha(mp3_path), fallback_silence_ms={})
+    json_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
 
     # No cbr_frames attribute at all -> re-render, not AttributeError.
     bare = types.SimpleNamespace(duration_ms=600)

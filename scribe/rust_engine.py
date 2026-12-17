@@ -7,6 +7,7 @@ back when it assembles the bundle.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -15,10 +16,11 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from manifest import write_manifest
 from progress import make_synth_progress
+from range_trace import event as trace_event
 
 # D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each); idle free on the 6141 MiB card is 5921 MB.
 PER_WORKER_MB = 2650
@@ -32,12 +34,32 @@ STOP_POLL_S = 0.5
 STOP_GRACE_S = 5.0
 
 
-def find_orchestrator_binary(root: Path | None = None) -> str | None:
-    """Locate the scribe-orchestrator binary, or ``None``.
+def _installed_release(helper: Path) -> str | None:
+    binary = helper / "scribe-orchestrator.exe"
+    try:
+        manifest = json.loads((helper / "helper-manifest.json").read_bytes())
+        version = manifest["scribe"]["version"]
+        release = manifest["orchestrator"]
+        if not isinstance(version, str) or not version or release["version"] != version:
+            return None
+        if release["profile"] != "release":
+            return None
+        with binary.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return str(binary) if release["sha256"] == digest else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
-    The newest built binary (by mtime) wins, so a fresh debug build is not
-    hidden by an older release one. ``root`` is the repo root (tests pass one).
-    """
+
+def find_orchestrator_binary(root: Path | None = None) -> str | None:
+    """Use the bundled release in an installation, or prefer release builds in a checkout."""
+    python = Path(sys.executable).parent
+    helper = python.parent
+    if root is None and python.name.lower() == "python" and (
+        helper.name.lower() == "helper" or (helper / "helper-manifest.json").is_file()
+    ):
+        return _installed_release(helper)
+
     env = os.environ.get("SCRIBE_ORCHESTRATOR")
     if env and Path(env).is_file():
         return env
@@ -46,14 +68,11 @@ def find_orchestrator_binary(root: Path | None = None) -> str | None:
     repo = root or Path(__file__).resolve().parent.parent
     package = repo / "scribe-rs" / "scribe-orchestrator"
     exe = "scribe-orchestrator.exe" if os.name == "nt" else "scribe-orchestrator"
-    candidates = [
-        target / profile / exe
-        for target in (package.parent / "target", package / "target")
-        for profile in ("debug", "release")
-    ]
-    built = [path for path in candidates if path.is_file()]
-    if built:
-        return str(max(built, key=lambda path: path.stat().st_mtime))
+    for profile in ("release", "debug"):
+        for target in (package.parent / "target", package / "target"):
+            binary = target / profile / exe
+            if binary.is_file():
+                return str(binary)
     return shutil.which("scribe-orchestrator")
 
 
@@ -94,12 +113,16 @@ def run_rust_build(
     worker_threads: int = 1,
     progress_listener: Callable[[dict], None] | None = None,
     stopped_fn: Callable[[], bool] | None = None,
+    chapter_ready: Callable[[int], None] | None = None,
+    on_idle: Callable[[], None] | None = None,
 ) -> None:
     """Fill the sentence cache through the Rust orchestrator.
 
     Raises :class:`RuntimeError` when the binary is missing, the orchestrator
     reports an error, or it exits non-zero. Batch progress is forwarded to
-    ``progress_listener`` as ``synth_progress`` events; other lines are ignored.
+    ``progress_listener`` as ``synth_progress`` events. A chapter callback admits
+    one complete source chapter for assembly before the next acknowledgement.
+    The idle callback collects completed encodes during long synthesis batches.
     When ``stopped_fn`` turns true the orchestrator is terminated (its workers
     die with its Job Object) and :class:`build.BuildStoppedError` is raised;
     the sentence cache keeps every file that finished.
@@ -135,12 +158,16 @@ def run_rust_build(
     if worker_threads > 1:
         # Sent only above 1, so a default build keeps the pre-RP2 command line.
         cmd += ["--worker-threads", str(worker_threads)]
+    pending = {chapter["index"] for chapter in chapters}
+    if chapter_ready is not None:
+        cmd.append("--chapter-ready")
 
     error: str | None = None
     lines: queue.Queue = queue.Queue()
     # stderr stays inherited: the orchestrator and its workers log there, and
     # a piped-but-unread stderr would block them once the pipe fills.
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+    stdin = subprocess.PIPE if chapter_ready is not None else None
+    with subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE) as proc:
         # A reader thread keeps stdout drained and lets this loop poll for a stop
         # even while the orchestrator is silent.
         threading.Thread(target=_pump_lines, args=(proc.stdout, lines), daemon=True).start()
@@ -151,6 +178,8 @@ def run_rust_build(
                 try:
                     raw = lines.get(timeout=STOP_POLL_S)
                 except queue.Empty:
+                    if on_idle is not None:
+                        on_idle()
                     continue
                 if raw is None:
                     break
@@ -159,11 +188,24 @@ def run_rust_build(
                     continue
                 try:
                     event = json.loads(line)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as exc:
+                    if chapter_ready is not None:
+                        raise RuntimeError("invalid orchestrator event") from exc
                     continue
+                if not isinstance(event, dict):
+                    raise RuntimeError("invalid orchestrator event")
                 kind = event.get("type")
                 if kind == "error":
                     error = error or str(event.get("message", "orchestrator error"))
+                elif kind == "chapter_ready" and chapter_ready is not None:
+                    index = event.get("chapter")
+                    if type(index) is not int or index not in pending:
+                        raise RuntimeError(f"unexpected ready chapter: {index!r}")
+                    pending.remove(index)
+                    trace_event("chapter_ready", chapter=index)
+                    chapter_ready(index)
+                    proc.stdin.write(b"ok\n")
+                    proc.stdin.flush()
                 elif kind == "progress" and progress_listener is not None:
                     done, total = event.get("done"), event.get("total")
                     if done is None or total is None:
@@ -181,6 +223,8 @@ def run_rust_build(
         raise RuntimeError(error)
     if proc.returncode != 0:
         raise RuntimeError(f"orchestrator failed (exit {proc.returncode})")
+    if chapter_ready is not None and pending:
+        raise RuntimeError(f"orchestrator omitted ready chapters: {sorted(pending)}")
 
 
 def rendered_sentences(results_path: Path | str) -> int:
@@ -240,6 +284,13 @@ def fit_workers(requested: int, free_mb: int | None) -> tuple[int, str | None]:
     return fit, f"--workers {requested} needs more VRAM than {free_mb} MB free; using {fit}"
 
 
+class RenderBackend(NamedTuple):
+    engine: str
+    workers: int
+    threads: int
+    reason: str
+
+
 def resolve_engine(
     requested: str,
     device: str,
@@ -250,14 +301,13 @@ def resolve_engine(
     *,
     render_speed: str,
     tier_workers: int,
-) -> tuple[str, int, int, str]:
-    """Pick the engine for one build: ``(engine, workers, threads, note)``.
+) -> RenderBackend:
+    """Pick the engine for one build and explain the decision.
 
     ``auto`` takes rust only when the binary exists, the device is not cpu,
     two workers (AUTO_WORKERS) fit in free VRAM and the render is not ``slow``;
     otherwise python at the ``--render-speed`` tier. Explicit workers and threads
-    always win, and rust workers are capped to free VRAM. ``note`` is the one line
-    the CLI prints.
+    always win, and rust workers are capped to free VRAM.
     """
     layout = (
         plan_rust_layout(free_mb)
@@ -280,7 +330,7 @@ def resolve_engine(
         use_rust, why = blocker is None, blocker or "fits free VRAM"
     if not use_rust:
         workers = explicit_workers if explicit_workers is not None else tier_workers
-        return "python", workers, 1, f"engine: python {render_speed} ({why})"
+        return RenderBackend("python", workers, 1, why)
     workers, threads = layout or (1, DEFAULT_WORKER_THREADS)
     warning = None
     if explicit_workers is not None:
@@ -288,7 +338,4 @@ def resolve_engine(
     if explicit_threads is not None:
         threads = explicit_threads
     vram = f"{free_mb / 1024:.1f} GB free VRAM" if free_mb is not None else "VRAM unknown"
-    note = f"engine: rust {workers} workers x {threads} threads ({vram})"
-    if warning:
-        note += f"; {warning}"
-    return "rust", workers, threads, note
+    return RenderBackend("rust", workers, threads, warning or vram)

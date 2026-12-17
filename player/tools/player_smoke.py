@@ -33,9 +33,10 @@ def named(label):
 
 
 class Device:
-    def __init__(self, adb, serial, output):
+    def __init__(self, adb, serial, output, *, evidence=False):
         self.command = [adb, "-s", serial]
         self.output = output
+        self.evidence = evidence
         self.dump_path = f"/data/local/tmp/auloud-smoke-{uuid4().hex}.xml"
         self.last_xml = b""
         self.dump_started = False
@@ -162,6 +163,18 @@ class Device:
                 self.shell("am", "start", "-W", "-f", "0x20000000", *intent)
         raise SmokeFailure("Expected the first-run setup to finish")
 
+    def screenshot(self, name):
+        image = self.adb("exec-out", "screencap", "-p")
+        if not image.startswith(b"\x89PNG\r\n\x1a\n") or not image.endswith(b"IEND\xaeB`\x82"):
+            raise SmokeFailure(f"Missing or incomplete screenshot for {name}")
+        (self.output / f"{name}.png").write_bytes(image)
+
+    def checkpoint(self, name):
+        if self.evidence:
+            self.screenshot(name)
+            (self.output / f"{name}.xml").write_bytes(self.last_xml)
+            self.log(f"Evidence: {name}.png and {name}.xml")
+
     def capture_failure(self, name, screenshot):
         try:
             self.tree()
@@ -171,8 +184,8 @@ class Device:
             (self.output / f"{name}.xml").write_bytes(self.last_xml)
         if screenshot:
             try:
-                (self.output / f"{name}.png").write_bytes(self.adb("exec-out", "screencap", "-p"))
-            except SmokeFailure as error:
+                self.screenshot(name)
+            except (SmokeFailure, OSError) as error:
                 self.log(f"Screenshot failed: {error}")
 
 
@@ -291,8 +304,10 @@ def voice_search(device):
     label, code, _ = visible_voice(device)
     enter_query(device, code)
     device.find(label)
+    device.checkpoint("narrator-match")
     enter_query(device, "auloudnomatchzzzz", previous=code)
     device.find("No matching voices")
+    device.checkpoint("narrator-empty")
     close_voice_picker(device)
     device.tap("Narrator voice")
     if search_box(device).get("text", "") not in ("", "Search voices"):
@@ -374,9 +389,11 @@ def book_import(device):
     device.find("Book added", timeout=45)
     device.find(title)
     device.find("the two-chapter import summary", match=lambda node: node.get("text", "").startswith("2 chapters,"))
+    device.checkpoint("import-summary")
     device.tap("Done")
     device.find("Library")
     device.find(f"More options for {title}", scroll=True)
+    device.checkpoint("library-import")
     device.log(f"Android file picker imported {filename}; Library shows {title}")
 
     device.tap(f"More options for {title}")
@@ -395,6 +412,7 @@ def main():
     parser.add_argument("--adb", default="adb", help="ADB executable")
     parser.add_argument("--allow-physical", action="store_true", help="Use a dedicated physical test device")
     parser.add_argument("--screenshot-on-failure", action="store_true")
+    parser.add_argument("--evidence", action="store_true", help="Capture PNG and XML at UI checkpoints and failures")
     parser.add_argument("journeys", nargs="*", help=f"Default: {', '.join(CASES)}")
     args = parser.parse_args()
     unknown = set(args.journeys) - CASES.keys()
@@ -405,7 +423,8 @@ def main():
 
     output = PLAYER_DIR / "build/smoke" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output.mkdir(parents=True)
-    device = Device(args.adb, args.serial, output)
+    device = Device(args.adb, args.serial, output, evidence=args.evidence)
+    screenshot = args.screenshot_on_failure or args.evidence
     device.log(f"Device {args.serial}; results {output}")
     failed = False
     try:
@@ -426,14 +445,14 @@ def main():
             except (SmokeFailure, OSError, BadZipFile) as error:
                 case_failed = True
                 device.log(f"FAIL {name}: {error}")
-                device.capture_failure(name, args.screenshot_on_failure)
+                device.capture_failure(name, screenshot)
             finally:
                 while device.cleanups:
                     try:
                         device.cleanups.pop()()
                     except SmokeFailure as error:
                         if not case_failed and not cleanup_failed:
-                            device.capture_failure(name, args.screenshot_on_failure)
+                            device.capture_failure(name, screenshot)
                         cleanup_failed = True
                         device.log(f"FAIL {name} cleanup: {error}")
             failed = failed or case_failed or cleanup_failed

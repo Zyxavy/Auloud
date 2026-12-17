@@ -564,6 +564,65 @@ def test_fingerprint_cast_edit_moves_only_affected_sentences(tmp_path: Path) -> 
         assert row[3] in ("bf_isabella", "zf_xiaoxiao")
 
 
+def test_resume_uses_effective_sentence_gain(tmp_path: Path) -> None:
+    _needs_ffmpeg()
+    epub_path = _dialogue_epub(tmp_path / "dialogue.epub")
+    work = tmp_path / "work"
+    draft = run_draft(epub_path, work_root=work)
+    cast = read_cast(draft.cast_path)
+    cast["emotion_modifiers"] = {"SHOUT": {"speed_mult": 1.0, "gain_db": 3.0}}
+    cast["characters"] = {
+        "Alice": {"voice": "af_heart", "speed": 1.0},
+        "Robert": {"voice": "af_heart", "speed": 1.0, "emotion": "off"},
+    }
+    cast["narrator"]["voice"] = "af_heart"
+    write_cast(draft.cast_path, cast)
+    out = tmp_path / "out"
+    engine = VoicesEngine()
+
+    def render(mode: str = "speed+gain") -> BuildResult:
+        return run_build(
+            epub_path, work_root=work, out_dir=out, engine=engine,
+            show_progress=False, emotion=mode,
+        )
+
+    script = json.loads(draft.script_path.read_text(encoding="utf-8"))
+    lines = []
+    for chapter, name in zip(script["chapters"], ("Alice", "Robert"), strict=True):
+        line = next(
+            s for b in chapter["blocks"] for s in b.get("sentences", [])
+            if s["kind"] == "dialogue"
+        )
+        line["speaker"] = name
+        line.pop("emotion", None)
+        lines.append(line)
+    draft.script_path.write_text(json.dumps(script), encoding="utf-8")
+    assert render().rendered == 2
+    alice = out / "audio/ch001.mp3"
+    robert = out / "audio/ch002.mp3"
+    baseline = alice.read_bytes(), robert.read_bytes()
+    engine.calls.clear()
+
+    for line in lines:
+        line["emotion"] = "SHOUT"
+    draft.script_path.write_text(json.dumps(script), encoding="utf-8")
+    assert render("speed").skipped == 2
+    assert render().rendered == 1
+    assert alice.read_bytes() != baseline[0]
+    assert robert.read_bytes() == baseline[1]
+
+    cast["emotion_modifiers"]["SHOUT"]["gain_db"] = 0.0
+    write_cast(draft.cast_path, cast)
+    assert render().rendered == 1
+    assert (alice.read_bytes(), robert.read_bytes()) == baseline
+    assert not engine.calls
+
+    cast["emotion_modifiers"]["SHOUT"]["speed_mult"] = 1.1
+    write_cast(draft.cast_path, cast)
+    assert render().rendered == 1
+    assert engine.calls == [(lines[0]["text"], "af_heart", 1.1)]
+
+
 def test_fingerprint_changes_with_emotion_mode() -> None:
     """A rebuild with ``--emotion speed`` must not skip an off-built chapter."""
     chapter = ChapterFile(

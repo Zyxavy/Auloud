@@ -1,5 +1,7 @@
 # Slice plans
 
+[Scribe rendering WP4](../perf/dispatch.md) compares fixed and shared GPU dispatch on the [WP3 desktop benchmark](../perf/desktop-ranges.md). [WP5](../perf/chapter-pipeline.md) measures how soon a validated private chapter is available while synthesis continues. [WP6](../perf/speech-reuse.md) checks speech reuse across ranges and cast edits. [WP7](../perf/speech-review.md) measures sentence inspection and verifies a single repair in chapter 207. [WP8](../perf/listen.md) measures first playback while rendering a range. [WP9](../perf/narration.md) checks pacing and pronunciation across overlapping exports. The rendering work packages use a separate numbering sequence from the reader features.
+
 Open plans live here, including the Tauri app plans `V4-TauriShell.md` (desktop shell, D-222, D-223), `V4-Installer.md` (installer and first run, D-225) and `V4-Casting.md` (casting accuracy, D-226).
 
 [Reader and Scribe next work packages](ReaderAndScribeNext.md) proposes the Player reading features, local LLM attribution, and the next render batching benchmark. `RenderThroughput.md` records the earlier RT5 proposal. D-216 rejected that multi-sentence inference approach after a benchmark.

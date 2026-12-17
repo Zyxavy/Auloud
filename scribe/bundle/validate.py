@@ -993,7 +993,9 @@ def _validate_chapter_content(
         if block.text is not None and not _is_nfc(block.text):
             result.errors.append(f"{label}: block {block.id} text is not NFC-normalized")
         sentences.extend(block.sentences)
-    _validate_sentence_timings(label, chapter, sentences, voices, manifest, result)
+    for sentence in sentences:
+        _check_sentence_speaker(label, sentence, voices, manifest, result)
+    validate_sentence_timings(label, chapter, sentences, result)
     if chapter.pages is not None:
         _validate_pages_with_blocks(label, chapter, sentences, result)
 
@@ -1141,12 +1143,10 @@ def _validate_unrendered_sentences(
         expected_sid += 1
 
 
-def _validate_sentence_timings(
+def validate_sentence_timings(
     label: str,
     chapter: ChapterFile,
     sentences: list[Sentence],
-    voices: dict,
-    manifest: Manifest,
     result: ValidationResult,
 ) -> None:
     """Timing rules for chapters carrying ``duration_ms`` (spec section 6).
@@ -1166,7 +1166,6 @@ def _validate_sentence_timings(
             result.errors.append(
                 f"{label}: sentence sid out of order: expected {expected_sid}, got {sentence.sid}"
             )
-        _check_sentence_speaker(label, sentence, voices, manifest, result)
         if sentence.start_ms is None or sentence.end_ms is None:
             result.errors.append(
                 f"{label}: sentence {sentence.sid} omits timings "

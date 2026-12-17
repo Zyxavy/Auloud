@@ -214,9 +214,9 @@
               <h3 id="cast-heading" tabindex="-1">Cast</h3>
               <p>Cast appears after drafting.</p>
             {/if}
-            {#key selected}<Render bookId={selected} {detail} {device}
+            {#key selected}<Render bookId={selected} {detail} {device} {jobs}
               isPdf={selectedBook?.source_type === "pdf"}
-              onqueued={() => validationRevision++} />{/key}
+              onqueued={() => { validationRevision++; void requests.refresh(); }} />{/key}
             {#key [selected, validationRevision]}<Validate bookId={selected} {detail} />{/key}
             {#key selected}<Send {detail} {jobs} bind:address={tabletAddress} bind:sending={wifiSending} />{/key}
           {/if}

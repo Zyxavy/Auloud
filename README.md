@@ -95,9 +95,11 @@ The first command runs the source tree. The second refreshes the installed copy.
 - `--plan`: show the work without rendering audio.
 - `--force-chapters`: render the chosen chapters again even if they are cached.
 
-### Engine choice (D-218)
+### Engine choice (D-218, D-244)
 
-With `--engine auto`, `scribe build` uses the Rust orchestrator when three things hold: `scribe-orchestrator` is found, the device is not `cpu`, and `nvidia-smi` reports enough free VRAM for one worker, about 3.1 GB. It then runs up to four worker processes of four threads each, limited by free VRAM. Otherwise Python renders the book. `--render-speed slow` keeps the serial Python render. Explicit `--engine python`, `--engine rust`, `--workers` and `--worker-threads` override the automatic choice.
+The Windows installer includes the release orchestrator. In **Jobs**, each build shows the selected backend, worker count and threads per worker. If Rust fails to launch, the job switches to Python and shows the reason.
+
+With the default `--engine auto` and `--device auto`, Scribe selects Rust when the orchestrator is available, ONNX Runtime reports CUDA support and `nvidia-smi` reports at least 5,800 MiB free. It uses two workers with four threads each. CPU, low memory, unknown memory and a missing orchestrator select Python. `--render-speed slow` keeps the serial Python render. The CLI accepts `--engine python`, `--engine rust`, `--workers` and `--worker-threads` for explicit control.
 
 ## Player
 

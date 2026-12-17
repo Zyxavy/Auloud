@@ -535,7 +535,7 @@ def create_app(
         return {"echo": payload}
 
     @app.get("/api/books")
-    async def _books() -> dict[str, Any]:
+    def _books() -> dict[str, Any]:
         """Workspace scan: sources, work folders, bundles (read-only)."""
         try:
             probe = app.state.validate_probe
@@ -545,7 +545,7 @@ def create_app(
         return {"books": books}
 
     @app.get("/api/books/{book_id}")
-    async def _book_detail(book_id: str) -> JSONResponse:
+    def _book_detail(book_id: str) -> JSONResponse:
         """Stepper state for one book, from work-dir files only."""
         try:
             probe = app.state.validate_probe
@@ -850,6 +850,8 @@ def create_app(
             job = manager.create_build(
                 book_id,
                 source_rel,
+                mode=body.get("mode", "throughput"),
+                position=body.get("position"),
                 chapters=chapters,
                 pages=pages,
                 device=device,
@@ -1021,8 +1023,44 @@ def create_app(
         except (KeyError, ValueError) as exc:
             return _job_error_response(exc, job_id)
 
+    def _playback(job_id: str, chapter: int | None = None) -> Response:
+        from . import listening
+        from .jobs import job_dir
+
+        try:
+            job = manager.get_job(job_id)
+            folder = job_dir(root, job_id)
+        except (KeyError, ValueError) as exc:
+            return _job_error_response(exc, job_id)
+        work, bad = _cast_work_dir(job["book_id"])
+        if bad is not None:
+            return bad
+        active = job["kind"] == "build" and job["state"] not in ("queued", "cancelled")
+        if chapter is None:
+            rows = listening.chapters(folder, work) if active else []
+            if job["state"] != "running":
+                for row in rows:
+                    if row["state"] == "rendering":
+                        row["state"] = "failed" if job["state"] == "failed" else "pending"
+            return JSONResponse({"chapters": rows})
+        if active:
+            try:
+                data = listening.listen(folder, work, chapter)
+                return Response(data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+            except ValueError:
+                pass
+        return JSONResponse(_error_shape(job_id, "not-ready", "Chapter unavailable"), status_code=409)
+
+    @app.get("/api/jobs/{job_id}/chapters")
+    def _job_chapters(job_id: str) -> Response:
+        return _playback(job_id)
+
+    @app.post("/api/jobs/{job_id}/chapters/{chapter}/listen")
+    def _job_listen(job_id: str, chapter: int) -> Response:
+        return _playback(job_id, chapter)
+
     @app.post("/api/jobs/{job_id}/pause")
-    async def _job_pause(job_id: str) -> JSONResponse:
+    def _job_pause(job_id: str) -> JSONResponse:
         """Graceful stop at a sentence boundary (state ``paused`` on success)."""
         try:
             check_job_id(job_id)
@@ -1249,6 +1287,66 @@ def create_app(
                 _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
             )
 
+    @app.get("/api/books/{book_id}/narration")
+    @app.put("/api/books/{book_id}/narration")
+    @app.post("/api/books/{book_id}/narration/{action}")
+    def _narration_settings(
+        request: Request, book_id: str, action: str | None = None, payload: dict[str, Any] | None = None,
+    ) -> Response:
+        from audio.narration import Narration
+        from lock import WorkLockError
+        from . import narration
+
+        work, bad = _cast_work_dir(book_id)
+        if bad is not None:
+            return bad
+        if not (work / "script.json").is_file():
+            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+        data = payload or {}
+        try:
+            if request.method == "GET":
+                tuning = Narration.load(work)
+            else:
+                tuning = Narration.parse(data)
+                if request.method == "PUT":
+                    narration.save(work, tuning, data.get("revision"))
+                elif action == "matches":
+                    return JSONResponse(narration.matches(work, tuning, data))
+                elif action == "preview":
+                    if not preview_lock.acquire(blocking=False):
+                        raise narration.Conflict("Wait for the current preview to finish.")
+                    try:
+                        wav = narration.preview(root, work, tuning, data)
+                    finally:
+                        preview_lock.release()
+                    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+                else:
+                    raise ValueError("Unknown narration action")
+            return JSONResponse(dict(**tuning.payload(), revision=tuning.revision()))
+        except (WorkLockError, narration.Conflict) as exc:
+            return JSONResponse(_error_shape(book_id, "conflict", str(exc)), status_code=409)
+        except (ValueError, OSError, RuntimeError) as exc:
+            return JSONResponse(_error_shape(book_id, "narration", str(exc)), status_code=400)
+
+    @app.post("/api/books/{book_id}/speech/{identity}/{action}")
+    def _speech_review(book_id: str, identity: str, action: str) -> Response:
+        from audio import review
+
+        work, bad = _cast_work_dir(book_id)
+        if bad is not None or work is None:
+            return bad
+        if not work.is_dir():
+            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+        try:
+            if action == "listen":
+                review.lookup(work, identity)
+                wav = safe_join(work, "speech", f"{identity}.wav")
+                return Response(wav.read_bytes(), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+            review.decide(work, identity, action)
+            return JSONResponse(review.findings(work))
+        except (ValueError, OSError) as exc:
+            return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
+
     def _read_script(work_dir: Path) -> dict[str, Any] | None:
         path = work_dir / "script.json"
         if not path.is_file():
@@ -1321,6 +1419,7 @@ def create_app(
             "first_person": cast.get("first_person", "narrator"),
             "stats": rows,
             "minor": minor,
+            "impact_preview": True,
             "quotes_total": len(quotes),
             "low_confidence_total": low_total,
             "has_audio": has_audio,
@@ -1713,7 +1812,9 @@ def create_app(
         return JSONResponse(response)
 
     @app.patch("/api/books/{book_id}/cast")
-    async def _cast_patch(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+    async def _cast_patch(
+        book_id: str, payload: dict[str, Any] | None = None, preview: bool = False
+    ) -> JSONResponse:
         """Atomic op list (all ops validate before any apply; 409 on conflict)."""
         from . import cast as _castmod
 
@@ -1723,7 +1824,7 @@ def create_app(
         body = payload or {}
         ops = body.get("ops")
         try:
-            current, _, _ = _castmod.read_cast_state(work_dir)
+            current, current_mtime, _ = _castmod.read_cast_state(work_dir)
         except FileNotFoundError as exc:
             return JSONResponse(
                 _split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404
@@ -1738,6 +1839,17 @@ def create_app(
                 response["errors"] = errors
             status = 404 if first.get("rule") == "cast-not-found" else 400
             return JSONResponse(response, status_code=status)
+        if preview:
+            if body.get("expected_mtime") != current_mtime:
+                return JSONResponse(
+                    _error_shape("cast.yaml", "conflict", "The cast changed. Reload before editing."),
+                    status_code=409,
+                )
+            impact = await asyncio.to_thread(
+                _castmod.cast_impact, current, staged, _read_script(work_dir),
+                work_dir=work_dir, models=_castmod.resolve_models_dir(root),
+            )
+            return JSONResponse(impact)
         try:
             mtime, had_comments = _castmod.write_cast_guarded(
                 work_dir, staged, expected_mtime=body.get("expected_mtime")
@@ -2011,7 +2123,9 @@ def create_app(
             if not preview_lock.acquire(blocking=False):
                 return error(409, "preview-busy", "Wait for the current preview to finish.")
             try:
-                audio = render_wav(plan, _castmod.resolve_models_dir(root))
+                from build import CACHE_DIRNAME
+
+                audio = render_wav(plan, _castmod.resolve_models_dir(root), work_dir / CACHE_DIRNAME)
             except Exception as exc:
                 log.warning("Scene preview failed for %s", book_id, exc_info=True)
                 return error(400, "preview-failed", f"Could not make this preview. {exc}")

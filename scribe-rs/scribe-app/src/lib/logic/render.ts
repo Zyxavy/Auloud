@@ -1,9 +1,16 @@
 // Port of scribe-ui render.rs: which chapters or pages a build covers. One form
 // wins at a time: checking a box clears both text fields, typing in either field
 // clears the boxes and the other field (the server rejects chapters plus pages).
-import type { BuildRequest, BundleEntry } from "../api/types.ts";
+import type { BuildMode, BuildRequest, BundleEntry, Job, JobChapterStatus } from "../api/types.ts";
+import { isTerminal } from "./progress.ts";
 
 export const SPEEDS = ["slow", "balanced", "fast"] as const;
+
+export const BUILD_MODES: readonly { value: BuildMode; label: string }[] = [
+  { value: "throughput", label: "Maximum throughput" },
+  { value: "listen", label: "Listen now" },
+  { value: "continue", label: "Continue reading" },
+];
 
 export interface Form {
   /** Checked chapter indexes, sorted. */
@@ -14,9 +21,21 @@ export interface Form {
   deviceOverride: string | null;
   /** Render speed override; null means the helper default (balanced). */
   speedOverride: BuildRequest["render_speed"] | null;
+  /** Build scheduling mode; throughput is the default and omitted on build POST. */
+  mode: BuildMode;
+  /** Optional positive source chapter for continue mode. */
+  positionText: string;
 }
 
-export const emptyForm = (): Form => ({ picked: [], rangeText: "", pagesText: "", deviceOverride: null, speedOverride: null });
+export const emptyForm = (): Form => ({
+  picked: [],
+  rangeText: "",
+  pagesText: "",
+  deviceOverride: null,
+  speedOverride: null,
+  mode: "throughput",
+  positionText: "",
+});
 
 /** Check or uncheck one chapter box (boxes win: both texts clear). */
 export function toggle(form: Form, index: number): Form {
@@ -37,7 +56,7 @@ export function chaptersArg(form: Form): string | null {
   return form.picked.length === 0 ? null : form.picked.join(",");
 }
 
-/** Plan/build body: pages win over chapters; the device is always sent (app setting as fallback). */
+/** Plan body: pages win over chapters; the device is always sent (app setting as fallback). */
 export function toSelection(form: Form, appDevice: string): BuildRequest {
   const pages = form.pagesText.trim();
   const chapters = pages === "" ? chaptersArg(form) : null;
@@ -46,6 +65,50 @@ export function toSelection(form: Form, appDevice: string): BuildRequest {
   if (pages !== "") body.pages = pages;
   if (form.speedOverride) body.render_speed = form.speedOverride;
   return body;
+}
+
+export type PositionParse = { ok: true; value: number | undefined } | { ok: false; error: string };
+
+/** Parse the optional continue-reading starting chapter (blank means omit; otherwise positive integer). */
+export function parsePosition(text: string): PositionParse {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, value: undefined };
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    return { ok: false, error: "Continue chapter must be a positive whole number." };
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    return { ok: false, error: "Continue chapter must be a positive whole number." };
+  }
+  return { ok: true, value };
+}
+
+/** Build body: selection plus non-default mode and optional continue position. */
+export function toBuildRequest(form: Form, appDevice: string): BuildRequest {
+  const body = toSelection(form, appDevice);
+  if (form.mode !== "throughput") body.mode = form.mode;
+  if (form.mode === "continue") {
+    const parsed = parsePosition(form.positionText);
+    if (parsed.ok && parsed.value !== undefined) body.position = parsed.value;
+  }
+  return body;
+}
+
+/** Newest live build job for this book (queued, running, paused, or interrupted). */
+export function activeBuildJob(jobs: Job[], bookId: string): Job | null {
+  return jobs.find((job) => job.kind === "build" && job.book_id === bookId && !isTerminal(job.state)) ?? null;
+}
+
+/** True while a source chapter is still reported ready in the current job's chapter list. */
+export function isChapterReady(chapters: JobChapterStatus[], chapter: number): boolean {
+  return chapters.some((entry) => entry.chapter === chapter && entry.state === "ready");
+}
+
+/** Format seconds as M:SS for the chapter audio scrubber. */
+export function formatAudioTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 /** One line per finished bundle plus the next step; empty when there are no bundles. */

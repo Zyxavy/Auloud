@@ -191,3 +191,38 @@ test("Enter then blur sends one set_speed", async ({ page }) => {
   await page.waitForTimeout(300);
   expect(patches).toBe(1);
 });
+
+
+test("reviews speech cost before saving and lets the reader cancel", async ({ page }) => {
+  const cast = { ...fixture("cast.json"), impact_preview: true };
+  await installApi(page, {
+    ...overrides,
+    "GET /api/books/book-alice/cast": { body: cast },
+    "PATCH /api/books/book-alice/cast": "patch-result.json",
+  });
+  await page.route(API + "/api/books/book-alice/cast?preview=true", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { chapters: [1, 3], sentences: 12, requests: 4, estimated_seconds: 6.3 },
+    });
+  });
+  const saves: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().endsWith("/cast")) saves.push(r.postData()!);
+  });
+  await openCast(page);
+  const voice = page.getByLabel("Voice for narrator");
+  const original = await voice.inputValue();
+  await voice.selectOption("am_adam");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("12 sentences change in chapters 1, 3");
+  await expect(dialog).toContainText("4 new speech requests");
+  await expect(dialog).toContainText("About 7 seconds");
+  await dialog.getByText("Cancel").click();
+  await expect(voice).toHaveValue(original);
+  expect(saves).toHaveLength(0);
+  await voice.selectOption("am_adam");
+  await dialog.getByText("Save cast change").click();
+  await expect.poll(() => saves.length).toBe(1);
+});

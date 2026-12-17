@@ -134,7 +134,7 @@ onnxruntime-gpu==1.29.0 ; sys_platform == 'win32' \\
 """
     assert target.read_text(encoding="utf-8") == expected
 
-    manifest = package_helper.write_manifest(bundle, {}, variant="cpu")
+    manifest = package_helper.write_manifest(bundle, {}, variant="cpu", orchestrator={})
     assert json.loads(manifest.read_text(encoding="utf-8"))["files"] == [
         {
             "path": target.name,
@@ -142,6 +142,39 @@ onnxruntime-gpu==1.29.0 ; sys_platform == 'win32' \\
             "bytes": target.stat().st_size,
         }
     ]
+
+
+def test_helper_stages_matching_release_artifact(tmp_path: Path, monkeypatch) -> None:
+    binary = tmp_path / "cargo output" / "scribe-orchestrator.exe"
+    binary.parent.mkdir()
+    binary.write_bytes(b"release executable")
+    helper = tmp_path / "helper"
+    helper.mkdir()
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "cargo":
+            assert "--locked" in cmd and "--release" in cmd
+            artifact = {"target": {"name": "scribe-orchestrator"}, "executable": str(binary)}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(artifact))
+        assert cmd == [str(binary), "--version"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="scribe-orchestrator 1.2.3\n")
+
+    monkeypatch.setattr(package_helper.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="does not match"):
+        package_helper.stage_orchestrator(helper, "1.2.4")
+    assert not (helper / binary.name).exists()
+    identity = package_helper.stage_orchestrator(helper, "1.2.3")
+    manifest = package_helper.write_manifest(
+        helper, {"version": "1.2.3"}, variant="cpu", orchestrator=identity
+    )
+    data = json.loads(manifest.read_bytes())
+    assert (helper / binary.name).read_bytes() == binary.read_bytes()
+    assert data["orchestrator"] == {
+        "version": data["scribe"]["version"], "profile": "release",
+        "sha256": package_helper.sha256_of(binary),
+    }
+    assert data["files"][0]["path"] == binary.name
+    assert data["files"][0]["sha256"] == identity["sha256"]
 
 
 def test_gpu_requirements_rejects_an_unhashed_export(tmp_path: Path) -> None:

@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { PlanResult } from "../api/types.ts";
-import type { BundleEntry } from "../api/types.ts";
-import { chaptersArg, emptyForm, finishedLines, setPages, setRange, toggle, toSelection } from "./render.ts";
+import type { BundleEntry, Job, PlanResult } from "../api/types.ts";
+import {
+  activeBuildJob,
+  chaptersArg,
+  emptyForm,
+  finishedLines,
+  formatAudioTime,
+  isChapterReady,
+  parsePosition,
+  setPages,
+  setRange,
+  toBuildRequest,
+  toggle,
+  toSelection,
+} from "./render.ts";
 
 test("boxes join sorted and clear texts", () => {
   let form = { ...emptyForm(), rangeText: "2-3", pagesText: "5-6" };
@@ -66,4 +78,93 @@ test("recorded plan pins the preflight shape", () => {
   assert.equal(plan.is_range, true);
   assert.equal(plan.to_render_sentences, 25);
   assert.notEqual(plan.message, "");
+});
+
+test("build modes omit default throughput and keep plan selection unchanged", () => {
+  const base = toggle(emptyForm(), 2);
+  assert.deepEqual(toSelection(base, "auto"), { device: "auto", chapters: "2" });
+  assert.deepEqual(toBuildRequest(base, "auto"), { device: "auto", chapters: "2" });
+
+  const listen = { ...base, mode: "listen" as const, positionText: "5" };
+  assert.deepEqual(toSelection(listen, "auto"), { device: "auto", chapters: "2" });
+  assert.deepEqual(toBuildRequest(listen, "auto"), { device: "auto", chapters: "2", mode: "listen" });
+
+  const contNoPos = { ...base, mode: "continue" as const, positionText: "  " };
+  assert.deepEqual(toSelection(contNoPos, "auto"), { device: "auto", chapters: "2" });
+  assert.deepEqual(toBuildRequest(contNoPos, "auto"), { device: "auto", chapters: "2", mode: "continue" });
+
+  const contWithPos = { ...base, mode: "continue" as const, positionText: "4" };
+  assert.deepEqual(toSelection(contWithPos, "auto"), { device: "auto", chapters: "2" });
+  assert.deepEqual(toBuildRequest(contWithPos, "auto"), { device: "auto", chapters: "2", mode: "continue", position: 4 });
+});
+
+test("parsePosition accepts blank and positive integers only", () => {
+  assert.deepEqual(parsePosition(""), { ok: true, value: undefined });
+  assert.deepEqual(parsePosition("   "), { ok: true, value: undefined });
+  assert.deepEqual(parsePosition("1"), { ok: true, value: 1 });
+  assert.deepEqual(parsePosition(" 12 "), { ok: true, value: 12 });
+  assert.equal(parsePosition("0").ok, false);
+  assert.equal(parsePosition("-2").ok, false);
+  assert.equal(parsePosition("1.5").ok, false);
+  assert.equal(parsePosition("abc").ok, false);
+});
+
+test("activeBuildJob picks newest non-terminal build job for the book", () => {
+  const mkJob = (id: string, book_id: string, kind: Job["kind"], state: Job["state"]): Job => ({
+    id,
+    book_id,
+    kind,
+    state,
+    created: "2026-10-11T13:45:25Z",
+    updated: "2026-10-11T13:45:25Z",
+    pid: null,
+    exit: null,
+    summary: { cached: 0, rendered: 0, audio_ms: 0, wall_s: 0 },
+    error: null,
+    chapters: null,
+    pages: null,
+    device: "auto",
+    source_file: null,
+    voices: null,
+    engine: null,
+    engine_version: null,
+    text_hash: null,
+    bundle: null,
+    destination: null,
+    dest_bundle: null,
+    bundle_id: null,
+    bytes_total: null,
+    bytes_copied: null,
+    verification: null,
+  });
+
+  const jobs = [
+    mkJob("j-cancelled", "b1", "build", "cancelled"),
+    mkJob("j-draft", "b1", "draft", "running"),
+    mkJob("j-other", "b2", "build", "running"),
+    mkJob("j-paused", "b1", "build", "paused"),
+    mkJob("j-older", "b1", "build", "running"),
+  ];
+  assert.equal(activeBuildJob(jobs, "b1")?.id, "j-paused");
+  assert.equal(activeBuildJob([mkJob("j-int", "b1", "build", "interrupted")], "b1")?.id, "j-int");
+  assert.equal(activeBuildJob([mkJob("j-done", "b1", "build", "done")], "b1"), null);
+  assert.equal(activeBuildJob([mkJob("j-fail", "b1", "build", "failed")], "b1"), null);
+});
+
+test("isChapterReady and formatAudioTime handle edge cases", () => {
+  const list = [
+    { chapter: 2, state: "ready" as const },
+    { chapter: 3, state: "rendering" as const },
+    { chapter: 4, state: "failed" as const },
+  ];
+  assert.equal(isChapterReady(list, 2), true);
+  assert.equal(isChapterReady(list, 3), false);
+  assert.equal(isChapterReady(list, 4), false);
+  assert.equal(isChapterReady(list, 99), false);
+
+  assert.equal(formatAudioTime(0), "0:00");
+  assert.equal(formatAudioTime(-5), "0:00");
+  assert.equal(formatAudioTime(Number.NaN), "0:00");
+  assert.equal(formatAudioTime(5.9), "0:05");
+  assert.equal(formatAudioTime(65.2), "1:05");
 });

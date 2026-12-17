@@ -1,0 +1,44 @@
+name: Player
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "player/**"
+      - "spec/**"
+      - "scripts/verify.ps1"
+      - ".github/workflows/player.yml"
+  pull_request:
+    paths:
+      - "player/**"
+      - "spec/**"
+      - "scripts/verify.ps1"
+      - ".github/workflows/player.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Install Android platform
+        run: '& "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-36"'
+      - name: Verify both Player flavors
+        run: ./scripts/verify.ps1 player
+      - name: Save JVM and lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: player-reports
+          path: player/app/build/reports/
+          retention-days: 7

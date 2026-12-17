@@ -66,7 +66,18 @@ export interface CastSummary {
   has_narrator: boolean;
 }
 
+export interface SpeechFinding {
+  id: string;
+  chapter: number;
+  sid: number;
+  text: string;
+  reasons: string[];
+  failure: boolean;
+  retried: boolean;
+}
+
 export interface BookDetail {
+  speech_review?: SpeechFinding[];
   id: string;
   title: string;
   author: string | null;
@@ -101,11 +112,15 @@ export interface DeleteResult {
   removed: string[];
 }
 
+export type BuildMode = "listen" | "continue" | "throughput";
+
 export interface BuildRequest {
   chapters?: string;
   pages?: string;
   device?: string;
   render_speed?: "slow" | "balanced" | "fast";
+  mode?: BuildMode;
+  position?: number;
 }
 
 export interface BuildResult {
@@ -150,6 +165,12 @@ export interface Job {
   pid: number | null;
   exit: number | null;
   summary: JobSummary;
+  render_backend?: {
+    engine: "rust" | "python";
+    workers: number;
+    threads: number;
+    reason: string;
+  } | null;
   error: ErrorBody | null;
   chapters: string | null;
   pages: string | null;
@@ -170,6 +191,17 @@ export interface Job {
 
 export interface JobsResponse {
   jobs: Job[];
+}
+
+export type JobChapterState = "ready" | "rendering" | "pending" | "failed";
+
+export interface JobChapterStatus {
+  chapter: number;
+  state: JobChapterState;
+}
+
+export interface JobChaptersResponse {
+  chapters: JobChapterStatus[];
 }
 
 /** One SSE event body (api.md section 4); phase markers add more keys. */
@@ -216,7 +248,15 @@ export interface MinorEntry {
   example: unknown;
 }
 
+export interface CastImpact {
+  chapters: number[];
+  sentences: number;
+  requests: number | null;
+  estimated_seconds: number | null;
+}
+
 export interface CastPayload {
+  impact_preview?: boolean;
   book_id: string;
   mtime: number;
   has_comments: boolean;
@@ -313,4 +353,50 @@ export interface ValidateResult {
   valid: boolean;
   validation: ErrorBody[];
   bundles: BundleEntry[];
+}
+
+export type NarrationProfile = "default" | "natural" | "dramatic" | "fast";
+
+export interface NarrationRule {
+  match: string;
+  say: string;
+}
+
+export interface NarrationSettings {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+  revision: string;
+}
+
+export interface NarrationSaveRequest {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+  revision: string;
+}
+
+export interface NarrationSelectionScope {
+  chapters?: string;
+  pages?: string;
+}
+
+export interface NarrationMatchesRequest extends NarrationSelectionScope {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+}
+
+export interface NarrationMatchCount {
+  inside: number;
+  outside: number;
+  other_chapters: number[];
+}
+
+export interface NarrationMatchesResult {
+  counts: NarrationMatchCount[];
+  first_chapter: number;
+}
+
+export interface NarrationPreviewRequest extends NarrationMatchesRequest {
+  chapter?: number;
+  sid?: number;
+  count: number;
 }

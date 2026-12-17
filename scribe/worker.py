@@ -11,6 +11,9 @@ import json
 import struct
 import sys
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from contextlib import nullcontext
+
+from range_trace import span
 
 PROTOCOL_VERSION = 1
 MAX_FRAME = 16 * 1024 * 1024
@@ -183,15 +186,18 @@ def main(argv=None):
     from tts.engine import create_engine
 
     try:
-        engine = create_engine(models_dir=args.models_dir, device=args.device)
+        with span("model"):
+            engine = create_engine(models_dir=args.models_dir, device=args.device)
     except Exception as exc:
         # Never claim ready with no engine: the orchestrator would count
         # every sentence as done and the build would silently render nothing.
         print(f"worker: cannot load engine: {exc}", file=sys.stderr, flush=True)
         return 1
 
+    ready = False
     while True:
-        frame = _read_frame()
+        with span("idle") if ready else nullcontext():
+            frame = _read_frame()
         if frame is None:
             break
         v = frame.get("v", 1)
@@ -217,9 +223,11 @@ def main(argv=None):
                     "rss_mb": _rss_mb(),
                 }
             )
+            ready = True
         elif kind == "synth_batch":
             batch_id = frame["batch_id"]
-            results, error = _synth_batch(engine, args.cache_dir, frame, args.threads)
+            with span("frame"):
+                results, error = _synth_batch(engine, args.cache_dir, frame, args.threads)
             if error is not None:
                 _write_frame(
                     {

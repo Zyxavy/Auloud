@@ -78,6 +78,7 @@ from typing import Any
 
 import numpy as np
 
+from audio.narration import PROFILES
 from bundle.models import ChapterFile, Sentence
 from tts.base import SAMPLE_RATE
 
@@ -91,9 +92,7 @@ PAUSE_HEADING_MS = 800
 PAUSE_BREAK_MS = 1000
 #: Pause between a dialogue sentence and the narration tag split from the
 #: SAME original sentence (adjacent ``split_pair`` match, same block).
-#: Fixed at ~100 ms in v1; the natural next knob is a CLI flag or cast
-#: entry, but no caller reads one yet, so this fingerprinted constant
-#: (build re-renders when its live value changes) is the whole surface.
+#: Other pacing profiles supply their own tag pauses.
 PAUSE_TAG_MS = 100
 
 #: Peak loudness target in dBFS (design-doc loudnorm example NOT used; see module doc).
@@ -278,6 +277,7 @@ def assemble_chapter(
     sample_rate: int = SAMPLE_RATE,
     voice_of: Callable[[Sentence], str] | None = None,
     gain_of: Callable[[Sentence], float] | None = None,
+    profile: str = "default",
 ) -> AssembledChapter:
     """Build one chapter's continuous buffer plus sentence timings.
 
@@ -351,6 +351,7 @@ def assemble_chapter(
                     by_voice.setdefault(voice, []).append(audio)
         voice_gains = gains_for_peaks(voice_peak_levels(by_voice))
 
+    pauses = PROFILES[profile] if profile != "default" else None
     parts: list[np.ndarray] = []
     timings: list[SentenceTiming] = []
     offset = 0
@@ -362,7 +363,7 @@ def assemble_chapter(
                 # so pre-first-sentence break silence is dropped from the
                 # audio (the block stays in the text JSON downstream).
                 continue
-            pause = np.zeros(samples_for_ms(PAUSE_BREAK_MS, sample_rate), dtype=np.float32)
+            pause = np.zeros(samples_for_ms(pauses.scene if pauses else PAUSE_BREAK_MS, sample_rate), dtype=np.float32)
             parts.append(pause)
             offset += pause.size
             continue
@@ -374,17 +375,23 @@ def assemble_chapter(
             end_ms = ms_for_samples(offset, sample_rate)
             timings.append(SentenceTiming(sid=sentence.sid, start_ms=start_ms, end_ms=end_ms))
             parts.append(scaled)
-            if pos + 1 < len(items):
-                following = items[pos + 1][0]
-                if (
-                    sentence.split_pair is not None
-                    and sentence.split_pair == following.split_pair
-                ):
-                    pause_ms = PAUSE_TAG_MS
-                else:
-                    pause_ms = pause_after_sentence(block.type, False)
+            last = pos + 1 == len(items)
+            if (
+                not last
+                and sentence.split_pair is not None
+                and sentence.split_pair == items[pos + 1][0].split_pair
+            ):
+                pause_ms = pauses.tag if pauses else PAUSE_TAG_MS
+            elif not pauses:
+                pause_ms = pause_after_sentence(block.type, last)
+            elif block.type == "heading":
+                pause_ms = pauses.heading
+            elif sentence.text.rstrip(' "\'\u201d\u2019').endswith(("-", "\u2014", "\u2013")):
+                pause_ms = pauses.interruption
+            elif last and sentence.kind == "dialogue":
+                pause_ms = pauses.turn
             else:
-                pause_ms = pause_after_sentence(block.type, True)
+                pause_ms = pauses.paragraph if last else pauses.sentence
             pause = np.zeros(samples_for_ms(pause_ms, sample_rate), dtype=np.float32)
             parts.append(pause)
             offset += pause.size

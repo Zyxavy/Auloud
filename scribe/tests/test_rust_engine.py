@@ -24,6 +24,8 @@ engine cannot load (which would otherwise report a silent no-op build).
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import subprocess
@@ -262,19 +264,52 @@ def _touch_binary(root: Path, profile: str, mtime: int) -> Path:
 
 
 @pytest.mark.real_orchestrator
-def test_newer_release_beats_older_debug(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("debug_time", [1_000, 3_000])
+def test_source_prefers_release_over_debug(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, debug_time: int
+) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
-    _touch_binary(tmp_path, "debug", 1_000)
+    _touch_binary(tmp_path, "debug", debug_time)
     release = _touch_binary(tmp_path, "release", 2_000)
     assert rust_engine.find_orchestrator_binary(tmp_path) == str(release)
 
 
 @pytest.mark.real_orchestrator
-def test_newer_debug_beats_older_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_source_can_use_debug_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
-    _touch_binary(tmp_path, "release", 1_000)
     debug = _touch_binary(tmp_path, "debug", 2_000)
     assert rust_engine.find_orchestrator_binary(tmp_path) == str(debug)
+
+
+@pytest.mark.real_orchestrator
+@pytest.mark.parametrize("damage", [None, "binary", "digest", "profile", "version", "manifest", "json"])
+def test_installed_helper_only_uses_its_verified_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str | None
+) -> None:
+    helper = tmp_path / "Auloud Scribe" / "helper"
+    python = helper / "python" / "python.exe"
+    python.parent.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(python))
+    monkeypatch.chdir(tmp_path)
+    other = _touch_binary(tmp_path, "debug", 1_000)
+    monkeypatch.setenv("SCRIBE_ORCHESTRATOR", str(other))
+    monkeypatch.setenv("PATH", str(other.parent))
+    binary = helper / "scribe-orchestrator.exe"
+    if damage != "binary":
+        binary.write_bytes(b"corrupt" if damage == "digest" else b"release")
+    manifest = {
+        "scribe": {"version": "1.2.3"},
+        "orchestrator": {
+            "profile": "debug" if damage == "profile" else "release",
+            "version": "0.0.1" if damage == "version" else "1.2.3",
+            "sha256": hashlib.sha256(b"release").hexdigest(),
+        },
+    }
+    if damage != "manifest":
+        (helper / "helper-manifest.json").write_text(
+            "{" if damage == "json" else json.dumps(manifest), encoding="utf-8"
+        )
+    assert rust_engine.find_orchestrator_binary() == (None if damage else str(binary))
 
 
 @pytest.mark.real_orchestrator
@@ -408,6 +443,67 @@ class _FakeOrchestrator:
         return self.returncode
 
 
+@pytest.mark.parametrize(
+    "signals, error",
+    [
+        ([220, 201], None),
+        ([201], "omitted ready chapters"),
+        ([201, 201], "unexpected ready chapter"),
+        ([221], "unexpected ready chapter"),
+        ([201.0], "unexpected ready chapter"),
+    ],
+)
+def test_ready_chapters_are_acknowledged_only_after_admission(tmp_path, monkeypatch, signals, error):
+    fake = _FakeOrchestrator(
+        json.dumps({"type": "chapter_ready", "chapter": index}).encode() for index in signals
+    )
+    fake.stdin = io.BytesIO()
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+
+    def launch(cmd, **kwargs):
+        assert "--chapter-ready" in cmd
+        assert kwargs["stdin"] == subprocess.PIPE
+        return fake
+
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", launch)
+    admitted = []
+
+    def accept(index):
+        assert fake.stdin.getvalue() == b"ok\n" * len(admitted)
+        admitted.append(index)
+
+    def run():
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[{"index": 201}, {"index": 220}],
+            models_dir="models", device="cpu", work_dir=tmp_path, cache_dir="cache",
+            chapter_ready=accept,
+        )
+
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            run()
+        assert admitted == ([201] if type(signals[0]) is int and signals[0] == 201 else [])
+    else:
+        run()
+        assert admitted == signals
+    assert fake.stdin.getvalue() == b"ok\n" * len(admitted)
+
+
+def test_silent_worker_allows_completion_and_cancellation(tmp_path, monkeypatch):
+    fake = _FakeOrchestrator(hang=True)
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
+    monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
+    monkeypatch.setattr(rust_engine, "STOP_POLL_S", 0.01)
+    completed = threading.Event()
+    with pytest.raises(BuildStoppedError):
+        rust_engine.run_rust_build(
+            book_id="book", chapters=[], models_dir="models", device="cpu",
+            work_dir=tmp_path, cache_dir="cache", on_idle=completed.set,
+            stopped_fn=completed.is_set,
+        )
+    assert completed.is_set() and fake.terminated
+
+
 def test_orchestrator_progress_reaches_events_jsonl_as_synth_progress(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -504,7 +600,7 @@ def test_rust_stop_ends_the_build_as_stopped_not_as_a_failure(
     assert not list((tmp_path / "out").rglob("manifest.json"))
 
 
-def test_rust_fills_count_as_rendered_in_the_build_result(
+def test_rust_fills_count_only_in_the_build_that_rendered_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The render loop sees the orchestrator's fills as cache hits; the result must say rendered."""
@@ -530,13 +626,25 @@ def test_rust_fills_count_as_rendered_in_the_build_result(
         out.write_text(json.dumps({"book_id": kwargs["book_id"], "chapters": chapters}), encoding="utf-8")
 
     monkeypatch.setattr(rust_engine, "run_rust_build", fake_orchestrator)
-    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     result = run_build(
         epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
         show_progress=False, orchestration="rust",
     )
     assert sentences_total and result.cache_misses == sum(sentences_total)
-    assert result.cache_hits == 0
+    assert result.cache_hits == result.total_sentences - sum(sentences_total)
+    assert sum(sentences_total) < result.total_sentences
+
+    _rust_fails(monkeypatch, RuntimeError("worker failed before writing results"))
+    events = []
+    retry = run_build(
+        epub, work_root=tmp_path / "work", out_dir=tmp_path / "retry", engine=FakeEngine(),
+        show_progress=False, orchestration="rust", engine_auto=True, chapters="2",
+        force_chapters="2", progress_listener=events.append,
+    )
+    assert retry.rendered == 1
+    assert (retry.cache_hits, retry.cache_misses) == (retry.total_sentences, 0)
+    assert (events[-1]["cached"], events[-1]["rendered"]) == (retry.total_sentences, 0)
 
 
 # DE3: --engine auto is the default; explicit flags win (resolve_engine is pure)
@@ -562,7 +670,7 @@ def _resolve(
 def test_auto_picks_rust_with_the_vram_layout() -> None:
     engine, workers, threads, note = _resolve()
     assert (engine, workers, threads) == ("rust", 2, 4)
-    assert "rust 2 workers x 4 threads" in note
+    assert "free VRAM" in note
 
 
 def test_auto_without_a_binary_picks_python_at_the_render_speed_tier() -> None:
@@ -626,6 +734,7 @@ def test_cli_default_engine_is_auto_and_says_which_it_chose(
 def test_cli_auto_uses_rust_when_the_gpu_has_room(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("device.resolve_device_providers", lambda _: ["CUDAExecutionProvider"])
     seen = _capture_run_build(monkeypatch)
     monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
     monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
@@ -775,6 +884,7 @@ def test_cli_render_speed_is_case_insensitive_so_slow_stays_python(
 def test_cli_auto_rust_keeps_the_render_tier_for_the_python_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("device.resolve_device_providers", lambda _: ["CUDAExecutionProvider"])
     seen = _capture_run_build(monkeypatch)
     monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
     monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: 6141)
@@ -804,6 +914,42 @@ def _rust_fails(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
         raise exc
 
     monkeypatch.setattr(rust_engine, "run_rust_build", boom)
+
+
+@pytest.mark.parametrize(
+    "providers,free_mb,binary,reason",
+    [
+        (["CPUExecutionProvider"], 6141, "release", "device cpu"),
+        (["CUDAExecutionProvider"], 5700, "release", "too little free VRAM"),
+        (["CUDAExecutionProvider"], 6141, None, "no orchestrator binary"),
+        (["CUDAExecutionProvider"], 6141, "release", "Rust engine failed: launch failed"),
+    ],
+)
+def test_desktop_backend_tracks_actual_render(
+    tmp_path, monkeypatch, providers, free_mb, binary, reason
+):
+    _needs_ffmpeg()
+    _rust_fails(monkeypatch, OSError("launch failed"))
+    monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: binary)
+    monkeypatch.setattr(rust_engine, "free_vram_mb", lambda: free_mb)
+    monkeypatch.setattr("device.resolve_device_providers", lambda _: providers)
+    monkeypatch.setattr("build.create_engine", lambda *a, **kw: FakeEngine())
+    epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    status = tmp_path / "backend.json"
+    events = tmp_path / "events.jsonl"
+    result = CliRunner().invoke(cli.app, [
+        "build", str(epub), "--work-dir", str(tmp_path / "work"),
+        "--out-dir", str(tmp_path / "out"), "--no-progress",
+        "--backend-json", str(status), "--events-jsonl", str(events),
+    ])
+    assert result.exit_code == 0, result.output
+    backend = json.loads(status.read_bytes())
+    assert backend["engine"] == "python"
+    assert (backend["workers"], backend["threads"]) == (workers_for_speed("balanced"), 1)
+    assert reason in backend["reason"]
+    done = json.loads(events.read_bytes().splitlines()[-1])
+    assert done["event"] == "build_done"
+    assert done["rendered"] + done["cached"] == 26
 
 
 def test_auto_falls_back_to_python_when_rust_fails(

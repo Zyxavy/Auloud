@@ -115,14 +115,11 @@ class FileBundleStorageTest {
 
     @Test
     fun coverUri_returnsFilePathInsideBundle() {
-        val bundle = bundleDir(temp.root, "book")
+        val bundle = File(bundleDir(temp.root, "book"), ".")
 
         val result = storage.coverUri(bundle.absolutePath, "cover.jpg")
 
-        assertEquals(
-            File(bundle, "cover.jpg").absolutePath,
-            File(result!!).absolutePath
-        )
+        assertEquals(File(bundle, "cover.jpg").canonicalPath, result)
     }
 
     @Test

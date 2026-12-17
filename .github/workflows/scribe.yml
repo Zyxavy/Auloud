@@ -1,0 +1,37 @@
+name: Scribe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scribe/**"
+      - "spec/**"
+      - "scripts/verify.ps1"
+      - ".github/workflows/scribe.yml"
+  pull_request:
+    paths:
+      - "scribe/**"
+      - "spec/**"
+      - "scripts/verify.ps1"
+      - ".github/workflows/scribe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install verification tools
+        shell: pwsh
+        run: |
+          python -m pip install uv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          choco install ffmpeg -y --no-progress
+      - name: Verify Scribe
+        run: ./scripts/verify.ps1 scribe

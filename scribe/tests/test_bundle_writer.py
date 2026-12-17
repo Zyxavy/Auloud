@@ -311,6 +311,32 @@ def test_killed_rebuild_keeps_old_bundle_valid(
     assert validate_bundle(bundle).ok
 
 
+def test_republish_after_windows_releases_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _needs_ffmpeg()
+    epub_path = _make_epub(tmp_path / "mini.epub")
+    timed, mp3s = _build_inputs(_mini_chapters(), tmp_path / "mp3")
+    bundle = tmp_path / "bundle"
+    write_bundle(timed, mp3s, epub_path, bundle)
+    replace = Path.replace
+    busy = True
+
+    def release_reader(path, target):
+        nonlocal busy
+        if path == bundle and busy:
+            busy = False
+            error = PermissionError("Access is denied")
+            error.winerror = 5
+            raise error
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", release_reader)
+    write_bundle(timed, mp3s, epub_path, bundle)
+    assert not busy
+    assert validate_bundle(bundle).ok
+
+
 def test_publish_failure_restores_previous_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

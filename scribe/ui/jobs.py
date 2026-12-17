@@ -83,6 +83,7 @@ from .security import safe_join
 JOBS_DIRNAME = "jobs"
 #: Persisted files inside each job folder.
 JOB_FILENAME = "job.json"
+BACKEND_FILENAME = "backend.json"
 EVENTS_FILENAME = "events.jsonl"
 LOG_FILENAME = "build.log"
 STOP_FILENAME = "stop"
@@ -385,7 +386,7 @@ def _checked_transfer_target(job: dict[str, Any], src: Path, workspace: Path) ->
     return stored
 
 
-def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int) -> list[str]:
+def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int, *, staged: bool = False) -> list[str]:
     """Delete torn render files for ``chapter`` (best effort; returns removed).
 
     Cooperative stops already clean up; terminate (cancel) can leave a torn
@@ -403,7 +404,7 @@ def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int) -> lis
         return removed
     work = _book_work_dir(workspace, book_id)
     for width in (3, 4):
-        stem = f"ch{index:0{width}d}"
+        stem = f"ch{index:0{width}d}" + (".pending" if staged else "")
         for sub, suffix in (("audio", ".mp3"), ("text", ".json")):
             path = work / "render" / sub / f"{stem}{suffix}"
             try:
@@ -459,8 +460,8 @@ class JobManager:
         return out
 
     def _load(self, job_id: str) -> dict[str, Any] | None:
-        check_job_id(job_id)
-        return _read_job_file(job_dir(self.workspace, job_id) / JOB_FILENAME)
+        data = _read_job_file(job_dir(self.workspace, job_id) / JOB_FILENAME)
+        return data if data and data.get("id") == job_id else None
 
     def _save(self, job: dict[str, Any]) -> None:
         job["updated"] = _now_iso()
@@ -471,7 +472,7 @@ class JobManager:
         jobs: list[dict[str, Any]] = []
         for folder in self._all_job_dirs():
             data = _read_job_file(folder / JOB_FILENAME)
-            if isinstance(data, dict) and isinstance(data.get("id"), str):
+            if data and data.get("id") == folder.name:
                 jobs.append(self._public(data))
         jobs.sort(key=lambda j: str(j.get("created", "")), reverse=True)
         return jobs
@@ -484,9 +485,13 @@ class JobManager:
             raise KeyError(f"{job_id}: job-not-found: no such job")
         return self._public(data)
 
-    @staticmethod
-    def _public(job: dict[str, Any]) -> dict[str, Any]:
+    def _public(self, job: dict[str, Any]) -> dict[str, Any]:
         """API view of a stored record (stable keys, no internals)."""
+        backend = None
+        if job.get("kind") == "build" and job.get("state") != "queued":
+            path = job_dir(self.workspace, job["id"]) / BACKEND_FILENAME
+            if path.is_file():
+                backend = _read_job_file(path)
         return {
             "id": job.get("id"),
             "book_id": job.get("book_id"),
@@ -500,8 +505,11 @@ class JobManager:
             or {"cached": 0, "rendered": 0, "audio_ms": 0, "wall_s": 0.0},
             "error": job.get("error"),
             "chapters": job.get("chapters"),
+            "mode": job.get("mode", "throughput"),
+            "position": job.get("position"),
             "pages": job.get("pages"),
             "device": job.get("device"),
+            "render_backend": backend,
             "source_file": job.get("source_file"),
             # UI7 voices-sample fields (None for build/draft jobs).
             "voices": job.get("voices"),
@@ -570,12 +578,17 @@ class JobManager:
         book_id: str,
         source_file: str,
         *,
+        mode: str = "throughput",
+        position: int | None = None,
         chapters: str | None = None,
         pages: str | None = None,
         device: str = "cpu",
         render_speed: str = "balanced",
     ) -> dict[str, Any]:
         """Queue a build job (202 shape via the API; raises ``ValueError``)."""
+        from audio.listening import playback_order
+
+        playback_order([], mode, position)
         normalized_device = str(device or "cpu").strip().lower()
         if normalized_device not in _VALID_DEVICES:
             raise ValueError(
@@ -607,6 +620,8 @@ class JobManager:
             "summary": {"cached": 0, "rendered": 0, "audio_ms": 0, "wall_s": 0.0},
             "error": None,
             "chapters": chapters,
+            "mode": mode,
+            "position": position,
             "pages": pages,
             "device": normalized_device,
             "render_speed": normalized_speed,
@@ -1072,29 +1087,27 @@ class JobManager:
         source_rel = str(job.get("source_file") or "")
         source_abs = safe_join(self.workspace, source_rel) if source_rel else Path(source_rel)
         events_path = folder / EVENTS_FILENAME
-        # The CLI default out dir is cwd-relative ("bundles/<id>"), which is
-        # the server's cwd, not the workspace — pass it explicitly so the
-        # bundle lands where the Books scan looks (found in acceptance: the
-        # Validate step saw "nothing valid" for a finished job). The id part
-        # matters too: the scan only reads bundles/<child>/manifest.json, so
-        # a flat bundles/ root stays invisible (found recording API2
-        # fixtures: API build done, validate showed zero bundles). Every
-        # build job carries book_id (create_build requires it), so index it
-        # directly: a missing id must fail loudly here, never hide a bundle.
         out_root = self.workspace / BUNDLES_DIRNAME
         cmd = _child_argv(
             "build",
             str(source_abs),
             "--work-dir",
             str(work_root),
-            "--out-dir",
-            str(out_root / str(job["book_id"])),
+            "--bundle-root",
+            str(out_root),
             "--events-jsonl",
             str(events_path),
+            "--backend-json",
+            str(folder / BACKEND_FILENAME),
             "--stop-file",
             str(folder / STOP_FILENAME),
             "--no-progress",
+            "--review-speech",
+            "--preview-dir", str(folder),
+            "--mode", job.get("mode", "throughput"),
         )
+        if job.get("position") is not None:
+            cmd += ["--position", str(job["position"])]
         if job.get("chapters"):
             cmd += ["--chapters", str(job["chapters"])]
         if job.get("pages"):
@@ -1581,11 +1594,8 @@ class JobManager:
             self._finish_cancelled(job, folder, code)
             self._pump_queue()
             return
-        if pausing:
-            # Graceful stop requested: the child saw the sentinel and left
-            # through BuildStoppedError (non-zero exit). Treat any exit here
-            # as paused — the cache is intact by construction — and drop the
-            # fulfilled request file.
+        if pausing or (code == 3 and job.get("kind") == "build"):
+            # Both a requested pause and a speech review hold keep the cache resumable.
             try:
                 (folder / STOP_FILENAME).unlink(missing_ok=True)
             except OSError:
@@ -1681,8 +1691,17 @@ class JobManager:
                 chapter = int(tail.get("chapter") or 0)
             except (TypeError, ValueError):
                 chapter = 0
-        if job.get("kind") == "build" and chapter > 0:
-            _cleanup_partial_chapter(self.workspace, str(job.get("book_id") or ""), chapter)
+        if job.get("kind") == "build":
+            work = _book_work_dir(self.workspace, job["book_id"])
+            if (folder / "playback.jsonl").is_file():
+                from .listening import chapters
+
+                # Progress can end on an already committed chapter.
+                for row in chapters(folder, work):
+                    if row["state"] == "rendering":
+                        _cleanup_partial_chapter(self.workspace, job["book_id"], row["chapter"], staged=True)
+            elif chapter > 0:
+                _cleanup_partial_chapter(self.workspace, job["book_id"], chapter)
         if job.get("kind") == "draft":
             err = {
                 "file": str(job.get("source_file") or job["id"]),
@@ -1806,6 +1825,7 @@ class JobManager:
         folder = job_dir(self.workspace, job_id)
         try:
             (folder / STOP_FILENAME).unlink(missing_ok=True)
+            (folder / BACKEND_FILENAME).unlink(missing_ok=True)
         except OSError:
             pass
         job["state"] = "queued"

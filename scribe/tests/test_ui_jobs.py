@@ -41,6 +41,23 @@ LOCAL = {"host": "127.0.0.1:8137"}
 SENTENCE = "The quiet alder fox crosses the mossy hill at dawn."
 
 
+def test_backend_diagnostics_belong_to_the_saved_job(tmp_path: Path) -> None:
+    from ui.jobs import JobManager, job_dir
+
+    manager = JobManager(tmp_path)
+    for folder, stored in [("valid", "valid"), ("broken", "bad id"), ("wrong", "valid")]:
+        path = job_dir(tmp_path, folder)
+        path.mkdir(parents=True)
+        job = {"id": stored, "kind": "build", "state": "done"}
+        (path / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    backend = {"engine": "python", "workers": 4, "threads": 1, "reason": "device cpu"}
+    (job_dir(tmp_path, "valid") / "backend.json").write_text(json.dumps(backend), encoding="utf-8")
+    assert manager.list_jobs() == [manager.get_job("valid")]
+    assert manager.get_job("valid")["render_backend"] == backend
+    with pytest.raises(KeyError):
+        manager.get_job("wrong")
+
+
 def test_pump_queue_starts_queued_job_exactly_once(tmp_path: Path) -> None:
     """Concurrent pumps cannot both claim the same queued job."""
     from ui.jobs import JobManager, job_dir
@@ -255,6 +272,9 @@ class FakeProcess:
                 pass
             self._exit = 1
             return
+        if self.behavior.get("review"):
+            self._exit = 3
+            return
         done = {
             "event": "build_done",
             "chapter": 0,
@@ -402,6 +422,21 @@ def test_build_failure_shapes_error(tmp_path: Path) -> None:
     assert final["error"]["rule"] == "fake-rule"
 
 
+def test_speech_review_pauses_build_and_resumes_same_selection(tmp_path):
+    spawner = FakeSpawner(tmp_path, [{"review": True}, {}])
+    client, token, _ = _api_client(tmp_path, spawner)
+    headers = _auth(token)
+    source = _make_epub(tmp_path / "src.epub", ["One", "Two"])
+    uploaded = _upload_epub(client, headers, source)
+    _draft_done_client(client, headers, uploaded)
+    result = client.post(f"/api/books/{uploaded['book_id']}/build", json={"chapters": "2"}, headers=headers)
+    job_id = result.json()["job_id"]
+    paused = _wait_job(client, job_id, headers, {"paused", "failed"})
+    assert paused["state"] == "paused" and paused["exit"] == 3
+    assert client.post(f"/api/jobs/{job_id}/resume", headers=headers).status_code == 200
+    assert _wait_job(client, job_id, headers, {"done"})["chapters"] == "2"
+
+
 def test_pause_then_resume_completes(tmp_path: Path) -> None:
     spawner = FakeSpawner(tmp_path, [{"sentences": 20, "delay": 0.05}])
     client, token, _app = _api_client(tmp_path, spawner)
@@ -411,7 +446,7 @@ def test_pause_then_resume_completes(tmp_path: Path) -> None:
     _draft_done_client(client, headers, uploaded)
     resp = client.post(
         f"/api/books/{uploaded['book_id']}/build",
-        json={"render_speed": "fast"},
+        json={"render_speed": "fast", "mode": "continue", "position": 217},
         headers=headers,
     )
     job_id = resp.json()["job_id"]
@@ -437,6 +472,7 @@ def test_pause_then_resume_completes(tmp_path: Path) -> None:
     # RP1: resume rebuilds the argv from the stored record, so the tier
     # a job started with survives pause and resume.
     assert [c["render_speed"] for c in builds] == ["fast", "fast"]
+    assert [(c["mode"], c["position"]) for c in builds] == [("continue", 217)] * 2
 
 
 def test_cancel_running_cleans_partial_output(tmp_path: Path) -> None:
@@ -929,14 +965,7 @@ def test_real_detached_process_writes_events_and_terminates(tmp_path: Path) -> N
 def test_spawn_build_passes_workspace_out_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Detached builds write into <workspace>/bundles/<book-id> (not cwd).
-
-    Regression: the UI passed no --out-dir, so the CLI default landed the
-    bundle beside the server cwd and the Books scan saw "nothing valid".
-    Follow-up (API2 fixtures): the explicit dir missed the book-id part, so
-    the bundle landed flat under bundles/ where the scan (which only reads
-    bundles/<child>/manifest.json) still saw nothing.
-    """
+    """The CLI resolves the range ID under the workspace bundle root."""
     from ui import jobs as _jobs
     from ui.jobs import JobManager
 
@@ -953,13 +982,18 @@ def test_spawn_build_passes_workspace_out_dir(
     (tmp_path / "alice.epub").write_bytes(b"")
     manager = JobManager(tmp_path, pid_alive_fn=lambda _pid: False)
     manager._spawn_detached(
-        {"kind": "build", "book_id": "book-1", "source_file": "alice.epub", "device": "cpu"},
+        {"kind": "build", "book_id": "book-1", "source_file": "alice.epub", "device": "cpu",
+         "mode": "continue", "position": 217},
         tmp_path / "jobs" / "job-1",
     )
     assert len(seen) == 1
     cmd = seen[0]
-    assert "--out-dir" in cmd
-    assert cmd[cmd.index("--out-dir") + 1] == str(manager.workspace / "bundles" / "book-1")
+    assert "--review-speech" in cmd
+    assert cmd[cmd.index("--mode") + 1] == "continue"
+    assert cmd[cmd.index("--position") + 1] == "217"
+    assert cmd[cmd.index("--preview-dir") + 1] == str(tmp_path / "jobs" / "job-1")
+    assert "--bundle-root" in cmd
+    assert cmd[cmd.index("--bundle-root") + 1] == str(manager.workspace / "bundles")
     # Detached children inherit the helper's cwd, never the workspace: the
     # models dir rides along explicitly (every API build failed "model
     # files missing" with models only under the workspace).

@@ -8,6 +8,21 @@ from player_smoke import Device, SmokeFailure, visible_voice
 
 
 class SmokeDriverTest(unittest.TestCase):
+    def test_checkpoint_pairs_the_asserted_tree_with_the_screen(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            device = Device("adb", "emulator-5554", output, evidence=True)
+            device.last_xml = b'<hierarchy><node text="Book added"/></hierarchy>'
+            image = b"\x89PNG\r\n\x1a\n...IEND\xaeB`\x82"
+            device.adb = Mock(return_value=image)
+            device.checkpoint("summary")
+            self.assertEqual((output / "summary.xml").read_bytes(), device.last_xml)
+            self.assertEqual((output / "summary.png").read_bytes(), image)
+            device.adb.return_value = image[:-1]
+            with self.assertRaises(SmokeFailure):
+                device.checkpoint("truncated")
+            self.assertFalse((output / "truncated.png").exists())
+
     def test_row_finds_checkable_parent_of_accessibility_label(self):
         device = Device("adb", "emulator-5554", Path("."))
         device.last_xml = b"""

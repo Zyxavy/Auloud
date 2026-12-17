@@ -586,7 +586,7 @@ def scan_books(
     # Bundles (validity + mapping back to books).
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
-            if not child.is_dir():
+            if child.suffix in {".tmp", ".bak"} or not child.is_dir():
                 continue
             manifest = _read_json_file(child / "manifest.json")
             if manifest is None:
@@ -708,7 +708,7 @@ def get_book_detail(
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
-            if not child.is_dir():
+            if child.suffix in {".tmp", ".bak"} or not child.is_dir():
                 continue
             manifest = _read_json_file(child / "manifest.json")
             if manifest is None:
@@ -846,6 +846,8 @@ def get_book_detail(
             raw_sha = script.get("source_sha256")
             source_sha = raw_sha if isinstance(raw_sha, str) else None
 
+    from audio.review import findings
+
     validation_errors: list[dict[str, str]] = []
     for bundle in mapped_bundles:
         validation_errors.extend(bundle["errors"])
@@ -891,6 +893,7 @@ def get_book_detail(
         "total_sentences": total_sentences,
         "cast": cast,
         "bundles": mapped_bundles,
+        "speech_review": findings(work_dir),
         "bundles_dir": str(bundles),
         "valid": valid,
         "validation": validation_errors,

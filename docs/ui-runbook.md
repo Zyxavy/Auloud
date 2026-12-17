@@ -79,12 +79,37 @@ substitute for these. TS10's Wi-Fi send and playback were confirmed by
 the owner on the Galaxy Tab A7. Clean Windows installation is an
 installer acceptance check.
 
+## Desktop UI evidence
+
+In `scribe-rs/scribe-app`, run `npm.cmd ci` and `.\node_modules\.bin\playwright.cmd install chromium` on first setup.
+Free port 1420 so Playwright can launch this checkout's Vite server.
+From the repo root, run `.\scripts\verify.ps1 desktop`.
+Open `scribe-rs/scribe-app/playwright-report/index.html` for per-test screenshots
+and failure traces. The keyboard render test attaches the checked plan and queued
+job separately. The next run replaces the report. Windows CI saves it as
+`desktop-playwright` for seven days.
+
+Chromium drives the Svelte UI against fixture responses. The native WebView,
+live helper, and actual audio output still need separate checks.
+
 Scribe follows the Windows light or dark preference. Browser regression
 runs use light by default. To check dark from PowerShell, set
 `$env:AULOUD_TEST_THEME = 'dark'` before `npx.cmd playwright test --workers=4`
 in `scribe-rs/scribe-app`. Screenshots are written to `tests/screenshots/`.
 
 ## Automated Player smoke tests
+
+With owner approval, use a disposable, unlocked English emulator with an
+offline English TTS voice. Confirm its serial with `adb devices`.
+Run `.\scripts\verify.ps1 player -Quick -Serial emulator-5554` from the repo
+root with the actual serial. This installs Core debug, changes voice settings
+and imports a generated EPUB. The driver attempts to restore settings and
+remove the test book. Use a disposable profile in case cleanup fails.
+
+Each run writes `result.txt` and paired PNG and XML files under
+`player/build/smoke/<timestamp>/`. Check the narrator match, empty search,
+two-chapter summary, and imported Library entry. Keep these files local.
+Without `-Serial`, verification skips the emulator, including in Windows CI.
 
 Run `python player/tools/player_smoke.py --serial <serial>` from the repo root
 after installing a debug APK on a dedicated test emulator. The suite covers

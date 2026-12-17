@@ -18,7 +18,7 @@ All flags verified against `scribe <cmd> --help` on Windows 11 (CP10). `<book>` 
 
 There is no `--cast` flag: `draft` writes the draft `cast.yaml` into the work folder and `build` reads your edited copy from there.
 
-`build` accepts `--engine {auto,python,rust}` (default `auto`, D-218: rust when VRAM fits a worker, else python). `rust` fills the same sentence cache through `scribe-orchestrator`, then Python assembles, encodes and validates exactly as usual. The orchestrator binary is located via `SCRIBE_ORCHESTRATOR`, then the packaged path, then a cargo build, and `scribe doctor` reports it.
+`build` accepts `--engine {auto,python,rust}` (default `auto`, D-218: rust when VRAM fits a worker, else python). Python checks the sentence cache before it starts Rust. Each unique missing Kokoro request belongs to the first selected chapter that needs it. Rust reports when it has filled that chapter's requests. A chapter that shares requests waits for every owner. Piper stays in Python. See [speech reuse](perf/speech-reuse.md) for the desktop checks. Python admits the chapter when a render slot is available, then assembles, encodes and validates the private pair while later batches run. See [chapter readiness](perf/chapter-pipeline.md) for the handoff and sequential comparison. The orchestrator binary is located via `SCRIBE_ORCHESTRATOR`, then the packaged path, then a cargo build, and `scribe doctor` reports it.
 
 Typical flow: `draft`, edit `cast.yaml`, `build`, `validate`, copy to the tablet.
 
@@ -161,6 +161,9 @@ scribe/
 ## 13. Errors and logging
 
 - Fail early on missing ffmpeg or models; print how to install.
+- [Narration settings](perf/narration.md) in Make audio let readers compare pacing and respell names for one book. CLI builds read the same saved settings. A pause change reassembles the selection using cached speech.
+- [Listen during rendering](perf/listen.md) in Make audio. The CLI accepts `--mode listen`, `--mode continue --position 217` or `--mode throughput` (default). Position is a source chapter. Missing or unselected positions use the first selected chapter.
+- [Speech review](perf/speech-review.md) checks sentence audio before assembly. Desktop builds and `scribe build --review-speech` pause before export for unresolved warnings or missing speech (exit 3). Listen, accept or queue a single retry in Make audio, then resume the job or repeat the CLI command with the same work folder. Without the flag the CLI reports findings and continues.
 - A bad chapter logs a warning and, in strict mode (`--strict`), aborts.
 - Every run writes `scribe.log` with counts: chapters, sentences, dialogue lines, low-confidence lines, seconds of audio, real-time factor.
 

@@ -149,6 +149,22 @@ def test_long_sentence_splits_on_commas(tmp_path: Path) -> None:
     assert np.array_equal(audio, again)
 
 
+def test_missing_clause_never_returns_partial_speech(tmp_path: Path) -> None:
+    class MissingClause(FakeEngine):
+        def synth(self, text, voice, speed):
+            if "clause 15 " in text:
+                raise ValueError("produced no phonemes")
+            return super().synth(text, voice, speed)
+
+    text = ", ".join(f"clause {i} lorem ipsum dolor sit amet" for i in range(60))
+    args = (text, "af_heart", 1.0, 1.0, tmp_path)
+    assert get_or_synth(MissingClause(), *args).size == 0
+    healthy = FakeEngine()
+    restored = get_or_synth(healthy, *args)
+    assert restored.size == sum(len(part) * 10 for part in split_long_sentence(text))
+    assert len(healthy.calls) == 1
+
+
 def test_long_sentence_without_commas_passes_through(tmp_path: Path) -> None:
     text = "word " * 300
     assert len(text) > MAX_SYNTH_CHARS
@@ -231,7 +247,8 @@ def test_concurrent_miss_same_sentence_stays_intact(tmp_path: Path) -> None:
     assert errors == []
     assert len(results) == 8
     reference = results[0]
-    assert all(np.array_equal(reference, r) for r in results)
+    assert len(engine.calls) == 1
+    assert all(np.max(np.abs(reference - r)) < 1e-6 for r in results)
     assert len(_cached_files(tmp_path)) == 1
     assert list(tmp_path.glob(".*tmp*")) == []  # no temp left behind
     hit = get_or_synth(engine, "Hello world.", "af_heart", 1.0, 1.0, tmp_path)

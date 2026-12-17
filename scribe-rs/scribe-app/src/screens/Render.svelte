@@ -1,11 +1,27 @@
 <script lang="ts">
+  import BuildChapters from "./BuildChapters.svelte";
+  import NarrationPanel from "./NarrationPanel.svelte";
+  import SpeechReview from "./SpeechReview.svelte";
   import { get, post, put } from "../lib/api/client.ts";
-  import type { BookDetail, BuildResult, PlanResult, Settings } from "../lib/api/types.ts";
-  import { emptyForm, finishedLines, setPages, setRange, SPEEDS, toggle, toSelection } from "../lib/logic/render.ts";
+  import type { BookDetail, BuildMode, BuildResult, Job, PlanResult, Settings } from "../lib/api/types.ts";
+  import { toSelectionScope } from "../lib/logic/narration.ts";
+  import {
+    activeBuildJob,
+    BUILD_MODES,
+    emptyForm,
+    finishedLines,
+    parsePosition,
+    setPages,
+    setRange,
+    SPEEDS,
+    toBuildRequest,
+    toggle,
+    toSelection,
+  } from "../lib/logic/render.ts";
 
   // Parent keys this component by book, so the form resets on book switch.
-  let { bookId, detail, isPdf, device, onqueued }: {
-    bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"]; onqueued: () => void;
+  let { bookId, detail, isPdf, device, jobs = [], onqueued }: {
+    bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"]; jobs?: Job[]; onqueued: () => void;
   } = $props();
 
   const DEVICES = ["auto", "cpu", "cuda"];
@@ -19,6 +35,15 @@
 
   const base = $derived(`/api/books/${encodeURIComponent(bookId)}`);
   const finished = $derived(finishedLines(detail.bundles));
+  const narrationScope = $derived(toSelectionScope(form));
+  let previewId = $state<string | null>(null);
+  $effect(() => {
+    const active = activeBuildJob(jobs, bookId);
+    if (active) previewId = active.id;
+    else if (!jobs.some((job) => job.id === previewId && (job.state === "done" || job.state === "failed"))) {
+      previewId = null;
+    }
+  });
 
   $effect(() => {
     get<Settings>("/api/settings").then(
@@ -36,11 +61,26 @@
     seq++;
   });
 
+  function invalidatePlan() {
+    plan = null;
+    seq++;
+  }
+
   /** Any picker edit makes the plan describe the old selection. */
   function edit(next: typeof form) {
     form = next;
-    plan = null;
-    seq++;
+    invalidatePlan();
+  }
+
+  /** Mode and continue position do not affect the preflight plan. */
+  function setMode(mode: BuildMode) {
+    form = { ...form, mode };
+    note = "";
+  }
+
+  function setPosition(positionText: string) {
+    form = { ...form, positionText };
+    note = "";
   }
 
   async function checkPlan() {
@@ -62,9 +102,16 @@
       note = "check the plan first";
       return;
     }
+    if (form.mode === "continue") {
+      const parsed = parsePosition(form.positionText);
+      if (!parsed.ok) {
+        note = parsed.error;
+        return;
+      }
+    }
     starting = true;
     try {
-      const done = await post<BuildResult>(`${base}/build`, toSelection(form, device));
+      const done = await post<BuildResult>(`${base}/build`, toBuildRequest(form, device));
       if (!alive) return;
       note = `Audio queued (${done.job_id}). Watch Jobs for progress.`;
       plan = null;
@@ -91,6 +138,14 @@
 <section aria-labelledby="render-heading">
   <h3 id="render-heading" tabindex="-1">Make audio</h3>
   {#if note}<p role="status">{note}</p>{/if}
+  {#if detail.speech_review?.length}
+    <SpeechReview {base} findings={detail.speech_review} />
+  {/if}
+  {#if previewId}
+    {#key previewId}
+      <BuildChapters jobId={previewId} chaptersMeta={detail.chapters} />
+    {/key}
+  {/if}
   {#if finished.length > 0}
     <ul aria-label="Finished audiobooks">
       {#each finished as line (line)}<li>{line}</li>{/each}
@@ -136,6 +191,28 @@
         <label><input type="radio" name="speed" checked={form.speedOverride === speed} onchange={() => edit({ ...form, speedOverride: speed })} /> {speed}</label>
       {/each}
     </fieldset>
+    <fieldset>
+      <legend>Mode</legend>
+      {#each BUILD_MODES as option (option.value)}
+        <label>
+          <input type="radio" name="mode" checked={form.mode === option.value} onchange={() => setMode(option.value)} />
+          {option.label}
+        </label>
+      {/each}
+      {#if form.mode === "continue"}
+        <label class="continue-position">
+          Start from chapter (optional)
+          <input
+            type="text"
+            inputmode="numeric"
+            value={form.positionText}
+            oninput={(e) => setPosition(e.currentTarget.value)}
+            placeholder="e.g. 5"
+          />
+        </label>
+      {/if}
+    </fieldset>
+    <NarrationPanel {base} scope={narrationScope} onsaved={invalidatePlan} />
     {#if settings}
       <label><input type="checkbox" checked={settings.keep_awake} onchange={setKeepAwake} /> Keep awake while making audio</label>
     {:else if !note}
@@ -174,5 +251,8 @@
     padding: var(--space-md);
     border-radius: var(--radius);
     background: var(--surface-container);
+  }
+  .continue-position {
+    margin-block-start: var(--space);
   }
 </style>

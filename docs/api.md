@@ -84,9 +84,14 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   work-lock-held`); voices/transfer jobs take no book lock.
 - Every job response carries the public shape: `{id, book_id, kind, state,
   created, updated, pid, exit, summary: {cached, rendered, audio_ms, wall_s},
-  error: {file, rule, message} | null, chapters, pages, device, source_file,
+  error: {file, rule, message} | null, chapters, pages, device, render_backend, source_file,
   voices, engine, engine_version, text_hash, bundle, destination,
   dest_bundle, bundle_id, bytes_total, bytes_copied, verification}`.
+- Build jobs report `render_backend` as `{engine, workers, threads, reason}`.
+  The engine is `rust` or `python`. Counts describe the selected workers and
+  threads per worker. A fully cached run can skip launching workers.
+  Automatic fallback replaces the selection with the Python counts and the
+  reason. The field is null before selection, on older jobs and for other job kinds.
 - Book draft status (`drafting | done | failed | cancelled | none`) is scan
   state, not job state; `drafting` covers queued/running/paused/interrupted
   draft jobs.
@@ -111,11 +116,38 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   title, sentences, est_seconds}]`, `cast` summary, `bundles: [{id, path,
   chapters, duration_ms, valid, errors}]`, `validation`, `on_tablet`,
   transfer record. `400 path-traversal` on a bad id; `404 book-not-found`.
+  The `speech_review` array lists pending findings for the latest selection.
+  Each row includes `id`, `request`, source `chapter`, `sid`, `text`, `reasons`,
+  `failure` (known synthesis failure) and `retried`.
+- `POST /api/books/{book_id}/speech/{identity}/{action}` requires the token.
+  Use the finding's `id` as `identity`. `listen` returns a private mono WAV.
+  `accept` records the current take and `retry` queues one replacement.
+  Both return the remaining findings. A stale finding or second retry gives
+  `409 speech-review`. A build paused with exit 3 resumes with the same
+  selection after review. A replacement can itself need acceptance.
 - `POST /api/books/upload` (token required; multipart field `file`, `.epub`
   or `.pdf` only, 100 MiB cap) -> `202 {book_id, filename,
   status: "drafting", job_id}` (queues a draft job on the FIFO).
   `400 bad-extension | path-traversal | empty-file | draft-failed`,
   `409 name-taken` past 1000 copies, `413 too-large`.
+- `GET /api/books/{book_id}/narration` returns `{profile, rules, revision}`.
+  Profiles are `default`, `natural`, `dramatic` and `fast`. Each rule has
+  `match` and `say` strings. `PUT` the edited object with its current revision
+  to save. A stale revision or book lock gives 409. The response includes
+  the new revision. All writes and previews require the token.
+- `POST /api/books/{book_id}/narration/matches` takes `profile`, `rules` and
+  optional `chapters` or `pages`. The result includes `first_chapter` and
+  `counts` in rule order with `inside`, `outside` and `other_chapters`.
+- `POST /api/books/{book_id}/narration/preview` takes the same fields plus
+  optional source `chapter` (first selected), `sid` (1) and `count` (4).
+  Returns a private WAV for up to eight sentences and 1,200 characters.
+  Neither preview nor counting saves edits.
+- `GET /api/jobs/{job_id}/chapters` returns `{chapters: [{chapter, state}]}` in
+  playback order. Source chapters are `pending`, `rendering`, `ready` or `failed`.
+  The list is empty before initialization, after cancellation or after a recast.
+- `POST /api/jobs/{job_id}/chapters/{chapter}/listen` requires a token.
+  Returns `audio/mpeg` with `Cache-Control: no-store` for a ready source chapter.
+  Unavailable, changed and unselected chapters return `409 not-ready`.
 - `POST /api/books/{book_id}/build` (token required; optional JSON
   `{chapters?, pages?, device?, render_speed?}`, present fields must be
   strings) -> `202 {job_id, book_id, state}`. `render_speed` is
@@ -123,6 +155,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   missing means `balanced` (the CLI default), and an unknown tier is
   `400 bad-speed`. `409 work-lock-held` when the book is busy;
   `404 book-not-found`.
+  Optional `mode` accepts `throughput` (default), `listen` or `continue`.
+  Only `continue` uses the optional integer `position` (source chapter).
+  The job keeps both values on resume. Planning and bundle order are unchanged.
 - `DELETE /api/books/{book_id}` (token required; cancels live jobs first,
   then removes sources, work dir, bundles, job dirs, transfer record, and
   the in-memory draft entry) -> `200 {book_id, removed}`. `400
@@ -188,12 +223,19 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   has_comments, cast, first_person, stats: [{character, kind:
   narrator|character|generic, voice, speed, lines, minutes, low}],
   minor: [...] (surfaces with at most 3 lines), quotes_total,
-  low_confidence_total, has_audio, validation}` plus `comment_warning` when
+  low_confidence_total, has_audio, impact_preview, validation}` plus `comment_warning` when
   the file has `#` comments. `404 cast-not-found` (draft first).
 - `PUT /api/books/{book_id}/cast` (token required; `{cast (required dict),
   expected_mtime (required number)}`; full replace, validated verbatim) ->
   cast payload plus `{affected: {quotes, chapters}, saved_comments}`.
   `409 {rule: "conflict", current_mtime, cast}` on a stale mtime.
+- When `impact_preview` is true, send the same authenticated PATCH to
+  `/api/books/{book_id}/cast?preview=true` to review the edit without saving.
+  The response includes `quotes`, source `chapters`, changed `sentences`,
+  distinct uncached speech `requests` and `estimated_seconds` across those
+  chapters. Request counts need model metadata. Time estimates also need
+  prior render timings. Unavailable estimates are null. A stale timestamp
+  returns `409 conflict`. Send the original PATCH without the query to save.
 - `PATCH /api/books/{book_id}/cast` (token required; `{ops: [...] (required
   non-empty), expected_mtime}`; all ops validate before any write):
   `set_voice {character, voice, engine?}`, `set_speed {character, speed > 0}`,
@@ -241,7 +283,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `404 draft-missing | cast-not-found | quote-not-found`.
 - `POST` to the same scene route (token required; `{expected_mtime}` from
   GET) -> `200 audio/wav`. Synthesizes the passage on CPU with the saved
-  cast and chapter pacing. One synthesis can run per helper at a time.
+  cast and chapter pacing. The preview shares the book's sentence cache.
+  Each preview releases its engine when it finishes. One scene can render
+  per helper at a time.
   `409 conflict | preview-busy`, `400 preview-unavailable | preview-failed`.
   The response is transient and creates no bundle or job.
 

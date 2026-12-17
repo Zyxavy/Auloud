@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "scribe-rs/**"
+      - "scripts/verify.ps1"
       - "spec/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "scribe-rs/**"
+      - "scripts/verify.ps1"
       - "spec/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
@@ -25,7 +27,7 @@ jobs:
   build-test-lint:
     name: build, test and lint (windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: scribe-rs
@@ -55,3 +57,23 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Install locked desktop dependencies
+        working-directory: scribe-rs/scribe-app
+        run: npm.cmd ci
+      - name: Install Chromium
+        working-directory: scribe-rs/scribe-app
+        run: .\node_modules\.bin\playwright.cmd install chromium
+      - name: Verify desktop
+        working-directory: .
+        run: ./scripts/verify.ps1 desktop
+      - name: Save desktop UI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-playwright
+          path: scribe-rs/scribe-app/playwright-report/
+          retention-days: 7

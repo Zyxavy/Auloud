@@ -69,6 +69,7 @@ from pathlib import Path
 
 import numpy as np
 
+from range_trace import span
 from tts.base import TTSEngine, resample_mono
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,23 @@ def split_long_sentence(text: str) -> list[str]:
     if len(parts) <= 1:
         return [text]
     return parts
+
+
+def speech_parts(text: str) -> list[str]:
+    text = sanitize_tts_text(text)
+    if not text.strip():
+        return []
+    return split_long_sentence(text) if len(text) > MAX_SYNTH_CHARS else [text]
+
+
+def cached_audio(cache_dir: Path | str, key: str, sample_rate: int) -> bool:
+    try:
+        return _read_flac(cache_path(cache_dir, key), sample_rate).size > 0
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+_MISS_LOCKS = [threading.Lock() for _ in range(256)]
 
 
 def _open_entry(path: Path) -> bytes:
@@ -321,47 +339,49 @@ def get_or_synth(
     key is built. A present-but-undecodable file is deleted and treated as
     a miss, never returned.
     """
-    text = sanitize_tts_text(text)
-    if not text.strip():
+    parts = speech_parts(text)
+    if not parts:
         return np.zeros(0, dtype=np.float32)
     _check_finite("speed", speed)
     _check_finite("pitch", pitch)
+    if len(parts) > 1:
+        chunks = [
+            get_or_synth(engine, part, voice, speed, pitch, cache_dir, stats=stats, timer=timer)
+            for part in parts
+        ]
+        if any(chunk.size == 0 for chunk in chunks):
+            return np.zeros(0, dtype=np.float32)
+        return np.concatenate(chunks).astype(np.float32, copy=False)
 
-    if len(text) > MAX_SYNTH_CHARS:
-        parts = split_long_sentence(text)
-        if len(parts) > 1:
-            chunks = [
-                get_or_synth(
-                    engine, part, voice, speed, pitch, cache_dir, stats=stats, timer=timer
-                )
-                for part in parts
-                if part.strip()
-            ]
-            if not chunks:
-                return np.zeros(0, dtype=np.float32)
-            return np.concatenate(chunks).astype(np.float32, copy=False)
-
+    text = parts[0]
     key = cache_key(text, voice, speed, pitch, engine.engine_version)
     path = cache_path(cache_dir, key)
-    with timer("cache_read"):
+    with timer("cache_read"), span("cache_read"):
         cached = _read_cached(path, engine.sample_rate)
-    if cached is not None:
+    if cached is not None and cached.size:
         if stats is not None:
             stats.hits += 1
         return cached
 
-    try:
-        with timer("synth_total"):
-            synthesized = engine.synth(text, voice, speed)
-        audio = np.asarray(synthesized, dtype=np.float32).ravel()
-    except Exception as exc:  # noqa: BLE001 - kokoro raises on un-phonemizable text
-        if "produced no phonemes" in str(exc) or "Nothing to synthesize" in str(exc):
-            audio = np.zeros(0, dtype=np.float32)
-        else:
-            raise
-    audio = audio.astype(np.float32, copy=False)
-    with timer("cache_write"):
-        _store_cached(path, audio, engine.sample_rate)
-    if stats is not None:
-        stats.misses += 1
-    return audio
+    with _MISS_LOCKS[int(key[:2], 16)]:
+        cached = _read_cached(path, engine.sample_rate)
+        if cached is not None and cached.size:
+            if stats is not None:
+                stats.hits += 1
+            return cached
+        try:
+            with timer("synth_total"), span("synthesis"):
+                synthesized = engine.synth(text, voice, speed)
+            audio = np.asarray(synthesized, dtype=np.float32).ravel()
+        except Exception as exc:  # noqa: BLE001 - kokoro raises on un-phonemizable text
+            if "produced no phonemes" in str(exc) or "Nothing to synthesize" in str(exc):
+                audio = np.zeros(0, dtype=np.float32)
+            else:
+                raise
+        if not audio.size:
+            return audio
+        with timer("cache_write"), span("cache_write"):
+            _store_cached(path, audio, engine.sample_rate)
+        if stats is not None:
+            stats.misses += 1
+        return audio

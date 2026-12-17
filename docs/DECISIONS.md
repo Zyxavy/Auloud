@@ -2039,3 +2039,43 @@ One entry per decision, newest at the bottom. Status: **Accepted** (you decided)
 ### D-242: Import recorded word timings into a private Player cache
 
 The owner approved a separate PC timing file on 2026-12-13. Keep bundle versions and transfers unchanged. Import one chapter in Text options. Bind the cached record to the book and chapter and verify the exact chapter JSON and encoded audio with SHA-256 before use. Treat missing, stale, or uncertain timings as sentence-only. Use UTF-16 offsets with an exclusive end and chapter-relative millisecond onsets. The cache is disposable.
+
+### D-243: Verify the audio take before resuming a Scribe chapter
+
+Two takes can have the same duration. For [Scribe rendering WP1](https://github.com/Zyxavy/Auloud/issues/51), stage the MP3 and timed JSON, then replace the MP3 first. Publish the private JSON last. It records the MP3 SHA-256, effective voice settings and fallback silence in milliseconds by sentence ID. A crash between replacements leaves a digest mismatch. Resume checks the digest and sentence timings and retries any chapter with omissions. Older private renders rebuild once and can reuse cached sentence audio. Exported bundles keep their existing format.
+
+### D-244: Select the packaged release orchestrator
+
+For [WP2](https://github.com/Zyxavy/Auloud/issues/52), the installed helper accepts only its own release executable with a matching version and SHA-256 in the helper manifest. A missing or invalid binary leaves automatic builds on Python. In source checkouts, prefer release over debug regardless of modification time, superseding RP4. An explicit `SCRIBE_ORCHESTRATOR` still wins there.
+
+The detached build records its selection and any fallback in the job folder. The Jobs screen polls job status independently because validating existing exports can take longer than a short render. During the first native retry the book scan delayed Pause until the render had finished. The [repeat run](plans/V4-Installer.md#wp2-desktop-rendering) reached the paused state.
+
+### D-245: Measure range rendering through verified publication
+
+For [WP3](perf/desktop-ranges.md), time the native Make audio action through an independent validation of the exported range. Use source chapter IDs for reuse and rebuild counts. Keep the optional numeric traces outside the bundle. Distinguish selected audio from actual synthesis, especially after Pause when the new process reports only its own cache misses.
+
+The first warm 20-chapter desktop experiment failed to move the published directory on Windows. Book scans could probe the previous export and the writer's staging directory while the writer tried to rename them. Exclude staging and backup folders from book scans. Retry a transient Windows access or sharing violation for up to three seconds when moving the previous export. Keep the existing rollback path for failed swaps.
+
+### D-246: Bound chapter audio and keep fixed GPU dispatch
+
+The [WP4 desktop comparison](perf/dispatch.md) found a 0.7% difference in median cold export time. Shared dispatch reduced idle time on uneven dialogue but used more GPU memory. Keep fixed round robin as the default and expose shared dispatch for experiments through `SCRIBE_DISPATCH=shared`. Both modes claim one frame per worker at a time and validate each reply before reporting progress. Limit pending chapter renders to the render thread count and outstanding encodes to two so slow encoding cannot retain an entire selection in memory.
+
+### D-247: Validate private chapters as synthesis finishes
+
+[WP5](perf/chapter-pipeline.md) lets Python start assembly after Rust accounts for the last batch of a chapter. The caller acknowledges admission only when the bounded render pool has room. Python owns completion and reports a chapter after validating its private audio and timed text. On automatic fallback it submits only chapters still waiting for admission. Export uses the original selection order and waits for the entire range. Set `SCRIBE_PIPELINE=sequential` to measure the same build with a barrier after synthesis.
+
+### D-248: Keep speech reuse independent of export identity
+
+Use the range ID for the desktop export directory and the source book ID for private work. A render fingerprint decides whether to rebuild a chapter. The sentence cache key decides whether each clause needs synthesis. Resolve cast changes for the whole draft before saving, then render only the requested chapters. [WP6](perf/speech-reuse.md) compares scoped and retained preview engines. Keep model sessions scoped to a render or preview and reuse the audio on disk.
+
+### D-249: Review the sentence before adding chapter pauses
+
+[WP7](perf/speech-review.md) inspects synthesized or cached audio before assembly adds deliberate pauses. Keep findings and previews private. Bind acceptance to the sentence request, the preview audio and the reasons. Give each source sentence and voice configuration one isolated retry so a repair cannot change identical lines elsewhere. Desktop builds pause before publication for unresolved findings. CLI builds report them and offer the same pause with `--review-speech`. Strict mode still aborts on synthesis errors.
+
+### D-250: Keep listening order separate from export order
+
+[WP8](perf/listen.md) rotates the resolved selection to start at the requested source chapter. Reserve the first assembly and encode for that chapter in listening modes. Throughput mode keeps all slots available. A private job log records validated MP3 hashes after both files commit. Serve those bytes while later chapters render. Export uses the original selection and still waits for validation and speech review.
+
+### D-251: Apply book pronunciation to speech and pacing to assembly
+
+Keep [narration settings](perf/narration.md) in the source book's private work directory. Use the effective spoken form for the cache, Rust requests, retries and signal checks. Include only changed spoken forms in chapter fingerprints. Keep readable text, spans and page references in the original script. A profile changes pauses and synchronized timings during assembly. The existing default stays in place until listeners have compared the alternatives.

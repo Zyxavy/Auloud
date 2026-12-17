@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Job } from "../src/lib/api/types.ts";
 import { installApi } from "./helpers.ts";
 import { readFileSync } from "node:fs";
 
@@ -27,6 +28,41 @@ test("tray lists live jobs with counts and RTF, history behind a toggle", async 
   await expect(hist.getByRole("button", { name: /^Pause|^Cancel job/ })).toHaveCount(0);
   await expect(hist.getByRole("button", { name: /^Resume/ })).toHaveCount(1); // only the failed job resumes
   await page.screenshot({ path: "tests/screenshots/jobs.png" });
+});
+
+test("Jobs shows the active render backend and keeps the fallback reason after completion", async ({ page }) => {
+  const build: Job = job("job-render", "running", {
+    device: "cuda",
+    render_backend: { engine: "rust", workers: 2, threads: 3, reason: "" },
+  });
+  await installApi(page, { "GET /api/jobs": jobsAnswer(build) });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  const live = page.getByRole("list", { name: "Running jobs" });
+  await expect(live).toContainText("Rust backend · 2 workers · 3 threads per worker");
+
+  build.state = "done";
+  build.render_backend = { engine: "python", workers: 1, threads: 1, reason: "Rust worker failed to start" };
+  const history = page.getByRole("list", { name: "Job history" });
+  await expect(history).toContainText("Python backend · 1 worker · 1 thread per worker");
+  await expect(history).toContainText("Rust worker failed to start");
+  await expect(live.getByRole("listitem")).toHaveCount(0);
+});
+
+test("a pending book scan leaves the running job controls available", async ({ page }) => {
+  await installApi(page, { "GET /api/jobs": jobsAnswer(job("job-live", "running")) });
+  let finishScan!: () => void;
+  const pending = new Promise<void>((resolve) => { finishScan = resolve; });
+  await page.route("http://127.0.0.1:8137/api/books", async (route) => {
+    await pending;
+    await route.fulfill({ json: { books: [] } });
+  });
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: /^Pause job/ })).toBeEnabled();
+  } finally {
+    finishScan();
+  }
 });
 
 test("Pause then Resume post to the job and show the control keyboard-only", async ({ page }) => {

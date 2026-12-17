@@ -224,6 +224,8 @@ def encode_chapter_pcm(
         raise EncodeError(f"{chapter_label}: {exc}") from exc
     if probe.duration_ms is None:
         raise EncodeError(f"{chapter_label}: could not determine MP3 duration.")
+    if not probe.cbr_frames:
+        raise EncodeError(f"{chapter_label}: MP3 has broken constant-bitrate frames.")
     drift = abs(probe.duration_ms - int(expected_duration_ms))
     if drift > DURATION_TOLERANCE_MS:
         raise DurationMismatchError(

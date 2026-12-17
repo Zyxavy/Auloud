@@ -629,6 +629,7 @@ def build(
         "--work-dir",
         help="Work folder root; reads/writes <work-dir>/<book-id>/.",
     ),
+    bundle_root: Path = typer.Option(Path("bundles"), "--bundle-root", hidden=True),
     out_dir: Path | None = typer.Option(
         None,
         "--out-dir",
@@ -639,6 +640,9 @@ def build(
         Path("models"),
         "--models-dir",
         help="Directory holding kokoro-v1.0.onnx + voices-v1.0.bin.",
+    ),
+    review_speech: bool = typer.Option(
+        False, "--review-speech", help="Hold export until flagged speech is reviewed.",
     ),
     strict: bool = typer.Option(
         False,
@@ -693,6 +697,9 @@ def build(
         help="Dry run: print cached vs to-render counts plus a time "
         "estimate from recent RTF; render no audio.",
     ),
+    mode: str = typer.Option("throughput", "--mode", help="Chapter priority: listen, continue or throughput."),
+    position: int | None = typer.Option(None, "--position", help="Source chapter for continue mode."),
+    preview_dir: Path | None = typer.Option(None, "--preview-dir", hidden=True),
     events_jsonl: Path | None = typer.Option(
         None,
         "--events-jsonl",
@@ -700,6 +707,7 @@ def build(
         "({event, chapter, sid, cached, rendered, audio_ms, wall_s}) "
         "for detached-job tailing.",
     ),
+    backend_json: Path | None = typer.Option(None, "--backend-json", hidden=True),
     stop_file: Path | None = typer.Option(
         None,
         "--stop-file",
@@ -726,6 +734,7 @@ def build(
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
         BuildError,
+        SpeechReviewRequired,
         format_plan,
         format_summary,
         plan_build,
@@ -765,7 +774,7 @@ def build(
         # pretending gain happened.
         typer.echo("emotion: gain is not implemented yet; applying speed only.")
         emotion = "speed"
-    from rust_engine import find_orchestrator_binary, free_vram_mb, resolve_engine
+    from rust_engine import RenderBackend, find_orchestrator_binary, free_vram_mb, resolve_engine
 
     binary = find_orchestrator_binary()
     if engine == "rust" and binary is None:
@@ -778,11 +787,16 @@ def build(
     asked_threads = worker_threads
     asked_device = str(device).strip().lower()
     engine_auto = engine == "auto"
+    if engine_auto and asked_device == "auto" and binary and render_speed != "slow":
+        from device import resolve_device_providers
+
+        if "CUDAExecutionProvider" not in resolve_device_providers("auto"):
+            asked_device = "cpu"
     # Skip the nvidia-smi query when rust is already ruled out: python, or auto on cpu or slow.
     ruled_out = engine == "python" or (
         engine == "auto" and (asked_device == "cpu" or render_speed == "slow")
     )
-    engine, workers, worker_threads, note = resolve_engine(
+    backend = resolve_engine(
         engine,
         asked_device,
         binary,
@@ -792,7 +806,9 @@ def build(
         render_speed=render_speed,
         tier_workers=tier_workers,
     )
-    typer.echo(note)
+    engine, workers, worker_threads, reason = backend
+    layout = f"{workers} workers x {worker_threads} threads" if engine == "rust" else render_speed
+    typer.echo(f"engine: {engine} {layout} ({reason})")
     rust_workers = None
     if engine == "rust":
         # Rust sizes its own workers to VRAM; the Python stage keeps the --render-speed tier.
@@ -824,12 +840,30 @@ def build(
             from progress import JsonlProgressWriter
 
             jsonl_writer = JsonlProgressWriter(events_jsonl)
+        if backend_json is not None:
+            from ui.jobs import _atomic_write_json
+
+            _atomic_write_json(backend_json, backend._asdict())
+
+        def report_progress(event: dict) -> None:
+            if event["event"] == "rust_fallback":
+                if backend_json is not None:
+                    fallback = RenderBackend("python", workers, 1, event["reason"])
+                    _atomic_write_json(backend_json, fallback._asdict())
+            elif jsonl_writer is not None:
+                jsonl_writer(event)
+
         result = run_build(
             book,
             work_root=work_dir,
             out_dir=out_dir,
+            bundle_root=bundle_root,
             models_dir=models_dir,
             strict=strict,
+            review_speech=review_speech,
+            mode=mode,
+            position=position,
+            preview_dir=preview_dir,
             show_progress=not no_progress,
             chapters=chapters,
             pages=pages,
@@ -838,12 +872,15 @@ def build(
             rust_workers=rust_workers,
             engine_auto=engine_auto,
             worker_threads=worker_threads,
-            progress_listener=jsonl_writer,
+            progress_listener=report_progress if jsonl_writer or backend_json else None,
             stop_file=stop_file,
             force_chapters=force_chapters,
             orchestration=engine,
             emotion=emotion,
         )
+    except SpeechReviewRequired as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=3)
     except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
         typer.echo(f"build failed: {exc}", err=True)
         raise typer.Exit(code=1)
