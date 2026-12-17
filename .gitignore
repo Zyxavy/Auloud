@@ -5,6 +5,7 @@ docs/superpowers/
 logs/
 scratch
 scratchpad/
+/.scratchpad/
 skills-lock.json
 debug.log
 

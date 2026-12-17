@@ -159,6 +159,7 @@ Give the agent one step per run: check the setup, draft the book, build the bund
 - [docs/ui-runbook.md](docs/ui-runbook.md) covers setup and troubleshooting for the Scribe app and the Player UI checks.
 - [docs/08-Licenses.md](docs/08-Licenses.md) lists licenses and model attribution.
 - [docs/DECISIONS.md](docs/DECISIONS.md) records design decisions.
+- The [archived v2 contributor guide](docs/archive/v2/explainer/00-start-here.md) explains how Scribe and Player worked in v2.
 
 ## Books and copyright
 

@@ -5,7 +5,7 @@ player/   Android app (Kotlin, Compose, Media3, Room)
 scribe/   Python CLI plus library (the logic lives in the library)
 spec/     bundle spec copy plus shared test fixtures
 docs/     PRD, designs, roadmaps, test plan, decisions, slice plans
-logs/     run outputs, fix plans, this explainer (gitignored; force-added on purpose)
+logs/     local run outputs (ignored by Git)
 ```
 
 ## Player

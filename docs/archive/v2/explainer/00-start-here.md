@@ -4,14 +4,14 @@ New to the repo? Read these pages in order. Each answers one question and links 
 
 | Page | Question it answers | Minutes |
 | --- | --- | --- |
-| `01-what-and-why.md` | What is Auloud and why does it look like this? | 5 |
-| `02-repo-tour.md` | Where is everything and how do I build it? | 5 |
-| `03-scribe-pipeline.md` | How does an EPUB become a bundle on the PC? | 15 |
-| `04-voices-and-gender.md` | How is dialogue found, who speaks it, and what does gender mean? | 10 |
-| `05-bundle-contract.md` | What is the bundle format both sides obey? | 10 |
-| `06-player.md` | How does the tablet ingest, render, stream, and play books? | 15 |
-| `07-why-this-architecture.md` | Why these decisions and not the obvious alternatives? | 10 |
-| `08-glossary.md` | What does this word mean here? | lookup |
+| [01-what-and-why.md](01-what-and-why.md) | What is Auloud and why does it look like this? | 5 |
+| [02-repo-tour.md](02-repo-tour.md) | Where is everything and how do I build it? | 5 |
+| [03-scribe-pipeline.md](03-scribe-pipeline.md) | How does an EPUB become a bundle on the PC? | 15 |
+| [04-voices-and-gender.md](04-voices-and-gender.md) | How is dialogue found, who speaks it, and what does gender mean? | 10 |
+| [05-bundle-contract.md](05-bundle-contract.md) | What is the bundle format both sides obey? | 10 |
+| [06-player.md](06-player.md) | How does the tablet ingest, render, stream, and play books? | 15 |
+| [07-why-this-architecture.md](07-why-this-architecture.md) | Why these decisions and not the obvious alternatives? | 10 |
+| [08-glossary.md](08-glossary.md) | What does this word mean here? | lookup |
 
 Three reading paths:
 
