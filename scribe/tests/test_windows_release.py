@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -15,9 +16,12 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "scribe-rs/scribe-app/scripts"
 
 
 def powershell(script, *args):
+    # Windows PowerShell needs its own module locations when CI runs under pwsh.
+    env = os.environ.copy()
+    env.pop("PSMODULEPATH", None)
     return subprocess.run(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *args],
-        capture_output=True, text=True, timeout=60,
+        env=env, capture_output=True, text=True, timeout=60,
     )
 
 

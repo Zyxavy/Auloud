@@ -590,6 +590,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--zip", action="store_true", help="Also produce <out>.zip.")
     parser.add_argument(
+        "--ffmpeg-only", action="store_true", help="Prepare the release encoder for golden tests."
+    )
+    parser.add_argument(
         "--variant",
         choices=("gpu", "cpu"),
         default="gpu",
@@ -603,6 +606,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     out = args.out.resolve()
     cache = (args.cache_dir.resolve() if args.cache_dir else out.parent / "cache").resolve()
+    if args.ffmpeg_only:
+        cache.mkdir(parents=True, exist_ok=True)
+        archive = fetch(FFMPEG_URL, FFMPEG_SHA256, cache / FFMPEG_ASSET)
+        extract_ffmpeg(archive, out)
+        return 0
     with tempfile.TemporaryDirectory(prefix="helper-work-") as tmp:
         build_once(out, cache, Path(tmp), args.variant)
     if args.zip:

@@ -60,6 +60,13 @@ try {
         return
     }
 
+    if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Quick) {
+        # Golden fixtures compare encoded bytes, so use the same binaries as the release helper.
+        $tools = Join-Path $env:RUNNER_TEMP 'scribe-tools'
+        uv run --locked --extra ui python dev/package_helper.py --ffmpeg-only --out $tools --cache-dir $env:RUNNER_TEMP
+        if ($LASTEXITCODE) { throw 'Could not prepare the release FFmpeg tools.' }
+        $env:PATH = (Join-Path $tools 'ffmpeg') + [IO.Path]::PathSeparator + $env:PATH
+    }
     foreach ($tool in 'uv', 'ffmpeg', 'ffprobe') {
         Get-Command $tool -CommandType Application -ErrorAction Stop | Out-Null
     }
@@ -78,7 +85,7 @@ try {
         uv build --wheel --out-dir (Join-Path ([IO.Path]::GetTempPath()) 'auloud-wheels')
         if ($LASTEXITCODE) { throw 'Scribe wheel build failed.' }
     }
-    uv run --locked --extra ui pytest -rs @tests
+    uv run --locked --extra ui pytest -rsf @tests
     if ($LASTEXITCODE) { throw 'Scribe tests failed. See pytest output above.' }
 } finally {
     Pop-Location
