@@ -2083,3 +2083,11 @@ Keep [narration settings](perf/narration.md) in the source book's private work d
 ### D-252: Spool speech at its original float32 precision
 
 Replaying newly synthesized speech from the 24-bit FLAC cache changes some samples. [Phase 2](perf/rust-migration-phase2.md) preserves those samples in a temporary file until encoding finishes. This costs about 330 MiB of temporary space per hour of speech per active chapter. Keep pauses as sample counts and apply both gains during replay. The packaged Windows helper uses the manifest-checked Rust library. NumPy can perform the same bounded conversion when the library is unavailable.
+
+### D-253: Remove measured AAC priming before muxing
+
+On the Galaxy Tab A7, Android 12's `c2.android.aac.encoder` produced two extra 1,024-sample frames before the first 24 kHz tone. All four tones started about 85 ms late and the four-second file failed independent validation by 96 ms. Skip those two frames for this encoder at 24 kHz and start muxer timestamps at the first retained packet. The [corrected export](perf/rust-migration-phase3.md) lasts 4.011 seconds. Keep the 50 ms tolerance and the first sentence at zero. Other encoders need their own measurements.
+
+### D-254: Keep Player audio independent of Scribe licensing
+
+The Apache-2.0 `player-audio` crate has no third-party dependencies. Scribe calls its peak function. Player links only the Apache-2.0 crate and the JNI bridge. Keep the Android build opt-in while the 32-bit device path and battery cost remain unmeasured. Kotlin owns storage, timing, cancellation and encoding in both paths.

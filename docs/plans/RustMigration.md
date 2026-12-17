@@ -12,6 +12,7 @@ Use `perf/rust-migration` for all five phases. Start each comparison at the comm
 
 See the [Phase 1 measurements](../perf/rust-migration-phase1.md) for the Python and Kotlin baselines.
 The [Phase 2 measurements](../perf/rust-migration-phase2.md) cover cached assembly and concurrent exports in the packaged Windows helper.
+The [Phase 3 measurements](../perf/rust-migration-phase3.md) cover compiled Android assembly, AAC validation and the opt-in native builds.
 
 ## Run after each phase
 
