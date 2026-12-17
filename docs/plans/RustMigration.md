@@ -11,6 +11,7 @@ Use `perf/rust-migration` for all five phases. Start each comparison at the comm
 | [5. Evaluate native workers](https://github.com/Zyxavy/Auloud/issues/65) | Compare cold startup, warm reuse, and native inference independently. Keep Python if the native worker misses the adoption criteria. |
 
 See the [Phase 1 measurements](../perf/rust-migration-phase1.md) for the Python and Kotlin baselines.
+The [Phase 2 measurements](../perf/rust-migration-phase2.md) cover cached assembly and concurrent exports in the packaged Windows helper.
 
 ## Run after each phase
 

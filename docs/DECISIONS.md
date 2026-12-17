@@ -2079,3 +2079,7 @@ Use the range ID for the desktop export directory and the source book ID for pri
 ### D-251: Apply book pronunciation to speech and pacing to assembly
 
 Keep [narration settings](perf/narration.md) in the source book's private work directory. Use the effective spoken form for the cache, Rust requests, retries and signal checks. Include only changed spoken forms in chapter fingerprints. Keep readable text, spans and page references in the original script. A profile changes pauses and synchronized timings during assembly. The existing default stays in place until listeners have compared the alternatives.
+
+### D-252: Spool speech at its original float32 precision
+
+Replaying newly synthesized speech from the 24-bit FLAC cache changes some samples. [Phase 2](perf/rust-migration-phase2.md) preserves those samples in a temporary file until encoding finishes. This costs about 330 MiB of temporary space per hour of speech per active chapter. Keep pauses as sample counts and apply both gains during replay. The packaged Windows helper uses the manifest-checked Rust library. NumPy can perform the same bounded conversion when the library is unavailable.
