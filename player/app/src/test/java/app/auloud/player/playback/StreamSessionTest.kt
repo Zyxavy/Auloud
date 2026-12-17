@@ -27,7 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The hand-offs the service split must keep: generation checks, the
@@ -38,7 +38,7 @@ import java.util.Collections
 @OptIn(ExperimentalCoroutinesApi::class)
 class StreamSessionTest {
 
-    private val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val events = CopyOnWriteArrayList<String>()
     private var chapterList: List<ChapterInfo> = emptyList()
     private val manifest = mockk<Manifest> { every { chapters } answers { chapterList } }
 
