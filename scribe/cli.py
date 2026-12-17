@@ -629,6 +629,7 @@ def build(
         "--work-dir",
         help="Work folder root; reads/writes <work-dir>/<book-id>/.",
     ),
+    bundle_root: Path = typer.Option(Path("bundles"), "--bundle-root", hidden=True),
     out_dir: Path | None = typer.Option(
         None,
         "--out-dir",
@@ -849,6 +850,7 @@ def build(
             book,
             work_root=work_dir,
             out_dir=out_dir,
+            bundle_root=bundle_root,
             models_dir=models_dir,
             strict=strict,
             show_progress=not no_progress,

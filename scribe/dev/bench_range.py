@@ -137,7 +137,12 @@ def measure(case, chapters, device, port, workspace, script, helper, *, levels=F
         times["resume"] = click(port, chapters, device, "resume", job.name)
     wait_for(lambda: reached(job, "done"))
     times["export"] = perf_counter()
-    bundle = workspace / "bundles" / script.parent.name
+    from draft import book_id_for_range
+
+    a, _, b = chapters.partition("-")
+    selected = list(range(int(a), int(b or a) + 1))
+    bundle_id = book_id_for_range(digest(workspace / "book.epub"), selected)
+    bundle = workspace / "bundles" / bundle_id
     env = dict(os.environ, PATH=str(helper / "ffmpeg") + os.pathsep + os.environ["PATH"])
     subprocess.run(
         [helper / "python/python.exe", "-m", "scribe", "validate", bundle],
@@ -147,16 +152,18 @@ def measure(case, chapters, device, port, workspace, script, helper, *, levels=F
         stdout=subprocess.DEVNULL,
     )
     times["end"] = perf_counter()
-    info = read(bundle / "manifest.json")["chapters"]
+    exported = read(bundle / "manifest.json")
+    info = exported["chapters"]
     ids = [item["source_index"] for item in info]
-    a, _, b = chapters.partition("-")
-    if ids != list(range(int(a), int(b or a) + 1)):
+    if (ids != selected or exported["id"] != bundle_id
+            or [item["index"] for item in info] != list(range(1, len(ids) + 1))):
         raise ValueError("Wrong range exported")
     timing, boundaries = check_export(bundle, info, script)
     result = dict(
         case=case,
         device=device,
         selected=ids,
+        bundle_id=bundle_id,
         times=times,
         valid=True,
         text_timing_sha256=timing,
@@ -179,6 +186,10 @@ def measure(case, chapters, device, port, workspace, script, helper, *, levels=F
         actual = [(c["index"], [s["index"] for s in c["results"]]) for c in results["chapters"]]
         if actual != expected or manifest["batch_size"] != 32:
             raise ValueError("Unexpected worker results or frame size")
+        keys = [r["cache_key"] for c in results["chapters"] for r in c["results"]]
+        if len(set(keys)) != len(keys):
+            raise ValueError("Duplicate speech requests reached the workers")
+        result["requests"] = len(keys)
         result["dispatched"] = [index for index, _ in actual]
     (workspace / f"{case}.json").write_text(json.dumps(result), encoding="utf-8")
     print("validated", round(times["end"] - start, 2), flush=True)
@@ -242,9 +253,15 @@ def series(args, script, device, trial, size, dispatch=None, pipeline=None):
             ]
         )
         try:
+            previous = {}
             for case, selection in cases_for(size):
                 measure(case, selection, device, port, workspace, target / script.name, helper,
                         levels=bool(pipeline))
+                for path, sha in previous.items():
+                    if digest(path) != sha:
+                        raise ValueError("Earlier range changed during another export")
+                if case == "warm" and size == "20":
+                    previous = {p: digest(p) for p in (workspace / "bundles").rglob("*") if p.is_file()}
         finally:
             if app.poll() is None:
                 click(port, "", device, "quit")

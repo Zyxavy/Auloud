@@ -632,7 +632,8 @@ def test_rust_fills_count_only_in_the_build_that_rendered_them(
         show_progress=False, orchestration="rust",
     )
     assert sentences_total and result.cache_misses == sum(sentences_total)
-    assert result.cache_hits == 0
+    assert result.cache_hits == result.total_sentences - sum(sentences_total)
+    assert sum(sentences_total) < result.total_sentences
 
     _rust_fails(monkeypatch, RuntimeError("worker failed before writing results"))
     events = []

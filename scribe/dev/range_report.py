@@ -120,6 +120,12 @@ def summarize(result, rows, samples):
             prior_calls=sum(r["name"] == "synthesis" and r["end"] < t["resume"] for r in rows),
             resume_s=round(end - t["resume"], 4),
         )
+    if "bundle_id" in result:
+        metrics["bundle_id"] = result["bundle_id"]
+    if "requests" in result:
+        metrics["requests"] = result["requests"]
+        if case != "pause" and result["requests"] != counts["misses"]:
+            raise ValueError("Dispatched requests differ from synthesis misses")
     if "text_timing_sha256" in result:
         metrics["text_timing_sha256"] = result["text_timing_sha256"]
     frames = [r for r in rows if r["name"] == "frame"]
@@ -184,6 +190,9 @@ def report(root):
                 b"CUDAExecutionProvider" not in line for line in ready
             ):
                 raise ValueError("CUDA unavailable")
+            if result["case"] == "warm":
+                if ready or metrics["frame_workers"] or metrics["synth_calls"]:
+                    raise ValueError("Warm build launched synthesis workers")
             required = min(metrics["workers"], len(metrics["rebuilt"]))
             if required and (len(ready) < required or not metrics["frame_workers"]):
                 raise ValueError("Missing CUDA worker evidence")

@@ -222,7 +222,15 @@ export interface MinorEntry {
   example: unknown;
 }
 
+export interface CastImpact {
+  chapters: number[];
+  sentences: number;
+  requests: number | null;
+  estimated_seconds: number | null;
+}
+
 export interface CastPayload {
+  impact_preview?: boolean;
   book_id: string;
   mtime: number;
   has_comments: boolean;

@@ -193,12 +193,19 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   has_comments, cast, first_person, stats: [{character, kind:
   narrator|character|generic, voice, speed, lines, minutes, low}],
   minor: [...] (surfaces with at most 3 lines), quotes_total,
-  low_confidence_total, has_audio, validation}` plus `comment_warning` when
+  low_confidence_total, has_audio, impact_preview, validation}` plus `comment_warning` when
   the file has `#` comments. `404 cast-not-found` (draft first).
 - `PUT /api/books/{book_id}/cast` (token required; `{cast (required dict),
   expected_mtime (required number)}`; full replace, validated verbatim) ->
   cast payload plus `{affected: {quotes, chapters}, saved_comments}`.
   `409 {rule: "conflict", current_mtime, cast}` on a stale mtime.
+- When `impact_preview` is true, send the same authenticated PATCH to
+  `/api/books/{book_id}/cast?preview=true` to review the edit without saving.
+  The response includes `quotes`, source `chapters`, changed `sentences`,
+  distinct uncached speech `requests` and `estimated_seconds` across those
+  chapters. Request counts need model metadata. Time estimates also need
+  prior render timings. Unavailable estimates are null. A stale timestamp
+  returns `409 conflict`. Send the original PATCH without the query to save.
 - `PATCH /api/books/{book_id}/cast` (token required; `{ops: [...] (required
   non-empty), expected_mtime}`; all ops validate before any write):
   `set_voice {character, voice, engine?}`, `set_speed {character, speed > 0}`,
@@ -246,7 +253,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `404 draft-missing | cast-not-found | quote-not-found`.
 - `POST` to the same scene route (token required; `{expected_mtime}` from
   GET) -> `200 audio/wav`. Synthesizes the passage on CPU with the saved
-  cast and chapter pacing. One synthesis can run per helper at a time.
+  cast and chapter pacing. The preview shares the book's sentence cache.
+  Each preview releases its engine when it finishes. One scene can render
+  per helper at a time.
   `409 conflict | preview-busy`, `400 preview-unavailable | preview-failed`.
   The response is transient and creates no bundle or job.
 

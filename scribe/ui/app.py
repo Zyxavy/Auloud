@@ -1321,6 +1321,7 @@ def create_app(
             "first_person": cast.get("first_person", "narrator"),
             "stats": rows,
             "minor": minor,
+            "impact_preview": True,
             "quotes_total": len(quotes),
             "low_confidence_total": low_total,
             "has_audio": has_audio,
@@ -1713,7 +1714,9 @@ def create_app(
         return JSONResponse(response)
 
     @app.patch("/api/books/{book_id}/cast")
-    async def _cast_patch(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+    async def _cast_patch(
+        book_id: str, payload: dict[str, Any] | None = None, preview: bool = False
+    ) -> JSONResponse:
         """Atomic op list (all ops validate before any apply; 409 on conflict)."""
         from . import cast as _castmod
 
@@ -1723,7 +1726,7 @@ def create_app(
         body = payload or {}
         ops = body.get("ops")
         try:
-            current, _, _ = _castmod.read_cast_state(work_dir)
+            current, current_mtime, _ = _castmod.read_cast_state(work_dir)
         except FileNotFoundError as exc:
             return JSONResponse(
                 _split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404
@@ -1738,6 +1741,17 @@ def create_app(
                 response["errors"] = errors
             status = 404 if first.get("rule") == "cast-not-found" else 400
             return JSONResponse(response, status_code=status)
+        if preview:
+            if body.get("expected_mtime") != current_mtime:
+                return JSONResponse(
+                    _error_shape("cast.yaml", "conflict", "The cast changed. Reload before editing."),
+                    status_code=409,
+                )
+            impact = await asyncio.to_thread(
+                _castmod.cast_impact, current, staged, _read_script(work_dir),
+                work_dir=work_dir, models=_castmod.resolve_models_dir(root),
+            )
+            return JSONResponse(impact)
         try:
             mtime, had_comments = _castmod.write_cast_guarded(
                 work_dir, staged, expected_mtime=body.get("expected_mtime")
@@ -2011,7 +2025,9 @@ def create_app(
             if not preview_lock.acquire(blocking=False):
                 return error(409, "preview-busy", "Wait for the current preview to finish.")
             try:
-                audio = render_wav(plan, _castmod.resolve_models_dir(root))
+                from build import CACHE_DIRNAME
+
+                audio = render_wav(plan, _castmod.resolve_models_dir(root), work_dir / CACHE_DIRNAME)
             except Exception as exc:
                 log.warning("Scene preview failed for %s", book_id, exc_info=True)
                 return error(400, "preview-failed", f"Could not make this preview. {exc}")

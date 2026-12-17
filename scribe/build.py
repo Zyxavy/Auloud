@@ -155,7 +155,7 @@ from text.cast import (
 )
 from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
-from tts.cache import CacheStats, get_or_synth
+from tts.cache import CacheStats, cache_key, cached_audio, get_or_synth, speech_parts
 
 #: Work-folder layout under ``<work_root>/<book-id>/``.
 CACHE_DIRNAME = "cache"
@@ -683,6 +683,43 @@ def resolve_chapter(
     return plan
 
 
+@dataclass
+class SpeechPlan:
+    """Each missing cache key belongs to its first requesting source chapter."""
+
+    cache_dir: Path
+    owners: dict[str, int | None] = field(default_factory=dict)
+    characters: int = 0
+
+    def requests(
+        self, chapter: ChapterFile, voices: dict[int, ResolvedVoice],
+        engines: Mapping[str, TTSEngine | None],
+    ) -> tuple[list[dict[str, Any]], set[int]]:
+        versions = {name: engine.engine_version for name, engine in engines.items() if engine}
+        items = []
+        waits_for = set()
+        for sentence in chapter.sentences_in_order():
+            voice = voices.get(sentence.sid)
+            if voice is None:
+                continue
+            engine = engines.get(voice.engine)
+            if engine is None:
+                raise BuildError(f"Missing engine {voice.engine}")
+            for part in speech_parts(sentence.text):
+                key = cache_key(part, voice.voice, voice.speed, VOICE_PITCH, versions[voice.engine])
+                if key not in self.owners:
+                    if cached_audio(self.cache_dir, key, engine.sample_rate):
+                        self.owners[key] = None
+                    else:
+                        self.owners[key] = chapter.chapter
+                        self.characters += len(part.strip())
+                        items.append(dict(sid=len(items), text=part, voice=voice.voice, speed=voice.speed))
+                owner = self.owners[key]
+                if owner is not None:
+                    waits_for.add(owner)
+        return items, waits_for
+
+
 def _resolve_engines(
     cast: dict[str, Any],
     primary: TTSEngine | None,
@@ -709,7 +746,15 @@ def _resolve_engines(
             engines[NARRATOR_ENGINE] = primary
         else:
             try:
-                engines[NARRATOR_ENGINE] = create_engine(models_dir, device=device)
+                from tts.kokoro import DeferredKokoro
+
+                def load_kokoro() -> TTSEngine:
+                    return create_engine(models_dir, device=device)
+
+                try:
+                    engines[NARRATOR_ENGINE] = DeferredKokoro(models_dir, load_kokoro)
+                except (FileNotFoundError, OSError, ValueError):
+                    engines[NARRATOR_ENGINE] = load_kokoro()
             except BuildError:
                 if strict:
                     raise
@@ -953,6 +998,7 @@ def _fingerprint(
         "engine_versions": {
             name: (engine.engine_version if engine is not None else "unknown")
             for name, engine in engines.items()
+            if name in {voice.engine for voice in plan.values()}
         },
         "assembly": _assembly_fingerprint(),
         "title": chapter.title,
@@ -1421,6 +1467,7 @@ def run_build(
     *,
     work_root: Path | str = Path(".scribe"),
     out_dir: Path | str | None = None,
+    bundle_root: Path | str = "bundles",
     engine: TTSEngine | None = None,
     extra_engines: dict[str, TTSEngine] | None = None,
     models_dir: Path | str = Path("models"),
@@ -1563,6 +1610,7 @@ def run_build(
             source,
             work_root=work_root,
             out_dir=out_dir,
+            bundle_root=bundle_root,
             engine=engine,
             extra_engines=extra_engines,
             models_dir=models_dir,
@@ -1597,6 +1645,7 @@ def _run_build_locked(
     *,
     work_root: Path | str,
     out_dir: Path | str | None,
+    bundle_root: Path | str,
     engine: TTSEngine | None,
     extra_engines: dict[str, TTSEngine] | None,
     models_dir: Path | str,
@@ -2198,6 +2247,16 @@ def _run_build_locked(
                 with emit_lock:
                     progress_listener(message)
 
+        speech = SpeechPlan(cache_dir)
+        dependents: dict[int, list[int]] = {}
+        pending: dict[int, int] = {}
+
+        def _ready(owner: int) -> None:
+            for index in dependents.pop(owner):
+                pending[index] -= 1
+                if not pending[index]:
+                    _submit(index)
+
         manifest_chapters = []
         for chapter in render_chapters:
             if stopped_fn():
@@ -2215,22 +2274,16 @@ def _run_build_locked(
                 narrator_engine=narrator_engine,
                 emotion=emotion,
             )
-            manifest_chapters.append(
-                {
-                    "index": chapter.chapter,
-                    "title": chapter.title,
-                    "sentences": [
-                        {
-                            "sid": sentence.sid,
-                            "text": sentence.text,
-                            "voice": plan[sentence.sid].voice,
-                            "speed": plan[sentence.sid].speed,
-                        }
-                        for sentence in chapter.sentences_in_order()
-                        if sentence.sid in plan
-                    ],
-                }
-            )
+            kokoro = {sid: v for sid, v in plan.items() if v.engine == NARRATOR_ENGINE}
+            items, owners = speech.requests(chapter, kokoro, engines)
+            if not owners:
+                _submit(chapter.chapter)
+                continue
+            pending[chapter.chapter] = len(owners)
+            for owner in owners:
+                dependents.setdefault(owner, []).append(chapter.chapter)
+            if items:
+                manifest_chapters.append(dict(index=chapter.chapter, title=chapter.title, sentences=items))
         if not manifest_chapters:
             return 0
         pipeline = os.environ.get("SCRIBE_PIPELINE") != "sequential"
@@ -2247,7 +2300,7 @@ def _run_build_locked(
                     batch_size=32,
                     worker_threads=worker_threads,
                     progress_listener=_guard(_rust_progress),
-                    chapter_ready=_guard(_submit) if pipeline else None,
+                    chapter_ready=_guard(_ready) if pipeline else None,
                     on_idle=_guard(_drain) if pipeline else None,
                     stopped_fn=stopped_fn,
                 )
@@ -2344,7 +2397,7 @@ def _run_build_locked(
     if out_dir is not None:
         bundle_dir = Path(out_dir)
     else:
-        bundle_dir = Path("bundles") / bundle_id
+        bundle_dir = Path(bundle_root) / bundle_id
     write_bundle(
         bundle_numbered,
         ordered_audio,

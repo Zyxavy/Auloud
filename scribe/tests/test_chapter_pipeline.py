@@ -153,3 +153,49 @@ def test_auto_fallback_assembles_cache_filled_before_rust_failure(
     assert sorted(e["chapter"] for e in events if e.get("event") == "chapter_done") == [1, 2]
     assert any(e.get("event") == "rust_fallback" for e in events)
     assert validate_bundle(out).ok
+
+
+def test_cache_only_reassembly_and_damaged_entry(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["One.", "Two."])
+    options = dict(work_root=tmp_path / "work", bundle_root=tmp_path / "bundles",
+                   engine=FakeEngine(), show_progress=False)
+    first = run_build(source, **options)
+    _install_rust(monkeypatch, lambda **kw: pytest.fail("started a worker for cached speech"))
+    warm = run_build(source, orchestration="rust", force_chapters="1-2", **options)
+    assert warm.rendered == 2 and warm.cache_misses == 0
+    damaged = next((first.work_dir / "cache").glob("*.flac"))
+    damaged.write_bytes(b"torn")
+    requests = []
+
+    def repair(**kwargs):
+        for chapter in kwargs["chapters"]:
+            requests.extend(chapter["sentences"])
+            _ready(kwargs, chapter)
+
+    _install_rust(monkeypatch, repair)
+    repaired = run_build(source, orchestration="rust", force_chapters="1-2", **options)
+    assert len(requests) == 1
+    assert damaged.read_bytes().startswith(b"fLaC")
+    assert validate_bundle(repaired.bundle_dir).ok
+
+
+def test_split_requests_share_only_identical_effective_inputs(tmp_path):
+    from bundle.models import Block, ChapterFile, Sentence
+    from text.cast import ResolvedVoice
+
+    engines = {"kokoro": FakeEngine("k"), "piper": FakeEngine("p")}
+    part = "word " * 140 + "pause,"
+    text = f"{part} {part} End."
+    chapter = ChapterFile("1.2", 1, "A", blocks=[Block(1, "para", sentences=[Sentence(1, "a", text)])])
+    voice = ResolvedVoice("a", "v", 1.0)
+    plan = build_module.SpeechPlan(tmp_path)
+    items, owners = plan.requests(chapter, {1: voice}, engines)
+    assert [r["text"] for r in items] == [part, "End."]
+    assert owners == {1}
+    chapter.chapter = 2
+    assert plan.requests(chapter, {1: voice}, engines) == ([], {1})
+    piper = ResolvedVoice("a", "v", 1.0, engine="piper")
+    assert plan.requests(chapter, {1: piper}, engines) == (items, {2})
+    engines["kokoro"] = FakeEngine("new model")
+    assert plan.requests(chapter, {1: voice}, engines) == (items, {2})

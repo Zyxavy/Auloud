@@ -1078,23 +1078,14 @@ class JobManager:
         source_rel = str(job.get("source_file") or "")
         source_abs = safe_join(self.workspace, source_rel) if source_rel else Path(source_rel)
         events_path = folder / EVENTS_FILENAME
-        # The CLI default out dir is cwd-relative ("bundles/<id>"), which is
-        # the server's cwd, not the workspace — pass it explicitly so the
-        # bundle lands where the Books scan looks (found in acceptance: the
-        # Validate step saw "nothing valid" for a finished job). The id part
-        # matters too: the scan only reads bundles/<child>/manifest.json, so
-        # a flat bundles/ root stays invisible (found recording API2
-        # fixtures: API build done, validate showed zero bundles). Every
-        # build job carries book_id (create_build requires it), so index it
-        # directly: a missing id must fail loudly here, never hide a bundle.
         out_root = self.workspace / BUNDLES_DIRNAME
         cmd = _child_argv(
             "build",
             str(source_abs),
             "--work-dir",
             str(work_root),
-            "--out-dir",
-            str(out_root / str(job["book_id"])),
+            "--bundle-root",
+            str(out_root),
             "--events-jsonl",
             str(events_path),
             "--backend-json",

@@ -976,13 +976,18 @@ def build_cast_stats(
 
 def cast_impact(
     old_cast: dict[str, Any], new_cast: dict[str, Any], script: dict[str, Any] | None,
+    *, work_dir: Path | None = None, models: Path | None = None,
 ) -> dict[str, Any]:
+    from build import CACHE_DIRNAME, SpeechPlan, _recent_rtf
     from bundle.models import BundleError, ChapterFile
     from text.dialogue_cast import read_draft_quotes
 
-    from .scene import resolve_draft_chapter
+    from .scene import load_preview_engine, resolve_draft_chapter
 
     chapters: set[int] = set()
+    sentences = 0
+    speech = SpeechPlan(work_dir / CACHE_DIRNAME) if work_dir else None
+    engines = {}
     raw_chapters = (script or {}).get("chapters", [])
     if isinstance(raw_chapters, list):
         for raw in raw_chapters:
@@ -990,10 +995,30 @@ def cast_impact(
                 chapter = ChapterFile.from_dict(raw)
             except BundleError:
                 continue
-            if resolve_draft_chapter(old_cast, chapter) != resolve_draft_chapter(new_cast, chapter):
-                chapters.add(chapter.chapter)
+            before = resolve_draft_chapter(old_cast, chapter)
+            after = resolve_draft_chapter(new_cast, chapter)
+            if before == after:
+                continue
+            chapters.add(chapter.chapter)
+            sentences += sum(before.get(sid) != voice for sid, voice in after.items())
+            if speech is not None and models is not None:
+                try:
+                    for name in {v.engine for v in after.values()} - engines.keys():
+                        engines[name] = load_preview_engine(name, models)
+                except (ImportError, OSError, ValueError):
+                    speech = None
+                    continue
+                speech.requests(chapter, after, engines)
 
-    return {
+    result = {
         "quotes": sum(q.voices(old_cast) != q.voices(new_cast) for q in read_draft_quotes(script)),
         "chapters": sorted(chapters),
     }
+    if work_dir is not None:
+        rtf = _recent_rtf(work_dir)
+        result.update(
+            sentences=sentences,
+            requests=sum(owner is not None for owner in speech.owners.values()) if speech else None,
+            estimated_seconds=speech.characters / 15 / rtf if speech and rtf else None,
+        )
+    return result

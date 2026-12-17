@@ -14,7 +14,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
-    command: "npm run dev",
+    command: "npm run build && npx --no-install vite preview --port 1420 --strictPort",
     url: "http://localhost:1420",
     reuseExistingServer: false,
   },

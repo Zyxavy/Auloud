@@ -18,7 +18,7 @@ All flags verified against `scribe <cmd> --help` on Windows 11 (CP10). `<book>` 
 
 There is no `--cast` flag: `draft` writes the draft `cast.yaml` into the work folder and `build` reads your edited copy from there.
 
-`build` accepts `--engine {auto,python,rust}` (default `auto`, D-218: rust when VRAM fits a worker, else python). `rust` fills the same sentence cache through `scribe-orchestrator`, and signals each completed source chapter to Python. Python admits the chapter when a render slot is available, then assembles, encodes and validates the private pair while later batches run. See [chapter readiness](perf/chapter-pipeline.md) for the handoff and sequential comparison. The orchestrator binary is located via `SCRIBE_ORCHESTRATOR`, then the packaged path, then a cargo build, and `scribe doctor` reports it.
+`build` accepts `--engine {auto,python,rust}` (default `auto`, D-218: rust when VRAM fits a worker, else python). Python checks the sentence cache before it starts Rust. Each unique missing Kokoro request belongs to the first selected chapter that needs it. Rust reports when it has filled that chapter's requests. A chapter that shares requests waits for every owner. Piper stays in Python. See [speech reuse](perf/speech-reuse.md) for the desktop checks. Python admits the chapter when a render slot is available, then assembles, encodes and validates the private pair while later batches run. See [chapter readiness](perf/chapter-pipeline.md) for the handoff and sequential comparison. The orchestrator binary is located via `SCRIBE_ORCHESTRATOR`, then the packaged path, then a cargo build, and `scribe doctor` reports it.
 
 Typical flow: `draft`, edit `cast.yaml`, `build`, `validate`, copy to the tablet.
 

@@ -33,6 +33,8 @@ naming the expected paths.
 from __future__ import annotations
 
 import importlib.metadata
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -138,3 +140,25 @@ class KokoroEngine(TTSEngine):
         if int(reported_rate) != SAMPLE_RATE:
             mono = resample_mono(mono, int(reported_rate), SAMPLE_RATE)
         return mono.astype(np.float32, copy=False)
+
+
+class DeferredKokoro(KokoroEngine):
+    """Read the voice catalogue and cache identity without opening an ONNX session."""
+
+    def __init__(self, models: Path | str, load: Callable[[], TTSEngine]) -> None:
+        self._model_path, self._voices_path = resolve_model_paths(models)
+        with np.load(self._voices_path) as archive:
+            self._voices = tuple(sorted(archive.files))
+        self._load = load
+        self._lock = threading.Lock()
+        self._engine: TTSEngine | None = None
+
+    @property
+    def voices(self) -> tuple[str, ...]:
+        return self._voices
+
+    def synth(self, text: str, voice: str = DEFAULT_VOICE, speed: float = 1.0) -> np.ndarray:
+        with self._lock:
+            if self._engine is None:
+                self._engine = self._load()
+        return self._engine.synth(text, voice, speed)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError, get, patch } from "../lib/api/client.ts";
-  import type { CastPayload, PatchResult, VoicesResponse } from "../lib/api/types.ts";
+  import type { CastImpact, CastPayload, PatchResult, VoicesResponse } from "../lib/api/types.ts";
   import { loadClip, playBlob } from "../lib/audition.ts";
   import Overrides from "./Overrides.svelte";
   import Report from "./Report.svelte";
@@ -17,6 +17,8 @@
   let reportRevision = $state(0);
   let speedEdits = $state<Record<string, string>>({});
   let playing = $state<{ voice: string; stop: () => void } | null>(null);
+  let impact = $state<CastImpact | null>(null);
+  let review: HTMLDialogElement;
   let alive = true;
   let writes: Promise<void> = Promise.resolve();
   const inFlight = new Set<string>(); // set_speed writes not yet answered
@@ -49,6 +51,7 @@
     load();
     return () => {
       alive = false;
+      review?.close("cancel");
       playing?.stop();
     };
   });
@@ -58,7 +61,21 @@
     writes = writes.then(async () => {
       if (!alive || !cast) return;
       try {
-        const done = await patch<PatchResult>(base, { ops: [op], expected_mtime: reviewedAt ?? cast.mtime });
+        const body = { ops: [op], expected_mtime: reviewedAt ?? cast.mtime };
+        if (cast.impact_preview) {
+          impact = await patch<CastImpact>(base + "?preview=true", body);
+          if (!alive) return;
+          if (impact.sentences) {
+            review.returnValue = "cancel";
+            review.showModal();
+            await new Promise<void>((resolve) => review.addEventListener("close", () => resolve(), { once: true }));
+            if (!alive || review.returnValue !== "save") {
+              if (alive) adopt(cast);
+              return;
+            }
+          }
+        }
+        const done = await patch<PatchResult>(base, body);
         if (!alive) return;
         adopt(done);
         reportRevision++;
@@ -123,6 +140,27 @@
     }
   }
 </script>
+
+<dialog bind:this={review} aria-labelledby="impact-heading">
+  <h2 id="impact-heading">Review cast change</h2>
+  {#if impact}
+    <p>{impact.sentences} {impact.sentences === 1 ? "sentence changes" : "sentences change"} in
+      {impact.chapters.length === 1 ? "chapter" : "chapters"} {impact.chapters.join(", ")}.</p>
+    {#if impact.requests === null}
+      <p>Install the voice models for a synthesis estimate.</p>
+    {:else if impact.requests === 0}
+      <p>All speech is cached. Only chapter assembly is needed.</p>
+    {:else}
+      <p>{impact.requests} new speech {impact.requests === 1 ? "request" : "requests"} across those chapters.
+        {#if impact.estimated_seconds !== null}About {Math.ceil(impact.estimated_seconds)} seconds of synthesis.{/if}</p>
+    {/if}
+    <p>Make audio updates only the chapters you select.</p>
+  {/if}
+  <form method="dialog">
+    <button value="cancel">Cancel</button>
+    <button value="save">Save cast change</button>
+  </form>
+</dialog>
 
 <section class="cast" aria-labelledby="cast-heading">
   <h3 id="cast-heading" tabindex="-1">Cast</h3>
@@ -199,6 +237,20 @@
 </section>
 
 <style>
+  dialog {
+    max-inline-size: min(32rem, 90vw);
+    max-block-size: 85vh;
+    background: var(--surface);
+    color: inherit;
+    border: 1px solid var(--outline);
+    border-radius: var(--space-md);
+  }
+  dialog form {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-md);
+  }
+
   .cast { container-type: inline-size; }
   .row {
     display: grid;

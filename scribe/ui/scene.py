@@ -6,7 +6,6 @@ import io
 import wave
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
@@ -88,15 +87,18 @@ def select_scene(
 
 def load_preview_engine(name: str, models: Path) -> TTSEngine:
     if name == "kokoro":
-        import onnxruntime
-        from kokoro_onnx import Kokoro
+        from tts.kokoro import DeferredKokoro, KokoroEngine, resolve_model_paths
 
-        from tts.kokoro import KokoroEngine, resolve_model_paths
+        def load() -> TTSEngine:
+            import onnxruntime
+            from kokoro_onnx import Kokoro
 
-        model, voices = resolve_model_paths(models)
-        session = onnxruntime.InferenceSession(str(model), providers=["CPUExecutionProvider"])
-        backend = Kokoro.from_session(session, str(voices))
-        return KokoroEngine.from_session(backend, model, voices)
+            model, voices = resolve_model_paths(models)
+            session = onnxruntime.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+            backend = Kokoro.from_session(session, str(voices))
+            return KokoroEngine.from_session(backend, model, voices)
+
+        return DeferredKokoro(models, load)
     if name == "piper":
         from tts.piper import PiperEngine
 
@@ -104,24 +106,24 @@ def load_preview_engine(name: str, models: Path) -> TTSEngine:
     raise ValueError(f"Unsupported preview engine: {name}.")
 
 
-def render_wav(scene: Scene, models: Path) -> bytes:
+def render_wav(scene: Scene, models: Path, cache: Path) -> bytes:
     engines = {
         name: load_preview_engine(name, models)
         for name in dict.fromkeys(voice.engine for voice in scene.voices.values())
     }
-    with TemporaryDirectory(prefix="auloud-scene-") as cache:
-        def synth(sentence: Sentence) -> np.ndarray:
-            voice = scene.voices[sentence.sid]
-            pcm = get_or_synth(
-                engines[voice.engine], sentence.text, voice.voice, voice.speed, VOICE_PITCH, cache,
-            )
-            return pcm if pcm.size else np.zeros(samples_for_ms(PAUSE_SENTENCE_MS), dtype=np.float32)
 
-        def voice_of(sentence: Sentence) -> str:
-            voice = scene.voices[sentence.sid]
-            return f"{voice.engine}:{voice.voice}"
+    def synth(sentence: Sentence) -> np.ndarray:
+        voice = scene.voices[sentence.sid]
+        pcm = get_or_synth(
+            engines[voice.engine], sentence.text, voice.voice, voice.speed, VOICE_PITCH, cache,
+        )
+        return pcm if pcm.size else np.zeros(samples_for_ms(PAUSE_SENTENCE_MS), dtype=np.float32)
 
-        pcm = assemble_chapter(scene.chapter, synth, voice_of=voice_of).pcm
+    def voice_of(sentence: Sentence) -> str:
+        voice = scene.voices[sentence.sid]
+        return f"{voice.engine}:{voice.voice}"
+
+    pcm = assemble_chapter(scene.chapter, synth, voice_of=voice_of).pcm
     stream = io.BytesIO()
     with wave.open(stream, "wb") as wav:
         wav.setnchannels(1)

@@ -2063,3 +2063,7 @@ The [WP4 desktop comparison](perf/dispatch.md) found a 0.7% difference in median
 ### D-247: Validate private chapters as synthesis finishes
 
 [WP5](perf/chapter-pipeline.md) lets Python start assembly after Rust accounts for the last batch of a chapter. The caller acknowledges admission only when the bounded render pool has room. Python owns completion and reports a chapter after validating its private audio and timed text. On automatic fallback it submits only chapters still waiting for admission. Export uses the original selection order and waits for the entire range. Set `SCRIBE_PIPELINE=sequential` to measure the same build with a barrier after synthesis.
+
+### D-248: Keep speech reuse independent of export identity
+
+Use the range ID for the desktop export directory and the source book ID for private work. A render fingerprint decides whether to rebuild a chapter. The sentence cache key decides whether each clause needs synthesis. Resolve cast changes for the whole draft before saving, then render only the requested chapters. [WP6](perf/speech-reuse.md) compares scoped and retained preview engines. Keep model sessions scoped to a render or preview and reuse the audio on disk.

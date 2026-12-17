@@ -946,14 +946,7 @@ def test_real_detached_process_writes_events_and_terminates(tmp_path: Path) -> N
 def test_spawn_build_passes_workspace_out_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Detached builds write into <workspace>/bundles/<book-id> (not cwd).
-
-    Regression: the UI passed no --out-dir, so the CLI default landed the
-    bundle beside the server cwd and the Books scan saw "nothing valid".
-    Follow-up (API2 fixtures): the explicit dir missed the book-id part, so
-    the bundle landed flat under bundles/ where the scan (which only reads
-    bundles/<child>/manifest.json) still saw nothing.
-    """
+    """The CLI resolves the range ID under the workspace bundle root."""
     from ui import jobs as _jobs
     from ui.jobs import JobManager
 
@@ -975,8 +968,8 @@ def test_spawn_build_passes_workspace_out_dir(
     )
     assert len(seen) == 1
     cmd = seen[0]
-    assert "--out-dir" in cmd
-    assert cmd[cmd.index("--out-dir") + 1] == str(manager.workspace / "bundles" / "book-1")
+    assert "--bundle-root" in cmd
+    assert cmd[cmd.index("--bundle-root") + 1] == str(manager.workspace / "bundles")
     # Detached children inherit the helper's cwd, never the workspace: the
     # models dir rides along explicitly (every API build failed "model
     # files missing" with models only under the workspace).

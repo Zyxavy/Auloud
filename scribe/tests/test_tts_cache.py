@@ -247,7 +247,8 @@ def test_concurrent_miss_same_sentence_stays_intact(tmp_path: Path) -> None:
     assert errors == []
     assert len(results) == 8
     reference = results[0]
-    assert all(np.array_equal(reference, r) for r in results)
+    assert len(engine.calls) == 1
+    assert all(np.max(np.abs(reference - r)) < 1e-6 for r in results)
     assert len(_cached_files(tmp_path)) == 1
     assert list(tmp_path.glob(".*tmp*")) == []  # no temp left behind
     hit = get_or_synth(engine, "Hello world.", "af_heart", 1.0, 1.0, tmp_path)

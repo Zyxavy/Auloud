@@ -489,24 +489,23 @@ def test_build_cli_prints_totals(
     assert "workers=4" in log
 
 
-def test_resolve_engines_genuine_typeerror_propagates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """FP6: no TypeError back-compat may mask a genuine engine bug.
+def test_resolve_engines_genuine_typeerror_propagates(tmp_path, monkeypatch):
+    from tts.kokoro import MODEL_FILES
 
-    The double takes the real two-arg shape but fails inside; its
-    TypeError must reach the caller verbatim (the deleted branch would
-    have retried single-arg and hidden it behind a missing-argument
-    error instead).
-    """
-    import build as build_module
+    model, voices = (tmp_path / name for name in MODEL_FILES)
+    model.touch()
+    with voices.open("wb") as f:
+        np.savez(f, af_heart=np.zeros(1))
 
-    def _buggy(_models_dir: object, device: object) -> object:
+    def buggy(models_dir, device):
         raise TypeError("genuine engine bug")
 
-    monkeypatch.setattr(build_module, "create_engine", _buggy)
+    monkeypatch.setattr(build_module, "create_engine", buggy)
+    engines = build_module._resolve_engines({}, None, None, tmp_path, "auto", strict=True)
+    engine = engines["kokoro"]
+    assert engine.voices == ("af_heart",)
     with pytest.raises(TypeError, match="genuine engine bug"):
-        build_module._resolve_engines({}, None, None, Path("models"), "auto", strict=True)
+        engine.synth("Hello.", "af_heart", 1.0)
 
 
 # ---------------------------------------------------------------------------
