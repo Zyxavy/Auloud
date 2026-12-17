@@ -21,13 +21,8 @@ stdin and writing ``-codec:a libmp3lame -b:a 64k`` (CBR), exactly as the
 bundle spec requires ("encode from one continuous buffer"). ffmpeg runs as
 a subprocess only — never linked.
 
-Memory bound: the caller (:mod:`audio.assemble`) holds one chapter's
-float32 buffer; this module adds only ONE int16 chunk (``CHUNK_SAMPLES``
-samples, ~94 KB at the default 48 000 samples) plus the ffmpeg process's
-own streaming buffers. PCM is converted float32 -> int16 and written to
-stdin chunk by chunk, so a 60-minute chapter never needs a second
-full-size copy. Per-sentence files are never written; the whole book is
-never held.
+The build streams normalized PCM16 from a private spool. Reference callers
+can also supply a float32 buffer. Both use the same encoder and probe.
 
 Post-encode check: the MP3 duration (via the shared SW2 probe helper
 :func:`bundle.validate.probe_audio_ffprobe` — reused by import, not
@@ -45,11 +40,13 @@ from __future__ import annotations
 import shutil
 import subprocess
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
 from audio.assemble import AssembledChapter, ms_for_samples
+from audio.stream import CHUNK_SAMPLES, StreamChapter
 from bundle.validate import AudioProbeError, probe_audio_ffprobe
 from proc import no_window_kwargs
 from tts.base import SAMPLE_RATE
@@ -60,13 +57,8 @@ AUDIO_CODEC = "libmp3lame"
 BITRATE_KBPS = 64
 #: Post-encode tolerance (spec section 6 rule 4; mirrors the validator).
 DURATION_TOLERANCE_MS = 50
-#: PCM samples per stdin write: 2 s at 24 kHz -> 96 000 bytes int16.
-#: Small enough to bound memory, large enough to avoid pipe-chatter.
-CHUNK_SAMPLES = 48_000
-
 FFMPEG_HELP = (
-    "Install ffmpeg (provides both ffmpeg and ffprobe), then re-run: "
-    "winget install ffmpeg"
+    "Install ffmpeg (provides both ffmpeg and ffprobe), then re-run: winget install ffmpeg"
 )
 
 
@@ -115,13 +107,10 @@ def encode_chapter_pcm(
         encoder delay/padding; timings are left untouched.
     """
     if int(sample_rate) != SAMPLE_RATE:
-        raise EncodeError(
-            f"{chapter_label}: sample_rate must be {SAMPLE_RATE}, got {sample_rate}."
-        )
+        raise EncodeError(f"{chapter_label}: sample_rate must be {SAMPLE_RATE}, got {sample_rate}.")
     if expected_duration_ms <= 0:
         raise EncodeError(
-            f"{chapter_label}: expected_duration_ms must be positive, "
-            f"got {expected_duration_ms}."
+            f"{chapter_label}: expected_duration_ms must be positive, got {expected_duration_ms}."
         )
     audio = np.asarray(pcm, dtype=np.float32).ravel()
     if audio.size == 0:
@@ -129,6 +118,16 @@ def encode_chapter_pcm(
     if not np.all(np.isfinite(audio)):
         raise EncodeError(f"{chapter_label}: buffer is not finite (NaN or inf).")
 
+    chunks = (
+        _float_to_int16_bytes(audio[start : start + CHUNK_SAMPLES])
+        for start in range(0, audio.size, CHUNK_SAMPLES)
+    )
+    return _encode_chunks(chunks, out_path, expected_duration_ms, chapter_label)
+
+
+def _encode_chunks(
+    chunks: Iterable[bytes], out_path: Path | str, expected_duration_ms: int, chapter_label: str
+) -> int:
     ffmpeg = _ffmpeg_path()
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +141,7 @@ def encode_chapter_pcm(
         "-ac",
         "1",
         "-ar",
-        str(int(sample_rate)),
+        str(SAMPLE_RATE),
         "-i",
         "pipe:0",
         "-codec:a",
@@ -184,10 +183,8 @@ def encode_chapter_pcm(
 
     write_exc: list[BaseException] = []
     try:
-        for start in range(0, audio.size, CHUNK_SAMPLES):
-            proc.stdin.write(
-                _float_to_int16_bytes(audio[start : start + CHUNK_SAMPLES])
-            )
+        for chunk in chunks:
+            proc.stdin.write(chunk)
         proc.stdin.close()
     except Exception as exc:  # noqa: BLE001 - recorded for caller
         write_exc.append(exc)
@@ -206,6 +203,8 @@ def encode_chapter_pcm(
     stderr = b"".join(stderr_chunks)
     if write_exc:
         exc = write_exc[0]
+        if not isinstance(exc, BrokenPipeError):
+            raise exc
         detail = stderr.decode("utf-8", "replace").strip().splitlines()
         raise EncodeError(
             f"{chapter_label}: ffmpeg stdin broke "
@@ -237,9 +236,7 @@ def encode_chapter_pcm(
     return probe.duration_ms
 
 
-def _drain_and_raise(
-    proc: subprocess.Popen[bytes], chapter_label: str, exc: Exception
-) -> None:
+def _drain_and_raise(proc: subprocess.Popen[bytes], chapter_label: str, exc: Exception) -> None:
     """ffmpeg died mid-stream: collect stderr and raise a loud error."""
     try:
         _, stderr = proc.communicate(timeout=30)
@@ -253,7 +250,7 @@ def _drain_and_raise(
 
 
 def encode_assembled_chapter(
-    assembled: AssembledChapter,
+    assembled: AssembledChapter | StreamChapter,
     out_path: Path | str,
     *,
     chapter_label: str = "chapter",
@@ -269,6 +266,10 @@ def encode_assembled_chapter(
         raise EncodeError(
             f"{chapter_label}: assembled duration {assembled.duration_ms} ms "
             f"does not match its sample count ({expected} ms); refusing to encode."
+        )
+    if isinstance(assembled, StreamChapter):
+        return _encode_chunks(
+            assembled.pcm16_chunks(), out_path, assembled.duration_ms, chapter_label
         )
     return encode_chapter_pcm(
         assembled.pcm,

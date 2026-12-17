@@ -18,7 +18,7 @@
 
 Chapter by chapter: script sentences -> SW6 cache/engine
 (:func:`tts.cache.get_or_synth`) -> SW7 assembly
-(:func:`audio.assemble.assemble_chapter`, timings come from that same
+(:func:`audio.stream.assemble_chapter`, timings come from that same
 continuous buffer — never reimplemented here) -> SW7 encode
 (:func:`audio.encode.encode_assembled_chapter`) -> SW8 writer
 (:func:`bundle.writer.write_bundle`, which runs the SW2 validator gate).
@@ -49,7 +49,7 @@ edge cases and pick different generics; the resolved voice still lands in
 the fingerprint, so any flip re-renders that chapter. ``"unknown"`` and
 any other raw surface resolve to a generic, never crash. Speed offsets
 only, no pitch shifting (decision 4). Per-voice leveling happens in
-:func:`audio.assemble.assemble_chapter` (decision 5), never in the cache.
+:func:`audio.stream.assemble_chapter` (decision 5), never in the cache.
 
 Resume: each chapter's encoded MP3 plus its timed chapter JSON live under
 ``<work-dir>/<book-id>/render/`` (``audio/chNNN.mp3``,
@@ -108,7 +108,6 @@ import os
 import re
 import sys
 import threading
-import math
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -124,7 +123,7 @@ from audio import review
 from audio.listening import Playback, playback_order
 from audio.narration import Narration, PROFILES
 from audio.speech_check import inspect_speech
-from audio.assemble import AssembledChapter, apply_loudness_gain, assemble_chapter
+from audio.stream import assemble_chapter
 from audio.encode import encode_assembled_chapter
 import audio.assemble as assemble_mod
 import audio.encode as encode_mod
@@ -180,7 +179,7 @@ _CHAPTER_STEM_RE = re.compile(r"^ch(\d+)$")
 #: render fingerprint. Bump this integer ONLY when you change how the PCM
 #: buffer or sentence timings are built in a way no fingerprinted constant
 #: captures — e.g. the concatenation/silence-skipping order in
-#: ``audio.assemble.assemble_chapter``, the timing math
+#: ``audio.stream.assemble_chapter``, the timing math
 #: (``ms_for_samples``/``samples_for_ms`` usage), the loudness-gain
 #: application order in ``run_build``, or ``_with_timings`` here.
 #: Do NOT bump for pause lengths, loudness target, or encode settings
@@ -332,9 +331,7 @@ class PlanResult:
     is_range: bool = False
 
 
-def create_engine(
-    models_dir: Path | str = Path("models"), *, device: str = "auto"
-) -> TTSEngine:
+def create_engine(models_dir: Path | str = Path("models"), *, device: str = "auto") -> TTSEngine:
     """Build the Slice 2 TTS engine (Kokoro, D-023) from ``models_dir``.
 
     :param device: UI1 ``--device`` (``auto``/``cpu``/``cuda``; default
@@ -350,9 +347,7 @@ def create_engine(
 
     normalized = str(device or "auto").strip().lower()
     if normalized not in ("auto", "cpu", "cuda"):
-        raise BuildError(
-            f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']"
-        )
+        raise BuildError(f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']")
     if normalized in ("auto", "cpu"):
         # CPU path stays exactly the old constructor when CUDA is absent
         # (byte-identical behavior for the common case). ``auto`` with a
@@ -489,9 +484,7 @@ def _load_build_stats(work_dir: Path) -> list[dict[str, Any]]:
     return [e for e in data if isinstance(e, dict)]
 
 
-def _record_build_stats(
-    work_dir: Path, entries: list[dict[str, Any]], *, keep: int = 100
-) -> None:
+def _record_build_stats(work_dir: Path, entries: list[dict[str, Any]], *, keep: int = 100) -> None:
     """Append chapter timings to ``build_stats.json`` (best-effort, no raise).
 
     Choice documented for UI1: a small JSON next to the work dir (not cache
@@ -661,7 +654,6 @@ def resolve_sentence_voice(
     return resolved
 
 
-
 def resolve_chapter(
     cast: dict[str, Any],
     chapter: ChapterFile,
@@ -702,7 +694,9 @@ class SpeechPlan:
     narration: Narration = Narration()
 
     def requests(
-        self, chapter: ChapterFile, voices: dict[int, ResolvedVoice],
+        self,
+        chapter: ChapterFile,
+        voices: dict[int, ResolvedVoice],
         engines: Mapping[str, TTSEngine | None],
     ) -> tuple[list[dict[str, Any]], set[int]]:
         versions = {name: engine.engine_version for name, engine in engines.items() if engine}
@@ -723,7 +717,9 @@ class SpeechPlan:
                     else:
                         self.owners[key] = chapter.chapter
                         self.characters += len(part.strip())
-                        items.append(dict(sid=len(items), text=part, voice=voice.voice, speed=voice.speed))
+                        items.append(
+                            dict(sid=len(items), text=part, voice=voice.voice, speed=voice.speed)
+                        )
                 owner = self.owners[key]
                 if owner is not None:
                     waits_for.add(owner)
@@ -798,8 +794,7 @@ def _voice_lists(
     kokoro = engines.get(NARRATOR_ENGINE)
     kokoro_list: Collection[str] | None = kokoro.voices if kokoro is not None else None
     per_engine = {
-        name: (engine.voices if engine is not None else None)
-        for name, engine in engines.items()
+        name: (engine.voices if engine is not None else None) for name, engine in engines.items()
     }
     return kokoro_list, per_engine
 
@@ -912,9 +907,7 @@ def remap_chapter_speakers(chapter: ChapterFile, plan: dict[int, ResolvedVoice])
     )
 
 
-def remap_pdf_chapter_speakers(
-    chapter: ChapterFile, plan: dict[int, ResolvedVoice]
-) -> ChapterFile:
+def remap_pdf_chapter_speakers(chapter: ChapterFile, plan: dict[int, ResolvedVoice]) -> ChapterFile:
     """PDF-safe speaker remap: like :func:`remap_chapter_speakers` plus page rules.
 
     Block/sid addressing is identical (deterministic 1..N ids in both EPUB
@@ -1007,7 +1000,9 @@ def _fingerprint(
     if narration.profile != "default":
         changes["pauses"] = vars(PROFILES[narration.profile])
     if narration.rules:
-        spoken = [[sid, text] for sid, s in by_sid.items() if (text := narration.spoken(s.text)) != s.text]
+        spoken = [
+            [sid, text] for sid, s in by_sid.items() if (text := narration.spoken(s.text)) != s.text
+        ]
         if spoken:
             changes["spoken"] = spoken
     return {
@@ -1273,7 +1268,9 @@ def format_summary(result: BuildResult) -> str:
     if result.page_resolution:
         lines.append(result.page_resolution)
     for index, sids in sorted(result.omitted_sentences.items()):
-        lines.append(f"chapter {index}: fallback silence for sentence IDs {', '.join(map(str, sids))}")
+        lines.append(
+            f"chapter {index}: fallback silence for sentence IDs {', '.join(map(str, sids))}"
+        )
     return "\n".join(lines)
 
 
@@ -1286,13 +1283,10 @@ def format_plan(plan: PlanResult) -> str:
         f"{len(plan.selected_chapters)} selected "
         f"({format_range_compact(plan.selected_chapters) if plan.is_range else 'full book'})",
         f"chapters cached: {plan.cached_chapters}, to render: {plan.to_render_chapters}",
-        f"sentences cached: {plan.cached_sentences}, "
-        f"to render: {plan.to_render_sentences}",
+        f"sentences cached: {plan.cached_sentences}, to render: {plan.to_render_sentences}",
     ]
     if plan.estimated_seconds is None:
-        lines.append(
-            "estimate: unknown (no recent RTF data; render once to calibrate)"
-        )
+        lines.append("estimate: unknown (no recent RTF data; render once to calibrate)")
     else:
         lines.append(
             f"estimate: ~{format_duration(plan.estimated_seconds)} "
@@ -1349,9 +1343,7 @@ def plan_build(
     script = ensure_script(source, work_root=work_root)
     normalized_device = str(device or "auto").strip().lower()
     if normalized_device not in ("auto", "cpu", "cuda"):
-        raise BuildError(
-            f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']"
-        )
+        raise BuildError(f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']")
     selected, resolution = _resolve_selection(
         script.chapters, chapters_spec=chapters, pages_spec=pages
     )
@@ -1391,7 +1383,9 @@ def plan_build(
         fingerprint: dict[str, Any] | None = None
         if engines:
             try:
-                fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
+                fingerprint = _fingerprint(
+                    cast, engines, chapter, emotion=emotion, narration=narration
+                )
             except Exception:
                 fingerprint = None
         hit = None
@@ -1453,8 +1447,7 @@ def workers_for_speed(speed: str) -> int:
         return RENDER_SPEED_WORKERS[tier]
     except KeyError:
         raise BuildError(
-            f"render-speed: bad-speed: {speed!r} must be one of "
-            f"['slow', 'balanced', 'fast']"
+            f"render-speed: bad-speed: {speed!r} must be one of ['slow', 'balanced', 'fast']"
         ) from None
 
 
@@ -1713,8 +1706,17 @@ def _run_build_locked(
     from progress import FanoutProgress, RichProgressListener, make_event
 
     stage_times = StageTimes(
-        ("draft", "phonemize", "inference", "assemble", "encode",
-         "cache_read", "cache_write", "synth_total", "total")
+        (
+            "draft",
+            "phonemize",
+            "inference",
+            "assemble",
+            "encode",
+            "cache_read",
+            "cache_write",
+            "synth_total",
+            "total",
+        )
     )
     with stage_times.timed("draft"):
         script = ensure_script(source, work_root=work_root)
@@ -1724,9 +1726,7 @@ def _run_build_locked(
     # injected fake engine; CUDA availability is checked at creation).
     normalized_device = str(device or "auto").strip().lower()
     if normalized_device not in ("auto", "cpu", "cuda"):
-        raise BuildError(
-            f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']"
-        )
+        raise BuildError(f"device: bad-device: {device!r} must be one of ['auto', 'cpu', 'cuda']")
     if workers < 1:
         raise BuildError(f"workers: bad-workers: {workers!r} must be >= 1")
     selected, page_resolution = _resolve_selection(
@@ -1889,7 +1889,9 @@ def _run_build_locked(
         return sentence if text == sentence.text else replace(sentence, text=text)
 
     def _request(index: int, sentence: Sentence, resolved: ResolvedVoice) -> str:
-        return review.request_id(index, sentence, resolved, engine_versions[resolved.engine], VOICE_PITCH)
+        return review.request_id(
+            index, sentence, resolved, engine_versions[resolved.engine], VOICE_PITCH
+        )
 
     def _synth_fn(
         plan: dict[int, ResolvedVoice],
@@ -1911,7 +1913,13 @@ def _run_build_locked(
                 )
             if retry is not None:
                 return review.replacement(
-                    retry, synth_engine, sentence.text, resolved, VOICE_PITCH, stats, stage_times.timed
+                    retry,
+                    synth_engine,
+                    sentence.text,
+                    resolved,
+                    VOICE_PITCH,
+                    stats,
+                    stage_times.timed,
                 )
             audio = get_or_synth(
                 synth_engine,
@@ -1996,8 +2004,7 @@ def _run_build_locked(
         event("started", chapter=index)
         if stopped_fn():
             log_lines.append(
-                "build stopped: cooperative stop before chapter "
-                f"{index} (no bundle written)"
+                f"build stopped: cooperative stop before chapter {index} (no bundle written)"
             )
             _log_now()
             raise BuildStoppedError(
@@ -2033,6 +2040,8 @@ def _run_build_locked(
         chapter_stats = CacheStats()
         chapter_wall = time.monotonic()
         omitted_sids: list[int] = []
+        assembled = None
+        encode_future = None
         try:
             # Sentence-level stop + progress: wrap synth to emit per
             # sentence so the Rich bar and the JSONL tail see the same
@@ -2051,19 +2060,26 @@ def _run_build_locked(
                     with span("sentence", chapter=index):
                         audio = base_synth(spoken, retry)
                     if np.asarray(audio).size == 0:
-                        raise ValueError(
-                            f"sentence {sentence.sid} synthesized to empty audio"
-                        )
+                        raise ValueError(f"sentence {sentence.sid} synthesized to empty audio")
                 except (BuildStoppedError, BuildError):
                     raise
                 except Exception as exc:
                     audio = np.zeros(
-                        assemble_mod.samples_for_ms(assemble_mod.PAUSE_SENTENCE_MS), dtype=np.float32
+                        assemble_mod.samples_for_ms(assemble_mod.PAUSE_SENTENCE_MS),
+                        dtype=np.float32,
                     )
-                    issues[index].append(review.record(
-                        work_dir, index, sentence, request, audio, ["synthesis_failed"],
-                        failure=True, retried=retry is not None,
-                    ))
+                    issues[index].append(
+                        review.record(
+                            work_dir,
+                            index,
+                            sentence,
+                            request,
+                            audio,
+                            ["synthesis_failed"],
+                            failure=True,
+                            retried=retry is not None,
+                        )
+                    )
                     if strict:
                         raise
                     omitted_sids.append(sentence.sid)
@@ -2075,12 +2091,24 @@ def _run_build_locked(
                     with span("speech_check", chapter=index):
                         reasons = inspect_speech(audio, spoken.text, resolved.speed)
                     if reasons:
-                        issues[index].append(review.record(
-                            work_dir, index, sentence, request, audio, reasons,
-                            failure=False, retried=retry is not None,
-                        ))
+                        issues[index].append(
+                            review.record(
+                                work_dir,
+                                index,
+                                sentence,
+                                request,
+                                audio,
+                                reasons,
+                                failure=False,
+                                retried=retry is not None,
+                            )
+                        )
                 _emit_sentence(index, sentence, chapter_stats, hits0, misses0)
                 return audio
+
+            def check_stop() -> None:
+                if stopped_fn():
+                    raise BuildStoppedError(f"build: stopped while encoding chapter {index}")
 
             with span("assembly", chapter=index):
                 with stage_times.timed("assemble"):
@@ -2090,15 +2118,8 @@ def _run_build_locked(
                         profile=narration.profile,
                         voice_of=lambda sentence: plan[sentence.sid].voice,
                         gain_of=lambda sentence: plan[sentence.sid].gain,
+                        check_stop=check_stop,
                     )
-                loud = apply_loudness_gain(assembled.pcm)
-            to_encode = AssembledChapter(
-                pcm=loud,
-                timings=assembled.timings,
-                duration_ms=assembled.duration_ms,
-                sample_count=assembled.sample_count,
-                sample_rate=assembled.sample_rate,
-            )
             timed_chapter = _with_timings(chapter, assembled.timings, assembled.duration_ms)
             validation = ValidationResult()
             validate_sentence_timings(
@@ -2112,7 +2133,7 @@ def _run_build_locked(
                 staged_text = json_path.with_suffix(".pending.json")
                 try:
                     with stage_times.timed("encode"), span("encode", chapter=index):
-                        encode_assembled_chapter(to_encode, staged_audio, chapter_label=stem)
+                        encode_assembled_chapter(assembled, staged_audio, chapter_label=stem)
                     payload = timed_chapter.to_dict()
                     payload[RENDER_FINGERPRINT_KEY] = fingerprint
                     payload["speech_issues"] = issues[index]
@@ -2123,7 +2144,10 @@ def _run_build_locked(
                     _write_json(staged_text, payload)
                     with span("validation", chapter=index):
                         verified = chapter_up_to_date(
-                            chapter, staged_text, staged_audio, fingerprint,
+                            chapter,
+                            staged_text,
+                            staged_audio,
+                            fingerprint,
                             expected_silence=payload["fallback_silence_ms"],
                         )
                     if verified is None:
@@ -2136,7 +2160,9 @@ def _run_build_locked(
                         playback.mark(index, "failed")
                     else:
                         playback.mark(index, "ready", payload["audio_sha256"])
-                        event("validated", chapter=index, reused=False, audio_ms=verified.duration_ms)
+                        event(
+                            "validated", chapter=index, reused=False, audio_ms=verified.duration_ms
+                        )
                 finally:
                     staged_audio.unlink(missing_ok=True)
                     staged_text.unlink(missing_ok=True)
@@ -2149,19 +2175,16 @@ def _run_build_locked(
             except BaseException:
                 encode_slots.release()
                 raise
+            encode_future.add_done_callback(lambda _: assembled.close())
             encode_future.add_done_callback(lambda _: encode_slots.release())
             chapter_wall_s = time.monotonic() - chapter_wall
         except BuildStoppedError:
-            log_lines.append(
-                f"chapter {index} {chapter.title}: stopped (partial cleaned)"
-            )
+            log_lines.append(f"chapter {index} {chapter.title}: stopped (partial cleaned)")
             _log_now()
             raise
         except Exception as exc:  # chapter-level: strict aborts, else record
             if stopped_fn():
-                log_lines.append(
-                    f"chapter {index} {chapter.title}: stopped (partial cleaned)"
-                )
+                log_lines.append(f"chapter {index} {chapter.title}: stopped (partial cleaned)")
                 _log_now()
                 raise BuildStoppedError(
                     f"build: stopped: cooperative stop at chapter {index} "
@@ -2175,6 +2198,9 @@ def _run_build_locked(
                 _log_now()
                 raise BuildError(f"chapter {index} failed: {exc}") from exc
             return ChapterOutcome(index=index, title=chapter.title, error=reason)
+        finally:
+            if assembled is not None and encode_future is None:
+                assembled.close()
         return ChapterOutcome(
             index=index,
             title=chapter.title,
@@ -2288,7 +2314,9 @@ def _run_build_locked(
                         log_lines.append(f"chapter {outcome.index}: FAILED to encode: {exc}")
                         log_lines.append(f"build aborted (strict): chapter {outcome.index} failed")
                         _log_now()
-                        raise BuildError(f"chapter {outcome.index} failed to encode: {exc}") from exc
+                        raise BuildError(
+                            f"chapter {outcome.index} failed to encode: {exc}"
+                        ) from exc
                     outcome.error = f"failed to encode: {exc}"
                 _fold(outcome)
                 _check_hook()
@@ -2370,7 +2398,12 @@ def _run_build_locked(
             if has_retries:
                 for sentence in chapter.sentences_in_order():
                     resolved = kokoro.get(sentence.sid)
-                    if resolved and review.retry_dir(work_dir, _request(chapter.chapter, _spoken(sentence), resolved)).exists():
+                    if (
+                        resolved
+                        and review.retry_dir(
+                            work_dir, _request(chapter.chapter, _spoken(sentence), resolved)
+                        ).exists()
+                    ):
                         del kokoro[sentence.sid]
             items, owners = speech.requests(chapter, kokoro, engines)
             if not owners:
@@ -2380,7 +2413,9 @@ def _run_build_locked(
             for owner in owners:
                 dependents.setdefault(owner, []).append(chapter.chapter)
             if items:
-                manifest_chapters.append(dict(index=chapter.chapter, title=chapter.title, sentences=items))
+                manifest_chapters.append(
+                    dict(index=chapter.chapter, title=chapter.title, sentences=items)
+                )
         if not manifest_chapters:
             return 0
         playback.mark(manifest_chapters[0]["index"], "rendering")
@@ -2403,7 +2438,9 @@ def _run_build_locked(
                     stopped_fn=stopped_fn,
                 )
         except BuildStoppedError:
-            log_lines.append("rust orchestration stopped (orchestrator terminated; sentence cache kept)")
+            log_lines.append(
+                "rust orchestration stopped (orchestrator terminated; sentence cache kept)"
+            )
             _log_now()
             raise
         except Exception as exc:
@@ -2540,8 +2577,7 @@ def _run_build_locked(
     log_lines.append(f"orphans removed: {', '.join(removed) if removed else 'none'}")
     stage_times.add("total", wall_seconds)
     log_lines.append(
-        "stage timings (s): "
-        + ", ".join(f"{k}={v:.2f}" for k, v in stage_times.snapshot().items())
+        "stage timings (s): " + ", ".join(f"{k}={v:.2f}" for k, v in stage_times.snapshot().items())
     )
     log_lines.append(
         f"build done: chapters={len(selected)} rendered={rendered} "
