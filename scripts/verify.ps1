@@ -22,7 +22,12 @@ try {
                 ':app:licenseScan', ':app:releaseManifestCheck')
         }
         if ($Serial) { $tasks += ':app:assembleCoreDebug' }
-        .\gradlew.bat --no-daemon @tasks
+        $gradleArgs = @('--no-daemon')
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            # Leave room for the Kotlin compiler alongside Gradle and the test JVMs.
+            $gradleArgs += @('--max-workers=2', '-Pkotlin.daemon.jvmargs=-Xmx4g')
+        }
+        .\gradlew.bat @gradleArgs @tasks
         if ($LASTEXITCODE) { throw 'Player Gradle verification failed.' }
         if ($Serial) {
             adb -s $Serial install -r app/build/outputs/apk/core/debug/app-core-debug.apk
