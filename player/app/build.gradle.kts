@@ -14,6 +14,7 @@ plugins {
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
 val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
 val audioBenchmark = providers.gradleProperty("auloudAudioBenchmark").isPresent
 val audioDir = layout.buildDirectory.dir("generated/audio/" + if (tabEBuild) "tabE" else "arm")
 
@@ -23,7 +24,8 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (isolatedTests) applicationIdSuffix = ".phase3"
+        if (searchBenchmark) applicationIdSuffix = ".phase4"
+        else if (isolatedTests) applicationIdSuffix = ".phase3"
         buildConfigField("boolean", "NATIVE_AUDIO", nativeAudio.toString())
         minSdk = 24
         targetSdk = 36
@@ -80,7 +82,14 @@ android {
         }
     }
 
+    sourceSets.getByName("test").java.srcDir("src/searchBenchmark/java")
+    if (searchBenchmark) {
+        require(!audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTest").java.srcDirs("src/searchBenchmark/java", "src/searchDevice/java")
+    }
+
     buildTypes {
+        if (searchBenchmark) getByName("debug").isDebuggable = false
         if (audioBenchmark) {
             require(isolatedTests && nativeAudio)
             getByName("debug").isDebuggable = false
