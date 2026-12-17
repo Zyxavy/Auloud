@@ -58,5 +58,8 @@ fn worker_exit_mid_batch_fails_the_run() {
         !stdout.contains(r#""state":"done""#),
         "a failed run must not report done:\n{stdout}"
     );
-    assert!(!dir.join("results.json").exists(), "a failed run must not write results");
+    assert!(
+        !dir.join("results.json").exists(),
+        "a failed run must not write results"
+    );
 }

@@ -74,11 +74,14 @@ pub fn shape(state: &State, token: &str) -> Connection {
 /// Lifecycle event for a worker event; `None` for events this app ignores.
 fn lifecycle_event(event: WorkerEvent) -> Option<(Event, Option<String>)> {
     match event {
-        WorkerEvent::Connected { base_url, token } => {
-            Some((Event::Connected { base_url }, Some(token.as_str().to_owned())))
-        }
+        WorkerEvent::Connected { base_url, token } => Some((
+            Event::Connected { base_url },
+            Some(token.as_str().to_owned()),
+        )),
         WorkerEvent::Failed { message } => Some((Event::Failed { message }, None)),
-        WorkerEvent::VersionWrong { have, want } => Some((Event::VersionWrong { have, want }, None)),
+        WorkerEvent::VersionWrong { have, want } => {
+            Some((Event::VersionWrong { have, want }, None))
+        }
         WorkerEvent::ChildDied => Some((Event::ChildDied, None)),
         WorkerEvent::Restarting => Some((Event::Restarting, None)),
         _ => None,
@@ -243,10 +246,16 @@ pub fn restart_helper(host: tauri::State<'_, Arc<Host>>) {
 #[tauri::command]
 pub async fn restart_gpu_helper(host: tauri::State<'_, Arc<Host>>) -> Result<(), String> {
     let (reply, result) = std::sync::mpsc::channel();
-    host.commands.send(WorkerCmd::Restart(reply))
+    host.commands
+        .send(WorkerCmd::Restart(reply))
         .map_err(|_| "The helper worker is unavailable".to_owned())?;
-    tauri::async_runtime::spawn_blocking(move || result.recv().map_err(|_| "The helper worker stopped".to_owned())?)
-        .await.map_err(|_| "Could not restart the helper".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || {
+        result
+            .recv()
+            .map_err(|_| "The helper worker stopped".to_owned())?
+    })
+    .await
+    .map_err(|_| "Could not restart the helper".to_owned())?
 }
 
 #[derive(Deserialize, Serialize)]
@@ -266,7 +275,10 @@ impl ShellSettings {
         if !scribe_host::settings::DEVICES.contains(&self.device.as_str()) {
             return Err("Choose auto, cpu or cuda".to_owned());
         }
-        if [workspace, helper].iter().any(|value| value.contains(['\r', '\n', '\0'])) {
+        if [workspace, helper]
+            .iter()
+            .any(|value| value.contains(['\r', '\n', '\0']))
+        {
             return Err("Paths must be on a single line".to_owned());
         }
         Ok(Settings {
@@ -282,7 +294,10 @@ impl From<Settings> for ShellSettings {
         Self {
             workspace: settings.workspace.to_string_lossy().into_owned(),
             device: settings.device,
-            helper_path: settings.helper_path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+            helper_path: settings
+                .helper_path
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         }
     }
 }
@@ -295,7 +310,9 @@ pub fn shell_settings() -> ShellSettings {
 #[tauri::command]
 pub fn save_shell_settings(input: ShellSettings) -> Result<ShellSettings, String> {
     let settings = input.into_settings()?;
-    settings.save().map_err(|err| format!("Could not save settings: {err}"))?;
+    settings
+        .save()
+        .map_err(|err| format!("Could not save settings: {err}"))?;
     Ok(settings.into())
 }
 
@@ -341,7 +358,9 @@ fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
     if !matches!(ext.as_deref(), Some("epub" | "pdf")) {
         return Err("only .epub and .pdf files can be added".to_owned());
     }
-    let len = std::fs::metadata(path).map_err(|_| "could not read the file".to_owned())?.len();
+    let len = std::fs::metadata(path)
+        .map_err(|_| "could not read the file".to_owned())?
+        .len();
     if len > cap {
         return Err("file is larger than 100 MiB".to_owned());
     }
@@ -372,7 +391,9 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
         else {
             return Ok(Vec::new());
         };
-        let path = picked.into_path().map_err(|_| "could not read the file".to_owned())?;
+        let path = picked
+            .into_path()
+            .map_err(|_| "could not read the file".to_owned())?;
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -432,7 +453,12 @@ mod tests {
             bundle_dir(&root, "bundles/book").unwrap(),
             bundle.canonicalize().unwrap()
         );
-        for path in ["bundles", "bundles/../book", "elsewhere/book", "bundles/book/text"] {
+        for path in [
+            "bundles",
+            "bundles/../book",
+            "elsewhere/book",
+            "bundles/book/text",
+        ] {
             assert!(bundle_dir(&root, path).is_err(), "{path}");
         }
         assert!(bundle_dir(&root, bundle.to_str().unwrap()).is_err());
@@ -487,8 +513,12 @@ mod tests {
     fn other_states_never_carry_a_token() {
         let states = [
             State::Starting { attempt: 1 },
-            State::Missing { reason: "no helper".to_owned() },
-            State::Crashed { message: "died".to_owned() },
+            State::Missing {
+                reason: "no helper".to_owned(),
+            },
+            State::Crashed {
+                message: "died".to_owned(),
+            },
             State::VersionMismatch { have: 2, want: 1 },
         ];
         let names = ["starting", "missing", "crashed", "version_mismatch"];
@@ -512,8 +542,19 @@ mod tests {
     #[test]
     fn worker_events_map_to_lifecycle_events() {
         assert!(lifecycle_event(WorkerEvent::ChildDied).is_some());
-        assert!(lifecycle_event(WorkerEvent::BooksFailed { message: String::new() }).is_none());
-        let (event, _) = lifecycle_event(WorkerEvent::Failed { message: "x".to_owned() }).unwrap();
-        assert_eq!(event, Event::Failed { message: "x".to_owned() });
+        assert!(lifecycle_event(WorkerEvent::BooksFailed {
+            message: String::new()
+        })
+        .is_none());
+        let (event, _) = lifecycle_event(WorkerEvent::Failed {
+            message: "x".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(
+            event,
+            Event::Failed {
+                message: "x".to_owned()
+            }
+        );
     }
 }

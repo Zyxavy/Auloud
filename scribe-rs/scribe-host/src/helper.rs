@@ -1298,9 +1298,10 @@ fn spawn_verified(
     // The ready line can be printed just before the socket accepts (and a
     // loaded machine delays the first response), so retry briefly instead
     // of failing a healthy child on one instantaneous probe.
-    let healthy = retry_until(HEALTH_READY_TIMEOUT, || {
-        matches!(client.health(), Ok(health) if health.ok)
-    });
+    let healthy = retry_until(
+        HEALTH_READY_TIMEOUT,
+        || matches!(client.health(), Ok(health) if health.ok),
+    );
     if !healthy {
         process.kill().ok();
         process.wait().ok();
@@ -1485,9 +1486,14 @@ mod tests {
     fn spawn_tail_adds_dev_origin_only_when_given() {
         let plain = spawn_tail(Path::new("C:\\ws"), None);
         assert!(!plain.iter().any(|arg| arg == "--dev-origin"));
-        assert!(!spawn_tail(Path::new("C:\\ws"), Some("")).iter().any(|a| a == "--dev-origin"));
+        assert!(!spawn_tail(Path::new("C:\\ws"), Some(""))
+            .iter()
+            .any(|a| a == "--dev-origin"));
         let tail = spawn_tail(Path::new("C:\\ws"), Some("http://localhost:1420"));
-        let at = tail.iter().position(|arg| arg == "--dev-origin").expect("flag");
+        let at = tail
+            .iter()
+            .position(|arg| arg == "--dev-origin")
+            .expect("flag");
         assert_eq!(tail[at + 1], "http://localhost:1420");
     }
 

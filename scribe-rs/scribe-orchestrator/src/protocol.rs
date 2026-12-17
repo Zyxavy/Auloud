@@ -15,14 +15,31 @@ pub struct Envelope {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MessageBody {
     // Orchestrator -> Worker
-    Hello { protocol_version: u32 },
-    SynthBatch { batch_id: String, items: Vec<BatchItem> },
+    Hello {
+        protocol_version: u32,
+    },
+    SynthBatch {
+        batch_id: String,
+        items: Vec<BatchItem>,
+    },
     Shutdown,
 
     // Worker -> Orchestrator
-    Ready { providers: Vec<String>, model_hash: String, rss_mb: u64 },
-    BatchDone { batch_id: String, results: Vec<ResultItem> },
-    BatchError { batch_id: String, kind: String, message: String, retryable: bool },
+    Ready {
+        providers: Vec<String>,
+        model_hash: String,
+        rss_mb: u64,
+    },
+    BatchDone {
+        batch_id: String,
+        results: Vec<ResultItem>,
+    },
+    BatchError {
+        batch_id: String,
+        kind: String,
+        message: String,
+        retryable: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,7 +89,9 @@ mod tests {
         let msg = Envelope {
             v: PROTOCOL_VERSION,
             id: "1".to_string(),
-            body: MessageBody::Hello { protocol_version: PROTOCOL_VERSION },
+            body: MessageBody::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
         };
         let json = serde_json::to_string(&msg).unwrap();
         let decoded: Envelope = serde_json::from_str(&json).unwrap();

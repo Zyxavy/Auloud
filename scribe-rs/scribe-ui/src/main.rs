@@ -954,7 +954,9 @@ impl App {
         let Some(step) = self.wizard else {
             return;
         };
-        ui.heading(egui::RichText::new("Welcome to Auloud Scribe").color(theme::color(theme::OXBLOOD)));
+        ui.heading(
+            egui::RichText::new("Welcome to Auloud Scribe").color(theme::color(theme::OXBLOOD)),
+        );
         match step {
             WizardStep::Welcome => {
                 ui.label("Turn ebooks into audiobooks: add a book, draft it, render it, send it to the tablet.");
@@ -1317,7 +1319,11 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.label("Render speed:");
-            ui.radio_value(&mut self.render_form.speed_override, None, "App default (balanced)");
+            ui.radio_value(
+                &mut self.render_form.speed_override,
+                None,
+                "App default (balanced)",
+            );
             for speed in scribe_ui::render::SPEEDS {
                 ui.radio_value(
                     &mut self.render_form.speed_override,
@@ -1415,7 +1421,9 @@ impl App {
             return;
         }
         ui.separator();
-        ui.heading(egui::RichText::new("Quit with running jobs?").color(theme::color(theme::OXBLOOD)));
+        ui.heading(
+            egui::RichText::new("Quit with running jobs?").color(theme::color(theme::OXBLOOD)),
+        );
         if live.is_empty() {
             ui.label("No running jobs anymore. Quitting is safe.");
         } else {
