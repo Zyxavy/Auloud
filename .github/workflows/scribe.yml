@@ -34,7 +34,6 @@ jobs:
         shard: [1, 2]
     env:
       UV_PYTHON: "3.13"
-      SCRIBE_FFMPEG_CACHE: ${{ runner.temp }}/ffmpeg-cache
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -49,4 +48,6 @@ jobs:
           path: ${{ runner.temp }}/ffmpeg-cache
           key: scribe-ffmpeg-${{ hashFiles('scribe/dev/package_helper.py') }}
       - name: Verify Scribe
+        env:
+          SCRIBE_FFMPEG_CACHE: ${{ runner.temp }}/ffmpeg-cache
         run: ./scripts/verify.ps1 scribe -Shard ${{ matrix.shard }}/2
