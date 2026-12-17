@@ -25,3 +25,13 @@ Read the current thread's allocated bytes before and after assembly with `Thread
 | Elapsed ms | 395 (307 to 552) | 410 (343 to 511) |
 
 The two passes avoid 100 temporary arrays of 16,000 doubles. The read-only peak pass also avoids 50 copies of 24,000 floats. Those sample buffers account for 17,600,000 bytes of the 17,602,400-byte median difference. The timing ranges overlap. The test excludes spool I/O, synthesis, AAC encoding and Android runtime behavior.
+
+## Verification on 17 December 2026
+
+The checked code includes the render-panel fix in `40e8999`. The initial Core run exposed a race between clearing the start request and publishing the failed job. Player now publishes the observed job and the flag in the same state update. The test uses the coroutine scheduler to check the first state after the request clears.
+
+- `./scripts/verify.ps1 scribe` built the wheel. Pytest reported 1,406 passes, two skips and five warnings. The Lessac low Piper pair was missing and Windows denied symlink creation. Ruff lint and formatting passed on both changed Python files.
+- `./scripts/verify.ps1 player` passed five driver tests, 1,871 Core tests and 1,900 Full tests. Both release builds, license scans and manifest checks passed. Android lint reported 65 warnings per flavor outside the changed files. The builds used the debug signing key.
+- `git diff --check 203c440` passed. Changed Kotlin lines passed indentation and whitespace checks. The project has no configured Kotlin formatter.
+
+No Android device or emulator was connected. Keep device rendering time, memory, screen-off behavior, battery use and UI checks open in [Phase 1](https://github.com/Zyxavy/Auloud/issues/61).
