@@ -10,6 +10,8 @@ Use `perf/rust-migration` for all five phases. Start each comparison at the comm
 | [4. Share validation and index books](https://github.com/Zyxavy/Auloud/issues/64) | Compare fixture verdicts and error locations. Check repeated searches before and after edits, including missing terms. |
 | [5. Evaluate native workers](https://github.com/Zyxavy/Auloud/issues/65) | Compare cold startup, warm reuse, and native inference independently. Keep Python if the native worker misses the adoption criteria. |
 
+See the [Phase 1 measurements](../perf/rust-migration-phase1.md) for the Python and Kotlin baselines.
+
 ## Run after each phase
 
 Run the checks for every affected project. Run both consumers when a shared library changes. Stop on a failed command. Record skipped checks separately.
