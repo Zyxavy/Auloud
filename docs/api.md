@@ -130,6 +130,18 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   status: "drafting", job_id}` (queues a draft job on the FIFO).
   `400 bad-extension | path-traversal | empty-file | draft-failed`,
   `409 name-taken` past 1000 copies, `413 too-large`.
+- `GET /api/books/{book_id}/narration` returns `{profile, rules, revision}`.
+  Profiles are `default`, `natural`, `dramatic` and `fast`. Each rule has
+  `match` and `say` strings. `PUT` the edited object with its current revision
+  to save. A stale revision or book lock gives 409. The response includes
+  the new revision. All writes and previews require the token.
+- `POST /api/books/{book_id}/narration/matches` takes `profile`, `rules` and
+  optional `chapters` or `pages`. The result includes `first_chapter` and
+  `counts` in rule order with `inside`, `outside` and `other_chapters`.
+- `POST /api/books/{book_id}/narration/preview` takes the same fields plus
+  optional source `chapter` (first selected), `sid` (1) and `count` (4).
+  Returns a private WAV for up to eight sentences and 1,200 characters.
+  Neither preview nor counting saves edits.
 - `GET /api/jobs/{job_id}/chapters` returns `{chapters: [{chapter, state}]}` in
   playback order. Source chapters are `pending`, `rendering`, `ready` or `failed`.
   The list is empty before initialization, after cancellation or after a recast.

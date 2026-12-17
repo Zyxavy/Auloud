@@ -1287,6 +1287,47 @@ def create_app(
                 _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
             )
 
+    @app.get("/api/books/{book_id}/narration")
+    @app.put("/api/books/{book_id}/narration")
+    @app.post("/api/books/{book_id}/narration/{action}")
+    def _narration_settings(
+        request: Request, book_id: str, action: str | None = None, payload: dict[str, Any] | None = None,
+    ) -> Response:
+        from audio.narration import Narration
+        from lock import WorkLockError
+        from . import narration
+
+        work, bad = _cast_work_dir(book_id)
+        if bad is not None:
+            return bad
+        if not (work / "script.json").is_file():
+            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+        data = payload or {}
+        try:
+            if request.method == "GET":
+                tuning = Narration.load(work)
+            else:
+                tuning = Narration.parse(data)
+                if request.method == "PUT":
+                    narration.save(work, tuning, data.get("revision"))
+                elif action == "matches":
+                    return JSONResponse(narration.matches(work, tuning, data))
+                elif action == "preview":
+                    if not preview_lock.acquire(blocking=False):
+                        raise narration.Conflict("Wait for the current preview to finish.")
+                    try:
+                        wav = narration.preview(root, work, tuning, data)
+                    finally:
+                        preview_lock.release()
+                    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+                else:
+                    raise ValueError("Unknown narration action")
+            return JSONResponse(dict(**tuning.payload(), revision=tuning.revision()))
+        except (WorkLockError, narration.Conflict) as exc:
+            return JSONResponse(_error_shape(book_id, "conflict", str(exc)), status_code=409)
+        except (ValueError, OSError, RuntimeError) as exc:
+            return JSONResponse(_error_shape(book_id, "narration", str(exc)), status_code=400)
+
     @app.post("/api/books/{book_id}/speech/{identity}/{action}")
     def _speech_review(book_id: str, identity: str, action: str) -> Response:
         from audio import review

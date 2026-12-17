@@ -10,7 +10,8 @@ from typing import Any
 
 import numpy as np
 
-from audio.assemble import PAUSE_SENTENCE_MS, assemble_chapter, samples_for_ms
+from audio.assemble import PAUSE_SENTENCE_MS, apply_loudness_gain, assemble_chapter, samples_for_ms
+from audio.narration import Narration
 from build import VOICE_PITCH, narrator_entry_fallback, resolve_chapter
 from bundle.models import ChapterFile, Sentence
 from text.cast import ResolvedVoice
@@ -64,25 +65,30 @@ def select_scene(
     if sum(len(s.text) for s in sentences[start : first + 1]) > MAX_SCENE_CHARS:
         start = first
     end = min(len(sentences), matching[-1] + 2, start + MAX_SCENE_SENTENCES)
+    return passage(chapter, cast, sentences[start:end], sentences[first].sid, key)
+
+
+def passage(chapter, cast, sentences, required_sid, key=None) -> Scene:
     chosen: dict[int, Sentence] = {}
     chars = 0
-    for sentence in sentences[start:end]:
+    for sentence in sentences:
         chars += len(sentence.text)
         if chars > MAX_SCENE_CHARS:
             break
         chosen[sentence.sid] = replace(sentence, sid=len(chosen) + 1)
-    if sentences[first].sid not in chosen:
+    if required_sid not in chosen:
         raise ValueError("The first sentence is too long to preview.")
 
     blocks = []
     for source in chapter.blocks or []:
-        passage = [chosen[s.sid] for s in source.sentences if s.sid in chosen]
-        if passage or (blocks and source.type == "break"):
-            blocks.append(replace(source, sentences=passage))
+        lines = [chosen[s.sid] for s in source.sentences if s.sid in chosen]
+        if lines or (blocks and source.type == "break"):
+            blocks.append(replace(source, sentences=lines))
     while blocks[-1].type == "break":
         blocks.pop()
     clip = replace(chapter, blocks=blocks)
-    return Scene(clip, resolve_draft_chapter(cast, clip), key)
+    voices = resolve_draft_chapter(cast, chapter)
+    return Scene(clip, {item.sid: voices[sid] for sid, item in chosen.items()}, key or {})
 
 
 def load_preview_engine(name: str, models: Path) -> TTSEngine:
@@ -106,7 +112,9 @@ def load_preview_engine(name: str, models: Path) -> TTSEngine:
     raise ValueError(f"Unsupported preview engine: {name}.")
 
 
-def render_wav(scene: Scene, models: Path, cache: Path) -> bytes:
+def render_wav(scene: Scene, models: Path, cache: Path, tuning: Narration | None = None) -> bytes:
+    if tuning is None:
+        tuning = Narration.load(cache.parent)
     engines = {
         name: load_preview_engine(name, models)
         for name in dict.fromkeys(voice.engine for voice in scene.voices.values())
@@ -115,7 +123,7 @@ def render_wav(scene: Scene, models: Path, cache: Path) -> bytes:
     def synth(sentence: Sentence) -> np.ndarray:
         voice = scene.voices[sentence.sid]
         pcm = get_or_synth(
-            engines[voice.engine], sentence.text, voice.voice, voice.speed, VOICE_PITCH, cache,
+            engines[voice.engine], tuning.spoken(sentence.text), voice.voice, voice.speed, VOICE_PITCH, cache,
         )
         return pcm if pcm.size else np.zeros(samples_for_ms(PAUSE_SENTENCE_MS), dtype=np.float32)
 
@@ -123,7 +131,11 @@ def render_wav(scene: Scene, models: Path, cache: Path) -> bytes:
         voice = scene.voices[sentence.sid]
         return f"{voice.engine}:{voice.voice}"
 
-    pcm = assemble_chapter(scene.chapter, synth, voice_of=voice_of).pcm
+    assembled = assemble_chapter(
+        scene.chapter, synth, voice_of=voice_of, profile=tuning.profile,
+        gain_of=lambda sentence: scene.voices[sentence.sid].gain,
+    )
+    pcm = apply_loudness_gain(assembled.pcm)
     stream = io.BytesIO()
     with wave.open(stream, "wb") as wav:
         wav.setnchannels(1)

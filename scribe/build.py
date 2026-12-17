@@ -122,6 +122,7 @@ import numpy as np
 
 from audio import review
 from audio.listening import Playback, playback_order
+from audio.narration import Narration, PROFILES
 from audio.speech_check import inspect_speech
 from audio.assemble import AssembledChapter, apply_loudness_gain, assemble_chapter
 from audio.encode import encode_assembled_chapter
@@ -698,6 +699,7 @@ class SpeechPlan:
     cache_dir: Path
     owners: dict[str, int | None] = field(default_factory=dict)
     characters: int = 0
+    narration: Narration = Narration()
 
     def requests(
         self, chapter: ChapterFile, voices: dict[int, ResolvedVoice],
@@ -713,7 +715,7 @@ class SpeechPlan:
             engine = engines.get(voice.engine)
             if engine is None:
                 raise BuildError(f"Missing engine {voice.engine}")
-            for part in speech_parts(sentence.text):
+            for part in speech_parts(self.narration.spoken(sentence.text)):
                 key = cache_key(part, voice.voice, voice.speed, VOICE_PITCH, versions[voice.engine])
                 if key not in self.owners:
                     if cached_audio(self.cache_dir, key, engine.sample_rate):
@@ -949,6 +951,7 @@ def _fingerprint(
     chapter: ChapterFile,
     *,
     emotion: str = "off",
+    narration: Narration = Narration(),
 ) -> dict[str, Any]:
     """Render fingerprint for one chapter: everything (besides sentence
     text) that can change its audio or its shipped JSON. The cast half is
@@ -1000,7 +1003,15 @@ def _fingerprint(
         for sid, resolved in plan.items()
     ]
     blocks = [[block.id, block.type, block.level, block.text] for block in chapter.blocks or []]
+    changes = {}
+    if narration.profile != "default":
+        changes["pauses"] = vars(PROFILES[narration.profile])
+    if narration.rules:
+        spoken = [[sid, text] for sid, s in by_sid.items() if (text := narration.spoken(s.text)) != s.text]
+        if spoken:
+            changes["spoken"] = spoken
     return {
+        **changes,
         "voices": voices,
         "pitch": VOICE_PITCH,
         "engine_versions": {
@@ -1364,6 +1375,7 @@ def plan_build(
         # still correct, estimate may be None).
         engines = {}
 
+    narration = Narration.load(work_dir)
     forced_set = _parse_forced_chapters(force_chapters, len(script.chapters))
 
     width = 4 if len(script.chapters) > 999 else 3
@@ -1379,7 +1391,7 @@ def plan_build(
         fingerprint: dict[str, Any] | None = None
         if engines:
             try:
-                fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
+                fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
             except Exception:
                 fingerprint = None
         hit = None
@@ -1721,6 +1733,7 @@ def _run_build_locked(
         all_chapters, chapters_spec=chapters, pages_spec=pages
     )
     is_range = selected != list(range(1, len(all_chapters) + 1))
+    narration = Narration.load(work_dir)
     order = playback_order(selected, mode, position)
     by_index = {chapter.chapter: chapter for chapter in all_chapters}
     render_chapters = [by_index[index] for index in order]
@@ -1871,6 +1884,10 @@ def _run_build_locked(
     engine_versions = {name: engine.engine_version for name, engine in engines.items() if engine}
     has_retries = (work_dir / "speech" / "retry").exists()
 
+    def _spoken(sentence: Sentence) -> Sentence:
+        text = narration.spoken(sentence.text)
+        return sentence if text == sentence.text else replace(sentence, text=text)
+
     def _request(index: int, sentence: Sentence, resolved: ResolvedVoice) -> str:
         return review.request_id(index, sentence, resolved, engine_versions[resolved.engine], VOICE_PITCH)
 
@@ -1958,7 +1975,7 @@ def _run_build_locked(
                 chapter,
                 render_text / f"{stem}.json",
                 render_audio / f"{stem}.mp3",
-                _fingerprint(cast, engines, chapter, emotion=emotion),
+                _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration),
             )
         if hit is not None:
             metadata = _read_json(render_text / f"{stem}.json")
@@ -1998,7 +2015,7 @@ def _run_build_locked(
             narrator_engine=narrator_engine,
             emotion=emotion,
         )
-        fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion)
+        fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
         # Rust already checked and reported reusable chapters before synthesis.
         if orchestration != "rust":
             hit = _up_to_date(chapter)
@@ -2025,13 +2042,14 @@ def _run_build_locked(
             def _emit_synth(sentence: Sentence) -> np.ndarray:
                 hits0, misses0 = chapter_stats.hits, chapter_stats.misses
                 resolved = plan[sentence.sid]
-                request = _request(index, sentence, resolved)
+                spoken = _spoken(sentence)
+                request = _request(index, spoken, resolved)
                 retry = review.retry_dir(work_dir, request) if has_retries else None
                 if retry is not None and not retry.is_dir():
                     retry = None
                 try:
                     with span("sentence", chapter=index):
-                        audio = base_synth(sentence, retry)
+                        audio = base_synth(spoken, retry)
                     if np.asarray(audio).size == 0:
                         raise ValueError(
                             f"sentence {sentence.sid} synthesized to empty audio"
@@ -2055,7 +2073,7 @@ def _run_build_locked(
                     )
                 else:
                     with span("speech_check", chapter=index):
-                        reasons = inspect_speech(audio, sentence.text, resolved.speed)
+                        reasons = inspect_speech(audio, spoken.text, resolved.speed)
                     if reasons:
                         issues[index].append(review.record(
                             work_dir, index, sentence, request, audio, reasons,
@@ -2069,6 +2087,7 @@ def _run_build_locked(
                     assembled = assemble_chapter(
                         chapter,
                         _emit_synth,
+                        profile=narration.profile,
                         voice_of=lambda sentence: plan[sentence.sid].voice,
                         gain_of=lambda sentence: plan[sentence.sid].gain,
                     )
@@ -2305,7 +2324,7 @@ def _run_build_locked(
                 with emit_lock:
                     progress_listener(message)
 
-        speech = SpeechPlan(cache_dir)
+        speech = SpeechPlan(cache_dir, narration=narration)
         dependents: dict[int, list[int]] = {}
         pending: dict[int, int] = {}
 
@@ -2351,7 +2370,7 @@ def _run_build_locked(
             if has_retries:
                 for sentence in chapter.sentences_in_order():
                     resolved = kokoro.get(sentence.sid)
-                    if resolved and review.retry_dir(work_dir, _request(chapter.chapter, sentence, resolved)).exists():
+                    if resolved and review.retry_dir(work_dir, _request(chapter.chapter, _spoken(sentence), resolved)).exists():
                         del kokoro[sentence.sid]
             items, owners = speech.requests(chapter, kokoro, engines)
             if not owners:

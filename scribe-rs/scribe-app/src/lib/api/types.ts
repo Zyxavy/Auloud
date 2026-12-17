@@ -354,3 +354,49 @@ export interface ValidateResult {
   validation: ErrorBody[];
   bundles: BundleEntry[];
 }
+
+export type NarrationProfile = "default" | "natural" | "dramatic" | "fast";
+
+export interface NarrationRule {
+  match: string;
+  say: string;
+}
+
+export interface NarrationSettings {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+  revision: string;
+}
+
+export interface NarrationSaveRequest {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+  revision: string;
+}
+
+export interface NarrationSelectionScope {
+  chapters?: string;
+  pages?: string;
+}
+
+export interface NarrationMatchesRequest extends NarrationSelectionScope {
+  profile: NarrationProfile;
+  rules: NarrationRule[];
+}
+
+export interface NarrationMatchCount {
+  inside: number;
+  outside: number;
+  other_chapters: number[];
+}
+
+export interface NarrationMatchesResult {
+  counts: NarrationMatchCount[];
+  first_chapter: number;
+}
+
+export interface NarrationPreviewRequest extends NarrationMatchesRequest {
+  chapter?: number;
+  sid?: number;
+  count: number;
+}

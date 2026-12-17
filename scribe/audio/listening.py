@@ -19,9 +19,11 @@ def playback_order(selected: list[int], mode: str, position: int | None) -> list
 
 def revision(work: Path) -> list:
     script = (work / "script.json").stat()
+    tuning = work / "narration.json"
     return [
         script.st_mtime_ns,
         script.st_size,
+        hashlib.sha256(tuning.read_bytes()).hexdigest() if tuning.exists() else None,
         hashlib.sha256((work / "cast.yaml").read_bytes()).hexdigest(),
     ]
 

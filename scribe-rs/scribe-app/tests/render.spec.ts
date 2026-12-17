@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { installApi, silentMp3, type Answer } from "./helpers.ts";
+import { installApi, silentMp3, silentWav, type Answer } from "./helpers.ts";
 
 const API = "http://127.0.0.1:8137";
 const CORS = {
@@ -398,4 +398,172 @@ test("stops obsolete playback on cancel, job change, and book change", async ({ 
   await expect(player).toBeVisible();
   jobsPayload = [makeBuildJob("job-b", "book-alice", "cancelled")];
   await expect(progress).toBeHidden({ timeout: 5000 });
+});
+
+test("keyboard only: narration panel lazy-loads, checks matches, previews unsaved edits, saves, invalidates plan, and restores via Undo", async ({ page }) => {
+  let getCount = 0;
+  let savedNarration = {
+    profile: "default",
+    rules: [{ match: "Cheshire", say: "Chesh-er" }],
+    revision: "rev-1",
+  };
+  const putBodies: unknown[] = [];
+  const matchBodies: unknown[] = [];
+  const previewBodies: unknown[] = [];
+  let revNum = 1;
+
+  await open(page);
+
+  await page.route(`${API}/api/books/book-alice/narration`, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    if (req.method() === "GET") {
+      getCount++;
+      return route.fulfill({
+        status: 200,
+        headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify(savedNarration),
+      });
+    }
+    if (req.method() === "PUT") {
+      const body = JSON.parse(req.postData() ?? "{}");
+      putBodies.push(body);
+      revNum++;
+      savedNarration = { profile: body.profile, rules: body.rules, revision: `rev-${revNum}` };
+      return route.fulfill({
+        status: 200,
+        headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify(savedNarration),
+      });
+    }
+    return route.fulfill({ status: 405, headers: CORS });
+  });
+
+  await page.route(`${API}/api/books/book-alice/narration/matches`, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const body = JSON.parse(req.postData() ?? "{}");
+    matchBodies.push(body);
+    return route.fulfill({
+      status: 200,
+      headers: CORS,
+      contentType: "application/json",
+      body: JSON.stringify({
+        counts: body.rules.map((_: unknown, i: number) =>
+          i === 0 ? { inside: 2, outside: 3, other_chapters: [2, 5] } : { inside: 1, outside: 0, other_chapters: [] },
+        ),
+        first_chapter: 1,
+      }),
+    });
+  });
+
+  await page.route(`${API}/api/books/book-alice/narration/preview`, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    previewBodies.push(JSON.parse(req.postData() ?? "{}"));
+    return route.fulfill({
+      status: 200,
+      headers: CORS,
+      contentType: "audio/wav",
+      body: silentWav(),
+    });
+  });
+
+  const render = page.getByRole("region", { name: "Make audio" });
+  const toggleBtn = render.getByRole("button", { name: "Narration settings" });
+
+  // Not loaded until opened.
+  await expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+  expect(getCount).toBe(0);
+
+  // Pick chapter 1 and check plan so we can verify plan invalidation on save.
+  await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+
+  // Open panel via keyboard.
+  await toggleBtn.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+  const panel = render.getByRole("region", { name: "Narration settings" });
+  await expect(panel.getByRole("radio", { name: "Default" })).toBeChecked();
+  await expect(panel.getByRole("radio", { name: "Fast Listening" })).toBeVisible();
+  await expect(panel).toContainText("Plain respelling only");
+  await expect(panel).toContainText("whole words, case-insensitive, longest first, in a single pass");
+  expect(getCount).toBe(1);
+
+  // Edit profile and add a rule, then check matches with unsaved tuning.
+  await panel.getByRole("radio", { name: "Dramatic" }).focus();
+  await page.keyboard.press("Space");
+  await panel.getByRole("button", { name: "Add rule" }).focus();
+  await page.keyboard.press("Enter");
+  await panel.getByRole("textbox", { name: "Word or phrase 2" }).fill("Gryphon");
+  await panel.getByRole("textbox", { name: "Respelling 2" }).fill("Grif-un");
+
+  await panel.getByRole("button", { name: "Check matches" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toContainText("2 in selection, 3 outside (chapters 2, 5)");
+  await expect(panel).toContainText("1 in selection, 0 outside");
+  expect(matchBodies).toEqual([
+    {
+      profile: "dramatic",
+      rules: [
+        { match: "Cheshire", say: "Chesh-er" },
+        { match: "Gryphon", say: "Grif-un" },
+      ],
+      chapters: "1",
+    },
+  ]);
+
+  // Preview unsaved tuning; plays WAV via playBlob and allows Stop.
+  await panel.getByRole("button", { name: "Preview excerpt" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("button", { name: "Stop preview" })).toBeVisible();
+  await panel.getByRole("button", { name: "Stop preview" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("button", { name: "Preview excerpt" })).toBeVisible();
+  expect(previewBodies).toEqual([
+    {
+      profile: "dramatic",
+      rules: [
+        { match: "Cheshire", say: "Chesh-er" },
+        { match: "Gryphon", say: "Grif-un" },
+      ],
+      chapters: "1",
+      sid: 1,
+      count: 4,
+    },
+  ]);
+
+  // Undo unsaved changes reverts locally without a PUT.
+  await panel.getByRole("button", { name: "Undo" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("radio", { name: "Default" })).toBeChecked();
+  await expect(panel.getByRole("textbox", { name: "Word or phrase 2" })).toBeHidden();
+  expect(putBodies).toHaveLength(0);
+
+  // Edit again (Natural + remove first rule), Save -> PUT with rev-1 and invalidates plan.
+  await panel.getByRole("radio", { name: "Natural" }).check();
+  await panel.getByRole("button", { name: "Remove rule 1" }).click();
+  await panel.getByRole("button", { name: "Save narration" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("status")).toContainText("Narration settings saved");
+  await expect(render.getByLabel("Plan")).toBeHidden();
+  expect(putBodies).toEqual([{ profile: "natural", rules: [], revision: "rev-1" }]);
+
+  // Check plan again, then UI Undo restores previous saved version using current revision (rev-2) and invalidates plan.
+  await render.getByRole("button", { name: "Check plan" }).click();
+  await expect(render.getByLabel("Plan")).toBeVisible();
+  await panel.getByRole("button", { name: "Undo" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("status")).toContainText("Restored last saved narration settings");
+  await expect(panel.getByRole("radio", { name: "Default" })).toBeChecked();
+  await expect(panel.getByRole("textbox", { name: "Word or phrase 1" })).toHaveValue("Cheshire");
+  await expect(render.getByLabel("Plan")).toBeHidden();
+  expect(putBodies).toEqual([
+    { profile: "natural", rules: [], revision: "rev-1" },
+    { profile: "default", rules: [{ match: "Cheshire", say: "Chesh-er" }], revision: "rev-2" },
+  ]);
 });

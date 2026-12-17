@@ -1,8 +1,10 @@
 <script lang="ts">
   import BuildChapters from "./BuildChapters.svelte";
+  import NarrationPanel from "./NarrationPanel.svelte";
   import SpeechReview from "./SpeechReview.svelte";
   import { get, post, put } from "../lib/api/client.ts";
   import type { BookDetail, BuildMode, BuildResult, Job, PlanResult, Settings } from "../lib/api/types.ts";
+  import { toSelectionScope } from "../lib/logic/narration.ts";
   import {
     activeBuildJob,
     BUILD_MODES,
@@ -33,6 +35,7 @@
 
   const base = $derived(`/api/books/${encodeURIComponent(bookId)}`);
   const finished = $derived(finishedLines(detail.bundles));
+  const narrationScope = $derived(toSelectionScope(form));
   let previewId = $state<string | null>(null);
   $effect(() => {
     const active = activeBuildJob(jobs, bookId);
@@ -58,11 +61,15 @@
     seq++;
   });
 
+  function invalidatePlan() {
+    plan = null;
+    seq++;
+  }
+
   /** Any picker edit makes the plan describe the old selection. */
   function edit(next: typeof form) {
     form = next;
-    plan = null;
-    seq++;
+    invalidatePlan();
   }
 
   /** Mode and continue position do not affect the preflight plan. */
@@ -205,6 +212,7 @@
         </label>
       {/if}
     </fieldset>
+    <NarrationPanel {base} scope={narrationScope} onsaved={invalidatePlan} />
     {#if settings}
       <label><input type="checkbox" checked={settings.keep_awake} onchange={setKeepAwake} /> Keep awake while making audio</label>
     {:else if !note}

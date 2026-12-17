@@ -986,7 +986,9 @@ def cast_impact(
 
     chapters: set[int] = set()
     sentences = 0
-    speech = SpeechPlan(work_dir / CACHE_DIRNAME) if work_dir else None
+    from audio.narration import Narration
+
+    speech = SpeechPlan(work_dir / CACHE_DIRNAME, narration=Narration.load(work_dir)) if work_dir else None
     engines = {}
     raw_chapters = (script or {}).get("chapters", [])
     if isinstance(raw_chapters, list):

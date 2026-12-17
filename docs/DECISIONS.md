@@ -2075,3 +2075,7 @@ Use the range ID for the desktop export directory and the source book ID for pri
 ### D-250: Keep listening order separate from export order
 
 [WP8](perf/listen.md) rotates the resolved selection to start at the requested source chapter. Reserve the first assembly and encode for that chapter in listening modes. Throughput mode keeps all slots available. A private job log records validated MP3 hashes after both files commit. Serve those bytes while later chapters render. Export uses the original selection and still waits for validation and speech review.
+
+### D-251: Apply book pronunciation to speech and pacing to assembly
+
+Keep [narration settings](perf/narration.md) in the source book's private work directory. Use the effective spoken form for the cache, Rust requests, retries and signal checks. Include only changed spoken forms in chapter fingerprints. Keep readable text, spans and page references in the original script. A profile changes pauses and synchronized timings during assembly. The existing default stays in place until listeners have compared the alternatives.

@@ -227,3 +227,28 @@ def test_continue_prioritizes_target_despite_out_of_order_rust_completion(tmp_pa
     assert validate_bundle(out).ok
     manifest = json.loads((out / "manifest.json").read_bytes())
     assert [c["source_index"] for c in manifest["chapters"]] == [2, 3, 4]
+
+
+def test_rust_manifest_uses_spoken_form_and_export_keeps_source_text(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["Chapter One"])
+    work = tmp_path / "work" / book_id_for_file(source)[0]
+    work.mkdir(parents=True)
+    (work / "narration.json").write_text(json.dumps({
+        "rules": [{"match": "alder", "say": "awl der"}],
+    }), encoding="utf8")
+
+    def run(**kwargs):
+        chapter, = kwargs["chapters"]
+        inputs = [s["text"] for s in chapter["sentences"]]
+        assert any("awl der" in line for line in inputs)
+        assert not any("alder" in line for line in inputs)
+        _ready(kwargs, chapter)
+
+    _install_rust(monkeypatch, run)
+    engine = FakeEngine()
+    result = run_build(source, work_root=work.parent, out_dir=tmp_path / "out", engine=engine,
+                       orchestration="rust", show_progress=False)
+    assert not engine.calls
+    text = (result.bundle_dir / "text/ch001.json").read_text(encoding="utf8")
+    assert "alder" in text and "awl der" not in text

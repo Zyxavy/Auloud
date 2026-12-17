@@ -161,6 +161,7 @@ scribe/
 ## 13. Errors and logging
 
 - Fail early on missing ffmpeg or models; print how to install.
+- [Narration settings](perf/narration.md) in Make audio let readers compare pacing and respell names for one book. CLI builds read the same saved settings. A pause change reassembles the selection using cached speech.
 - [Listen during rendering](perf/listen.md) in Make audio. The CLI accepts `--mode listen`, `--mode continue --position 217` or `--mode throughput` (default). Position is a source chapter. Missing or unselected positions use the first selected chapter.
 - [Speech review](perf/speech-review.md) checks sentence audio before assembly. Desktop builds and `scribe build --review-speech` pause before export for unresolved warnings or missing speech (exit 3). Listen, accept or queue a single retry in Make audio, then resume the job or repeat the CLI command with the same work folder. Without the flag the CLI reports findings and continues.
 - A bad chapter logs a warning and, in strict mode (`--strict`), aborts.
