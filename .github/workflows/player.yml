@@ -1,13 +1,6 @@
 name: Player
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "player/**"
-      - "spec/**"
-      - "scripts/verify.ps1"
-      - ".github/workflows/player.yml"
   pull_request:
     paths:
       - "player/**"

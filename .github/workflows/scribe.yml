@@ -1,13 +1,6 @@
 name: Scribe
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scribe/**"
-      - "spec/**"
-      - "scripts/verify.ps1"
-      - ".github/workflows/scribe.yml"
   pull_request:
     paths:
       - "scribe/**"

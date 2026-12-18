@@ -1,13 +1,6 @@
 name: rust
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scribe-rs/**"
-      - "scripts/verify.ps1"
-      - "spec/**"
-      - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "scribe-rs/**"
