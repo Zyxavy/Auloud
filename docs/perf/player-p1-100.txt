@@ -1,0 +1,34 @@
+app.auloud.player.ingest.ImportBaselineTest:INSTRUMENTATION_STATUS: performanceMeasurements={"format":"epub","trial":1,"count":100,"chapters":100,"first_ms":939,"complete_ms":1269,"reopen_ms":12,"pss_start_kb":17312,"pss_peak_kb":70865,"samples":13}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"epub","trial":2,"count":100,"chapters":100,"first_ms":679,"complete_ms":889,"reopen_ms":19,"pss_start_kb":71482,"pss_peak_kb":74223,"samples":9}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"epub","trial":3,"count":100,"chapters":100,"first_ms":598,"complete_ms":785,"reopen_ms":21,"pss_start_kb":26898,"pss_peak_kb":29459,"samples":8}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"epub","trial":4,"count":100,"chapters":100,"first_ms":551,"complete_ms":767,"reopen_ms":14,"pss_start_kb":26910,"pss_peak_kb":33113,"samples":8}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"epub","trial":5,"count":100,"chapters":100,"first_ms":510,"complete_ms":729,"reopen_ms":5,"pss_start_kb":27370,"pss_peak_kb":36431,"samples":8}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"pdf","trial":1,"count":100,"chapters":5,"first_ms":2620,"complete_ms":2698,"reopen_ms":12,"pss_start_kb":33742,"pss_peak_kb":44099,"samples":25}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"pdf","trial":2,"count":100,"chapters":5,"first_ms":1726,"complete_ms":1871,"reopen_ms":18,"pss_start_kb":37094,"pss_peak_kb":50943,"samples":18}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"pdf","trial":3,"count":100,"chapters":5,"first_ms":1726,"complete_ms":1864,"reopen_ms":21,"pss_start_kb":40467,"pss_peak_kb":46162,"samples":18}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"pdf","trial":4,"count":100,"chapters":5,"first_ms":1715,"complete_ms":1777,"reopen_ms":13,"pss_start_kb":34081,"pss_peak_kb":46685,"samples":17}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"pdf","trial":5,"count":100,"chapters":5,"first_ms":1652,"complete_ms":1748,"reopen_ms":19,"pss_start_kb":41873,"pss_peak_kb":49658,"samples":16}
+INSTRUMENTATION_STATUS_CODE: 0
+.
+app.auloud.player.tts.SpeechBaselineTest:INSTRUMENTATION_STATUS: performanceMeasurements={"format":"speech","trial":1,"voice":"en-US-language","starts_ms":[68,2113,4004,5693,7521,8963,10884,12573],"ends_ms":[1473,4003,5692,7519,8962,10884,12572,14400]}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"speech","trial":2,"voice":"en-US-language","starts_ms":[103,1517,3405,5098,6916,8357,10248,11935],"ends_ms":[1516,3405,5097,6914,8356,10247,11934,13759]}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"speech","trial":3,"voice":"en-US-language","starts_ms":[105,1520,3444,5135,6955,8399,10323,12011],"ends_ms":[1517,3443,5134,6953,8398,10322,12009,13835]}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"speech","trial":4,"voice":"en-US-language","starts_ms":[119,1559,3484,5132,6957,8356,10244,11934],"ends_ms":[1558,3483,5129,6956,8355,10243,11933,13755]}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: performanceMeasurements={"format":"speech","trial":5,"voice":"en-US-language","starts_ms":[109,1520,3444,5138,6960,8399,10284,11971],"ends_ms":[1518,3443,5137,6959,8398,10283,11970,13795]}
+INSTRUMENTATION_STATUS_CODE: 0
+.
+Time: 91.621
+OK (2 tests)
