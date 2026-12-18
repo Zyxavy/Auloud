@@ -1,0 +1,1569 @@
+{
+  "python": "3.13.18",
+  "model": "kokoro-onnx 0.6.1 model=325505369:1793329240268191200 voices=28214398:1793329244317567000",
+  "device": "cuda",
+  "workers": 1,
+  "threads": 4,
+  "idle_seconds": 20.0,
+  "edit_delay": 15.0,
+  "lines": [
+    "The clock struck nine.",
+    "A red kite drifted over the station roof.",
+    "Did you leave the tickets in the kitchen?",
+    "I checked the side pocket again and found them under a folded map."
+  ],
+  "pairs": [
+    {
+      "restart": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 35100,
+            "startup_s": 7.245822800003225,
+            "request_s": 4.686027699994156,
+            "inference_s": 4.0650766999751795,
+            "calls": 4,
+            "shutdown_s": 0.7810755000100471,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1069,
+            "through_result_s": 11.933341500000097,
+            "total_s": 12.714420100004645,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "cf744ec6191ac7a1135ac286c0e4bd9339ad19cb0d36e40d22c2506a1b489a06"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "855c206556cdf2947a90b37281f8814b32917cbc34feebb4a86f2059c3e8f3cd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "e350709b31aa784d5ec090a52d158cef45fa5459fcd89d56fcf16563c67397c2"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "322f9db2d2f6e5b567b8ea8faa3d9f259bb0a0a1d59834cb5591404889d38e39"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.007032599998638034,
+            "total_s": 0.007033999980194494,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "cf744ec6191ac7a1135ac286c0e4bd9339ad19cb0d36e40d22c2506a1b489a06"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "855c206556cdf2947a90b37281f8814b32917cbc34feebb4a86f2059c3e8f3cd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "e350709b31aa784d5ec090a52d158cef45fa5459fcd89d56fcf16563c67397c2"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "322f9db2d2f6e5b567b8ea8faa3d9f259bb0a0a1d59834cb5591404889d38e39"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 33904,
+            "startup_s": 6.089708400017116,
+            "request_s": 2.928820800007088,
+            "inference_s": 1.978475999989314,
+            "calls": 1,
+            "shutdown_s": 0.6781144000124186,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1052,
+            "through_result_s": 9.027843299991218,
+            "total_s": 9.705962700012606,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "cf744ec6191ac7a1135ac286c0e4bd9339ad19cb0d36e40d22c2506a1b489a06"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "855c206556cdf2947a90b37281f8814b32917cbc34feebb4a86f2059c3e8f3cd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "e350709b31aa784d5ec090a52d158cef45fa5459fcd89d56fcf16563c67397c2"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "71b1a9906859a4bb8aba1b85b5cf3c0776004401d4fb01a4c213cb1cac5a26d3"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          0
+        ],
+        "idle_rss_mib": 0,
+        "gpu_after_mib": [
+          0
+        ]
+      },
+      "reuse": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 31276,
+            "startup_s": 5.788572999997996,
+            "request_s": 3.860502900002757,
+            "inference_s": 2.8710122000193223,
+            "calls": 4,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1067,
+            "through_result_s": 9.651277600001777,
+            "total_s": 9.651279100013198,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "828f3b4dec3a102be7817a256f2e6734a1473372b7dd474dd3ea60bedc243cb1"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "22b2c9a396931130d7e46cc539a1386f3ce2a510c57ea7b5ec45b19efc54a8e2"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "5f452a51495b77853b48c4e2884be32872d56ae48c158d89bd843e52cda73a37"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "417f96d7b3ad15dcc12a9d4daa5f2dbea00c33cc92c122a8c08acfe4cc70d52c"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.009636200004024431,
+            "total_s": 0.009636900009354576,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "828f3b4dec3a102be7817a256f2e6734a1473372b7dd474dd3ea60bedc243cb1"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "22b2c9a396931130d7e46cc539a1386f3ce2a510c57ea7b5ec45b19efc54a8e2"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "5f452a51495b77853b48c4e2884be32872d56ae48c158d89bd843e52cda73a37"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "417f96d7b3ad15dcc12a9d4daa5f2dbea00c33cc92c122a8c08acfe4cc70d52c"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 31276,
+            "startup_s": 0.0,
+            "request_s": 1.0356678999960423,
+            "inference_s": 0.9918313999951351,
+            "calls": 1,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1068,
+            "through_result_s": 1.0449363999941852,
+            "total_s": 1.0449380000063684,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "828f3b4dec3a102be7817a256f2e6734a1473372b7dd474dd3ea60bedc243cb1"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "22b2c9a396931130d7e46cc539a1386f3ce2a510c57ea7b5ec45b19efc54a8e2"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "5f452a51495b77853b48c4e2884be32872d56ae48c158d89bd843e52cda73a37"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "dc26e9452a9619cb1808884748958073c7c90d34b0b15383e0f898088b73195c"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          1213
+        ],
+        "idle_rss_mib": 1068,
+        "eviction": {
+          "idle_s": 20.00224219998927,
+          "shutdown_s": 0.814825599984033,
+          "rss_mib": 1068
+        },
+        "gpu_after_mib": [
+          0
+        ]
+      }
+    },
+    {
+      "reuse": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 29192,
+            "startup_s": 6.425165599997854,
+            "request_s": 3.841277400002582,
+            "inference_s": 2.828594199992949,
+            "calls": 4,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1075,
+            "through_result_s": 10.26844169999822,
+            "total_s": 10.26844300000812,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "a14d4e4c251d943ac6db7b3b2e3bf830d03a4fc9f5e2ea01187cfd190de3c1ce"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "88a02a2a291b6726e04c5ebcffcb591710b27b8f07ae7397342ada59cce898ef"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ba08cbc6296d574b3bd01fe5aeb759218441b6046d547ef153a40131f4e339af"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "bfd734255e32d4faaeb610016e336532b2a73c057d6d9936d915609d06ee43e9"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.003390199999557808,
+            "total_s": 0.003390500001842156,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "a14d4e4c251d943ac6db7b3b2e3bf830d03a4fc9f5e2ea01187cfd190de3c1ce"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "88a02a2a291b6726e04c5ebcffcb591710b27b8f07ae7397342ada59cce898ef"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ba08cbc6296d574b3bd01fe5aeb759218441b6046d547ef153a40131f4e339af"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "bfd734255e32d4faaeb610016e336532b2a73c057d6d9936d915609d06ee43e9"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 29192,
+            "startup_s": 0.0,
+            "request_s": 1.025549600017257,
+            "inference_s": 0.9733512000238989,
+            "calls": 1,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1076,
+            "through_result_s": 1.0380064000200946,
+            "total_s": 1.0380074999993667,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "a14d4e4c251d943ac6db7b3b2e3bf830d03a4fc9f5e2ea01187cfd190de3c1ce"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "88a02a2a291b6726e04c5ebcffcb591710b27b8f07ae7397342ada59cce898ef"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ba08cbc6296d574b3bd01fe5aeb759218441b6046d547ef153a40131f4e339af"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "a6abfaadee44a1b5f021b2b105f1b6b442f7571d3c238deb217687ba56fa727e"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          1215
+        ],
+        "idle_rss_mib": 966,
+        "eviction": {
+          "idle_s": 20.01000280000153,
+          "shutdown_s": 0.7862940999912098,
+          "rss_mib": 966
+        },
+        "gpu_after_mib": [
+          0
+        ]
+      },
+      "restart": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 31544,
+            "startup_s": 5.943892600014806,
+            "request_s": 3.7082921999972314,
+            "inference_s": 2.88170599998557,
+            "calls": 4,
+            "shutdown_s": 0.7031095999991521,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1069,
+            "through_result_s": 9.653894699993543,
+            "total_s": 10.35700759998872,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "0fc728910cd7fbc4072a2b0b65c41d66f5ac6cc2d37fffbf936e462df6d2d928"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "a90b90f1477937c6ac711fcf4b48a3f996f04bdc0c61d80b89f5c377f45291d6"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "f1c057424b028d1e1dfea3b34d77b68c92d940a116e02e663aa02c28ee13028a"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "a95ef70118d78749fafde2bd0603ee28613f19a9c2e6994e5173398f4d84ef78"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.01351830002386123,
+            "total_s": 0.013519500003894791,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "0fc728910cd7fbc4072a2b0b65c41d66f5ac6cc2d37fffbf936e462df6d2d928"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "a90b90f1477937c6ac711fcf4b48a3f996f04bdc0c61d80b89f5c377f45291d6"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "f1c057424b028d1e1dfea3b34d77b68c92d940a116e02e663aa02c28ee13028a"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "a95ef70118d78749fafde2bd0603ee28613f19a9c2e6994e5173398f4d84ef78"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 34108,
+            "startup_s": 5.342416800005594,
+            "request_s": 2.8151800999767147,
+            "inference_s": 2.0547387000115123,
+            "calls": 1,
+            "shutdown_s": 0.7326270999910776,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1052,
+            "through_result_s": 8.16674739998416,
+            "total_s": 8.899376999994274,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "0fc728910cd7fbc4072a2b0b65c41d66f5ac6cc2d37fffbf936e462df6d2d928"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "a90b90f1477937c6ac711fcf4b48a3f996f04bdc0c61d80b89f5c377f45291d6"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "f1c057424b028d1e1dfea3b34d77b68c92d940a116e02e663aa02c28ee13028a"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "b1e0985a2a7419c7b677c9f1369006ce4f07ca2a3cb06bd083fc3e53da220248"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          0
+        ],
+        "idle_rss_mib": 0,
+        "gpu_after_mib": [
+          0
+        ]
+      }
+    },
+    {
+      "restart": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 11084,
+            "startup_s": 6.143359299981967,
+            "request_s": 3.6981610000075307,
+            "inference_s": 2.8356277999992017,
+            "calls": 4,
+            "shutdown_s": 0.7576299000065774,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1077,
+            "through_result_s": 9.842683299997589,
+            "total_s": 10.60031579999486,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e3505b3030401ec598b4e9bba9b464f500a3f60368fea84a7a48e319e1c673fb"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ff82969eba0879b300b266a4a181cd41cda7989477b044ba196a163b4cd38677"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "7d3509e0a6d4f48426cfa2e482793cfba9a0c605ad9f81c6a6779d91361d269b"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "2332e1fb4738063f3432e8cc4ab874c18ad7d15fce69083557b0efcf8cb23d84"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.01102619999437593,
+            "total_s": 0.011027199972886592,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e3505b3030401ec598b4e9bba9b464f500a3f60368fea84a7a48e319e1c673fb"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ff82969eba0879b300b266a4a181cd41cda7989477b044ba196a163b4cd38677"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "7d3509e0a6d4f48426cfa2e482793cfba9a0c605ad9f81c6a6779d91361d269b"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "2332e1fb4738063f3432e8cc4ab874c18ad7d15fce69083557b0efcf8cb23d84"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 35628,
+            "startup_s": 5.765297899983125,
+            "request_s": 2.868330400000559,
+            "inference_s": 1.9993297999899369,
+            "calls": 1,
+            "shutdown_s": 0.6987895999918692,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1051,
+            "through_result_s": 8.644527299999027,
+            "total_s": 9.343319200008409,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e3505b3030401ec598b4e9bba9b464f500a3f60368fea84a7a48e319e1c673fb"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ff82969eba0879b300b266a4a181cd41cda7989477b044ba196a163b4cd38677"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "7d3509e0a6d4f48426cfa2e482793cfba9a0c605ad9f81c6a6779d91361d269b"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "50520d4f7dfcf9a1b9baef94efaccf1f17d0a6bf605c1c7809926b62d74a1c6e"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          0
+        ],
+        "idle_rss_mib": 0,
+        "gpu_after_mib": [
+          0
+        ]
+      },
+      "reuse": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 30752,
+            "startup_s": 5.855239900003653,
+            "request_s": 3.810344700003043,
+            "inference_s": 2.9976505000086036,
+            "calls": 4,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1070,
+            "through_result_s": 9.667555799998809,
+            "total_s": 9.66755730001023,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "5ffa8c2325f9790b2d07cbdc7287f7ce4a9eac2c1eabf5a6dc3e710057ae21ff"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ac25eb0f1fb31dd88b7c5381592ce471273b8b53f756e41844840096938f9181"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "fee5bf3066b204e46cda238a6d292381a403923176ee99be1bf145a7310e3283"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "c9b5fb98b5f7e5dfa0e190f36452fdbddc7298218884ac0656707fb1cbe479f7"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.010423800005810335,
+            "total_s": 0.01042450001114048,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "5ffa8c2325f9790b2d07cbdc7287f7ce4a9eac2c1eabf5a6dc3e710057ae21ff"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ac25eb0f1fb31dd88b7c5381592ce471273b8b53f756e41844840096938f9181"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "fee5bf3066b204e46cda238a6d292381a403923176ee99be1bf145a7310e3283"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "c9b5fb98b5f7e5dfa0e190f36452fdbddc7298218884ac0656707fb1cbe479f7"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 30752,
+            "startup_s": 0.0,
+            "request_s": 0.8404183000093326,
+            "inference_s": 0.7903828000125941,
+            "calls": 1,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1071,
+            "through_result_s": 0.8507992999802809,
+            "total_s": 0.8508004999894183,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "5ffa8c2325f9790b2d07cbdc7287f7ce4a9eac2c1eabf5a6dc3e710057ae21ff"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "ac25eb0f1fb31dd88b7c5381592ce471273b8b53f756e41844840096938f9181"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "fee5bf3066b204e46cda238a6d292381a403923176ee99be1bf145a7310e3283"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "4a90d9bff044db5551e01b684245fc66c8f684120f4a13ec32936ab95efbf4de"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          1213
+        ],
+        "idle_rss_mib": 1071,
+        "eviction": {
+          "idle_s": 20.011475399980554,
+          "shutdown_s": 0.6815281999879517,
+          "rss_mib": 1071
+        },
+        "gpu_after_mib": [
+          0
+        ]
+      }
+    },
+    {
+      "reuse": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 15636,
+            "startup_s": 5.832735100004356,
+            "request_s": 3.792422300000908,
+            "inference_s": 2.97177949998877,
+            "calls": 4,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1101,
+            "through_result_s": 9.627128699998138,
+            "total_s": 9.62713039998198,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "39331f5bdaccbca9bacd7c0e9b45eb78affda4e1d13c9def135e1b858c53d058"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "05f1abda2a0a6bebdd2a9187eea88b5c91270be6f67130b2b726164892bb7439"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "974644cfdb3a49894c6a965ad98e5cd52bb1cf43e467136024fcc1dc55a7a012"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "628836b07af8250a407b17bb6c95b9a7b039995592ee9aa2b0bffc59af0b46a7"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.008490499982144684,
+            "total_s": 0.00849109998671338,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "39331f5bdaccbca9bacd7c0e9b45eb78affda4e1d13c9def135e1b858c53d058"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "05f1abda2a0a6bebdd2a9187eea88b5c91270be6f67130b2b726164892bb7439"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "974644cfdb3a49894c6a965ad98e5cd52bb1cf43e467136024fcc1dc55a7a012"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "628836b07af8250a407b17bb6c95b9a7b039995592ee9aa2b0bffc59af0b46a7"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 15636,
+            "startup_s": 0.0,
+            "request_s": 1.0288234000036027,
+            "inference_s": 0.9589682000223547,
+            "calls": 1,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1102,
+            "through_result_s": 1.0389073999831453,
+            "total_s": 1.0389091999968514,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "39331f5bdaccbca9bacd7c0e9b45eb78affda4e1d13c9def135e1b858c53d058"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "05f1abda2a0a6bebdd2a9187eea88b5c91270be6f67130b2b726164892bb7439"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "974644cfdb3a49894c6a965ad98e5cd52bb1cf43e467136024fcc1dc55a7a012"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "7284e0c6410d9c97ab5472f6a63d5845682f5aa6ff21223ce4defee346077f4d"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          2237
+        ],
+        "idle_rss_mib": 1102,
+        "eviction": {
+          "idle_s": 20.004284599999664,
+          "shutdown_s": 0.6871729999838863,
+          "rss_mib": 1102
+        },
+        "gpu_after_mib": [
+          0
+        ]
+      },
+      "restart": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 26588,
+            "startup_s": 6.121500299981562,
+            "request_s": 3.673683000000892,
+            "inference_s": 2.816813599987654,
+            "calls": 4,
+            "shutdown_s": 0.7597769999993034,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1071,
+            "through_result_s": 9.79677270000684,
+            "total_s": 10.556553400005214,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "918123a814387e8d52fd776ead2db18d19deb2d18689613a649a88b15c920cd6"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "d8931ce0af55d5a6d79f1691630d60ee3cb643b10ae3c36b972946bc066c8cbd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "80c98281ffe7297608f1613caac82f2900698003f9baa4ef3ac9a7fbbeef10f0"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "cabcb4bea042aac5ce8f8d88f9e4d016311bc9f3bd294a18a442cbc7a3e6816f"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.013927599997259676,
+            "total_s": 0.013928900007158518,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "918123a814387e8d52fd776ead2db18d19deb2d18689613a649a88b15c920cd6"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "d8931ce0af55d5a6d79f1691630d60ee3cb643b10ae3c36b972946bc066c8cbd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "80c98281ffe7297608f1613caac82f2900698003f9baa4ef3ac9a7fbbeef10f0"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "cabcb4bea042aac5ce8f8d88f9e4d016311bc9f3bd294a18a442cbc7a3e6816f"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 32664,
+            "startup_s": 6.058688399993116,
+            "request_s": 2.8442119999963325,
+            "inference_s": 1.997692000004463,
+            "calls": 1,
+            "shutdown_s": 0.7757032999943476,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1051,
+            "through_result_s": 8.910615300002974,
+            "total_s": 9.686321400018642,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "918123a814387e8d52fd776ead2db18d19deb2d18689613a649a88b15c920cd6"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "d8931ce0af55d5a6d79f1691630d60ee3cb643b10ae3c36b972946bc066c8cbd"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "80c98281ffe7297608f1613caac82f2900698003f9baa4ef3ac9a7fbbeef10f0"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "7f1ff1f6dd74fdeec69d13fdbc287124b9a18abf0fd4355a093a72eb31f1ee16"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          0
+        ],
+        "idle_rss_mib": 0,
+        "gpu_after_mib": [
+          0
+        ]
+      }
+    },
+    {
+      "restart": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 28952,
+            "startup_s": 5.579604300000938,
+            "request_s": 3.417896600003587,
+            "inference_s": 2.6053379999939352,
+            "calls": 4,
+            "shutdown_s": 0.728076700004749,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1070,
+            "through_result_s": 8.998689800006105,
+            "total_s": 9.726769600005355,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "b8a4195f8ee5263884ee76b73b07caf32dd20d5512c30f3f0bc521c78149dfb8"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2506,
+                "pcm_sha256": "8acb50e2e8db2de9261a88192d64f773b5fffdc7fede8ff5d9a0ae7cab52482d"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ebdffa839b02a8e01aa84dad5d6a57c524e5695c92509c04936e1c8f83c0e17f"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "279e4ba41c2b98654a2ca1c6ca1e7b37202b21496e99576dc153183ebedb490c"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.012506800005212426,
+            "total_s": 0.01250780001282692,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "b8a4195f8ee5263884ee76b73b07caf32dd20d5512c30f3f0bc521c78149dfb8"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2506,
+                "pcm_sha256": "8acb50e2e8db2de9261a88192d64f773b5fffdc7fede8ff5d9a0ae7cab52482d"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ebdffa839b02a8e01aa84dad5d6a57c524e5695c92509c04936e1c8f83c0e17f"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "279e4ba41c2b98654a2ca1c6ca1e7b37202b21496e99576dc153183ebedb490c"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 34076,
+            "startup_s": 6.025673800002551,
+            "request_s": 2.991696299985051,
+            "inference_s": 2.0159545999777038,
+            "calls": 1,
+            "shutdown_s": 0.6631703000166453,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1051,
+            "through_result_s": 9.026933300017845,
+            "total_s": 9.690105799993034,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "b8a4195f8ee5263884ee76b73b07caf32dd20d5512c30f3f0bc521c78149dfb8"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2506,
+                "pcm_sha256": "8acb50e2e8db2de9261a88192d64f773b5fffdc7fede8ff5d9a0ae7cab52482d"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "ebdffa839b02a8e01aa84dad5d6a57c524e5695c92509c04936e1c8f83c0e17f"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "454a2b3878c62668228f88fa32985bec48fe8da46eccf1816d3acde5db6e139f"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          0
+        ],
+        "idle_rss_mib": 0,
+        "gpu_after_mib": [
+          0
+        ]
+      },
+      "reuse": {
+        "gpu_before_mib": [
+          0
+        ],
+        "phases": {
+          "cold": {
+            "hits": 0,
+            "misses": 4,
+            "pid": 11156,
+            "startup_s": 5.9257234999968205,
+            "request_s": 3.7174746000091545,
+            "inference_s": 2.8953732999798376,
+            "calls": 4,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "A red kite drifted over the station roof.",
+                "\u0250 \u0279\u02c8\u025bd k\u02c8a\u026at d\u0279\u02c8\u026aft\u1d7bd \u02cco\u028av\u025a \u00f0\u0259 st\u02c8e\u026a\u0283\u0259n \u0279\u02c8u\u02d0f."
+              ],
+              [
+                "Did you leave the tickets in the kitchen?",
+                "d\u02c8\u026ad ju\u02d0 l\u02c8i\u02d0v \u00f0\u0259 t\u02c8\u026ak\u026ats \u026an\u00f0\u0259 k\u02c8\u026at\u0283\u0259n?"
+              ],
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ],
+              [
+                "The clock struck nine.",
+                "\u00f0\u0259 kl\u02c8\u0251\u02d0k st\u0279\u02c8\u028ck n\u02c8a\u026an."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1069,
+            "through_result_s": 9.644708699983312,
+            "total_s": 9.64470989999245,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e1ca98a62e7897ea7e3c865bd879cb28e5964eeeb7cb2dda482f5043fa08f523"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "cecbb8f4848ac36be2049c26f53efa6ac9b21aebc425ea42ed1c19a2649d0e23"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "1280f8b4a4a9c18f0332a934a5fb0c0f9bb40af8be279b5c507705a4aaae7bc3"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "90be101130d1f8ba7d377cf6e92273a5b1f8a657f0419f19fb3d6f9ea7da88c9"
+              }
+            ]
+          },
+          "warm": {
+            "hits": 4,
+            "misses": 0,
+            "pid": null,
+            "startup_s": 0,
+            "request_s": 0,
+            "inference_s": 0,
+            "calls": 0,
+            "shutdown_s": 0,
+            "through_result_s": 0.007014800008619204,
+            "total_s": 0.007015300012426451,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e1ca98a62e7897ea7e3c865bd879cb28e5964eeeb7cb2dda482f5043fa08f523"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "cecbb8f4848ac36be2049c26f53efa6ac9b21aebc425ea42ed1c19a2649d0e23"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "1280f8b4a4a9c18f0332a934a5fb0c0f9bb40af8be279b5c507705a4aaae7bc3"
+              },
+              {
+                "cache_key": "686e0766b0d640288f41ba761a8cf6ff2cb4bb60237a1ca5536903f150b0b455",
+                "duration_ms": 3838,
+                "pcm_sha256": "90be101130d1f8ba7d377cf6e92273a5b1f8a657f0419f19fb3d6f9ea7da88c9"
+              }
+            ]
+          },
+          "edit": {
+            "hits": 3,
+            "misses": 1,
+            "pid": 11156,
+            "startup_s": 0.0,
+            "request_s": 0.9163104000035673,
+            "inference_s": 0.8635215999966022,
+            "calls": 1,
+            "shutdown_s": 0,
+            "pronunciations": [
+              [
+                "I checked the side pocket again and found them under a folded map.",
+                "a\u026a t\u0283\u02c8\u025bkt \u00f0\u0259 s\u02c8a\u026ad p\u02c8\u0251\u02d0k\u026at \u0250\u0261\u02c8\u025bn \u00e6nd f\u02c8a\u028and \u00f0\u02cc\u025bm \u02cc\u028cnd\u025a\u0279 \u0250 f\u02c8o\u028ald\u1d7bd m\u02c8\u00e6p."
+              ]
+            ],
+            "providers": [
+              "CUDAExecutionProvider",
+              "CPUExecutionProvider"
+            ],
+            "rss_mib": 1070,
+            "through_result_s": 0.9267167999933008,
+            "total_s": 0.9267182000039611,
+            "sentences": [
+              {
+                "cache_key": "b88a2fd5a03a7e7d0c73d0553c437727eca6a000747c8979b4f1a0f0505e3860",
+                "duration_ms": 1432,
+                "pcm_sha256": "e1ca98a62e7897ea7e3c865bd879cb28e5964eeeb7cb2dda482f5043fa08f523"
+              },
+              {
+                "cache_key": "9b225e54fb18694d2491350ce2a38c2b255abe11b0bce7d4d3733aebd7376a45",
+                "duration_ms": 2516,
+                "pcm_sha256": "cecbb8f4848ac36be2049c26f53efa6ac9b21aebc425ea42ed1c19a2649d0e23"
+              },
+              {
+                "cache_key": "e59ba1e85d14f91c8a0d8d945ead3a5d9dca934d9595bafec3ee964abdcdd375",
+                "duration_ms": 2020,
+                "pcm_sha256": "1280f8b4a4a9c18f0332a934a5fb0c0f9bb40af8be279b5c507705a4aaae7bc3"
+              },
+              {
+                "cache_key": "0acd15592bac298fd2c0712164d38f6fb7036e38aaa48426dad172762a13f302",
+                "duration_ms": 3785,
+                "pcm_sha256": "a91032ed1474af2c0681b0d9cfefdb6530e45a2b8f3fb9da784753c50213a3d4"
+              }
+            ]
+          }
+        },
+        "gpu_idle_mib": [
+          1215
+        ],
+        "idle_rss_mib": 1070,
+        "eviction": {
+          "idle_s": 20.001529600005597,
+          "shutdown_s": 0.7204441000067163,
+          "rss_mib": 1070
+        },
+        "gpu_after_mib": [
+          0
+        ]
+      }
+    }
+  ],
+  "parity_failures": [
+    "pair 1 cold",
+    "pair 1 warm",
+    "pair 1 edit",
+    "pair 2 cold",
+    "pair 2 warm",
+    "pair 2 edit",
+    "pair 3 cold",
+    "pair 3 warm",
+    "pair 3 edit",
+    "pair 4 cold",
+    "pair 4 warm",
+    "pair 4 edit",
+    "pair 5 cold",
+    "pair 5 warm",
+    "pair 5 edit"
+  ]
+}

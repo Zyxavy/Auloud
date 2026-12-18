@@ -134,12 +134,14 @@ Implementations: `KokoroEngine` (native 24 kHz, matching the spec) and `PiperEng
 
 - **Cache:** each sentence's audio is stored under a hash of (text, voice, speed, pitch, engine version). Editing `cast.yaml` re-synthesizes only changed lines. Builds resume after a crash.
 - **Pauses (silence inserted after each sentence):** 250 ms sentence, 500 ms paragraph, 800 ms heading, 1000 ms scene break. Configurable.
-- **Loudness:** deterministic numpy peak gain to -1 dBFS per voice plus a chapter peak cap (durations unchanged; cached sentence audio stays valid). No LUFS filter pass in v1.
+- **Loudness:** deterministic peak gain to -1 dBFS per voice plus a chapter peak cap. Gain leaves sentence lengths and cache keys unchanged.
 - **Long text:** synthesize one sentence at a time (keeps engines within their limits and gives exact timings).
 
 ## 10. Assembly and timings
 
-For each chapter: concatenate sentence audio and pauses into one buffer. A sentence's `start_ms` is its offset in the buffer; `end_ms` is its offset plus its own audio length (not including the following pause). Write the buffer as WAV, then `ffmpeg -ac 1 -ar 24000 -b:a 64k -codec:a libmp3lame` to MP3. Verify the MP3 duration with `ffprobe` against the buffer length (within 50 ms) before writing JSON.
+Chapter exports spool float32 speech to a private temporary file while collecting voice peaks and counting speech and pause samples. Each sentence starts at the current offset and ends before its following pause. Convert both offsets to milliseconds only when recording timings.
+
+Replay at most 48,000 samples at a time, apply voice and chapter gain in sequence, and insert silence from the timing plan. Rust handles peak detection and PCM16 conversion with a NumPy fallback. Pipe mono 24 kHz PCM16 into FFmpeg for 64 kbps CBR MP3. Check the encoded duration with ffprobe against the sample count within 50 ms. The encoder releases the spool on completion, cancellation or failure. See [Phase 2 measurements](perf/rust-migration-phase2.md).
 
 ## 11. Module layout
 

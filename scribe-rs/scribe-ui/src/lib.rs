@@ -67,7 +67,8 @@ pub mod theme {
         // visuals (`Response::widget_state`), which are almost the same
         // grey as an unfocused widget here. An oxblood ring makes focus
         // visible on paper; the text-selection stroke follows it.
-        style.visuals.widgets.active.bg_stroke = egui::Stroke::new(FOCUS_RING_WIDTH, color(OXBLOOD));
+        style.visuals.widgets.active.bg_stroke =
+            egui::Stroke::new(FOCUS_RING_WIDTH, color(OXBLOOD));
         style.visuals.selection.stroke = egui::Stroke::new(FOCUS_RING_WIDTH, color(OXBLOOD));
         serif_titles(style);
     }
@@ -150,7 +151,10 @@ pub mod theme {
         fn apply_sets_the_one_spacing_and_type_scale() {
             let mut style = egui::Style::default();
             apply(&mut style);
-            assert_eq!(style.spacing.item_spacing, egui::vec2(SPACE_ROW.0, SPACE_ROW.1));
+            assert_eq!(
+                style.spacing.item_spacing,
+                egui::vec2(SPACE_ROW.0, SPACE_ROW.1)
+            );
             assert_eq!(
                 style.spacing.button_padding,
                 egui::vec2(BUTTON_PAD.0, BUTTON_PAD.1)

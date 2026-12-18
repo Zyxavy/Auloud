@@ -59,7 +59,9 @@ PBS_URL = (
 PBS_SHA256 = "6c03535bfa5888dd73b0c0ebd91b76a2fdfa06eedaa411b0c4c9e664db6b4bb4"
 FFMPEG_VERSION = "9.0.2"
 FFMPEG_ASSET = "ffmpeg-9.0.2-essentials_build.zip"
-FFMPEG_URL = f"https://github.com/GyanD/codexffmpeg/releases/download/{FFMPEG_VERSION}/{FFMPEG_ASSET}"
+FFMPEG_URL = (
+    f"https://github.com/GyanD/codexffmpeg/releases/download/{FFMPEG_VERSION}/{FFMPEG_ASSET}"
+)
 FFMPEG_SHA256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
 # Gyan builds are GPLv3 (essentials includes libmp3lame and friends); the
 # source-offer decision lands in Slice 22, recorded here so it is not lost.
@@ -469,11 +471,43 @@ def extract_ffmpeg(archive: Path, out: Path) -> Path:
     return target
 
 
+def stage_audio(out: Path) -> None:
+    build = subprocess.run(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "scribe-core",
+            "--lib",
+            "--message-format=json-render-diagnostics",
+        ],
+        cwd=SCRIBE_DIR.parent / "scribe-rs",
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        check=True,
+    )
+    for line in build.stdout.splitlines():
+        for filename in json.loads(line).get("filenames", []):
+            if Path(filename).name == "scribe_core.dll":
+                shutil.copyfile(filename, out / "scribe_core.dll")
+                return
+    raise RuntimeError("Cargo produced no scribe_core.dll")
+
+
 def stage_orchestrator(out: Path, version: str) -> dict[str, str]:
     build = subprocess.run(
         [
-            "cargo", "build", "--locked", "--release", "-p", "scribe-orchestrator",
-            "--bin", "scribe-orchestrator", "--message-format=json-render-diagnostics",
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "scribe-orchestrator",
+            "--bin",
+            "scribe-orchestrator",
+            "--message-format=json-render-diagnostics",
         ],
         cwd=SCRIBE_DIR.parent / "scribe-rs",
         stdout=subprocess.PIPE,
@@ -555,6 +589,7 @@ def build_once(out: Path, cache: Path, work: Path, variant: str = "gpu") -> Path
     out.mkdir(parents=True, exist_ok=True)
     version = scribe_version()
     orchestrator = stage_orchestrator(out, version)
+    stage_audio(out)
     python_archive = fetch(PBS_URL, PBS_SHA256, cache / PBS_ASSET)
     ffmpeg_archive = fetch(FFMPEG_URL, FFMPEG_SHA256, cache / FFMPEG_ASSET)
     python_exe = extract_python(python_archive, out)

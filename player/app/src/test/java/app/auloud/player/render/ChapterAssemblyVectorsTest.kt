@@ -144,6 +144,13 @@ class ChapterAssemblyVectorsTest {
         // Committed resample lengths must match Scribe exactly first.
         for (sentence in vector.blocks.flatMap { it.sentences }) {
             val got = AssemblyMath.resampledLength(sentence.samples, sentence.sampleRate)
+            if (java.lang.Boolean.getBoolean("auloud.testNativeAudio")) {
+                val bytes = SpoolPcm.encodeFloatToPcm16(pcmBySid.getValue(sentence.sid))
+                val expected = AssemblyMath.resampleMono(SpoolPcm.decodePcm16(bytes), sentence.sampleRate)
+                val actual = FloatArray(sentence.resampledSamples)
+                NativeSentence.process(bytes, actual.size, 1.0, 1.0, actual)
+                assertTrue("case ${vector.id} sid ${sentence.sid}", expected.contentEquals(actual))
+            }
             assertEquals(
                 "case ${vector.id} sid ${sentence.sid}: resampled length",
                 sentence.resampledSamples, got

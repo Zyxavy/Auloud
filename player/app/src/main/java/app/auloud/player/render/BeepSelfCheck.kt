@@ -219,7 +219,7 @@ object BeepSelfCheck {
                 chapter = chapter,
                 index = index,
                 loadPcm = { entry ->
-                    val bytes = try {
+                    try {
                         readSpoolBytes(entry.file)
                     } catch (e: Exception) {
                         throw IllegalArgumentException(
@@ -227,11 +227,11 @@ object BeepSelfCheck {
                                 "spool file ${entry.file} unreadable (${e.message})"
                         )
                     }
-                    SpoolPcm.decodePcm16(bytes)
                 },
                 sink = adapter
             )
         } catch (e: Exception) {
+            encoder.abort()
             return Outcome.Failure(
                 "chapter $chapterNumber: assembly failed (${e.message})"
             )

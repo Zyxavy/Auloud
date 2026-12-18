@@ -2079,3 +2079,27 @@ Use the range ID for the desktop export directory and the source book ID for pri
 ### D-251: Apply book pronunciation to speech and pacing to assembly
 
 Keep [narration settings](perf/narration.md) in the source book's private work directory. Use the effective spoken form for the cache, Rust requests, retries and signal checks. Include only changed spoken forms in chapter fingerprints. Keep readable text, spans and page references in the original script. A profile changes pauses and synchronized timings during assembly. The existing default stays in place until listeners have compared the alternatives.
+
+### D-252: Spool speech at its original float32 precision
+
+Replaying newly synthesized speech from the 24-bit FLAC cache changes some samples. [Phase 2](perf/rust-migration-phase2.md) preserves those samples in a temporary file until encoding finishes. This costs about 330 MiB of temporary space per hour of speech per active chapter. Keep pauses as sample counts and apply both gains during replay. The packaged Windows helper uses the manifest-checked Rust library. NumPy can perform the same bounded conversion when the library is unavailable.
+
+### D-253: Remove measured AAC priming before muxing
+
+On the Galaxy Tab A7, Android 12's `c2.android.aac.encoder` produced two extra 1,024-sample frames before the first 24 kHz tone. All four tones started about 85 ms late and the four-second file failed independent validation by 96 ms. Skip those two frames for this encoder at 24 kHz and start muxer timestamps at the first retained packet. The [corrected export](perf/rust-migration-phase3.md) lasts 4.011 seconds. Keep the 50 ms tolerance and the first sentence at zero. Other encoders need their own measurements.
+
+### D-254: Keep Player audio independent of Scribe licensing
+
+The Apache-2.0 `player-audio` crate has no third-party dependencies. Scribe calls its peak function. Player links only the Apache-2.0 crate and the JNI bridge. Keep the Android build opt-in while the 32-bit device path and battery cost remain unmeasured. Kotlin owns storage, timing, cancellation and encoding in both paths.
+
+### D-255: Generate shared validation tables from scribe-spec
+
+Scribe and Player now consume the same accepted versions, reserved speakers, render states, formats and duration-presence rules. The Rust bindings test compares both checked-in tables against the rules. Neither application needs an extra process or native library to validate a bundle. Each platform keeps its own storage checks and diagnostics. FFprobe remains authoritative. Native frame counts included 64 ms of padding on both measured MP3 encodes, exceeding the 50 ms duration tolerance.
+
+### D-256: Keep a bounded Kotlin search index while the dialog is open
+
+A disk copy of chapter text cost more I/O than the original scan. Instead, retain a 2 KiB trigram filter per chapter for at most 1,024 chapters and the last result. Verify the manifest and each relevant source by content before reuse. Reopening the dialog starts fresh. This leaves no book text in a separate persistent cache and needs no database migration. See the [Phase 4 measurements](perf/rust-migration-phase4.md).
+
+### D-257: Keep Kokoro workers scoped to one job
+
+A retained Python worker shortened the next edit but held 581 MiB on CPU or 1,070 MiB on CUDA while idle. Cold reply times missed the adoption threshold. Warm exports already avoid inference. Keep the supervisor responsible for shutdown and cancellation, and investigate the observed variation in sentence timings before changing inference hosts. See the [Phase 5 measurements](perf/rust-migration-phase5.md).

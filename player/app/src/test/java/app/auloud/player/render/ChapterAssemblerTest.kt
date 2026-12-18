@@ -113,6 +113,22 @@ class ChapterAssemblerTest {
     }
 
     @Test
+    fun mixedRatesPreserveInputWhenApplyingGains() {
+        val native = FloatArray(2400) { -0.25f }
+        val lower = FloatArray(1600) { 0.125f }
+        val (result, sink) = assembleSimple(
+            listOf(paraBlock(1, meta(1), meta(2, rate = 16000, samples = lower.size))),
+            mapOf(1 to native, 2 to lower),
+            gains = mapOf("narrator" to 2.0)
+        )
+        assertTrue(native.all { it == -0.25f })
+        assertTrue(lower.all { it == 0.125f })
+        assertEquals(0.5, result.peakBeforeCap, 0.0)
+        assertEquals(0.5, sink.peak, 0.0)
+        assertEquals(950, result.durationMs)
+    }
+
+    @Test
     fun mixedRates_resampleThenCountLandsOnExactMs() {
         val blocks = listOf(
             AssemblyBlockMeta(
@@ -244,7 +260,7 @@ class ChapterAssemblerTest {
             chapter = chapter,
             index = index,
             loadPcm = { entry ->
-                FloatArray(entry.samples) { 0.4f }
+                SpoolPcm.encodeFloatToPcm16(FloatArray(entry.samples) { 0.4f })
             },
             sink = sink
         )
@@ -299,7 +315,7 @@ class ChapterAssemblerTest {
             index = index,
             loadPcm = { entry ->
                 loads += 1
-                FloatArray(entry.samples) { 0.4f }
+                SpoolPcm.encodeFloatToPcm16(FloatArray(entry.samples) { 0.4f })
             },
             sink = sink
         )
@@ -340,7 +356,7 @@ class ChapterAssemblerTest {
                 chapterNumber = 1,
                 chapter = chapter,
                 index = index,
-                loadPcm = { FloatArray(it.samples) { 0.1f } },
+                loadPcm = { ByteArray(it.samples * 2) },
                 sink = CollectingEncoderSink()
             )
             fail("expected missing spool failure")

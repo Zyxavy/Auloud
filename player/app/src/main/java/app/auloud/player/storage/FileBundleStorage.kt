@@ -47,7 +47,7 @@ class FileBundleStorage : BundleStorage {
 
     /** Streamed read for the source sha256 check; null when missing or unreadable. Never throws. */
     override fun openInput(path: String): InputStream? = try {
-        File(path).takeIf { it.isFile }?.inputStream()
+        File(path).inputStream()
     } catch (_: Exception) {
         null
     }

@@ -60,13 +60,8 @@ example"); a filter-based loudness pass is deliberately NOT used here
 because it is version-dependent and complicates determinism. Perceptual
 (LUFS) leveling stays a future option; v1 equalizes peaks.
 
-Memory: one chapter's float32 mono buffer is held (4 bytes/sample at
-24 kHz, i.e. ~96 KB per second, ~5.8 MB per minute). Sentence arrays are
-released after the single concatenate. Only one chapter is ever held;
-:mod:`audio.encode` then streams that buffer to ffmpeg in small int16
-chunks. Never write per-sentence files; never hold the whole book.
-
-No network access; numpy only (already pinned).
+This in-memory reference keeps a full chapter for previews and parity tests.
+Production builds use audio.stream with the same sentence gain and pause rules.
 """
 
 from __future__ import annotations
@@ -78,8 +73,8 @@ from typing import Any
 
 import numpy as np
 
-from audio.narration import PROFILES
-from bundle.models import ChapterFile, Sentence
+from audio.narration import PROFILES, Pauses
+from bundle.models import Block, ChapterFile, Sentence
 from tts.base import SAMPLE_RATE
 
 #: Pause after a mid-block sentence (para/quote internal boundary).
@@ -173,9 +168,7 @@ def pause_after_sentence(block_type: str, is_last_in_block: bool) -> int:
     )
 
 
-def apply_loudness_gain(
-    pcm: np.ndarray, target_peak: float = PEAK_TARGET
-) -> np.ndarray:
+def apply_loudness_gain(pcm: np.ndarray, target_peak: float = PEAK_TARGET) -> np.ndarray:
     """Deterministic peak gain: scale so the peak hits ``target_peak``.
 
     Gain ONLY — one scalar multiply, no compression/limiting/time-stretch,
@@ -222,9 +215,7 @@ def voice_peak_levels(
     return peaks
 
 
-def gains_for_peaks(
-    peaks: dict[str, float], target_peak: float = PEAK_TARGET
-) -> dict[str, float]:
+def gains_for_peaks(peaks: dict[str, float], target_peak: float = PEAK_TARGET) -> dict[str, float]:
     """One gain per voice: ``target_peak / peak`` (silence peaks give 1.0).
 
     Peak, not RMS, by decision: the same metric as the chapter peak
@@ -270,6 +261,41 @@ def _check_sentence_audio(audio: np.ndarray, sentence: Sentence, chapter: Any) -
     return mono
 
 
+def sentence_pause_ms(block: Block, pos: int, pauses: Pauses | None) -> int:
+    sentence = block.sentences[pos]
+    last = pos + 1 == len(block.sentences)
+    if not last and sentence.split_pair is not None:
+        if sentence.split_pair == block.sentences[pos + 1].split_pair:
+            return pauses.tag if pauses else PAUSE_TAG_MS
+    if not pauses:
+        return pause_after_sentence(block.type, last)
+    if block.type == "heading":
+        return pauses.heading
+    if sentence.text.rstrip(" \"'\u201d\u2019").endswith(("-", "\u2014", "\u2013")):
+        return pauses.interruption
+    if last and sentence.kind == "dialogue":
+        return pauses.turn
+    return pauses.paragraph if last else pauses.sentence
+
+
+def sentence_audio(
+    chapter: ChapterFile,
+    sentence: Sentence,
+    synth_fn: Callable[[Sentence], np.ndarray],
+    gain_of: Callable[[Sentence], float] | None,
+) -> np.ndarray:
+    audio = _check_sentence_audio(synth_fn(sentence), sentence, chapter)
+    if gain_of is None:
+        return audio
+    try:
+        gain = float(gain_of(sentence))
+    except (TypeError, ValueError):
+        return audio
+    if not (gain > 0) or not math.isfinite(gain) or gain == 1.0:
+        return audio
+    return (audio * gain).astype(np.float32, copy=False)
+
+
 def assemble_chapter(
     chapter: ChapterFile,
     synth_fn: Callable[[Sentence], np.ndarray],
@@ -303,9 +329,7 @@ def assemble_chapter(
         timings (e.g. sub-millisecond audio rounding to start_ms == end_ms).
     """
     if int(sample_rate) != SAMPLE_RATE:
-        raise ValueError(
-            f"sample_rate must be {SAMPLE_RATE} (bundle contract), got {sample_rate}."
-        )
+        raise ValueError(f"sample_rate must be {SAMPLE_RATE} (bundle contract), got {sample_rate}.")
     if chapter.blocks is None:
         raise ValueError("assemble_chapter needs EPUB-form blocks, not PDF pages.")
 
@@ -323,19 +347,8 @@ def assemble_chapter(
             raise ValueError(f"unknown block type '{block.type}' (block {block.id}).")
         items: list[tuple[Sentence, np.ndarray, str | None]] = []
         for sentence in block.sentences:
-            audio = _check_sentence_audio(
-                np.asarray(synth_fn(sentence), dtype=np.float32), sentence, chapter
-            )
+            audio = sentence_audio(chapter, sentence, synth_fn, gain_of)
             voice = voice_of(sentence) if voice_of is not None else None
-            if gain_of is not None:
-                try:
-                    g = float(gain_of(sentence))
-                except (TypeError, ValueError):
-                    g = 1.0
-                if not (g > 0) or not math.isfinite(g):
-                    g = 1.0
-                if g != 1.0:
-                    audio = (audio * g).astype(np.float32, copy=False)
             items.append((sentence, audio, voice))
             seen_sids.append(sentence.sid)
         plans.append((block, items))
@@ -363,7 +376,10 @@ def assemble_chapter(
                 # so pre-first-sentence break silence is dropped from the
                 # audio (the block stays in the text JSON downstream).
                 continue
-            pause = np.zeros(samples_for_ms(pauses.scene if pauses else PAUSE_BREAK_MS, sample_rate), dtype=np.float32)
+            pause = np.zeros(
+                samples_for_ms(pauses.scene if pauses else PAUSE_BREAK_MS, sample_rate),
+                dtype=np.float32,
+            )
             parts.append(pause)
             offset += pause.size
             continue
@@ -375,23 +391,7 @@ def assemble_chapter(
             end_ms = ms_for_samples(offset, sample_rate)
             timings.append(SentenceTiming(sid=sentence.sid, start_ms=start_ms, end_ms=end_ms))
             parts.append(scaled)
-            last = pos + 1 == len(items)
-            if (
-                not last
-                and sentence.split_pair is not None
-                and sentence.split_pair == items[pos + 1][0].split_pair
-            ):
-                pause_ms = pauses.tag if pauses else PAUSE_TAG_MS
-            elif not pauses:
-                pause_ms = pause_after_sentence(block.type, last)
-            elif block.type == "heading":
-                pause_ms = pauses.heading
-            elif sentence.text.rstrip(' "\'\u201d\u2019').endswith(("-", "\u2014", "\u2013")):
-                pause_ms = pauses.interruption
-            elif last and sentence.kind == "dialogue":
-                pause_ms = pauses.turn
-            else:
-                pause_ms = pauses.paragraph if last else pauses.sentence
+            pause_ms = sentence_pause_ms(block, pos, pauses)
             pause = np.zeros(samples_for_ms(pause_ms, sample_rate), dtype=np.float32)
             parts.append(pause)
             offset += pause.size
@@ -420,8 +420,7 @@ def assemble_chapter(
             )
         if prev_end is not None and timing.start_ms < prev_end:
             raise ValueError(
-                f"chapter {chapter.chapter}: sentence {timing.sid} overlaps "
-                f"sentence {prev_sid}."
+                f"chapter {chapter.chapter}: sentence {timing.sid} overlaps sentence {prev_sid}."
             )
         prev_end = timing.end_ms
         prev_sid = timing.sid

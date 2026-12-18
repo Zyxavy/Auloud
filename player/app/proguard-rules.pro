@@ -55,3 +55,4 @@
 # minify untouched. Proof is the full-flavor release assemble plus
 # the testFull suites; the JVM never loads the native lib.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class app.auloud.player.render.NativeSentence { native <methods>; }

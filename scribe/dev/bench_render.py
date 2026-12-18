@@ -14,7 +14,7 @@ Stages timed:
   draft       ensure_script (sentence split + extraction)
   phonemize   engine.synth minus session.run (kokoro-onnx glue)
   inference   session.run (monkeypatched Kokoro._infer)
-  assemble    audio.assemble.assemble_chapter (concat + timings + leveling)
+  assemble    build.assemble_chapter (speech spool, timings and leveling)
   encode      audio.encode.encode_assembled_chapter (PCM -> MP3 via ffmpeg)
   cache_read  tts.cache._read_cached
   cache_write tts.cache._store_cached
@@ -39,8 +39,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # `from ... import` names are rebound afterwards).
 # ---------------------------------------------------------------------------
 
-STAGES = ("draft", "phonemize", "inference", "assemble", "encode",
-          "cache_read", "cache_write", "synth_total")
+STAGES = (
+    "draft",
+    "phonemize",
+    "inference",
+    "assemble",
+    "encode",
+    "cache_read",
+    "cache_write",
+    "synth_total",
+)
 times = {s: 0.0 for s in STAGES}
 counts = {s: 0 for s in STAGES}
 
@@ -50,6 +58,7 @@ ORT_PROFILE_PREFIX = "bench_ort_profile"
 
 def _patch():
     import onnxruntime as _rt
+
     _OrigSession = _rt.InferenceSession
     _orig_run = _OrigSession.run
 
@@ -80,8 +89,6 @@ def _patch():
     _rt.InferenceSession = _profiled_inference_session
 
     import kokoro_onnx
-    import audio.assemble
-    import audio.encode
     import tts.cache
     import build as build_mod
 
@@ -99,7 +106,7 @@ def _patch():
     kokoro_onnx.Kokoro._infer = _timed_infer
 
     # assembly
-    _orig_assemble = audio.assemble.assemble_chapter
+    _orig_assemble = build_mod.assemble_chapter
 
     def _timed_assemble(*a, **k):
         t = time.perf_counter()
@@ -108,11 +115,10 @@ def _patch():
         counts["assemble"] += 1
         return r
 
-    audio.assemble.assemble_chapter = _timed_assemble
     build_mod.assemble_chapter = _timed_assemble
 
     # encode
-    _orig_encode = audio.encode.encode_assembled_chapter
+    _orig_encode = build_mod.encode_assembled_chapter
 
     def _timed_encode(*a, **k):
         t = time.perf_counter()
@@ -121,7 +127,6 @@ def _patch():
         counts["encode"] += 1
         return r
 
-    audio.encode.encode_assembled_chapter = _timed_encode
     build_mod.encode_assembled_chapter = _timed_encode
 
     # cache read/write
@@ -183,6 +188,7 @@ from build import run_build, create_engine  # noqa: E402
 # RSS helper (ctypes, no psutil dependency)
 # ---------------------------------------------------------------------------
 
+
 class _PMC(ctypes.Structure):
     _fields_ = [
         ("cb", ctypes.c_uint32),
@@ -215,6 +221,7 @@ def _rss_mb():
 # Sampler thread
 # ---------------------------------------------------------------------------
 
+
 class Sampler(threading.Thread):
     def __init__(self, interval: float = 1.0):
         super().__init__(daemon=True)
@@ -245,9 +252,16 @@ class Sampler(threading.Thread):
             # cpu percent via powershell (best effort, cheap enough at 1s)
             try:
                 out = subprocess.run(
-                    ["powershell", "-NoProfile", "-Command",
-                     "(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average"],
-                    capture_output=True, text=True, timeout=5,
+                    [
+                        "powershell",
+                        "-NoProfile",
+                        "-Command",
+                        "(Get-CimInstance Win32_Processor | "
+                        "Measure-Object -Property LoadPercentage -Average).Average",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
                 )
                 val = float(out.stdout.strip())
                 self.cpu_samples.append(val)
@@ -257,7 +271,9 @@ class Sampler(threading.Thread):
             try:
                 out = subprocess.run(
                     ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-                    capture_output=True, text=True, timeout=5,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
                 )
                 val = float(out.stdout.strip().splitlines()[0])
                 self.gpu_samples.append(val)
@@ -285,8 +301,12 @@ def _max(xs):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("source", nargs="?", help="EPUB/PDF source to build")
-    parser.add_argument("--fixture", default=None, help="Fixture EPUB/PDF to benchmark (alias for source)")
-    parser.add_argument("--devices", default=None, help="Comma list of devices to benchmark (cpu,cuda)")
+    parser.add_argument(
+        "--fixture", default=None, help="Fixture EPUB/PDF to benchmark (alias for source)"
+    )
+    parser.add_argument(
+        "--devices", default=None, help="Comma list of devices to benchmark (cpu,cuda)"
+    )
     parser.add_argument("--work-root", default=".scribe")
     parser.add_argument("--out-dir", default=None)
     parser.add_argument("--chapters", default=None)
@@ -299,7 +319,9 @@ def main(argv=None):
     elif args.source:
         source_path = args.source
     else:
-        source_path = str(Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "bench_chapter.epub")
+        source_path = str(
+            Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "bench_chapter.epub"
+        )
     source = Path(source_path)
     out_dir = Path(args.out_dir) if args.out_dir else None
 
@@ -335,7 +357,7 @@ def main(argv=None):
 
         # phonemize = synth_total - inference
         times["phonemize"] = max(0.0, times["synth_total"] - times["inference"])
-        # concat/timing assembly = assemble_chapter wall minus the synthesis and
+        # The historical "concat" metric includes the spool and timings minus synthesis and
         # cache work that happens inside its synth_fn pass (non-overlapping).
         times["concat"] = max(
             0.0,
@@ -349,18 +371,31 @@ def main(argv=None):
         # provider check
         try:
             eng = create_engine("models", device=device)
-            providers = list(eng._kokoro.sess.get_providers()) if hasattr(eng._kokoro, "sess") else "n/a"
+            providers = (
+                list(eng._kokoro.sess.get_providers()) if hasattr(eng._kokoro, "sess") else "n/a"
+            )
         except Exception as exc:
             providers = f"error: {exc}"
         session_inputs = BENCH_SESSION_INPUTS
 
-        stage_list = ("draft", "phonemize", "inference", "cache_read", "cache_write", "concat", "encode")
+        stage_list = (
+            "draft",
+            "phonemize",
+            "inference",
+            "cache_read",
+            "cache_write",
+            "concat",
+            "encode",
+        )
         total_stage = sum(times[s] for s in stage_list)
         if total_stage <= 0:
             total_stage = wall
 
         print()
-        print(f"wall time: {wall:.2f}s   audio: {result.total_audio_ms/1000:.1f}s   RTF: {result.rtf:.2f}x")
+        print(
+            f"wall time: {wall:.2f}s   audio: {result.total_audio_ms / 1000:.1f}s   "
+            f"RTF: {result.rtf:.2f}x"
+        )
         print(f"providers: {providers}")
         print(f"session inputs: {session_inputs}")
         print()
@@ -369,15 +404,22 @@ def main(argv=None):
         print("-" * len(header))
         for s in stage_list:
             pct = 100.0 * times[s] / total_stage if total_stage else 0.0
-            print(f"{s:<14}{times[s]:>10.3f}{pct:>8.1f}%{counts.get(s,0):>8}")
+            print(f"{s:<14}{times[s]:>10.3f}{pct:>8.1f}%{counts.get(s, 0):>8}")
         print(f"{'TOTAL(stages)':<14}{total_stage:>10.3f}{'100.0':>8}%")
         print()
-        print(f"CPU util avg: {_avg(sampler.cpu_samples):.1f}%  max: {_max(sampler.cpu_samples):.1f}%")
+        print(
+            f"CPU util avg: {_avg(sampler.cpu_samples):.1f}%  max: {_max(sampler.cpu_samples):.1f}%"
+        )
         print(f"GPU % avg: {_avg(sampler.gpu_samples):.1f}%  max: {_max(sampler.gpu_samples):.1f}%")
-        print(f"peak RSS: {sampler.peak_rss:.1f} MB  last: {sampler.rss_samples[-1] if sampler.rss_samples else 0:.1f} MB")
+        print(
+            f"peak RSS: {sampler.peak_rss:.1f} MB  "
+            f"last: {sampler.rss_samples[-1] if sampler.rss_samples else 0:.1f} MB"
+        )
         print(f"cache hits: {result.cache_hits}  misses: {result.cache_misses}")
 
-    import glob, json as _json
+    import glob
+    import json as _json
+
     profile_files = sorted(glob.glob(ORT_PROFILE_PREFIX + "*"))
     op_totals = {}
     for pf in profile_files:
@@ -386,7 +428,9 @@ def main(argv=None):
             if isinstance(data, list):
                 for ev in data:
                     if isinstance(ev, dict) and "dur" in ev:
-                        op_totals[ev.get("name", "?")] = op_totals.get(ev.get("name", "?"), 0) + ev["dur"]
+                        op_totals[ev.get("name", "?")] = (
+                            op_totals.get(ev.get("name", "?"), 0) + ev["dur"]
+                        )
         except Exception:
             pass
     top_ops = sorted(op_totals.items(), key=lambda x: -x[1])[:15]
@@ -394,7 +438,7 @@ def main(argv=None):
     print("ORT profile files:", profile_files)
     print("Top ops (microseconds):")
     for name, dur in top_ops:
-        print(f"  {name:<40} {dur/1e6:>8.3f}s")
+        print(f"  {name:<40} {dur / 1e6:>8.3f}s")
 
     report = {
         "wall_s": wall,
@@ -406,7 +450,9 @@ def main(argv=None):
         "ort_top_ops_us": {n: d for n, d in top_ops},
         "stages_s": {s: times[s] for s in stage_list},
         "stage_calls": {s: counts.get(s, 0) for s in stage_list},
-        "stage_pct": {s: (100.0 * times[s] / total_stage if total_stage else 0.0) for s in stage_list},
+        "stage_pct": {
+            s: (100.0 * times[s] / total_stage if total_stage else 0.0) for s in stage_list
+        },
         "cpu_util_avg": _avg(sampler.cpu_samples),
         "cpu_util_max": _max(sampler.cpu_samples),
         "gpu_util_avg": _avg(sampler.gpu_samples),

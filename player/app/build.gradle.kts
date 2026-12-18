@@ -12,6 +12,11 @@ plugins {
 }
 
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
+val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
+val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
+val audioBenchmark = providers.gradleProperty("auloudAudioBenchmark").isPresent
+val audioDir = layout.buildDirectory.dir("generated/audio/" + if (tabEBuild) "tabE" else "arm")
 
 android {
     namespace = "app.auloud.player"
@@ -19,6 +24,9 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
+        if (searchBenchmark) applicationIdSuffix = ".phase4"
+        else if (isolatedTests) applicationIdSuffix = ".phase3"
+        buildConfigField("boolean", "NATIVE_AUDIO", nativeAudio.toString())
         minSdk = 24
         targetSdk = 36
         versionCode = 11
@@ -74,7 +82,18 @@ android {
         }
     }
 
+    sourceSets.getByName("test").java.srcDir("src/searchBenchmark/java")
+    if (searchBenchmark) {
+        require(!audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTest").java.srcDirs("src/searchBenchmark/java", "src/searchDevice/java")
+    }
+
     buildTypes {
+        if (searchBenchmark) getByName("debug").isDebuggable = false
+        if (audioBenchmark) {
+            require(isolatedTests && nativeAudio)
+            getByName("debug").isDebuggable = false
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -123,6 +142,53 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+    if (nativeAudio) sourceSets["main"].jniLibs.srcDir(audioDir)
+    if (audioBenchmark) {
+        sourceSets["androidTest"].java.srcDirs("src/audioBenchmark/java", "build/generated/phase1")
+    }
+}
+
+if (audioBenchmark) {
+    val baseline = providers.exec {
+        commandLine("git", "show", "8d78be0:player/app/src/main/java/app/auloud/player/render/ChapterAssembler.kt")
+    }.standardOutput.asText
+    val generateBaseline by tasks.registering {
+        val output = layout.buildDirectory.file("generated/phase1/PhaseOneAssembler.kt")
+        inputs.property("source", baseline)
+        outputs.file(output)
+        doLast {
+            val original = baseline.get()
+            val body = original.substring(original.indexOf("object ChapterAssembler {"))
+            output.get().asFile.apply {
+                parentFile.mkdirs()
+                writeText(original.substringBefore("/**") +
+                    body.replaceFirst("object ChapterAssembler", "object PhaseOneAssembler"))
+            }
+        }
+    }
+    tasks.named("preBuild").configure { dependsOn(generateBaseline) }
+}
+
+if (nativeAudio) {
+    val buildAudio by tasks.registering(Exec::class) {
+        val script = rootProject.file("tools/build_audio.py")
+        val rust = rootProject.file("../scribe-rs")
+        inputs.files(script, file("src/main/cpp/sentence.c"), rust.resolve("Cargo.lock"),
+            rust.resolve("rust-toolchain.toml"), rust.resolve("player-audio"))
+        outputs.dir(audioDir)
+        commandLine("uv", "run", "--no-project", "--python", "3.13", "python",
+            script, "--out", audioDir.get().asFile)
+        if (tabEBuild) args("--tab-e")
+    }
+    tasks.named("preBuild").configure { dependsOn(buildAudio) }
+}
+
+providers.gradleProperty("auloudHostAudio").orNull?.let { directory ->
+    tasks.withType<Test>().configureEach {
+        systemProperty("auloud.testNativeAudio", "true")
+        systemProperty("java.library.path", directory)
+        inputs.file(file("$directory/auloud_audio.dll"))
     }
 }
 

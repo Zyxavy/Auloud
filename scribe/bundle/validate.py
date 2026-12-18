@@ -50,6 +50,7 @@ from bundle.models import (
     RenderFingerprint,
     Sentence,
 )
+from bundle.rules import ALLOWED_SPEC_VERSIONS, ALLOWED_STATES, AUDIO_FORMATS, V1_SPEC_VERSIONS
 from draft import sha256_of_file
 from proc import no_window_kwargs
 
@@ -68,15 +69,7 @@ FORMAT_BITRATE_TOLERANCE_BPS = 8000
 AAC_BITRATE_TOLERANCE_BPS = 16000
 ALLOWED_SAMPLE_RATES = (24000, 22050)
 ALLOWED_SPAN_STYLES = ("italic", "bold")
-#: Manifest ``audio.format`` values (spec 2.0 part 2; 1.x books always mp3).
-AUDIO_FORMATS = ("mp3", "m4a")
-#: Roles carrying per-role gain (spec 2.0 part 2, same keys as D-095).
-GAIN_ROLES = ("narrator", "dialogue")
-#: Bundle contract versions accepted (spec v1.2 additive: range builds write "1.2";
-#: spec v2.0 major: unrendered books write "2.0", IN1 D-082).
-ALLOWED_SPEC_VERSIONS = ("1.0", "1.1", "1.2", "2.0")
-#: 1.x versions (rendered books with required audio and timings).
-V1_SPEC_VERSIONS = ("1.0", "1.1", "1.2")
+GAIN_ROLES = RESERVED_SPEAKERS
 
 FFPROBE_HELP = "Install ffmpeg (provides ffprobe), then re-run: winget install ffmpeg"
 
@@ -156,11 +149,13 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
             "stream=codec_name,channels,sample_rate,bit_rate",
             "-show_entries",
             "format=duration,format_name,bit_rate",
+            "-show_entries",
+            "packet=size",
             "-of",
             "json",
             str(path),
         ],
-        60,
+        120,
     )
     if info_raw.returncode != 0:
         detail = (info_raw.stderr or "").strip().splitlines()
@@ -194,7 +189,7 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
         duration_ms = round(float(fmt["duration"]) * 1000)
     except (KeyError, TypeError, ValueError):
         duration_ms = None
-    cbr_frames = _check_cbr_frames(ffprobe, path)
+    cbr_frames = _check_cbr_frames(info.get("packets", []))
     container = str(fmt.get("format_name", "") or "")
     return AudioProbe(
         codec=str(stream.get("codec_name", "")),
@@ -208,38 +203,27 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
     )
 
 
-def _check_cbr_frames(ffprobe: str, path: Path) -> bool:
+def _check_cbr_frames(packets: list[dict[str, str]]) -> bool:
     """True when all MP3 frame sizes are (near-)constant, as CBR requires.
 
     CBR MP3 frames have identical size (up to 1 byte of padding); VBR
     frames vary widely. Raises :class:`AudioProbeError` when sizes cannot
     be read at all.
     """
-    packets_raw = _run_ffprobe(
-        ffprobe,
-        [
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "packet=size",
-            "-of",
-            "json",
-            str(path),
-        ],
-        120,
-    )
-    if packets_raw.returncode != 0:
-        raise AudioProbeError("ffprobe failed: could not read audio packets")
     try:
-        packets = json.loads(packets_raw.stdout).get("packets", [])
-        sizes = [int(p["size"]) for p in packets]
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        sizes = (int(packet["size"]) for packet in packets)
+        smallest = next(sizes, None)
+        if smallest is None:
+            raise AudioProbeError("ffprobe found no audio packets")
+        largest = smallest
+        for size in sizes:
+            if size < smallest:
+                smallest = size
+            elif size > largest:
+                largest = size
+    except (KeyError, TypeError, ValueError) as exc:
         raise AudioProbeError(f"ffprobe packet output unreadable: {exc}") from exc
-    if not sizes:
-        raise AudioProbeError("ffprobe found no audio packets")
-    return max(sizes) - min(sizes) <= 1
+    return largest - smallest <= 1
 
 
 ProbeFn = Callable[[Path], AudioProbe]
@@ -521,8 +505,7 @@ def _validate_chapter_entry_audio(
         return
     if has_duration and (isinstance(entry.duration_ms, bool) or entry.duration_ms <= 0):
         result.errors.append(
-            f"manifest.json: chapter {entry.index} has "
-            f"non-positive duration_ms {entry.duration_ms}"
+            f"manifest.json: chapter {entry.index} has non-positive duration_ms {entry.duration_ms}"
         )
 
 
@@ -565,9 +548,7 @@ def _validate_device_fields(manifest: Manifest, result: ValidationResult) -> Non
     is_20 = manifest.spec_version == "2.0"
     if manifest.gain_db is not None:
         if not is_20:
-            result.errors.append(
-                "manifest.json: gain_db is 2.0-only (absent in 1.x bundles)"
-            )
+            result.errors.append("manifest.json: gain_db is 2.0-only (absent in 1.x bundles)")
         else:
             if not manifest.gain_db:
                 result.errors.append(
@@ -581,13 +562,10 @@ def _validate_device_fields(manifest: Manifest, result: ValidationResult) -> Non
                     )
                 elif not math.isfinite(value):
                     result.errors.append(
-                        f"manifest.json: gain_db.{role} must be a finite number "
-                        f"(got {value!r})"
+                        f"manifest.json: gain_db.{role} must be a finite number (got {value!r})"
                     )
     if manifest.encoder_offset_ms is not None and not is_20:
-        result.errors.append(
-            "manifest.json: encoder_offset_ms is 2.0-only (absent in 1.x bundles)"
-        )
+        result.errors.append("manifest.json: encoder_offset_ms is 2.0-only (absent in 1.x bundles)")
     for entry in manifest.chapters:
         fingerprint = entry.render_fingerprint
         if fingerprint is None:
@@ -614,9 +592,7 @@ def _validate_fingerprint(
 
     label = f"manifest.json: chapter {entry.index} render_fingerprint"
     if not fingerprint.engine.strip():
-        result.errors.append(
-            f"{label}.engine must be a non-empty string (namespaced engine id)"
-        )
+        result.errors.append(f"{label}.engine must be a non-empty string (namespaced engine id)")
     for role in RESERVED_SPEAKERS:
         voice = fingerprint.voices.get(role)
         if not isinstance(voice, str) or not voice.strip():
@@ -633,8 +609,7 @@ def _validate_fingerprint(
         speed = fingerprint.speeds.get(role)
         if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not speed > 0:
             result.errors.append(
-                f"{label}.speeds missing or invalid speed for role '{role}' "
-                "(need a number above 0)"
+                f"{label}.speeds missing or invalid speed for role '{role}' (need a number above 0)"
             )
     for role in fingerprint.speeds:
         if role not in RESERVED_SPEAKERS:
@@ -643,14 +618,12 @@ def _validate_fingerprint(
             )
     if not fingerprint.engine_versions:
         result.errors.append(
-            f"{label}.engine_versions present but empty "
-            "(need one version string per engine used)"
+            f"{label}.engine_versions present but empty (need one version string per engine used)"
         )
     for key, value in fingerprint.engine_versions.items():
         if not key.strip() or not value.strip():
             result.errors.append(
-                f"{label}.engine_versions has a blank engine or version "
-                "(need non-empty strings)"
+                f"{label}.engine_versions has a blank engine or version (need non-empty strings)"
             )
 
 
@@ -666,17 +639,19 @@ def _validate_render_state_consistency(manifest: Manifest, result: ValidationRes
     rendered = sum(1 for e in manifest.chapters if e.duration_ms is not None)
     unrendered = len(manifest.chapters) - rendered
     state = manifest.render_state
-    if state == "none" and rendered:
+    if state in ALLOWED_STATES[rendered > 0, unrendered > 0]:
+        return
+    if state == "none":
         result.errors.append(
             f"manifest.json: render_state 'none' but {rendered} chapter(s) carry "
             "duration_ms (unrendered books omit audio and duration_ms everywhere)"
         )
-    elif state == "complete" and unrendered:
+    elif state == "complete":
         result.errors.append(
             f"manifest.json: render_state 'complete' but {unrendered} chapter(s) omit "
             "duration_ms (rendered books carry audio and duration_ms everywhere)"
         )
-    elif state == "partial" and not (rendered and unrendered):
+    else:
         result.errors.append(
             "manifest.json: render_state 'partial' needs at least one rendered and "
             "one unrendered chapter "
@@ -843,9 +818,7 @@ def _validate_source(root: Path, manifest: Manifest, result: ValidationResult) -
         return
     path = _bundle_path(root, source.file)
     if path is None:
-        result.errors.append(
-            f"{source.file}: path escapes bundle (listed in manifest source)"
-        )
+        result.errors.append(f"{source.file}: path escapes bundle (listed in manifest source)")
         return
     if not path.is_file():
         result.errors.append(f"{source.file}: file missing (listed in manifest source)")
@@ -941,8 +914,7 @@ def _validate_chapter_content(
         isinstance(chapter.source_index, bool) or chapter.source_index < 1
     ):
         result.errors.append(
-            f"{label}: invalid source_index {chapter.source_index!r} "
-            "(need 1-based source chapter)"
+            f"{label}: invalid source_index {chapter.source_index!r} (need 1-based source chapter)"
         )
     if (entry.source_index is None) != (chapter.source_index is None):
         result.errors.append(
@@ -1038,16 +1010,12 @@ def _validate_chapter_duration_presence(
     """
     if chapter.duration_ms is None and entry.duration_ms is None:
         if manifest.spec_version in V1_SPEC_VERSIONS:
-            result.errors.append(
-                f"{label}: missing required field 'duration_ms' (absent)"
-            )
+            result.errors.append(f"{label}: missing required field 'duration_ms' (absent)")
             return False
         return True
     if chapter.duration_ms is not None and entry.duration_ms is not None:
         if chapter.duration_ms <= 0:
-            result.errors.append(
-                f"{label}: non-positive duration_ms {chapter.duration_ms}"
-            )
+            result.errors.append(f"{label}: non-positive duration_ms {chapter.duration_ms}")
         tolerance = (
             AAC_DURATION_TOLERANCE_MS
             if _audio_format_for_extension(entry.audio) == "m4a"
@@ -1132,9 +1100,7 @@ def _validate_unrendered_sentences(
                 "but the chapter has no duration_ms "
                 "(unrendered chapters omit start_ms and end_ms everywhere)"
             )
-        if sentence.page is not None and (
-            isinstance(sentence.page, bool) or sentence.page < 1
-        ):
+        if sentence.page is not None and (isinstance(sentence.page, bool) or sentence.page < 1):
             result.errors.append(
                 f"{label}: sentence {sentence.sid} has invalid page {sentence.page!r} "
                 "(need 1-based source page)"
@@ -1196,9 +1162,7 @@ def validate_sentence_timings(
             )
         if prev_end is not None and sentence.start_ms < prev_end:
             result.errors.append(f"{label}: sentence {sentence.sid} overlaps sentence {prev_sid}")
-        if sentence.page is not None and (
-            isinstance(sentence.page, bool) or sentence.page < 1
-        ):
+        if sentence.page is not None and (isinstance(sentence.page, bool) or sentence.page < 1):
             result.errors.append(
                 f"{label}: sentence {sentence.sid} has invalid page {sentence.page!r} "
                 "(need 1-based source page)"
@@ -1283,9 +1247,7 @@ def _validate_pages_with_blocks(
     seen: set[int] = set()
     for pos, entry in enumerate(pages):
         if entry.page < 1:
-            result.errors.append(
-                f"{label}: page entry {pos} has non-positive page {entry.page}"
-            )
+            result.errors.append(f"{label}: page entry {pos} has non-positive page {entry.page}")
         if entry.start_ms < 0 or entry.start_ms > chapter.duration_ms:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} outside "
@@ -1293,13 +1255,10 @@ def _validate_pages_with_blocks(
             )
         if prev_page is not None and entry.page <= prev_page:
             result.errors.append(
-                f"{label}: page entry {pos} page {entry.page} out of order "
-                f"(previous {prev_page})"
+                f"{label}: page entry {pos} page {entry.page} out of order (previous {prev_page})"
             )
         if prev_start is None and entry.start_ms != 0:
-            result.errors.append(
-                f"{label}: first page start_ms is {entry.start_ms}, expected 0"
-            )
+            result.errors.append(f"{label}: first page start_ms is {entry.start_ms}, expected 0")
         if prev_start is not None and entry.start_ms <= prev_start:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} out of order "
@@ -1310,9 +1269,7 @@ def _validate_pages_with_blocks(
         seen.add(entry.page)
         expected = first_start.get(entry.page)
         if expected is None:
-            result.errors.append(
-                f"{label}: page entry {pos} page {entry.page} has no sentences"
-            )
+            result.errors.append(f"{label}: page entry {pos} page {entry.page} has no sentences")
         elif expected != entry.start_ms:
             result.errors.append(
                 f"{label}: page entry {pos} start_ms {entry.start_ms} "
@@ -1323,8 +1280,7 @@ def _validate_pages_with_blocks(
     for sentence in sentences:
         if sentence.page is not None and sentence.page not in seen:
             result.errors.append(
-                f"{label}: sentence {sentence.sid} page {sentence.page} "
-                "missing from pages marks"
+                f"{label}: sentence {sentence.sid} page {sentence.page} missing from pages marks"
             )
 
 

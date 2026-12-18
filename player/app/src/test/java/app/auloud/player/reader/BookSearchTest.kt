@@ -3,6 +3,7 @@ package app.auloud.player.reader
 import app.auloud.player.storage.BundleStorage
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,13 +12,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookSearchTest {
-    private fun search(files: MutableMap<String, String>): BookSearch {
+    private fun search(
+        files: MutableMap<String, String>,
+        cache: SearchIndex? = SearchIndex(),
+        stream: Boolean = true
+    ): BookSearch {
         val storage = mockk<BundleStorage> {
+            every { openInput(any()) } answers {
+                if (stream) files[firstArg<String>().removePrefix("/book/")]?.byteInputStream() else null
+            }
             every { exists(any()) } answers { firstArg<String>().removePrefix("/book/") in files }
             every { sizeBytes(any()) } returns null
             every { readText(any()) } answers { files.getValue(firstArg<String>().removePrefix("/book/")) }
         }
-        return BookSearch(storage, "/book")
+        return BookSearch(storage, "/book", cache)
     }
 
     private fun manifest(vararg chapters: String) = """
@@ -94,5 +102,68 @@ class BookSearchTest {
         assertEquals(100, found.hits.size)
         assertEquals((1..100).toList(), found.hits.map { it.sid })
         assertTrue(found.hits.all { it.excerpt.length <= 152 && it.excerpt.contains("red door") })
+    }
+
+    @Test
+    fun indexRechecksSameSizeEditsReplacementsAndLostStorage() = runBlocking {
+        val cache = SearchIndex()
+        val files = mutableMapOf(
+            "manifest.json" to manifest(entry(1), entry(2)),
+            "text/1.json" to chapter(1, listOf("\u00c4bc", "red", "door")),
+            "text/2.json" to chapter(2, listOf("red door"))
+        )
+        val indexed = search(files, cache)
+        suspend fun compare(query: String) {
+            assertEquals(search(files, null).find(query), indexed.find(query))
+        }
+        compare("Red")
+        compare("Red")
+        compare("\u00e4Bc")
+        compare("red door")
+        compare("do")
+        val first = checkNotNull(indexed.find("red")).hits.first()
+        files["text/1.json"] = chapter(1, listOf("\u00c4bc", "bed", "door"))
+        compare("red")
+        assertNull(indexed.passage(first, "red"))
+        compare("bed")
+        compare("door")
+        files.remove("text/2.json")
+        compare("door")
+        files["text/1.json"] = "invalid"
+        compare("bed")
+        files["manifest.json"] = manifest(entry(2))
+        files["text/2.json"] = chapter(2, List(101) { "replacement" })
+        compare("place")
+    }
+
+    @Test
+    fun textOnlyStorageRevalidatesRepeatedQueriesAndManifestTitles() = runBlocking {
+        val files = mutableMapOf(
+            "manifest.json" to manifest(entry(1)),
+            "text/1.json" to chapter(1, listOf("Book \u212Aelvin", "book end"))
+        )
+        val indexed = search(files, stream = false)
+        assertEquals(2, checkNotNull(indexed.find("book")).hits.size)
+        assertEquals(1, checkNotNull(indexed.find("kelvin")).hits.size)
+        files["text/1.json"] = chapter(1, listOf("Book seller", "book end"))
+        assertTrue(checkNotNull(indexed.find("kelvin")).hits.isEmpty())
+        assertEquals(2, checkNotNull(indexed.find("book")).hits.size)
+        files["manifest.json"] = manifest(entry(1)).replace("Chapter 1", "Replacement")
+        assertEquals("Replacement", checkNotNull(indexed.find("book")).hits.first().chapterTitle)
+        files.clear()
+        assertNull(indexed.find("book"))
+    }
+
+    @Test(expected = CancellationException::class)
+    fun cancellationWhileReadingPropagatesToTheCaller() = runBlocking {
+        val cache = SearchIndex()
+        val storage = mockk<BundleStorage> {
+            every { exists(any()) } returns true
+            every { sizeBytes(any()) } returns null
+            every { readText("/book/manifest.json") } returns manifest(entry(1))
+            every { readText("/book/text/1.json") } throws CancellationException("cancelled")
+        }
+        BookSearch(storage, "/book", cache).find("needle")
+        Unit
     }
 }

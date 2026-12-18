@@ -52,6 +52,8 @@ class AndroidAudioEncoder(
     private var trackIndex: Int = -1
     private var muxerStarted: Boolean = false
     private var aborted: Boolean = false
+    private var primingFrames = 0
+    private var firstAudioUs: Long? = null
 
     init {
         require(chapterNumber >= 1) { "chapterNumber must be 1-based, got $chapterNumber." }
@@ -88,6 +90,12 @@ class AndroidAudioEncoder(
             )
         }
         codec = startedCodec
+        // The 24 kHz C2 AAC-LC beep trace starts with 2,048 silent samples (D-253).
+        if (startedCodec.name == "c2.android.aac.encoder" &&
+            config.sampleRateHz == EncoderConfig.SAMPLE_RATE_HZ
+        ) {
+            primingFrames = 2
+        }
         try {
             muxer = MediaMuxer(tmpPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         } catch (e: Exception) {
@@ -350,6 +358,8 @@ class AndroidAudioEncoder(
             try {
                 if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                     // Codec-config bytes ride the format change, never the muxer.
+                } else if (info.size > 0 && primingFrames > 0) {
+                    primingFrames--
                 } else if (info.size > 0) {
                     if (!muxerStarted) {
                         throw EncoderErrors.muxer(
@@ -360,6 +370,8 @@ class AndroidAudioEncoder(
                     }
                     outBuf.position(info.offset)
                     outBuf.limit(info.offset + info.size)
+                    val origin = firstAudioUs ?: info.presentationTimeUs.also { firstAudioUs = it }
+                    info.presentationTimeUs -= origin
                     try {
                         activeMuxer.writeSampleData(trackIndex, outBuf, info)
                     } catch (e: Exception) {

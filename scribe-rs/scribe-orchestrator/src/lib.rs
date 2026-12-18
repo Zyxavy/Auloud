@@ -91,7 +91,11 @@ pub fn spawn_frame_reader<R: Read + Send + 'static>(mut reader: R) -> Receiver<F
 }
 
 /// Waits for worker `index`'s next reply. An error names the worker; the caller kills the child.
-pub fn next_frame(index: usize, frames: &Receiver<Frame>, timeout: Duration) -> Result<Envelope, String> {
+pub fn next_frame(
+    index: usize,
+    frames: &Receiver<Frame>,
+    timeout: Duration,
+) -> Result<Envelope, String> {
     match frames.recv_timeout(timeout) {
         Ok(Ok(env)) if env.v != PROTOCOL_VERSION => Err(format!(
             "worker {index} sent protocol version {}, expected {PROTOCOL_VERSION}",
@@ -103,7 +107,9 @@ pub fn next_frame(index: usize, frames: &Receiver<Frame>, timeout: Duration) -> 
         }
         Ok(Err(FrameError::Io(e))) => Err(format!("worker {index} read failed: {e}")),
         Ok(Err(FrameError::Invalid(e))) => Err(format!("worker {index} sent a bad frame: {e}")),
-        Err(RecvTimeoutError::Timeout) => Err(format!("worker {index} timed out after {timeout:?}")),
+        Err(RecvTimeoutError::Timeout) => {
+            Err(format!("worker {index} timed out after {timeout:?}"))
+        }
     }
 }
 
@@ -164,7 +170,9 @@ fn synth_batch<W: Write>(
     let index = link.index;
     let mut expected: BTreeMap<_, _> = items.iter().map(|item| (item.index, false)).collect();
     if expected.len() != items.len() {
-        return Err(format!("batch {batch_id} contains duplicate sentence indexes"));
+        return Err(format!(
+            "batch {batch_id} contains duplicate sentence indexes"
+        ));
     }
     let batch = Envelope {
         v: PROTOCOL_VERSION,
@@ -184,7 +192,9 @@ fn synth_batch<W: Write>(
     }
     let (reply_batch_id, results) = match reply.body {
         MessageBody::BatchDone { batch_id, results } => (batch_id, Ok(results)),
-        MessageBody::BatchError { batch_id, message, .. } => (batch_id, Err(message)),
+        MessageBody::BatchError {
+            batch_id, message, ..
+        } => (batch_id, Err(message)),
         _ => return Err(format!("worker {index} sent an unexpected reply")),
     };
     if reply_batch_id != batch.id {
@@ -214,7 +224,10 @@ fn synth_batch<W: Write>(
         }
     }
     if let Some((sid, _)) = expected.into_iter().find(|(_, seen)| !*seen) {
-        return Err(format!("worker {index} omitted sentence {sid} for batch {}", batch.id));
+        return Err(format!(
+            "worker {index} omitted sentence {sid} for batch {}",
+            batch.id
+        ));
     }
     Ok(results)
 }
@@ -282,14 +295,20 @@ mod tests {
         Envelope {
             v: PROTOCOL_VERSION,
             id: "ch1-b0".to_string(),
-            body: MessageBody::BatchDone { batch_id: "ch1-b0".to_string(), results },
+            body: MessageBody::BatchDone {
+                batch_id: "ch1-b0".to_string(),
+                results,
+            },
         }
     }
 
     #[test]
     fn zero_length_prefix_is_an_error() {
         let mut reader = Cursor::new(vec![0u8, 0, 0, 0]);
-        assert!(matches!(read_frame_sync(&mut reader), Err(FrameError::Invalid(_))));
+        assert!(matches!(
+            read_frame_sync(&mut reader),
+            Err(FrameError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -297,7 +316,9 @@ mod tests {
         // Only the header follows. A size check that ran after reading the payload would say Closed.
         let mut reader = Cursor::new(vec![0xFFu8; 4]);
         match read_frame_sync(&mut reader) {
-            Err(FrameError::Invalid(message)) => assert!(message.contains("4294967295"), "{message}"),
+            Err(FrameError::Invalid(message)) => {
+                assert!(message.contains("4294967295"), "{message}")
+            }
             other => panic!("expected Invalid, got {other:?}"),
         }
     }
@@ -307,12 +328,19 @@ mod tests {
         let mut bytes = 10u32.to_le_bytes().to_vec();
         bytes.extend_from_slice(b"{\"v\"");
         let mut reader = Cursor::new(bytes);
-        assert_eq!(read_frame_sync(&mut reader).unwrap_err(), FrameError::Closed);
+        assert_eq!(
+            read_frame_sync(&mut reader).unwrap_err(),
+            FrameError::Closed
+        );
     }
 
     #[test]
     fn encoded_frame_round_trips() {
-        let env = Envelope { v: PROTOCOL_VERSION, id: "x".to_string(), body: MessageBody::Shutdown };
+        let env = Envelope {
+            v: PROTOCOL_VERSION,
+            id: "x".to_string(),
+            body: MessageBody::Shutdown,
+        };
         let mut reader = Cursor::new(encode_frame(&env));
         assert_eq!(read_frame_sync(&mut reader).unwrap().id, "x");
     }
@@ -346,22 +374,34 @@ mod tests {
         };
         let stop = AtomicBool::new(false);
         let (progress, progress_rx) = mpsc::sync_channel(1);
-        let work = std::iter::once(batch_with_sentences())
-            .chain(std::iter::once_with(|| panic!("worker pulled work after timing out")));
+        let work = std::iter::once(batch_with_sentences()).chain(std::iter::once_with(|| {
+            panic!("worker pulled work after timing out")
+        }));
         let err = run_worker(link, work, &stop, &progress).unwrap_err();
         assert_eq!(err, "worker 2 timed out after 50ms");
         assert!(stop.load(Ordering::SeqCst));
-        assert!(matches!(progress_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            progress_rx.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
     }
 
     #[test]
     fn worker_error_sets_stop_for_the_others() {
         let (tx, rx) = mpsc::channel();
         tx.send(batch_error("ch1-b0", "boom")).unwrap();
-        let link = WorkerLink { index: 0, stdin: Vec::new(), frames: rx, timeout: Duration::from_secs(5) };
+        let link = WorkerLink {
+            index: 0,
+            stdin: Vec::new(),
+            frames: rx,
+            timeout: Duration::from_secs(5),
+        };
         let stop = AtomicBool::new(false);
         let (progress, _progress_rx) = mpsc::sync_channel(1);
-        assert_eq!(run_worker(link, one_batch(), &stop, &progress).unwrap_err(), "boom");
+        assert_eq!(
+            run_worker(link, one_batch(), &stop, &progress).unwrap_err(),
+            "boom"
+        );
         assert!(stop.load(Ordering::SeqCst));
     }
 
@@ -369,7 +409,12 @@ mod tests {
     fn stopped_worker_sends_no_batch_only_shutdown() {
         let (_tx, rx) = mpsc::channel::<Frame>();
         let mut sent = Vec::new();
-        let link = WorkerLink { index: 1, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
+        let link = WorkerLink {
+            index: 1,
+            stdin: &mut sent,
+            frames: rx,
+            timeout: Duration::from_secs(5),
+        };
         let stop = AtomicBool::new(true);
         let (progress, _progress_rx) = mpsc::sync_channel(1);
         let work = std::iter::once_with(|| panic!("stopped worker pulled work"));
@@ -384,7 +429,12 @@ mod tests {
     fn cancellation_while_pulling_a_batch_sends_only_shutdown() {
         let (_tx, rx) = mpsc::channel();
         let mut sent = Vec::new();
-        let link = WorkerLink { index: 1, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
+        let link = WorkerLink {
+            index: 1,
+            stdin: &mut sent,
+            frames: rx,
+            timeout: Duration::from_secs(5),
+        };
         let stop = AtomicBool::new(false);
         let (progress, _progress_rx) = mpsc::sync_channel(1);
         let work = std::iter::once_with(|| {
@@ -393,7 +443,10 @@ mod tests {
         });
         assert!(run_worker(link, work, &stop, &progress).unwrap().is_empty());
         let mut sink = Cursor::new(sent);
-        assert!(matches!(read_frame_sync(&mut sink).unwrap().body, MessageBody::Shutdown));
+        assert!(matches!(
+            read_frame_sync(&mut sink).unwrap().body,
+            MessageBody::Shutdown
+        ));
         assert_eq!(read_frame_sync(&mut sink).unwrap_err(), FrameError::Closed);
     }
 
@@ -402,7 +455,12 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         tx.send(Ok(batch_done(&[2, 1]))).unwrap();
         let mut sent = Vec::new();
-        let link = WorkerLink { index: 0, stdin: &mut sent, frames: rx, timeout: Duration::from_secs(5) };
+        let link = WorkerLink {
+            index: 0,
+            stdin: &mut sent,
+            frames: rx,
+            timeout: Duration::from_secs(5),
+        };
         let stop = AtomicBool::new(false);
         let (progress, progress_rx) = mpsc::sync_channel(1);
         let finished = run_worker(link, [batch_with_sentences()], &stop, &progress).unwrap();
@@ -410,7 +468,13 @@ mod tests {
             panic!("expected one finished batch");
         };
         assert_eq!(*chapter, 1);
-        assert_eq!(results.iter().map(|result| result.index).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(
+            results
+                .iter()
+                .map(|result| result.index)
+                .collect::<Vec<_>>(),
+            [2, 1]
+        );
         assert_eq!(
             progress_rx.try_recv().unwrap(),
             Progress {
@@ -440,13 +504,21 @@ mod tests {
         ] {
             let (tx, rx) = mpsc::channel();
             tx.send(reply).unwrap();
-            let link = WorkerLink { index: 0, stdin: Vec::new(), frames: rx, timeout: Duration::from_secs(5) };
+            let link = WorkerLink {
+                index: 0,
+                stdin: Vec::new(),
+                frames: rx,
+                timeout: Duration::from_secs(5),
+            };
             let stop = AtomicBool::new(false);
             let (progress, progress_rx) = mpsc::sync_channel(1);
             let error = run_worker(link, [batch_with_sentences()], &stop, &progress).unwrap_err();
             assert!(error.contains(expected), "{error}");
             assert!(stop.load(Ordering::SeqCst));
-            assert!(matches!(progress_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            assert!(matches!(
+                progress_rx.try_recv(),
+                Err(mpsc::TryRecvError::Empty)
+            ));
         }
     }
 }
