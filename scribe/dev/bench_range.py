@@ -51,8 +51,10 @@ def uneven_dialogue(script):
                 sid = sentence["sid"]
                 if sid > 1:
                     sentence["text"] = (
-                        f'"Please check cabin {100 * i + sid} before we leave for the station," she said. '
-                        if i % 2 == 0 else '"Yes." '
+                        f'"Please check cabin {100 * i + sid} '
+                        'before we leave for the station," she said. '
+                        if i % 2 == 0
+                        else '"Yes." '
                     )
     script.write_text(json.dumps(data), encoding="utf-8")
 
@@ -109,9 +111,7 @@ def check_export(bundle, info, script):
 def decoded_levels(ffmpeg, path):
     import numpy as np
 
-    raw = subprocess.check_output(
-        [ffmpeg, "-v", "error", "-i", path, "-f", "f32le", "-"]
-    )
+    raw = subprocess.check_output([ffmpeg, "-v", "error", "-i", path, "-f", "f32le", "-"])
     pcm = np.frombuffer(raw, dtype="<f4")
     peak = np.max(np.abs(pcm))
     rms = np.sqrt(np.mean(pcm * pcm, dtype=np.float64))
@@ -155,8 +155,11 @@ def measure(case, chapters, device, port, workspace, script, helper, *, levels=F
     exported = read(bundle / "manifest.json")
     info = exported["chapters"]
     ids = [item["source_index"] for item in info]
-    if (ids != selected or exported["id"] != bundle_id
-            or [item["index"] for item in info] != list(range(1, len(ids) + 1))):
+    if (
+        ids != selected
+        or exported["id"] != bundle_id
+        or [item["index"] for item in info] != list(range(1, len(ids) + 1))
+    ):
         raise ValueError("Wrong range exported")
     timing, boundaries = check_export(bundle, info, script)
     result = dict(
@@ -253,15 +256,26 @@ def series(args, script, device, trial, size, dispatch=None, pipeline=None):
             ]
         )
         try:
+            wait_for(lambda: (workspace / "samples.csv").exists(), timeout=30)
             previous = {}
             for case, selection in cases_for(size):
-                measure(case, selection, device, port, workspace, target / script.name, helper,
-                        levels=bool(pipeline))
+                measure(
+                    case,
+                    selection,
+                    device,
+                    port,
+                    workspace,
+                    target / script.name,
+                    helper,
+                    levels=bool(pipeline),
+                )
                 for path, sha in previous.items():
                     if digest(path) != sha:
                         raise ValueError("Earlier range changed during another export")
                 if case == "warm" and size == "20":
-                    previous = {p: digest(p) for p in (workspace / "bundles").rglob("*") if p.is_file()}
+                    previous = {
+                        p: digest(p) for p in (workspace / "bundles").rglob("*") if p.is_file()
+                    }
         finally:
             if app.poll() is None:
                 click(port, "", device, "quit")
@@ -291,11 +305,17 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--compare-dispatch", action="store_true")
-    comparison.add_argument("--compare-pipeline", action="store_true",
-                            help="Alternate sequential and overlapping cold GPU renders of 201-220")
+    comparison.add_argument(
+        "--compare-pipeline",
+        action="store_true",
+        help="Alternate sequential and overlapping cold GPU renders of 201-220",
+    )
     parser.add_argument("--devices", nargs="+", choices=["auto", "cpu"], default=["auto", "cpu"])
     parser.add_argument(
-        "--sizes", nargs="+", choices=["1", "5", "20", "pause", "dialogue"], default=["1", "5", "20", "pause"]
+        "--sizes",
+        nargs="+",
+        choices=["1", "5", "20", "pause", "dialogue"],
+        default=["1", "5", "20", "pause"],
     )
     args = parser.parse_args()
     if args.runs < 1:

@@ -73,7 +73,16 @@ def summarize(result, rows, samples):
     }
     if case in expected and reused != expected[case]:
         raise ValueError(f"Unexpected {case} reuse: {reused}")
-    if "dispatched" in result and result["dispatched"] != rebuilt:
+    if case == "pause" and "dispatched" in result:
+        # Resume can assemble a chapter entirely from speech cached before Pause.
+        dispatched = result["dispatched"]
+        resumed_frames = sum(r["name"] == "frame" and r["start"] >= t["resume"] for r in rows)
+        if (
+            dispatched != sorted(set(dispatched).intersection(rebuilt))
+            or len(dispatched) != resumed_frames
+        ):
+            raise ValueError("Unexpected resumed chapter dispatch")
+    elif "dispatched" in result and result["dispatched"] != rebuilt:
         raise ValueError("Dispatched chapters differ from rebuilt chapters")
     if any(r["chapter"] not in selected for r in rows if "chapter" in r):
         raise ValueError("Work outside the selection")
@@ -124,7 +133,7 @@ def summarize(result, rows, samples):
         metrics["bundle_id"] = result["bundle_id"]
     if "requests" in result:
         metrics["requests"] = result["requests"]
-        if case != "pause" and result["requests"] != counts["misses"]:
+        if result["requests"] != counts["misses"]:
             raise ValueError("Dispatched requests differ from synthesis misses")
     if "text_timing_sha256" in result:
         metrics["text_timing_sha256"] = result["text_timing_sha256"]
@@ -242,8 +251,15 @@ def report(root):
     for name, runs in grouped.items():
         print(name, len(runs), end=" ")
         for field in [
-            "first_s", "wall_s", "selected_x", "ram_mib", "vram_mib",
-            "idle_worker_s", "max_boundary_delta_ms", "first_selected_s", "synthesis_after_first_s",
+            "first_s",
+            "wall_s",
+            "selected_x",
+            "ram_mib",
+            "vram_mib",
+            "idle_worker_s",
+            "max_boundary_delta_ms",
+            "first_selected_s",
+            "synthesis_after_first_s",
         ]:
             values = [r[field] for r in runs if r.get(field) is not None]
             if values:
