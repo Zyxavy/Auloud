@@ -2099,3 +2099,7 @@ Scribe and Player now consume the same accepted versions, reserved speakers, ren
 ### D-256: Keep a bounded Kotlin search index while the dialog is open
 
 A disk copy of chapter text cost more I/O than the original scan. Instead, retain a 2 KiB trigram filter per chapter for at most 1,024 chapters and the last result. Verify the manifest and each relevant source by content before reuse. Reopening the dialog starts fresh. This leaves no book text in a separate persistent cache and needs no database migration. See the [Phase 4 measurements](perf/rust-migration-phase4.md).
+
+### D-257: Keep Kokoro workers scoped to one job
+
+A retained Python worker shortened the next edit but held 581 MiB on CPU or 1,070 MiB on CUDA while idle. Cold reply times missed the adoption threshold. Warm exports already avoid inference. Keep the supervisor responsible for shutdown and cancellation, and investigate the observed variation in sentence timings before changing inference hosts. See the [Phase 5 measurements](perf/rust-migration-phase5.md).

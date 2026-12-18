@@ -14,6 +14,7 @@ See the [Phase 1 measurements](../perf/rust-migration-phase1.md) for the Python 
 The [Phase 2 measurements](../perf/rust-migration-phase2.md) cover cached assembly and concurrent exports in the packaged Windows helper.
 The [Phase 3 measurements](../perf/rust-migration-phase3.md) cover compiled Android assembly, AAC validation and the opt-in native builds.
 The [Phase 4 measurements](../perf/rust-migration-phase4.md) cover shared validation, MP3 inspection and repeated Player searches.
+The [Phase 5 measurements](../perf/rust-migration-phase5.md) compare worker reuse with restarting Kokoro and record the decision to keep job-scoped workers.
 
 ## Run after each phase
 
