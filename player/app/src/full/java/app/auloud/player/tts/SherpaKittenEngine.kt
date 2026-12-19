@@ -111,19 +111,14 @@ class SherpaKittenHandle(pack: KittenPack, numThreads: Int = 2) : KittenHandle {
     )
 
     override fun generate(text: String, sid: Int, speed: Float): Pair<FloatArray, Int> {
-        val audio = tts.generateWithConfigAndCallback(
+        val audio = tts.generateWithConfig(
             text,
-            GenerationConfig(sid = sid, speed = speed),
-            CALLBACK
+            GenerationConfig(sid = sid, speed = speed)
         )
         return audio.samples to audio.sampleRate
     }
 
     override fun release() {
         runCatching { tts.release() }
-    }
-
-    companion object {
-        private val CALLBACK = fun(@Suppress("unused") samples: FloatArray): Int = 1
     }
 }

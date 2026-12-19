@@ -18,7 +18,7 @@ import java.io.File
  * Scribe's `PiperEngine`) voices load lazily and stay cached: two voices
  * means two native instances (~170 MB each on the Tab E per the Slice 7
  * spike — the two-voice mode this buys is exactly D-071's narrator +
- * dialogue pair). `generateWithConfigAndCallback` returns PCM directly,
+ * dialogue pair). `generateWithConfig` returns PCM directly,
  * so unlike the System tier there is no WAV round-trip; the audio rate
  * rides per call in [SynthesizedAudio].
  *
@@ -143,19 +143,14 @@ class SherpaPiperHandle(packDir: File, modelFile: File) : PiperHandle {
     )
 
     override fun generate(text: String, speed: Float): Pair<FloatArray, Int> {
-        val audio = tts.generateWithConfigAndCallback(
+        val audio = tts.generateWithConfig(
             text,
-            GenerationConfig(sid = 0, speed = speed),
-            CALLBACK
+            GenerationConfig(sid = 0, speed = speed)
         )
         return audio.samples to audio.sampleRate
     }
 
     override fun release() {
         runCatching { tts.release() }
-    }
-
-    companion object {
-        private val CALLBACK = fun(@Suppress("unused") samples: FloatArray): Int = 1
     }
 }
