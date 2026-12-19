@@ -1,0 +1,121 @@
+# Performance and Storage Initiative (P1 to P15)
+
+**Branch:** `perf/player-performance` (single branch, one work package per commit).
+**Status:** P1 and P2 have Tab A7 measurements recorded; P3 is in progress on the Galaxy Tab A7. P4 to P10 remain open on Player, with #71, #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+
+## 1. Ground Rules and Prior Decisions
+
+Every work package in this plan follows [agent-workflow.md](../agent-workflow.md) and preserves the decisions already recorded in [DECISIONS.md](../DECISIONS.md):
+
+- **Evidence before defaults:** Compare candidates against their baseline across at least five alternating paired runs with fixed hardware, inputs, model versions and concurrency. Report median and range, preserve raw captures, and treat unmeasured speedups as hypotheses until proven.
+- **Hard constraints:** Player stays `minSdk 24`, offline apart from the LAN receiver, with Apache-2.0/MIT/BSD-only dependencies in `core` and one chapter JSON loaded at a time. Scribe runs `ffmpeg` and `ffprobe` as separate processes (never linked).
+- **Bundle contract gate:** Never change the bundle format without owner approval, a [03-BundleSpec.md](../03-BundleSpec.md) update, regenerated `scribe-spec` tables and a `DECISIONS.md` entry first.
+- **Dependency gate:** Ask before adding or upgrading any dependency; check license compatibility and `minSdk 24` support first.
+- **Prior decisions to respect:**
+  - **D-252:** Keep the float32 assembly spool in Scribe; even a 24-bit FLAC round trip alters samples.
+  - **D-254:** Keep Player native audio (`player-audio`) opt-in until 32-bit ARM (`armeabi-v7a`) behavior and battery cost are measured.
+  - **D-255:** Keep `ffprobe` authoritative until native MP3 frame inspection matches `ffprobe` duration within the 50 ms spec tolerance and proves corruption parity.
+  - **D-257:** Keep Kokoro workers scoped to one job (no persistent idle worker).
+- **Branch hygiene:** Leave active P3 changes on `perf/player-performance` untouched until committed or finished; stage only files owned by the active work package.
+
+## 2. Measured Baselines and Observed Hotspots
+
+These figures come from existing benchmark reports and local workspace inspection (2026-12-18 to 2026-12-19):
+
+| Surface | Observed Baseline | Reference |
+| --- | --- | --- |
+| Player EPUB 100-ch import (Tab A7) | 658 ms first available (-27.4% vs. P1), 1,258 ms complete, 70.7 MiB peak PSS | [player-p2.md](../perf/player-p2.md) |
+| Player PDF 100-pg import (Tab A7) | 2,526 ms first available (-5.0% vs. P1), 2,783 ms complete, 84.3 MiB peak PSS | [player-p2.md](../perf/player-p2.md) |
+| Player offline assembly (Tab A7) | Rust `player-audio`: -41.0% CPU, -48.0% ART alloc (opt-in only, 32-bit + battery open) | [rust-migration-phase3.md](../perf/rust-migration-phase3.md) |
+| Player Core release APK | 10.36 MB total; `org/bouncycastle/pqc/**` accounts for 4.04 MB compressed (7.97 MB raw, 39%) | Workspace APK audit |
+| Player Full release APK | 62.20 MB total; uncompressed dual-ABI `libonnxruntime.so` + `libsherpa-onnx-*.so` = 52.9 MB | Workspace APK audit |
+| Scribe 20-ch warm export validation | 5.53 s of 10.03 s total wall time (55%) spent in sequential `ffprobe.exe` calls | [rust-migration-phase5.md](../perf/rust-migration-phase5.md) |
+| Scribe pre-assembly speech inspection | ~380 ms / 100 sentences in NumPy (`speech_check.py`), slower than FLAC replay (275 ms) | [rust-migration-phase2.md](../perf/rust-migration-phase2.md) |
+| Scribe local sentence caches | 180,445 loose 24-bit `.flac` files = 34.96 GiB (single book up to 83,819 files / 18.25 GiB) | Workspace + 200-file sample |
+| Scribe 16-bit FLAC cache sample | 200 sampled files: 42.10 MB to 19.23 MB (-54.33%), 0 sample-count diffs, max 1 PCM16 LSB diff | Senior review experiment |
+| Scribe monolithic `script.json` | 54.6 MB to 157.1 MB per large webnovel; parsed whole by UI and build | Workspace audit |
+| Scribe workspace library scan | `books.py` runs 6 unpruned `rglob()` walks, hashes sources, parses `script.json`, and runs `validate_bundle_safe()` with `ffprobe` on every bundle | `scribe/ui/books.py:134,165,624` |
+
+## 3. Unified Issue Map (P1 to P15)
+
+| Issue | Scope | Component | Status / Role |
+| --- | --- | --- | --- |
+| [#66 P1](https://github.com/Zyxavy/Auloud/issues/66) | Establish device performance baselines | Player | Baseline recorded (Tab A7) |
+| [#67 P2](https://github.com/Zyxavy/Auloud/issues/67) | Prepare EPUB and PDF chapters incrementally | Player | Measured; remaining discovery cost feeds P10 |
+| [#68 P3](https://github.com/Zyxavy/Auloud/issues/68) | Benchmark neural voice packs on Android | Player | Active (17/70 trials complete; awaiting Tab A7) |
+| [#69 P4](https://github.com/Zyxavy/Auloud/issues/69) | Stream neural speech with a bounded audio buffer | Player | Open; ensure PCM output is reusable by P6 |
+| [#70 P5](https://github.com/Zyxavy/Auloud/issues/70) | Offer voice quality tiers and device recommendations | Player | Open |
+| [#71 P6](https://github.com/Zyxavy/Auloud/issues/71) | Reuse speech for replay and offline rendering | Player | Expanded: packed spool/cache, LRU eviction, native `SpoolPcm` |
+| [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | Open (Compose + `PdfRenderer` display) |
+| [#73 P8](https://github.com/Zyxavy/Auloud/issues/73) | Verify battery, thermal and screen-off playback | Player | Expanded: native vs. Kotlin 32-bit/battery gate + Gradle flag fix (D-254) |
+| [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | Expanded: BouncyCastle PQC exclude, compressed `.so`, ABI splits, codec transfer baselines |
+| [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | Expanded: lazy EPUB/PDF discovery first, shared `auloud-ingest`, PDFium vs. PDFBox |
+| [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | New: decouple library validation, pruned scan, event tail, `draft_meta.json`, compact JSON, batched spaCy |
+| [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | New: cache stats/prune, stdlib SQLite packed 16-bit FLAC (5 GiB soft cap), publication storage |
+| [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | New: remove redundant FFprobe calls, native MP3 LAME delay/padding gate (D-255), Rust `speech_check` |
+| [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | New: chapter-indexed draft store replacing monolithic `script.json` loads |
+| [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | New: governed Opus (32k/24k) and 32k AAC evaluation, optional source omission decision |
+
+## 4. Recommended Execution Order
+
+| Order | Work | Dependency / Notes |
+| --- | --- | --- |
+| 1 | Finish P3 (#68) neural voice sweep | Active on Tab A7 |
+| 2 | P4 (#69) and P5 (#70) streaming and voice tiers | Depends on P3 results |
+| 3 | P11 (#77) Scribe workspace and draft performance | Independent of tablet hardware; can run whenever tablet is unavailable |
+| 4 | P12 (#78) Scribe cache pruning and packed storage | Independent of tablet hardware |
+| 5 | P6 (#71) Player speech reuse and packed spool | Depends on P4; shares bounded-cache lessons from P12 |
+| 6 | P13 (#79) Scribe validation and speech inspection | Independent of tablet hardware |
+| 7 | P7 (#72), P8 (#73), P9 (#74) reader, endurance, native audio, APK and transfer | Requires Tab A7 (plus 32-bit check for D-254) |
+| 8 | P10 (#75) lazy ingest, shared Rust core and PDFium benchmark | Reviews P1 to P9 first; isolate lazy algorithm before native rewrite |
+| 9 | P14 (#80) chapter-indexed draft storage | Builds on P11 metadata patterns |
+| 10 | P15 (#81) Opus bundles, 32k AAC and optional source omission | Requires explicit spec and `DECISIONS.md` approval before implementation |
+| 11 | Experimental: Kokoro CUDA mixed-precision spike | Optional research probe under P13 only if profiling justifies it |
+
+## 5. Detailed Work Package Specs (New and Expanded Scope)
+
+### P11 (#77): Scribe Workspace and Draft Performance
+- **Library validation decoupling (`scribe/ui/books.py`):** Stop calling `validate_bundle_safe()` with `ffprobe` on every library refresh. Persist the last verified bundle verdict alongside its manifest digest and file stats; display clearly whether a bundle is verified or needs revalidation. Keep full validation on explicit Validate, Publish, and Transfer actions. Cache source SHA-256 against `(path, size, mtime_ns)` to avoid re-hashing unchanged EPUB/PDF files on every scan.
+- **Pruned workspace traversal (`scribe/ui/books.py`):** Replace the six `Path.rglob()` loops in `find_source_files` with a single `os.walk()` pruning `SKIP_DIR_PARTS` and hidden directories in place so `.scribe/*/cache/` is never entered.
+- **Bounded event tail (`scribe/ui/books.py`):** Replace full-file `events.jsonl` reads in `read_events_tail` with a reverse-seek reader that tolerates incomplete or oversized trailing lines.
+- **Draft metadata sidecar (`scribe/draft.py`, `scribe/ui/books.py`):** Write `draft_meta.json` (book id, title, author, chapter count, total sentences, `source_sha256`, `attribution_rules_version`, `script_mtime_ns`, `script_size`) alongside `script.json`, with stale-metadata fallback to `script.json`.
+- **Compact internal JSON:** Use deterministic compact JSON (`separators=(",", ":")`, `sort_keys=True`) for `script.json` and `render/text/*.json` while preserving twice-run byte-identity tests.
+- **Batched spaCy attribution (`scribe/text/speakers.py`, `scribe/text/attribution.py`):** Profile repeated paragraph parses first; deduplicate `Doc` instances per unique paragraph within a chapter and batch via `nlp.pipe()` with strict byte-identical output parity on all golden and dialogue tests.
+
+### P12 (#78): Scribe Speech Cache and Storage
+- **Visibility and safe pruning (`scribe/tts/cache.py`, `scribe/cli.py`):** Add `scribe cache stats` and `scribe cache prune [--max-gb N] [--older-than-days D] [--dry-run]`, refusing to evict entries belonging to any book holding a live `.scribe.lock`.
+- **Packed 16-bit FLAC candidate (Python stdlib `sqlite3` first):**
+  - Store compressed 16-bit FLAC blobs in a WAL-mode SQLite database (`PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=10000`, `PRAGMA auto_vacuum=INCREMENTAL`), committing once per `synth_batch` frame to support concurrent `scribe-orchestrator` workers cleanly.
+  - Keep read-through compatibility for existing loose 24-bit `.flac` files and preserve the float32 assembly spool (D-252).
+  - Enforce a configurable 5 GiB soft workspace cap that protects active/in-progress books during temporary overruns and measures actual physical disk reclamation (`incremental_vacuum`).
+  - Benchmark and verify speech inspection (`speech_check.py`), clipping detection, quiet voices, gain scaling, cold/warm exports and interrupted renders before changing the default. Defer lossy Opus sentence caching and any Rust cache crate until SQLite numbers show a need.
+- **Publication storage (`scribe/bundle/writer.py`):** Do not use unprotected plain hardlinks that allow external bundle edits to mutate private `render/audio/` files. Evaluate safe alternatives (such as optional post-publish `render/audio/` cleanup or read-only opt-in linking) separately.
+
+### P13 (#79): Scribe Validation and Audio Processing
+- **Eliminate redundant probes first:** Audit and remove duplicate `ffprobe.exe` invocations across `scribe/audio/encode.py`, `scribe/build.py` (`chapter_up_to_date`) and `scribe/bundle/validate.py` for unchanged files while preserving integrity checks and explicit validation.
+- **Native MP3 inspection gate (D-255):** Extend `scribe-rs/scribe-spec/src/mp3.rs` to read LAME/Info encoder delay and padding fields. Prove duration agreement with `ffprobe` within the 50 ms spec tolerance and prove truncated/corrupt stream detection across all fixtures and real LAME encodes before promoting native probing (with `ffprobe` fallback on any `None` result). Evaluate native M4A parsing separately only if remaining M4A probe time warrants the parser maintenance cost.
+- **Rust speech inspection (`scribe-rs/scribe-core`):** Port `scribe/audio/speech_check.py` into single-pass Rust alongside `scribe_peak`, keeping Python fallback and 100% reason-code parity.
+- **Optional experimental follow-up:** Selective mixed-precision Kokoro CUDA conversion probe (keeping LayerNorm/STFT/iSTFT in FP32) only if profiling justifies it, gated by listening/SNR checks and >=20% wall-time improvement.
+
+### P14 (#80): Large-Book Scalability
+- Replace monolithic `script.json` reads with a chapter-indexed draft store (`script.sqlite` or `script_meta.json` + per-chapter files) so UI views, cast updates and chapter-range renders (`--chapters 201-220`) load only the selected chapters.
+- Keep transparent read-compatibility for legacy `script.json` directories and verify peak RSS, open latency and range-build startup on 100-chapter and 2,000-chapter synthetic fixtures.
+
+### P15 (#81): Bundle Codec and Transfer Efficiency (Governed Spec Evolution)
+- **Requires explicit approval before code:** Update `docs/03-BundleSpec.md` and `docs/DECISIONS.md` first. Explicitly resolve the version and speaker-rule split between PC multi-voice bundles (`1.1`/`1.2`) and on-device bundles (`2.0`, restricted to `narrator`/`dialogue`).
+- **Codec evaluation:** Start with opt-in **32 kbps mono Opus in Ogg** (about 1.44 GB per 100 hours, 50% smaller than 64 kbps MP3, encoded via subprocess `ffmpeg -c:a libopus`), compare **24 kbps Opus** (about 1.08 GB per 100 hours, 62.5% smaller) via listening checks, and evaluate **32 kbps AAC-LC** for Player on-device `MediaCodec` renders. Preserve MP3 compatibility.
+- **Hardware seek gate:** Verify ExoPlayer/Media3 sentence seek accuracy within 50 ms across 30-minute chapters, tap-to-seek and screen-off playback on Tab A7 and Tab E (API 24).
+- **Source omission:** Evaluate optional `source/` omission (keeping `source.sha256` for book ID identity) as an independent decision, documenting its effect on source verification and Original PDF/EPUB views.
+
+### Expanded Player Scope in Existing Issues (#71, #73, #74, #75)
+- **P6 (#71):** Evaluate packed per-chapter or SQLite speech reuse/spool storage with byte-bounded LRU eviction and native `SpoolPcm` in `player-audio`.
+- **P8 (#73):** Add 32-bit ARM (`armeabi-v7a`) and battery comparison between native (`player-audio`) and Kotlin offline assembly; fix `build.gradle.kts:15` so `-PauloudNativeAudio=false` actually disables it; revisit D-254 only after hardware gates pass.
+- **P9 (#74):** Benchmark `org/bouncycastle/pqc/**` exclusion across real PDF operations, measure `useLegacyPackaging` and optional per-ABI splits across APK download size, installed footprint and cold startup, and collect codec transfer baselines alongside the 8/32/64/128 KiB buffer sweep.
+- **P10 (#75):** Prototype lazy EPUB/PDF chapter-1 discovery on existing code first (preserving final chapter numbering, titles, IDs and recovery), then evaluate shared Apache-2.0 Rust `auloud-ingest` and native Apache-2.0/BSD PDFium text extraction against `pdfbox-android` (speed, peak PSS, text parity, APK size, ABIs, `minSdk 24`).
+
+## 6. Verification Checklist per Package
+
+- **Player packages:** `git diff --check`, `./scripts/verify.ps1 player` (driver tests, Core + Full JVM suites, lint, both release builds, `licenseScan`, `releaseManifestCheck`), plus Tab A7 / Tab E instrumentation where hardware evidence is required.
+- **Scribe packages:** `git diff --check`, `uv run --locked --extra ui ruff check` and `ruff format --check`, `./scripts/verify.ps1 scribe` (all shards) and `./scripts/verify.ps1 desktop` when helper/UI behavior changes.
+- **Rust packages:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and `cargo deny check` in `scribe-rs/`.
+- **Record keeping:** Preserve raw benchmark captures under `docs/perf/`, record accepted policy/format changes in `docs/DECISIONS.md`, and keep missing hardware evidence explicitly open.

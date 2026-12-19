@@ -2,6 +2,8 @@
 
 [Rust migration](RustMigration.md) tracks the five phases on `perf/rust-migration` and their verification checks.
 
+[Performance and storage initiative](PerformanceInitiative.md) tracks P1 to P15 on `perf/player-performance` across Player (#66 to #75) and Scribe (#77 to #81), including baselines, prior decision gates, and verification rules.
+
 [Scribe rendering WP4](../perf/dispatch.md) compares fixed and shared GPU dispatch on the [WP3 desktop benchmark](../perf/desktop-ranges.md). [WP5](../perf/chapter-pipeline.md) measures how soon a validated private chapter is available while synthesis continues. [WP6](../perf/speech-reuse.md) checks speech reuse across ranges and cast edits. [WP7](../perf/speech-review.md) measures sentence inspection and verifies a single repair in chapter 207. [WP8](../perf/listen.md) measures first playback while rendering a range. [WP9](../perf/narration.md) checks pacing and pronunciation across overlapping exports. The rendering work packages use a separate numbering sequence from the reader features.
 
 Open plans live here, including the Tauri app plans `V4-TauriShell.md` (desktop shell, D-222, D-223), `V4-Installer.md` (installer and first run, D-225) and `V4-Casting.md` (casting accuracy, D-226).
