@@ -28,6 +28,30 @@ class VoiceBenchmarkTest {
 
     private fun elapsed(start: Long) = (System.nanoTime() - start) / 1e6
 
+    private fun passage(trial: Int): List<String> {
+        val names = listOf("Anna", "David", "Peter", "Lucy", "Helen", "Robert", "Alice", "James", "Mary", "Daniel")
+        val endings = listOf(
+            "opened the gate.", "could see a light across the bay.",
+            "took the early train.", "found a note beside the door.",
+            "watched the tide rise.", "waited until the rain stopped.",
+            "turned the page.", "heard a bird in the garden.",
+            "went back inside.", "put the flowers in a vase.",
+            "walked down the hill.", "called to the boy across the road.",
+            "checked the time.", "wrote a letter to a friend.",
+            "stopped at the bridge.", "saw a boat on the river.",
+            "left the room.", "set a cup on the table.",
+            "rang the bell.", "heard the wind in the trees.",
+            "lit a candle.", "took the last bus home.",
+            "closed the window.", "smiled as the sun came out."
+        )
+        require(trial in 1..5)
+        return List(2 * endings.size) { i ->
+            val line = i % endings.size
+            val name = names[(line + 2 * (trial - 1) + i / endings.size) % names.size]
+            "$name ${endings[line]}"
+        }
+    }
+
     @Test
     fun measure() = runBlocking {
         check(context.packageName == "app.auloud.player.voicesbench")
@@ -36,11 +60,14 @@ class VoiceBenchmarkTest {
         val trial = args.getString("trial")!!.toInt()
         val repeats = args.getString("repeats")!!.toInt()
         require(trial > 0 && repeats > 0)
+        val lines = if (args.getString("passage") == "varied") passage(trial) else null
+        if (lines != null) require(lines.size == repeats * 4)
         val result = File(context.filesDir, "trial.json")
         result.delete()
         val start = Debug.getPss()
         val row = JSONObject().put("pack", pack).put("threads", threads).put("trial", trial)
             .put("pss_start_kb", start).put("thermal_start", thermal())
+        if (lines != null) row.put("lines", JSONArray(lines))
         var peak = start
         val sampler = launch(Dispatchers.IO) {
             while (true) {
@@ -90,11 +117,12 @@ class VoiceBenchmarkTest {
                         .put("samples", audio.samples.size).put("hz", audio.sampleRateHz))
                 }
                 speak(a, "The train crossed the river at midnight.", cold)
-                repeat(repeats) {
+                repeat(repeats) { block ->
                     for ((index, voice) in listOf(b, a).withIndex()) {
                         val line = if (index == 0) "I heard the whistle." else "The lights went out."
-                        speak(voice, line)
-                        speak(voice, line)
+                        val offset = block * 4 + index * 2
+                        speak(voice, lines?.get(offset) ?: line)
+                        speak(voice, lines?.get(offset + 1) ?: line)
                     }
                 }
             } finally {

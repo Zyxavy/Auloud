@@ -84,16 +84,32 @@ def summarize(text, trials):
     if not _is_int(trials) or trials < 1:
         raise ValueError("Expected positive trial count")
     groups = {}
+    passages = {}
     for line in text.splitlines():
         if not line.strip():
             continue
         row = _parse_trial(line, trials)
+        lines = row.get("lines")
+        if "lines" in row and (
+            not isinstance(lines, list)
+            or len(lines) != 48
+            or len(row["calls"]) != 49
+            or not all(isinstance(s, str) and s.strip() for s in lines)
+            or len(set(lines)) != 48
+        ):
+            raise ValueError("Invalid varied passage")
+        if passages.setdefault(row["trial"], lines) != lines:
+            raise ValueError("Mismatched passages within a trial")
         group = groups.setdefault((row["pack"], row["threads"]), {})
         if row["trial"] in group:
             raise ValueError("Duplicate trial measurement")
         group[row["trial"]] = row
     if not groups:
         raise ValueError("No trial measurements found")
+    if any(passages.values()):
+        unique = {s for lines in passages.values() if lines for s in lines}
+        if len(unique) != 48 * len(passages):
+            raise ValueError("Mixed or repeated passages")
     expected, out = set(range(1, trials + 1)), []
     for (pack, threads), group in sorted(groups.items()):
         if set(group) != expected:
@@ -102,12 +118,18 @@ def summarize(text, trials):
         if len({tuple((c["voice"], c["hz"]) for c in r["calls"]) for r in rows}) != 1:
             raise ValueError(f"Mismatched voice/rate sequence for {(pack, threads)}")
         same_ms, changed_ms, warm_s, first_s, last_s = [], [], [], [], []
+        pair_deltas = []
         for row in rows:
             calls, warm = row["calls"], row["calls"][1:]
             half = len(warm) // 2
             warm_s.append(_speed(warm))
-            first_s.append(_speed(warm[:half]))
-            last_s.append(_speed(warm[-half:]))
+            if len(warm) % 8 == 0:
+                first_s.append(_speed(warm[:half]))
+                last_s.append(_speed(warm[half:]))
+            if "lines" not in row and len(warm) % 4 == 0:
+                pair_deltas.append(
+                    median(a["ms"] - b["ms"] for a, b in zip(warm[::2], warm[1::2]))
+                )
             for prev, curr in zip(calls, warm):
                 (same_ms if curr["voice"] == prev["voice"] else changed_ms).append(
                     curr["ms"]
@@ -117,6 +139,8 @@ def summarize(text, trials):
             {
                 "pack": pack,
                 "threads": threads,
+                "passage": "varied" if "lines" in rows[0] else "repeated",
+                "first_minus_repeat_ms": _dist(pair_deltas),
                 "warm_calls": len(fc) - 1,
                 "voices": list(dict.fromkeys(c["voice"] for c in fc)),
                 "hz": list(dict.fromkeys(c["hz"] for c in fc)),

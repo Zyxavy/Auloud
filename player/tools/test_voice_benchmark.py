@@ -41,6 +41,19 @@ class VoiceBenchmarkTest(unittest.TestCase):
                 self.assertEqual(audio.readframes(2), b"abcd")
             self.assertEqual(len(list(out.glob("*.wav"))), 2)
 
+    def test_varied_passage_rejects_old_test_apk(self):
+        row = {"pack": "system", "threads": 0, "trial": 1, "calls": [{}] * 49}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch(
+                "subprocess.check_output",
+                side_effect=[b"OK (1 test)", json.dumps(row).encode()],
+            ) as adb,
+        ):
+            with self.assertRaisesRegex(ValueError, "Missing varied passage"):
+                run("device", Path(tmp) / "run", [("system", 0)], 1, 12, varied=True)
+            self.assertIn("varied", adb.call_args_list[0].args[0])
+
     def test_failure_preserves_log_without_reading_previous_result(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

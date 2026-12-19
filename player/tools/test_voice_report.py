@@ -49,8 +49,9 @@ class VoiceReportTest(unittest.TestCase):
         self.assertAlmostEqual(g["warm_speed_x"]["median"], 6.0 / 6.5)
         self.assertAlmostEqual(g["warm_speed_x"]["min"], 6.0 / 7.5)
         self.assertAlmostEqual(g["warm_speed_x"]["max"], 6.0 / 5.5)
-        self.assertAlmostEqual(g["first_half_warm_speed_x"]["median"], 4.0 / 3.5)
-        self.assertAlmostEqual(g["last_half_warm_speed_x"]["median"], 2.0 / 3.0)
+        self.assertIsNone(g["first_half_warm_speed_x"])
+        self.assertIsNone(g["last_half_warm_speed_x"])
+        self.assertEqual(g["first_minus_repeat_ms"]["median"], -1750)
         self.assertEqual(
             g["same_voice_ms"], {"median": 750.0, "min": 500.0, "max": 1000.0}
         )
@@ -79,8 +80,8 @@ class VoiceReportTest(unittest.TestCase):
         ]
         self.assertEqual([(g["pack"], g["threads"]) for g in groups], expected_keys)
         self.assertIsNone(groups[2]["changed_voice_ms"])
-        self.assertAlmostEqual(groups[2]["first_half_warm_speed_x"]["median"], 4.0)
-        self.assertAlmostEqual(groups[2]["last_half_warm_speed_x"]["median"], 2.0)
+        self.assertIsNone(groups[2]["first_half_warm_speed_x"])
+        self.assertIsNone(groups[2]["last_half_warm_speed_x"])
         self.assertEqual(
             (groups[3]["thermal_start"], groups[3]["thermal_end"]), (None, None)
         )
@@ -133,6 +134,27 @@ class VoiceReportTest(unittest.TestCase):
         for raw, trials in bad:
             with self.assertRaises(ValueError):
                 summarize(raw, trials)
+
+    def test_varied_halves_use_all_calls_and_require_fresh_paired_text(self):
+        calls = [
+            {"voice": "a", "ms": ms, "samples": 1000, "hz": 1000}
+            for ms in [500] + [250] * 24 + [500] * 24
+        ]
+        rows = [
+            make_trial(t, calls=calls, threads=n, lines=[f"{t}-{i}" for i in range(48)])
+            for t in (1, 2)
+            for n in (1, 2)
+        ]
+        g = summarize(to_jsonl(rows), 2)["groups"][0]
+        self.assertEqual(g["first_half_warm_speed_x"]["median"], 4.0)
+        self.assertEqual(g["last_half_warm_speed_x"]["median"], 2.0)
+        self.assertIsNone(g["first_minus_repeat_ms"])
+        rows[2]["lines"] = rows[0]["lines"]
+        with self.assertRaisesRegex(ValueError, "Mismatched passages"):
+            summarize(to_jsonl(rows), 2)
+        rows[3]["lines"] = rows[0]["lines"]
+        with self.assertRaisesRegex(ValueError, "repeated passages"):
+            summarize(to_jsonl(rows), 2)
 
     def test_cli_outputs_json(self):
         script = Path(__file__).with_name("voice_report.py")

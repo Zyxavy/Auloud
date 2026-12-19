@@ -14,7 +14,7 @@ CONFIGS = [("system", 0), ("piper", 2)] + [
 ]
 
 
-def run(serial, out, configs, trials, repeats):
+def run(serial, out, configs, trials, repeats, varied=False):
     def adb(*args):
         return subprocess.check_output(["adb", "-s", serial, *args], timeout=900)
 
@@ -47,6 +47,9 @@ def run(serial, out, configs, trials, repeats):
                     "-e",
                     "repeats",
                     str(repeats),
+                    "-e",
+                    "passage",
+                    "varied" if varied else "repeated",
                     f"{PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner",
                 )
                 (out / f"{name}.txt").write_bytes(log)
@@ -59,6 +62,8 @@ def run(serial, out, configs, trials, repeats):
                     trial,
                 ) or len(row["calls"]) != 1 + 4 * repeats:
                     raise ValueError(f"Unexpected measurement for {name}")
+                if varied and len(row.get("lines", [])) != 48:
+                    raise ValueError(f"Missing varied passage for {name}")
                 print(json.dumps(row), file=records, flush=True)
                 if trial == 1:
                     cold = row["calls"][0]
@@ -75,14 +80,27 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--trials", type=int, default=5)
-    parser.add_argument("--repeats", type=int, default=1)
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--repeats", type=int, default=1)
+    workload.add_argument(
+        "--varied", action="store_true", help="48 fresh sentences per round"
+    )
     parser.add_argument(
         "--config", action="append", choices=[f"{p}-{t}" for p, t in CONFIGS]
     )
     args = parser.parse_args()
     if min(args.trials, args.repeats) < 1:
         parser.error("trials and repeats must be positive")
+    if args.varied and args.trials > 5:
+        parser.error("the varied passage supports up to five rounds")
     selected = [
         (p, t) for p, t in CONFIGS if not args.config or f"{p}-{t}" in args.config
     ]
-    run(args.serial, args.out, selected, args.trials, args.repeats)
+    run(
+        args.serial,
+        args.out,
+        selected,
+        args.trials,
+        12 if args.varied else args.repeats,
+        args.varied,
+    )
