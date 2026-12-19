@@ -78,6 +78,12 @@ class SherpaKittenEngine(
     fun release() {
         synchronized(lock) {
             released = true
+            unload()
+        }
+    }
+
+    override fun unload() {
+        synchronized(lock) {
             loaded?.let { runCatching { it.release() } }
             loaded = null
         }

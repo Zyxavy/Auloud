@@ -396,6 +396,10 @@ data class BookVoices(
             return engine == PLACEHOLDER_ENGINE && voice == PLACEHOLDER_VOICE
         }
 
+        internal fun usesGlobalPair(manifest: Manifest): Boolean =
+            !isReadOnly(manifest) && isMissingOrPlaceholder(manifest.voices["narrator"]) &&
+                isMissingOrPlaceholder(manifest.voices["dialogue"])
+
         private fun isMissingOrPlaceholder(entry: JsonObject?): Boolean {
             if (entry == null) return true
             if (voiceIdFromEntry(entry).isNullOrBlank()) return true

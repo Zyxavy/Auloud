@@ -2,6 +2,7 @@ package app.auloud.player.receive
 
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.tts.ModelPacks
 import fi.iki.elonen.NanoHTTPD
 import java.io.File
 import java.io.IOException
@@ -16,15 +17,15 @@ import kotlinx.serialization.json.put
 /**
  * Slice 20 TR1: the tablet side of Wi-Fi transfer (tablet-hosts, NanoHTTPD).
  *
- * One route only: `POST /bundle` as `multipart/form-data` with the zipped
- * bundle in the file part named `bundle`, an `X-Pairing-Code` header
- * (compared in constant time against the code shown on the Receive
- * screen) and an `X-Sha256` header for the zip. Multipart is required
- * because NanoHTTPD percent-decodes plain POST bodies, which corrupts
- * (and kills the connection for) binary zips; a non-multipart POST gets
- * a clean 400 instead of a dropped connection. The part streams to a
- * NanoHTTPD temp file, never into memory; the [ReceivePipeline] consumes
- * it during `serve`, after which NanoHTTPD cleans its temp files.
+ * Two routes: `POST /bundle` (`bundle` multipart file part) and, when
+ * [voicePacksEnabled] is true, `POST /voice-pack` (`pack` multipart file part).
+ * Both share the constant-time `X-Pairing-Code` check, lockout counter,
+ * `X-Sha256` verification, `Content-Length` and storage checks, and bounded
+ * concurrency. Multipart is required because NanoHTTPD percent-decodes plain
+ * POST bodies, which corrupts (and kills the connection for) binary zips; a
+ * non-multipart POST gets a clean 400 instead of a dropped connection. The
+ * part streams to a NanoHTTPD temp file, never into memory; the pipeline
+ * consumes it during `serve`, after which NanoHTTPD cleans its temp files.
  *
  * Status codes use only long-stable values: 200 imported (or a duplicate
  * resend), 400 malformed/unreadable/invalid, 403 wrong pairing code, 409
@@ -53,8 +54,23 @@ class ReceiveServer(
     /** Usable bytes on [cacheDir]; tests fake it. */
     private val tempFreeSpace: (String) -> Long = { File(it).usableSpace },
     /** Connections served at once; extra sockets are closed (default runner spawns without bound). */
-    maxConcurrent: Int = MAX_CONCURRENT
+    maxConcurrent: Int = MAX_CONCURRENT,
+    /** Explicit gate for `POST /voice-pack` (disabled in `core` and unsupported devices). */
+    private val voicePacksEnabled: Boolean = false,
+    /** Internal `Auloud/models` directory for verified voice packs. */
+    private val modelsRoot: String = File(booksRoot, ModelPacks.MODELS_DIR_NAME).path,
+    private val onVoicePackFinished: (VoicePackOutcome) -> Unit = {},
+    private val voicePackCatalog: List<VerifiedVoicePackSpec> = VerifiedVoicePacks.P3_CATALOG
 ) : NanoHTTPD(port) {
+
+    private enum class Route(
+        val label: String,
+        val field: String,
+        val maxUploadBytes: Long
+    ) {
+        BUNDLE("bundle.zip", "bundle", MAX_UPLOAD_BYTES),
+        VOICE_PACK("voice-pack.zip", "pack", VoicePackPipeline.MAX_UPLOAD_BYTES)
+    }
 
     init {
         setAsyncRunner(BoundedAsyncRunner(maxConcurrent))
@@ -64,21 +80,39 @@ class ReceiveServer(
     private val badGuesses = AtomicInteger(0)
 
     override fun serve(session: IHTTPSession): Response {
-        if (session.method != Method.POST || session.uri != "/bundle") {
-            return json(
-                Response.Status.NOT_FOUND,
-                ok = false,
-                error = "bundle.zip: not-found: POST /bundle only"
-            )
+        val route = when {
+            session.method == Method.POST && session.uri == BUNDLE_PATH -> Route.BUNDLE
+            session.method == Method.POST && session.uri == VOICE_PACK_PATH -> {
+                if (!voicePacksEnabled) {
+                    return json(
+                        Response.Status.NOT_FOUND,
+                        ok = false,
+                        error = "voice-pack.zip: disabled: local voice packs are not enabled on this device"
+                    )
+                }
+                Route.VOICE_PACK
+            }
+            else -> {
+                val allowed = if (voicePacksEnabled) {
+                    "POST $BUNDLE_PATH or POST $VOICE_PACK_PATH only"
+                } else {
+                    "POST $BUNDLE_PATH only"
+                }
+                return json(
+                    Response.Status.NOT_FOUND,
+                    ok = false,
+                    error = "bundle.zip: not-found: $allowed"
+                )
+            }
         }
         // Hard cap so a neighbor cannot guess forever: once MAX_BAD_GUESSES
         // wrong codes were seen, every request is refused, even the right
         // code. The cap lasts this server's lifetime; reopening Receive
         // starts a new server with a new code.
-        if (badGuesses.get() >= MAX_BAD_GUESSES) return tooManyAttempts()
+        if (badGuesses.get() >= MAX_BAD_GUESSES) return tooManyAttempts(route.label)
         if (!constantTimeEquals(session.headers["x-pairing-code"], pairingCode)) {
             // Atomic count: a parallel burst cannot slip past the cap.
-            if (badGuesses.incrementAndGet() > MAX_BAD_GUESSES) return tooManyAttempts()
+            if (badGuesses.incrementAndGet() > MAX_BAD_GUESSES) return tooManyAttempts(route.label)
             // One-second brake on wrong guesses (each connection has its own thread).
             try {
                 Thread.sleep(badCodeDelayMs)
@@ -88,7 +122,7 @@ class ReceiveServer(
             return json(
                 Response.Status.FORBIDDEN,
                 ok = false,
-                error = "bundle.zip: bad-code: wrong pairing code"
+                error = "${route.label}: bad-code: wrong pairing code"
             )
         }
         // Chunked uploads carry no length, so they would skip the size and
@@ -97,32 +131,37 @@ class ReceiveServer(
             ?: return json(
                 Response.Status.LENGTH_REQUIRED,
                 ok = false,
-                error = "bundle.zip: length-required: send a Content-Length header"
+                error = "${route.label}: length-required: send a Content-Length header"
             )
         if (declared < 0) {
             return json(
                 Response.Status.BAD_REQUEST,
                 ok = false,
-                error = "bundle.zip: bad-length: Content-Length must not be negative"
+                error = "${route.label}: bad-length: Content-Length must not be negative"
             )
         }
-        if (oversizeDeclaredLength(session.headers["content-length"])) {
+        if (oversizeDeclaredLength(session.headers["content-length"], route.maxUploadBytes)) {
             // Refuse a declared oversize upload before NanoHTTPD streams it
             // to a temp file; the pipeline's unpacked cap stays the second
             // line of defense.
             return json(
                 Response.Status.PAYLOAD_TOO_LARGE,
                 ok = false,
-                error = "bundle.zip: too-large: upload exceeds $MAX_UPLOAD_BYTES bytes"
+                error = "${route.label}: too-large: upload exceeds ${route.maxUploadBytes} bytes"
             )
         }
-        // Unpacking needs room on the books root; 2x the upload is the rule
+        // Unpacking needs room on the target root; 2x the upload is the rule
         // (the zip is compressed, so the unpacked size is unknown up front).
-        if (freeSpace(booksRoot) < 2L * declared) {
+        val targetSpacePath = when (route) {
+            Route.BUNDLE -> booksRoot
+            Route.VOICE_PACK -> spaceProbePath(modelsRoot)
+        }
+        if (freeSpace(targetSpacePath) < 2L * declared) {
+            val folderLabel = if (route == Route.BUNDLE) "books folder" else "models folder"
             return json(
                 insufficientStorage,
                 ok = false,
-                error = "bundle.zip: insufficient-storage: books folder needs 2x the upload free"
+                error = "${route.label}: insufficient-storage: $folderLabel needs 2x the upload free"
             )
         }
         // NanoHTTPD 2.3.1 parseBody keeps the whole body in a temp file, then copies
@@ -131,7 +170,15 @@ class ReceiveServer(
             return json(
                 insufficientStorage,
                 ok = false,
-                error = "bundle.zip: insufficient-storage: app cache needs 2x the upload free"
+                error = "${route.label}: insufficient-storage: app cache needs 2x the upload free"
+            )
+        }
+        val contentType = session.headers["content-type"]?.substringBefore(';')?.trim()
+        if (!contentType.equals("multipart/form-data", ignoreCase = true)) {
+            return json(
+                Response.Status.BAD_REQUEST,
+                ok = false,
+                error = "${route.label}: bad-body: send multipart/form-data with the ${route.field} file part"
             )
         }
         val sha = session.headers["x-sha256"]
@@ -142,13 +189,13 @@ class ReceiveServer(
             return json(
                 Response.Status.BAD_REQUEST,
                 ok = false,
-                error = "bundle.zip: unreadable-body: ${e.message ?: "cannot read upload"}"
+                error = "${route.label}: unreadable-body: ${e.message ?: "cannot read upload"}"
             )
         } catch (e: ResponseException) {
             return json(
                 Response.Status.BAD_REQUEST,
                 ok = false,
-                error = "bundle.zip: unreadable-body: ${e.message ?: "cannot read upload"}"
+                error = "${route.label}: unreadable-body: ${e.message ?: "cannot read upload"}"
             )
         } catch (e: RuntimeException) {
             // NanoHTTPD percent-decodes non-multipart POST bodies, which
@@ -157,15 +204,22 @@ class ReceiveServer(
             return json(
                 Response.Status.BAD_REQUEST,
                 ok = false,
-                error = "bundle.zip: bad-body: send multipart/form-data with the bundle file part"
+                error = "${route.label}: bad-body: send multipart/form-data with the ${route.field} file part"
             )
         }
-        val body = files["bundle"]?.let(::File)?.takeIf { it.isFile }
+        val body = files[route.field]?.let(::File)?.takeIf { it.isFile }
             ?: return json(
                 Response.Status.BAD_REQUEST,
                 ok = false,
-                error = "bundle.zip: empty-body: no bundle file part received"
+                error = "${route.label}: empty-body: no ${route.field} file part received"
             )
+        return when (route) {
+            Route.BUNDLE -> handleBundle(body, sha)
+            Route.VOICE_PACK -> handleVoicePack(body, sha)
+        }
+    }
+
+    private fun handleBundle(body: File, sha: String?): Response {
         onReceiveStarted()
         val outcome = runBlocking {
             ReceivePipeline.receive(body, sha, booksRoot, storage, library)
@@ -173,7 +227,13 @@ class ReceiveServer(
         onReceiveFinished(outcome)
         return when (outcome) {
             is ReceiveOutcome.Imported ->
-                json(Response.Status.OK, ok = true, bookId = outcome.bookId, title = outcome.title, updated = outcome.updated)
+                json(
+                    Response.Status.OK,
+                    ok = true,
+                    bookId = outcome.bookId,
+                    title = outcome.title,
+                    updated = outcome.updated
+                )
             is ReceiveOutcome.Duplicate ->
                 json(
                     Response.Status.OK,
@@ -193,7 +253,43 @@ class ReceiveServer(
         }
     }
 
+    private fun handleVoicePack(body: File, sha: String?): Response {
+        onReceiveStarted()
+        val outcome = runBlocking {
+            VoicePackPipeline.receive(body, sha, modelsRoot, storage, voicePackCatalog)
+        }
+        onVoicePackFinished(outcome)
+        return when (outcome) {
+            is VoicePackOutcome.Installed ->
+                json(
+                    Response.Status.OK,
+                    ok = true,
+                    packId = outcome.packId,
+                    title = outcome.displayName
+                )
+            is VoicePackOutcome.Duplicate ->
+                json(
+                    Response.Status.OK,
+                    ok = true,
+                    packId = outcome.packId,
+                    title = outcome.displayName,
+                    duplicate = true
+                )
+            is VoicePackOutcome.Failed -> {
+                val status = if (outcome.problems.any { it.contains("hash-mismatch") }) {
+                    Response.Status.CONFLICT
+                } else {
+                    Response.Status.BAD_REQUEST
+                }
+                json(status, ok = false, error = outcome.problems.joinToString("; "))
+            }
+        }
+    }
+
     companion object {
+        const val BUNDLE_PATH = "/bundle"
+        const val VOICE_PACK_PATH = "/voice-pack"
+
         /** Fixed LAN port shown on the Receive screen as `IP:PORT`. */
         const val RECEIVE_PORT = 8089
 
@@ -213,9 +309,11 @@ class ReceiveServer(
         fun newPairingCode(random: SecureRandom = SecureRandom()): String =
             String.format(Locale.US, "%06d", random.nextInt(1_000_000))
 
-        /** True when a declared `Content-Length` is past [MAX_UPLOAD_BYTES]. */
-        internal fun oversizeDeclaredLength(header: String?): Boolean =
-            (header?.trim()?.toLongOrNull() ?: 0L) > MAX_UPLOAD_BYTES
+        /** True when a declared `Content-Length` is past [maxBytes]. */
+        internal fun oversizeDeclaredLength(
+            header: String?,
+            maxBytes: Long = MAX_UPLOAD_BYTES
+        ): Boolean = (header?.trim()?.toLongOrNull() ?: 0L) > maxBytes
 
         internal fun constantTimeEquals(candidate: String?, expected: String): Boolean =
             MessageDigest.isEqual(
@@ -223,10 +321,19 @@ class ReceiveServer(
                 expected.toByteArray(Charsets.UTF_8)
             )
 
+        internal fun spaceProbePath(path: String): String {
+            var current: File? = File(path)
+            while (current != null && !current.exists()) {
+                current = current.parentFile
+            }
+            return current?.path ?: path
+        }
+
         internal fun body(
             ok: Boolean,
             error: String? = null,
             bookId: String? = null,
+            packId: String? = null,
             title: String? = null,
             duplicate: Boolean = false,
             updated: Boolean = false
@@ -234,6 +341,7 @@ class ReceiveServer(
             put("ok", ok)
             if (error != null) put("error", error)
             if (bookId != null) put("bookId", bookId)
+            if (packId != null) put("packId", packId)
             if (title != null) put("title", title)
             if (duplicate) put("duplicate", true)
             if (updated) put("updated", true)
@@ -246,10 +354,10 @@ class ReceiveServer(
         override fun getRequestStatus(): Int = 507
     }
 
-    private fun tooManyAttempts(): Response = json(
+    private fun tooManyAttempts(label: String): Response = json(
         Response.Status.TOO_MANY_REQUESTS,
         ok = false,
-        error = "bundle.zip: too-many-attempts: too many wrong pairing codes"
+        error = "$label: too-many-attempts: too many wrong pairing codes"
     )
 
     private fun json(
@@ -257,13 +365,14 @@ class ReceiveServer(
         ok: Boolean,
         error: String? = null,
         bookId: String? = null,
+        packId: String? = null,
         title: String? = null,
         duplicate: Boolean = false,
         updated: Boolean = false
     ): Response = newFixedLengthResponse(
         status,
         "application/json",
-        body(ok, error, bookId, title, duplicate, updated)
+        body(ok, error, bookId, packId, title, duplicate, updated)
     )
 }
 

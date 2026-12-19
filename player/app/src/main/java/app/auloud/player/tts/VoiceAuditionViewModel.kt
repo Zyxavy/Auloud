@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 /**
  * PW8: voice settings + audition state (plain class like [ReaderViewModel]).
@@ -29,13 +30,18 @@ class VoiceAuditionViewModel(
     private val registry: EngineRegistry,
     private val store: TtsVoiceStore,
     private val audio: AudioPlayer,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val defaultSystemVoice: () -> String? = { null },
 ) {
 
     data class UiState(
         val engines: List<String> = emptyList(),
         val selectedEngine: String = "",
-        val recommendation: EngineRecommendation? = null,
+        val tier: VoiceTier? = null,
+        val options: VoiceOptions = VoiceOptions(),
+        val checkingPacks: Boolean = true,
+        val renderEngines: List<String> = emptyList(),
+        val tierNotice: String? = null,
         val engineVoices: List<TtsVoice> = emptyList(),
         val favoriteVoiceIds: Set<String> = emptySet(),
         val narratorVoiceId: String = "",
@@ -59,23 +65,57 @@ class VoiceAuditionViewModel(
     private var previewJob: Job? = null
     private var calibrateJob: Job? = null
 
+    private var verified: Set<String>? = null
+    private var notice: String? = null
+
     init {
         refresh()
     }
 
-    /** Re-read registry + store (engines appear after TTS init). */
+    fun updateLiveVoices(ids: Set<String>) {
+        verified = ids
+        refresh()
+    }
+
+    fun applySpeedCheck(speeds: Map<VoiceTier, Float>) {
+        store.saveMeasuredSpeeds(speeds)
+        refresh()
+    }
+
     fun refresh() {
-        val namespaces = registry.namespaces()
-        val recommendation = recommendEngine(namespaces)
-        val selected = storeSelectedEngine(namespaces)
-        val selectedEngine = registry.namespaces().firstOrNull { it == selected }?.let {
-            registryEngine(it)
+        val voices = registry.allVoices()
+        val available = voices.filter { it.engine == "system" || verified?.contains(it.id) == true }
+        val options = VoiceOptions(available.map { it.id }.toSet(), store.measuredSpeeds())
+        var tier = store.voiceTier()
+        if (tier == null && TtsRole.entries.all { store.voiceId(it).isBlank() }) tier = VoiceTier.Automatic
+        if (tier != null && verified != null) {
+            val previous = tier
+            if (!options.available(tier) && options.available(VoiceTier.Light)) {
+                tier = VoiceTier.Light
+                notice = "$previous is unavailable. Using Android voices."
+            }
+            if (options.available(tier)) {
+                saveTier(tier, options, available)
+            }
         }
+        val namespaces = registry.namespaces()
+        val selected = tier?.let { options.resolved(it).engine } ?: storeSelectedEngine(namespaces)
+        val offered = if (tier == null) voices else available
+        val renderEngines = voices.filter { voice ->
+            val slow = options.speeds.any { (choice, speed) ->
+                choice.engine == voice.engine && speed < VoiceOptions.MIN_SPEED
+            }
+            (tier == null && voice.engine == selected) || voice.id !in options.liveIds || slow
+        }.map { it.engine }.distinct()
         _state.value = UiState(
             engines = namespaces,
             selectedEngine = selected,
-            recommendation = recommendation,
-            engineVoices = selectedEngine?.voices().orEmpty(),
+            tier = tier,
+            options = options,
+            checkingPacks = verified == null,
+            renderEngines = renderEngines,
+            tierNotice = notice,
+            engineVoices = offered.filter { it.engine == selected },
             favoriteVoiceIds = store.favoriteVoiceIds(),
             narratorVoiceId = store.voiceId(TtsRole.Narrator),
             dialogueVoiceId = store.voiceId(TtsRole.Dialogue),
@@ -106,18 +146,42 @@ class VoiceAuditionViewModel(
         return recommendEngine(namespaces)?.namespace ?: ""
     }
 
+    private fun saveTier(tier: VoiceTier, options: VoiceOptions, voices: List<TtsVoice>) {
+        val choices = voices.filter { it.engine == options.resolved(tier).engine }.map { it.id }.sorted()
+        if (choices.isEmpty()) return
+        val fallback = if (options.resolved(tier) == VoiceTier.Light) {
+            defaultSystemVoice()?.takeIf { it in choices } ?: choices.first()
+        } else choices.first()
+        fun pick(role: TtsRole) = store.voiceId(role).takeIf { it in choices } ?: fallback
+        val narrator = pick(TtsRole.Narrator)
+        val dialogue = pick(TtsRole.Dialogue)
+        if (tier != store.voiceTier() || narrator != store.voiceId(TtsRole.Narrator) ||
+            dialogue != store.voiceId(TtsRole.Dialogue)
+        ) {
+            stop()
+            store.saveVoicePair(tier, narrator, dialogue)
+        }
+    }
+
+    fun selectTier(tier: VoiceTier) {
+        val options = state.value.options
+        if (!options.available(tier)) return
+        notice = null
+        saveTier(tier, options, registry.allVoices().filter { it.id in options.liveIds })
+        refresh()
+    }
+
     /** Switch engine: remap both roles, persist, refresh. */
     fun selectEngine(namespace: String) {
         if (namespace !in registry.namespaces()) return
         val engineNow = registryEngine(namespace) ?: return
         val currentNarrator = TtsVoice.parse(store.voiceId(TtsRole.Narrator))
         val currentDialogue = TtsVoice.parse(store.voiceId(TtsRole.Dialogue))
-        VoiceMapper.mapVoice(currentNarrator, engineNow, TtsRole.Narrator)?.let {
-            store.setVoiceId(TtsRole.Narrator, it.id)
-        }
-        VoiceMapper.mapVoice(currentDialogue, engineNow, TtsRole.Dialogue)?.let {
-            store.setVoiceId(TtsRole.Dialogue, it.id)
-        }
+        val narrator = VoiceMapper.mapVoice(currentNarrator, engineNow, TtsRole.Narrator) ?: return
+        val dialogue = VoiceMapper.mapVoice(currentDialogue, engineNow, TtsRole.Dialogue) ?: return
+        stop()
+        notice = null
+        store.saveVoicePair(null, narrator.id, dialogue.id)
         refresh()
     }
 
@@ -128,7 +192,12 @@ class VoiceAuditionViewModel(
 
     fun selectVoice(role: TtsRole, voiceId: String) {
         val voice = TtsVoice.parse(voiceId) ?: return
-        if (registry.engineFor(voice.id) == null) return
+        if (store.voiceTier() != null && state.value.engineVoices.none { it.id == voice.id }) return
+        if (registry.engineFor(voice.id)?.voices()?.any { it.id == voice.id } != true) return
+        stop()
+        if (store.voiceTier() == null && voice.id in state.value.options.liveIds) {
+            state.value.tier?.let(::selectTier)
+        }
         store.setVoiceId(role, voice.id)
         refresh()
     }
@@ -154,13 +223,22 @@ class VoiceAuditionViewModel(
                     ?: throw IllegalArgumentException("no voice chosen for $role yet")
                 val engine = registry.engineFor(voice.id)
                     ?: throw IllegalArgumentException("engine for $voiceId unavailable")
-                val audioOut = engine.synthesize(AUDITION_TEXT, voice, store.speed(role))
+                val audioOut = try {
+                    engine.synthesize(AUDITION_TEXT, voice, store.speed(role))
+                } finally {
+                    engine.unload()
+                }
+                ensureActive()
                 audio.play(audioOut)
+            } catch (_: LinkageError) {
+                ensureActive()
+                _state.update { it.copy(error = "This processor cannot preview this voice.") }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _state.value = _state.value.copy(error = e.message ?: "preview failed")
+                ensureActive()
+                _state.update { it.copy(error = e.message ?: "preview failed") }
             } finally {
-                _state.value = _state.value.copy(previewingRole = null)
+                if (coroutineContext[Job]?.isActive == true) _state.update { it.copy(previewingRole = null) }
             }
         }
     }

@@ -1,56 +1,101 @@
 package app.auloud.player.tts
 
+import android.os.Build
+import android.os.Process
 import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
 
-// P3 measured these models. A Kitten speaker ID alone does not identify the model.
-private const val NANO_FP32 = "2174dbf67b58b7b50d7b65294f89c2c53c172834533519b853c579879a04cc22"
-private const val LESSAC_MEDIUM = "4ba07d8549906668ee855fd9abf9faf66c5db74742712ff026a159f7277fca9f"
+internal fun supportsLocalNeural(abis: List<String>): Boolean =
+    supportsNeuralAbis(abis)
+
+internal fun eligibleLiveVoiceIds(packs: List<ModelPack>): Set<String> =
+    eligibleLiveVoiceIds(packs, processNeuralAbis())
+
+internal fun eligibleLiveVoiceIds(
+    packs: List<ModelPack>,
+    abis: List<String>,
+    policy: NeuralPackPolicy = DEFAULT_NEURAL_PACK_POLICY,
+    sha256: (File) -> String? = ::sha256HexOrNull,
+): Set<String> = verifyEligibleLiveVoiceIds(packs, abis, policy, sha256)
 
 internal fun neuralStreamDriver(
     packs: List<ModelPack>,
     narrator: String,
     dialogue: String,
     muted: Boolean = false,
+): NeuralStreamDriver? = neuralStreamDriver(
+    packs = packs,
+    narrator = narrator,
+    dialogue = dialogue,
+    muted = muted,
+    abis = processNeuralAbis(),
+)
+
+internal fun neuralStreamDriver(
+    packs: List<ModelPack>,
+    narrator: String,
+    dialogue: String,
+    muted: Boolean = false,
+    abis: List<String>,
+    policy: NeuralPackPolicy = DEFAULT_NEURAL_PACK_POLICY,
+    sha256: (File) -> String? = ::sha256HexOrNull,
 ): NeuralStreamDriver? {
-    val engine: TtsEngine
-    val release: () -> Unit
-    when {
-        narrator == "piper:en_US-lessac-medium" && dialogue == narrator -> {
-            val piper = SherpaPiperEngine(packs)
-            val model = piper.modelFor(narrator.substringAfter(':')) ?: return null
-            if (!model.matchesModel(LESSAC_MEDIUM)) return null
-            engine = piper
-            release = piper::release
+    if (!supportsLocalNeural(abis)) return null
+    if (narrator == policy.piper.voiceId && dialogue == narrator) {
+        val verified = verifySelectedPiperPack(packs, policy.piper, sha256) ?: return null
+        val piper = SherpaPiperEngine(packs)
+        if (piper.modelFor(policy.piper.voiceStem)?.absolutePath != verified.model.absolutePath) {
+            return null
         }
-        narrator.startsWith("kitten:") && dialogue.startsWith("kitten:") -> {
-            val kitten = SherpaKittenEngine(packs, numThreads = 4)
-            val model = kitten.pack?.model ?: return null
-            if (!model.matchesModel(NANO_FP32)) return null
-            engine = kitten
-            release = kitten::release
-        }
-        else -> return null
+        val voiceIds = setOf(verified.voiceId)
+        if (piper.voices().none { it.id == verified.voiceId }) return null
+        return NeuralStreamDriver(BoundedVoiceEngine(piper, voiceIds), piper::release, muted)
     }
-    val ids = engine.voices().map { it.id }
-    if (narrator !in ids || dialogue !in ids) return null
-    return NeuralStreamDriver(engine, release, muted)
+    val narratorSid = parseCanonicalKittenSid(narrator) ?: return null
+    val dialogueSid = parseCanonicalKittenSid(dialogue) ?: return null
+    if (narratorSid >= policy.kitten.maxSpeakers || dialogueSid >= policy.kitten.maxSpeakers) {
+        return null
+    }
+    val selected = selectKittenPack(packs) ?: return null
+    val effectiveSpeakers = minOf(selected.speakerCount, policy.kitten.maxSpeakers)
+    if (narratorSid >= effectiveSpeakers || dialogueSid >= effectiveSpeakers) return null
+    val verified = verifyKittenPack(selected, policy.kitten, sha256) ?: return null
+    val kitten = SherpaKittenEngine(packs, numThreads = 4)
+    if (kitten.pack?.model?.absolutePath != verified.pack.model.absolutePath) return null
+    val voiceIds = verified.voiceIds
+    val offered = kitten.voices().mapTo(HashSet()) { it.id }
+    if (narrator !in offered || dialogue !in offered) return null
+    return NeuralStreamDriver(BoundedVoiceEngine(kitten, voiceIds), kitten::release, muted)
 }
 
-private fun File.matchesModel(expected: String): Boolean = try {
-    val digest = MessageDigest.getInstance("SHA-256")
-    inputStream().use { stream ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val size = stream.read(buffer)
-            if (size < 0) break
-            digest.update(buffer, 0, size)
-        }
+private class BoundedVoiceEngine(
+    private val delegate: TtsEngine,
+    private val allowedIds: Set<String>,
+) : TtsEngine {
+    override val namespace: String get() = delegate.namespace
+
+    override fun voices(): List<TtsVoice> =
+        delegate.voices().filter { it.id in allowedIds }
+
+    override fun unload() {
+        delegate.unload()
     }
-    digest.digest().joinToString("") { "%02x".format(it) } == expected
-} catch (_: IOException) {
-    false
-} catch (_: SecurityException) {
-    false
+
+    override fun capabilities(): TtsCapabilities = delegate.capabilities()
+
+    override suspend fun synthesize(
+        text: String,
+        voice: TtsVoice,
+        speed: Float,
+    ): SynthesizedAudio {
+        require(voice.id in allowedIds) { "voice ${voice.id} is not eligible for live streaming" }
+        return delegate.synthesize(text, voice, speed)
+    }
 }
+
+private fun processNeuralAbis(): List<String> = resolveProcessNeuralAbis(
+    sdkInt = Build.VERSION.SDK_INT,
+    is64Bit = { Process.is64Bit() },
+    abis64 = { Build.SUPPORTED_64_BIT_ABIS },
+    abis32 = { Build.SUPPORTED_32_BIT_ABIS },
+    allAbis = { Build.SUPPORTED_ABIS },
+)

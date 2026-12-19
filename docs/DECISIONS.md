@@ -2113,3 +2113,9 @@ The first [P3](perf/player-p3.md) Kitten run aborted on the Galaxy Tab A7. Sherp
 [P3](perf/player-p3.md) measured synthesis throughput. [P4](perf/player-p4.md) keeps Android speech as the default and enables local playback in full Player for the two tested model files. A speaker ID alone cannot distinguish fast and slow Kitten packs. Match the ONNX digest before loading a stream and refuse unsupported role combinations with a notice.
 
 Limit queued mono PCM16 plus unplayed AudioTrack frames to four seconds or 256 KiB, whichever comes first. One synthesized float sentence remains outside that budget. Use the playback head for highlights and retire old callbacks on seek. Media3 skips the release handler when the release command is unavailable. The first tablet interruption test exposed that leak, so the stream player now advertises release and the test checks driver shutdown.
+
+### D-260: Choose live voices from local measurements
+
+[P5](perf/player-p5.md) starts Automatic on offline Android speech. An optional silent check times warmed synthesis on the device. Automatic chooses the fastest verified pack that reaches the P3 threshold of 1.5 seconds of audio per second of work. Readers can try an unmeasured pack manually. A slower measured pack remains available for offline rendering.
+
+The picker and playback share model checks. The [paired receiver](perf/player-p5-lan.md) also checks the complete pronunciation data before installation. It accepts packs only while the receiver is open in Full Player on supported hardware. No model ships with the app.

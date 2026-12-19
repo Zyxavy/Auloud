@@ -170,7 +170,7 @@ class ReceiveServerTest {
         val server = ReceiveServer(0, code, root, storage, library)
         server.start()
         try {
-            val (status, body) = post(server.listeningPort, "000000", sha256Hex(ByteArray(0)), ByteArray(0))
+            val (status, body) = post(server.listeningPort, "000000", null, ByteArray(0), multipart = false)
             assertEquals(403, status)
             assertTrue(body.contains("bad-code"))
         } finally {
@@ -586,7 +586,7 @@ class ReceiveServerTest {
         try {
             var last = 0
             for (i in 0..ReceiveServer.MAX_BAD_GUESSES) {
-                last = post(server.listeningPort, "000000", null, ByteArray(0)).first
+                last = post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first
             }
             assertEquals(429, last)
         } finally {
@@ -609,7 +609,7 @@ class ReceiveServerTest {
             val futures = (1..50).map {
                 pool.submit(Callable {
                     go.await()
-                    post(server.listeningPort, "000000", null, ByteArray(0)).first
+                    post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first
                 })
             }
             go.countDown()
@@ -629,7 +629,7 @@ class ReceiveServerTest {
         server.start()
         try {
             repeat(ReceiveServer.MAX_BAD_GUESSES + 1) {
-                post(server.listeningPort, "000000", null, ByteArray(0))
+                post(server.listeningPort, "000000", null, ByteArray(0), multipart = false)
             }
             val body = zipBytes(validEntries())
             val (status, _) = post(server.listeningPort, code, sha256Hex(body), body)
@@ -685,9 +685,9 @@ class ReceiveServerTest {
         server.start()
         val pool = Executors.newSingleThreadExecutor()
         try {
-            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0)).first })
+            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first })
             Thread.sleep(300)
-            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0)).first }
+            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first }
             assertTrue("second connection must be refused", second.isFailure)
             assertEquals(403, first.get(10, TimeUnit.SECONDS))
         } finally {

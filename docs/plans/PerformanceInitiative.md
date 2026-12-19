@@ -1,7 +1,7 @@
 # Performance and Storage Initiative (P1 to P15)
 
 **Branch:** `perf/player-performance` (single branch, one work package per commit).
-**Status:** P1 through P4 have Tab A7 measurements. P5 to P10 remain open on Player, with #71, #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 to P10 remain open on Player, with #71, #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
 
 ## 1. Ground Rules and Prior Decisions
 
@@ -44,7 +44,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#67 P2](https://github.com/Zyxavy/Auloud/issues/67) | Prepare EPUB and PDF chapters incrementally | Player | Measured; remaining discovery cost feeds P10 |
 | [#68 P3](https://github.com/Zyxavy/Auloud/issues/68) | Benchmark neural voice packs on Android | Player | [Measured](../perf/player-p3.md), listening deferred |
 | [#69 P4](https://github.com/Zyxavy/Auloud/issues/69) | Stream neural speech with a bounded audio buffer | Player | [Bounded PCM playback](../perf/player-p4.md), measured on the Tab A7. Physical headset check open |
-| [#70 P5](https://github.com/Zyxavy/Auloud/issues/70) | Offer voice quality tiers and device recommendations | Player | Open |
+| [#70 P5](https://github.com/Zyxavy/Auloud/issues/70) | Offer voice quality tiers and device recommendations | Player | [Offline voice choices](../perf/player-p5.md) and [paired installation](../perf/player-p5-lan.md) |
 | [#71 P6](https://github.com/Zyxavy/Auloud/issues/71) | Reuse speech for replay and offline rendering | Player | Expanded: packed spool/cache, LRU eviction, native `SpoolPcm` |
 | [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | Open (Compose + `PdfRenderer` display) |
 | [#73 P8](https://github.com/Zyxavy/Auloud/issues/73) | Verify battery, thermal and screen-off playback | Player | Expanded: native vs. Kotlin 32-bit/battery gate + Gradle flag fix (D-254) |
@@ -61,7 +61,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | Order | Work | Dependency / Notes |
 | --- | --- | --- |
 | 1 | P3 (#68) neural voice sweep | Measurements complete, listening deferred |
-| 2 | P4 (#69) and P5 (#70) streaming and voice tiers | P4 uses P3 models. P5 remains open |
+| 2 | P4 (#69) and P5 (#70) streaming and voice tiers | P4 and P5 share verified P3 models. P5 checks speed locally |
 | 3 | P11 (#77) Scribe workspace and draft performance | Independent of tablet hardware; can run whenever tablet is unavailable |
 | 4 | P12 (#78) Scribe cache pruning and packed storage | Independent of tablet hardware |
 | 5 | P6 (#71) Player speech reuse and packed spool | Depends on P4; shares bounded-cache lessons from P12 |

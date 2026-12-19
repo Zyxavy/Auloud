@@ -6,6 +6,7 @@ import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.tts.ModelPacks
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -115,12 +116,14 @@ object ReceivePipeline {
                 listOf(cause.message ?: "manifest.json: invalid manifest")
             )
         }
-        if (!BUNDLE_ID_SHAPE.matches(manifest.id)) {
+        if (!BUNDLE_ID_SHAPE.matches(manifest.id) ||
+            manifest.id.equals(ModelPacks.MODELS_DIR_NAME, ignoreCase = true)
+        ) {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(
                 listOf(
                     "manifest.json: bad-id: bundle id must be letters, " +
-                        "digits, dot, dash or underscore"
+                        "digits, dot, dash or underscore and not 'models'"
                 )
             )
         }

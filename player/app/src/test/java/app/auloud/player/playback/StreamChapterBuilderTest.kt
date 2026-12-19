@@ -10,6 +10,7 @@ import app.auloud.player.tts.LiveDialogueVoices
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
+import app.auloud.player.tts.VoiceTier
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -114,6 +115,39 @@ class StreamChapterBuilderTest {
         store.setVoiceId(TtsRole.Dialogue, "system:other")
         assertNull(builder.build("/b", manifest, 0, null))
         assertEquals(true, SkipNoticeMonitor.consume()?.contains("Choose voices"))
+    }
+
+    @Test
+    fun slowRenderChoiceDoesNotStartLiveSynthesis() = runTest {
+        val (manifest, storage) = chapter()
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        store.saveVoicePair(null, "kitten:0", "kitten:1")
+        store.saveMeasuredSpeeds(mapOf(VoiceTier.High to 1.1f))
+        val builder = StreamChapterBuilder(
+            storage, { store }, { error("Unexpected Android binding") },
+            neuralFactory = { _, _ -> error("Slow pack should remain render-only") }
+        )
+        assertNull(builder.build("/b", manifest, 0, null))
+        SkipNoticeMonitor.consume()
+    }
+
+    @Test
+    fun removedGlobalPackFallsBackWithoutChangingTheSavedRoles() = runTest {
+        val (manifest, storage) = chapter()
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        store.saveVoicePair(VoiceTier.High, "kitten:0", "kitten:1")
+        val driver = FakeStreamTtsDriver().apply {
+            voices = setOf("offline")
+            defaultVoice = "offline"
+        }
+        val builder = StreamChapterBuilder(storage, { store }, { driver })
+        val built = checkNotNull(builder.build("/b", manifest, 0, null))
+        assertEquals(setOf("offline"), built.input.voiceNames.values.toSet())
+        assertEquals("kitten:1", store.voiceId(TtsRole.Dialogue))
+        assertEquals(true, SkipNoticeMonitor.consume()?.contains("offline Android"))
+        driver.voices = emptySet()
+        assertNull(builder.build("/b", manifest, 0, null))
+        assertEquals(true, driver.shutDown)
     }
 
     @Test

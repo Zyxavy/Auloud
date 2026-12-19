@@ -1,5 +1,6 @@
 package app.auloud.player
 
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -60,6 +61,7 @@ import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.reader.isListenAvailable
 import app.auloud.player.receive.ReceiveOutcome
 import app.auloud.player.receive.ReceiveScreen
+import app.auloud.player.tts.supportsLocalNeural
 import app.auloud.player.receive.ReceiveViewModel
 import app.auloud.player.settings.FirstRunStore
 import app.auloud.player.settings.PrefsFirstRunStore
@@ -138,6 +140,7 @@ class MainActivity : ComponentActivity() {
     // the rescan is what heals it.
     private val receiveVmDelegate = lazy {
         ReceiveViewModel(
+            voicePacksEnabled = supportsLocalNeural(Build.SUPPORTED_ABIS.toList()),
             booksRoot = BooksRootResolver.defaultBooksRoot(applicationContext),
             cacheDir = applicationContext.cacheDir.absolutePath,
             storage = routingStorage,

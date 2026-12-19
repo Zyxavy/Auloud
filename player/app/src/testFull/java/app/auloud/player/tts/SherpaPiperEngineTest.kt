@@ -158,6 +158,20 @@ class SherpaPiperEngineTest {
     }
 
     @Test
+    fun unloadingAfterPreviewFreesTheHandleAndAllowsAnotherPreview(): Unit = runBlocking {
+        val engine = engine(packDir("piper", listOf("v")))
+        val voice = TtsVoice("piper:v", "piper")
+        engine.synthesize("Hello.", voice, 1f)
+        val first = opened.getValue("v")
+        engine.unload()
+        assertEquals(1, first.releases)
+        assertTrue(engine.voices().any { it.id == voice.id })
+        assertTrue(engine.synthesize("Again.", voice, 1f).samples.isNotEmpty())
+        engine.release()
+        assertEquals(1, first.releases)
+    }
+
+    @Test
     fun release_dropsInstancesAndEmptiesVoices() = runBlocking {
         val engine = engine(packDir("piper", listOf("v")))
         engine.synthesize("Hi.", TtsVoice(id = "piper:v", engine = "piper"), 1.0f)

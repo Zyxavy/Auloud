@@ -16,6 +16,7 @@ import app.auloud.player.tts.StreamSentence
 import app.auloud.player.tts.StreamTtsDriver
 import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
+import app.auloud.player.tts.VoiceOptions
 import kotlinx.coroutines.delay
 
 internal data class BuiltStream(
@@ -96,15 +97,18 @@ internal class StreamChapterBuilder(
         val voices = selection.voices
         val narratorId = voices.narratorVoiceId
         val dialogueId = voices.resolvedDialogueVoiceId()
-        val system = selection.overrides != null
-        val driver = if (system) {
-            driverFactory()
-        } else {
-            neuralFactory(narratorId, dialogueId) ?: return refuseStream(
+        val canFallback = store.voiceTier() != null && BookVoices.usesGlobalPair(manifest)
+        val slow = store.measuredSpeeds().any { (tier, speed) ->
+            narratorId.startsWith("${tier.engine}:") && speed < VoiceOptions.MIN_SPEED
+        }
+        val neural = if (selection.overrides == null && !slow) neuralFactory(narratorId, dialogueId) else null
+        if (selection.overrides == null && neural == null && !canFallback) {
+            return refuseStream(
                 "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
                     "Choose voices or render this chapter."
             )
         }
+        val driver = neural ?: driverFactory()
         var transferred = false
         try {
             var waited = 0
@@ -113,16 +117,21 @@ internal class StreamChapterBuilder(
                 waited += 100
             }
             debugLog("AuloudPlayback") { "stream tts ready=${driver.isReady} after ${waited}ms" }
-            val narrator = if (system) {
-                StreamRoute.streamVoiceNameOrDefault(narratorId, driver.defaultVoiceName())
-            } else narratorId
-            val dialogue = if (system) {
-                StreamRoute.streamVoiceNameOrDefault(dialogueId, driver.defaultVoiceName())
-            } else dialogueId
             val installed = driver.offlineVoiceNames()
-            if (narrator == null || dialogue == null || narrator !in installed || dialogue !in installed) {
-                return refuseStream("stream unavailable (no offline system voice)")
+            val default = driver.defaultVoiceName()
+            fun resolve(id: String): String? =
+                if (neural != null) id else StreamRoute.streamVoiceNameOrDefault(id, default)
+            var narrator = resolve(narratorId)
+            var dialogue = resolve(dialogueId)
+            if (narrator !in installed || dialogue !in installed) {
+                if (!canFallback || neural != null || default == null || default !in installed) {
+                    return refuseStream("stream unavailable (no offline system voice)")
+                }
+                narrator = default
+                dialogue = default
+                SkipNoticeMonitor.publish("Saved voice unavailable. Using the offline Android voice.")
             }
+            if (narrator == null || dialogue == null) return refuseStream("No offline voice available")
             val firstSid = sentences.firstOrNull { it.sid == startSid }?.sid
                 ?: sentences.first().sid
             return BuiltStream(
@@ -139,8 +148,8 @@ internal class StreamChapterBuilder(
                     // measured voices, else full (recalibrate after changes).
                     volumes = StreamLeveling.volumesFor(
                         currentVoices = mapOf(
-                            TtsRole.Narrator to voices.narratorVoiceId,
-                            TtsRole.Dialogue to voices.resolvedDialogueVoiceId()
+                            TtsRole.Narrator to if (neural == null) "system:$narrator" else narrator,
+                            TtsRole.Dialogue to if (neural == null) "system:$dialogue" else dialogue
                         ),
                         calibratedVoices = mapOf(
                             TtsRole.Narrator to store.streamVolumeVoice(TtsRole.Narrator),

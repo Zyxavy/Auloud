@@ -2,6 +2,8 @@ package app.auloud.player.receive
 
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.tts.ModelPacks
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +26,9 @@ data class ReceiveUiState(
     val lastResult: String? = null,
     val error: String? = null,
     /** True after an explicit Stop or leaving: the screen offers "Start again" instead of "Starting...". */
-    val stopped: Boolean = false
+    val stopped: Boolean = false,
+    /** True when this build and device accept local voice packs on `POST /voice-pack`. */
+    val voicePacksEnabled: Boolean = false
 ) {
     fun afterStop() = copy(listening = false, busy = false, stopped = true)
 
@@ -37,10 +41,12 @@ class ReceiveViewModel(
     private val cacheDir: String = booksRoot,
     private val storage: BundleStorage,
     private val library: LibraryRepository,
-    private val onSettled: (ReceiveOutcome) -> Unit = {}
+    private val onSettled: (ReceiveOutcome) -> Unit = {},
+    private val voicePacksEnabled: Boolean = false,
+    private val modelsRoot: String = File(booksRoot, ModelPacks.MODELS_DIR_NAME).path,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _state = MutableStateFlow(ReceiveUiState())
+    private val _state = MutableStateFlow(ReceiveUiState(voicePacksEnabled = voicePacksEnabled))
     val state: StateFlow<ReceiveUiState> = _state
     private var server: ReceiveServer? = null
 
@@ -61,6 +67,11 @@ class ReceiveViewModel(
                 if (outcome is ReceiveOutcome.Imported || outcome is ReceiveOutcome.Duplicate) {
                     onSettled(outcome)
                 }
+            },
+            voicePacksEnabled = voicePacksEnabled,
+            modelsRoot = modelsRoot,
+            onVoicePackFinished = { outcome ->
+                _state.update { it.copy(busy = false, lastResult = describeVoicePack(outcome)) }
             }
         )
         try {
@@ -99,5 +110,11 @@ class ReceiveViewModel(
         is ReceiveOutcome.Imported -> if (outcome.updated) "Updated ${outcome.title}" else "Received ${outcome.title}"
         is ReceiveOutcome.Duplicate -> "Already on tablet: ${outcome.title}"
         is ReceiveOutcome.Failed -> outcome.problems.joinToString("; ")
+    }
+
+    private fun describeVoicePack(outcome: VoicePackOutcome): String = when (outcome) {
+        is VoicePackOutcome.Installed -> "Installed ${outcome.displayName}. Open Choose voices to try it."
+        is VoicePackOutcome.Duplicate -> "${outcome.displayName} is already installed."
+        is VoicePackOutcome.Failed -> outcome.problems.joinToString("; ")
     }
 }

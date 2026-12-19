@@ -1,0 +1,48 @@
+P5 | Samsung SM-T500 | Android 12 API 31 | base 6ad9c1c
+Isolated debug builds with -PauloudTierBenchmark
+
+final-core-device
+app.auloud.player.tts.VoiceTierDeviceTest:P5 Android cold preview ms=4195
+.
+
+Time: 6.079
+
+OK (1 test)
+
+final-full-device
+app.auloud.player.tts.VoiceTierDeviceTest:P5 Android cold preview ms=3737
+P5 Piper cold preview ms=3854
+P5 Kitten cold preview ms=4962
+P5 Normal speed ratios {Balanced=2.2538774, High=1.4938779}
+P5 Automatic selected piper
+.
+
+Time: 35.771
+
+OK (1 test)
+
+refresh-core
+app.auloud.player.tierbench.VoiceTierAccessibilityTest:.
+
+Time: 3.1
+
+OK (1 test)
+
+refresh-full
+app.auloud.player.tierbench.VoiceTierAccessibilityTest:.
+
+Time: 3.207
+
+OK (1 test)
+
+Picker test APKs and hosts (SHA-256)
+73e7d86d9ff19014e4360dd776409266ef6ac630d11a2a0b3e726432612d6201  core-test.apk
+3c99660bcf261d3dffc8f86d385d2ccedc3b5f4b5d3c61f4844d57e5c271699d  core.apk
+72176b227c2363395368702ad8ac81952ceba17523ba1c1d57d026e78c5b308c  full-test.apk
+1289aaaa95692de1dd7388e3747ff2eb122cf00bbbfdc6dc03b54f279f342aca  full.apk
+
+Muted preview run before the test-only activity and selector fixes (SHA-256)
+fb28a5d7e93744477968648400be4085134785f45212c486171236d4228d227e  core.apk
+cb8e71d82752b1bd6f85bd7f1259532f7a94c2881b4c2e957aa6cae7ee960789  core-test.apk
+900b986c82509bb84dcd6e051fdc9120e0a8b517d9cdd7072fdd0403cf7f7b41  full.apk
+a743b3b685772735e8106e279ab4c80b6049b468537625de9e15b54d0db3ffa5  full-test.apk

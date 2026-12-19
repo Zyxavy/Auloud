@@ -62,8 +62,13 @@ fun ReceiveScreen(
         ) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Same Wi-Fi network on both devices. On the PC, send the " +
-                    "book to the address below with the code.",
+                text = if (state.voicePacksEnabled) {
+                    "Same Wi-Fi network on both devices. On the PC, send a book or " +
+                        "verified voice pack to the address below with the code."
+                } else {
+                    "Same Wi-Fi network on both devices. On the PC, send the " +
+                        "book to the address below with the code."
+                },
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(24.dp))

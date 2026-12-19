@@ -22,6 +22,9 @@ interface TtsEngine {
     /** Voices this engine can synthesize right now (models loaded, TTS service present). */
     fun voices(): List<TtsVoice>
 
+    /** Drop cached model weights after a preview while keeping the voice list usable. */
+    fun unload() {}
+
     /** What this engine can do (multi-speaker, load cost, sample rate). */
     fun capabilities(): TtsCapabilities
 

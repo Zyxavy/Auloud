@@ -1,6 +1,9 @@
 package app.auloud.player.tts
 
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,21 +35,13 @@ import app.auloud.player.ui.AuloudListRow
 import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.SectionHeader
 
-/**
- * PW8: voice settings + audition screen (settings entry pushes here).
- *
- * Engine rows (recommended marked), one card per role (voice dropdown
- * of the selected engine, speed stepper, play sample/stop), error line.
- * Pure content: state in, callbacks out — previewable, nothing to mock.
- * Keep scrolling simple (one scroll column; the Tab E is slow).
- *
- * DEVICE-TEST (user on the Tab E): pick voices for both roles, preview
- * each, switch engine (voices remap), confirm choices survive a restart.
- */
 @Composable
 fun VoiceAuditionScreen(
     state: UiState,
     onBack: () -> Unit,
+    onSelectTier: (VoiceTier) -> Unit,
+    onCheckSpeed: () -> Unit,
+    checkingSpeed: Boolean,
     onSelectEngine: (String) -> Unit,
     onSelectVoice: (TtsRole, String) -> Unit,
     onSetVoiceFavorite: (String, Boolean) -> Unit,
@@ -66,37 +61,59 @@ fun VoiceAuditionScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            SectionHeader("Speech engine")
-            if (state.engines.isEmpty()) {
-                Text(
-                    text = "No voices are ready yet. Android voices appear a few seconds after the app starts.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            } else {
-                visibleEngines(state.engines, BuildConfig.DEBUG).forEach { namespace ->
-                    val recommended = namespace == state.recommendation?.namespace
+            SectionHeader("Live voices")
+            Column(Modifier.selectableGroup()) {
+                VoiceTier.entries.forEach { tier ->
+                    val options = state.options
+                    val selected = tier == state.tier
+                    val enabled = options.available(tier) && !checkingSpeed
+                    val label = when (tier) {
+                        VoiceTier.Automatic -> "Automatic"
+                        VoiceTier.Light -> "Light"
+                        VoiceTier.Balanced -> "Balanced"
+                        VoiceTier.High -> "High"
+                    }
                     AuloudListRow(
-                        label = if (recommended) "${engineDisplayName(namespace)} (recommended)" else engineDisplayName(namespace),
+                        label = label,
+                        supporting = tierDescription(tier, state),
                         modifier = Modifier.selectable(
-                            selected = namespace == state.selectedEngine,
+                            selected = selected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelectTier(tier) }
+                        ),
+                        trailing = { RadioButton(selected = selected, enabled = enabled, onClick = null) }
+                    )
+                }
+            }
+            state.tierNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp)) }
+            if (state.options.liveIds.any { !it.startsWith("system:") }) {
+                OutlinedButton(
+                    onClick = onCheckSpeed,
+                    enabled = !checkingSpeed && state.previewingRole == null && !state.calibrating,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) { Text(if (checkingSpeed) "Checking speed..." else "Check device speed") }
+                Text(
+                    "Tests installed packs silently at normal speed. Automatic picks the fastest pack " +
+                        "that reaches 1.5x. Otherwise it uses Android.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            val other = if (state.checkingPacks) emptyList() else visibleEngines(state.renderEngines, BuildConfig.DEBUG)
+            if (other.isNotEmpty()) {
+                SectionHeader("More voices for rendering")
+                other.forEach { namespace ->
+                    val selected = state.tier == null && namespace == state.selectedEngine
+                    AuloudListRow(
+                        label = engineDisplayName(namespace),
+                        modifier = Modifier.selectable(
+                            selected = selected,
+                            enabled = !checkingSpeed,
                             role = Role.RadioButton,
                             onClick = { onSelectEngine(namespace) }
                         ),
-                        trailing = {
-                            RadioButton(
-                                selected = namespace == state.selectedEngine,
-                                onClick = null
-                            )
-                        }
-                    )
-                }
-                state.recommendation?.let {
-                    Text(
-                        text = it.reason,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp)
+                        trailing = { RadioButton(selected = selected, onClick = null) }
                     )
                 }
             }
@@ -115,6 +132,7 @@ fun VoiceAuditionScreen(
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
                 onPreview = onPreview,
+                checkingSpeed = checkingSpeed,
                 onStop = onStop,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -133,6 +151,7 @@ fun VoiceAuditionScreen(
                 onSelectVoice = onSelectVoice,
                 onSetSpeed = onSetSpeed,
                 onPreview = onPreview,
+                checkingSpeed = checkingSpeed,
                 onStop = onStop,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -149,7 +168,7 @@ fun VoiceAuditionScreen(
             Spacer(Modifier.height(16.dp))
             OutlinedButton(
                 onClick = onCalibrateLevels,
-                enabled = state.canCalibrateLevels && !state.calibrating,
+                enabled = !checkingSpeed && state.canCalibrateLevels && !state.calibrating,
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 Text(if (state.calibrating) "Matching..." else "Match voice levels")
@@ -225,6 +244,7 @@ private fun RoleCard(
     favoriteVoiceIds: Set<String>,
     onSetVoiceFavorite: (String, Boolean) -> Unit,
     previewing: Boolean,
+    checkingSpeed: Boolean,
     onSelectVoice: (TtsRole, String) -> Unit,
     onSetSpeed: (TtsRole, Float) -> Unit,
     onPreview: (TtsRole) -> Unit,
@@ -259,7 +279,7 @@ private fun RoleCard(
                     IconButton(
                         onClick = { onSetSpeed(role, speed - 0.25f) },
                         enabled = speed > MIN_TTS_SPEED + 0.001f
-                    ) { AuloudIcon(R.drawable.ic_remove, "Slower") }
+                    ) { AuloudIcon(R.drawable.ic_remove, "Slower $title voice") }
                     Text(
                         text = "%.2fx".format(speed),
                         style = MaterialTheme.typography.bodyMedium
@@ -267,19 +287,26 @@ private fun RoleCard(
                     IconButton(
                         onClick = { onSetSpeed(role, speed + 0.25f) },
                         enabled = speed < MAX_TTS_SPEED - 0.001f
-                    ) { AuloudIcon(R.drawable.ic_add, "Faster") }
+                    ) { AuloudIcon(R.drawable.ic_add, "Faster $title voice") }
                 }
             }
             Spacer(Modifier.height(8.dp))
             VoicePreviewActions(voiceId, voices, favoriteVoiceIds, onSetVoiceFavorite) {
                 if (previewing) {
-                    FilledTonalButton(onClick = onStop) {
+                    FilledTonalButton(
+                        onClick = onStop,
+                        modifier = Modifier.semantics { contentDescription = "Stop $title sample" }
+                    ) {
                         AuloudIcon(R.drawable.ic_stop, null)
                         Spacer(Modifier.padding(horizontal = 4.dp))
                         Text("Stop")
                     }
                 } else {
-                    FilledTonalButton(onClick = { onPreview(role) }, enabled = voiceId.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = { onPreview(role) },
+                        enabled = !checkingSpeed && voices.any { it.id == voiceId },
+                        modifier = Modifier.semantics { contentDescription = "Play $title sample" }
+                    ) {
                         AuloudIcon(R.drawable.ic_play_arrow, null)
                         Spacer(Modifier.padding(horizontal = 4.dp))
                         Text("Play sample")
@@ -295,5 +322,27 @@ private fun RoleCard(
                 )
             }
         }
+    }
+}
+
+private fun tierDescription(tier: VoiceTier, state: UiState): String {
+    val options = state.options
+    if (tier == VoiceTier.Automatic) {
+        return if (options.available(tier)) "Recommended on this device (${options.recommended.name})"
+        else "Waiting for an offline voice"
+    }
+    if (tier == VoiceTier.Light) {
+        return if (options.available(tier)) "Offline Android voices" else "Install an offline Android voice"
+    }
+    val pack = if (tier == VoiceTier.Balanced) "Piper Lessac Medium" else "Kitten Nano FP32"
+    val speed = options.speeds[tier]
+    return when {
+        state.checkingPacks -> "Checking $pack..."
+        BuildConfig.FLAVOR == "core" -> "$pack requires the full app"
+        !supportsLocalNeural(android.os.Build.SUPPORTED_ABIS.toList()) -> "Unsupported processor"
+        options.liveIds.none { it.startsWith("${tier.engine}:") } -> "$pack needs a verified local pack"
+        speed == null -> "$pack, speed untested"
+        speed == 0f -> "$pack, speed check failed"
+        else -> "$pack, %.2fx".format(speed) + if (options.available(tier)) "" else " (render only)"
     }
 }

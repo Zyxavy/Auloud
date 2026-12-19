@@ -98,6 +98,12 @@ class SherpaPiperEngine(
     fun release() {
         synchronized(lock) {
             released = true
+            unload()
+        }
+    }
+
+    override fun unload() {
+        synchronized(lock) {
             loaded.values.forEach { runCatching { it.release() } }
             loaded.clear()
         }

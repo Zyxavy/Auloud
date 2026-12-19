@@ -39,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.auloud.player.tts.buildEngineRegistry
+import app.auloud.player.tts.eligibleLiveVoiceIds
+import app.auloud.player.tts.measureLiveSpeeds
+import app.auloud.player.tts.scanAppModelPacks
 import app.auloud.player.R
 import app.auloud.player.playback.formatSpeed
 import app.auloud.player.playback.nextSpeed
@@ -214,9 +217,9 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                     AuloudListRow(
-                        label = "Receive books from your computer",
+                        label = if (BuildConfig.FLAVOR == "full") "Receive books and voice packs" else "Receive books from your computer",
                         icon = R.drawable.ic_wifi,
-                        supporting = "Send books over Wi-Fi from Auloud on your PC",
+                        supporting = "Use a pairing code on your local Wi-Fi network",
                         modifier = Modifier.clickable(onClick = onOpenReceive)
                     )
                 }
@@ -445,7 +448,7 @@ private fun ModelPacksSection(
             Text(
                 text = "No extra voices installed. To add one, copy a voice pack " +
                     "folder into Auloud/models (on this tablet or on the SD card) " +
-                    "with a file manager.",
+                    "with a file manager, or use Receive over Wi-Fi in the full app.",
                 style = MaterialTheme.typography.bodyMedium
             )
         } else {
@@ -517,7 +520,7 @@ private fun VoiceSettingsEntry(onChoose: () -> Unit) {
     AuloudListRow(
         label = "Choose voices",
         icon = R.drawable.ic_record_voice,
-        supporting = "Narrator and dialogue voices",
+        supporting = "Voice quality, narrator and dialogue samples",
         modifier = Modifier.clickable(onClick = onChoose)
     )
     GroupDivider()
@@ -637,13 +640,32 @@ private fun VoiceAuditionHost(
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
-    // PW7b/KT2/RN10: sherpa Piper and Kitten join when complete packs are present; beep in debug only.
-    val engines = remember(appContext) {
-        buildEngineRegistry(appContext, File(appContext.cacheDir, "tts-audition"))
+    var discovered by remember(appContext) { mutableStateOf<List<ModelPack>?>(null) }
+    LaunchedEffect(appContext) {
+        discovered = withContext(Dispatchers.IO) { scanAppModelPacks(appContext) }
+    }
+    val localPacks = discovered
+    if (localPacks == null) {
+        Column(modifier) {
+            AuloudTopAppBar(title = "Voices", onBack = onBack)
+            Text("Finding installed voices...", modifier = Modifier.padding(16.dp))
+        }
+        return
+    }
+    val engines = remember(appContext, localPacks) {
+        buildEngineRegistry(
+            scratchDir = File(appContext.cacheDir, "tts-audition"),
+            driverFactory = { AndroidSystemTtsDriver(appContext) },
+            packsOf = { localPacks },
+            debug = BuildConfig.DEBUG
+        )
     }
     val viewModel = remember(appContext) {
         val store = PrefsTtsStore.fromContext(appContext)
-        VoiceAuditionViewModel(engines.registry, store, AudioTrackAudioPlayer())
+        VoiceAuditionViewModel(
+            engines.registry, store, AudioTrackAudioPlayer(),
+            defaultSystemVoice = { engines.driver.defaultVoiceName()?.let { "system:$it" } }
+        )
     }
     DisposableEffect(viewModel) {
         onDispose {
@@ -657,15 +679,44 @@ private fun VoiceAuditionHost(
     // bundle path plus validation, for the RN11 offset measurement.
     var beepStatus by remember { mutableStateOf<String?>(null) }
     var beepRunning by remember { mutableStateOf(false) }
-    val beepScope = rememberCoroutineScope()
-    // Re-poll once the async TTS init lands (cheap: registry + prefs read).
-    LaunchedEffect(Unit) {
-        delay(2000)
-        viewModel.refresh()
+    val voiceScope = rememberCoroutineScope()
+    var checkingSpeed by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        val ids = withContext(Dispatchers.IO) { eligibleLiveVoiceIds(localPacks) }
+        viewModel.updateLiveVoices(ids)
+    }
+    LaunchedEffect(engines.driver) {
+        repeat(100) {
+            if (engines.driver.isReady) {
+                viewModel.refresh()
+                return@LaunchedEffect
+            }
+            delay(100)
+        }
     }
     VoiceAuditionScreen(
         state = state,
         onBack = onBack,
+        onSelectTier = viewModel::selectTier,
+        checkingSpeed = checkingSpeed,
+        onCheckSpeed = {
+            if (!checkingSpeed) {
+                checkingSpeed = true
+                voiceScope.launch {
+                    try {
+                        val (ids, speeds) = withContext(Dispatchers.IO) {
+                            val packs = scanAppModelPacks(appContext)
+                            val ids = eligibleLiveVoiceIds(packs)
+                            ids to measureLiveSpeeds(packs, ids)
+                        }
+                        viewModel.updateLiveVoices(ids)
+                        viewModel.applySpeedCheck(speeds)
+                    } finally {
+                        checkingSpeed = false
+                    }
+                }
+            }
+        },
         onSelectEngine = viewModel::selectEngine,
         onSelectVoice = viewModel::selectVoice,
         onSetVoiceFavorite = viewModel::setVoiceFavorite,
@@ -680,7 +731,7 @@ private fun VoiceAuditionHost(
             if (!beepRunning) {
                 beepRunning = true
                 beepStatus = "Rendering beep chapter..."
-                beepScope.launch {
+                voiceScope.launch {
                     beepStatus = withContext(Dispatchers.IO) {
                         runBeepCheck(appContext)
                     }

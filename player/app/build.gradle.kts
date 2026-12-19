@@ -14,6 +14,7 @@ plugins {
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
 val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val tierBenchmark = providers.gradleProperty("auloudTierBenchmark").isPresent
 val streamBenchmark = providers.gradleProperty("auloudStreamBenchmark").isPresent
 val voiceBenchmark = providers.gradleProperty("auloudVoiceBenchmark").isPresent
 val performanceBenchmark = providers.gradleProperty("auloudPerformanceBenchmark").isPresent
@@ -27,7 +28,8 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (streamBenchmark) applicationIdSuffix = ".streambench"
+        if (tierBenchmark) applicationIdSuffix = ".tierbench"
+        else if (streamBenchmark) applicationIdSuffix = ".streambench"
         else if (voiceBenchmark) applicationIdSuffix = ".voicesbench"
         else if (performanceBenchmark) applicationIdSuffix = ".performance"
         else if (searchBenchmark) applicationIdSuffix = ".phase4"
@@ -152,6 +154,14 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+    if (tierBenchmark) {
+        require(!streamBenchmark && !voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("debug").apply {
+            java.srcDir("src/tierHost/java")
+            manifest.srcFile("src/tierHost/AndroidManifest.xml")
+        }
+        sourceSets.getByName("androidTest").java.srcDir("src/tierDevice/java")
     }
     if (streamBenchmark) {
         require(!voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
