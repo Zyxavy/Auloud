@@ -1,0 +1,663 @@
+{
+  "device": "Galaxy Tab A7 SM-T500, Android 12, API 31, external power, isolated full debug",
+  "base": "da317fe",
+  "initial": {
+    "format": "speech_replay_p6",
+    "status": "pass",
+    "voice": "piper:en_US-lessac-medium",
+    "model_identity": "sherpa-1.13.8:piper:en_US-lessac-medium",
+    "pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 574.891979,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 3.203125,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 28018,
+        "cached_sample_rate_hz": 22050
+      },
+      {
+        "pair": 2,
+        "order": [
+          "cached",
+          "direct"
+        ],
+        "cached_replay_ms": 2.910573,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 30464,
+        "cached_sample_rate_hz": 22050,
+        "direct_replay_ms": 578.417292,
+        "direct_inference_calls": 1
+      },
+      {
+        "pair": 3,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 559.200312,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 2.933906,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 28672,
+        "cached_sample_rate_hz": 22050
+      },
+      {
+        "pair": 4,
+        "order": [
+          "cached",
+          "direct"
+        ],
+        "cached_replay_ms": 3.012188,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 29696,
+        "cached_sample_rate_hz": 22050,
+        "direct_replay_ms": 580.480625,
+        "direct_inference_calls": 1
+      },
+      {
+        "pair": 5,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 580.532604,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 3.045208,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 28672,
+        "cached_sample_rate_hz": 22050
+      }
+    ],
+    "inference_count_total": 87,
+    "storage_corpus_entries": 8,
+    "storage_pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 352.191562,
+        "decode_ms": 32.510625,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 510596
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 561152
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1159584
+        },
+        "sqlite_write_io": {
+          "syscr": 289,
+          "syscw": 933,
+          "read_bytes": 0,
+          "write_bytes": 2682880
+        },
+        "sqlite_read_io": {
+          "syscr": 318,
+          "syscw": 54,
+          "read_bytes": 0,
+          "write_bytes": 217088
+        }
+      },
+      {
+        "pair": 2,
+        "order": [
+          "sqlite",
+          "loose_pcm"
+        ],
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1159584
+        },
+        "sqlite_write_io": {
+          "syscr": 289,
+          "syscw": 933,
+          "read_bytes": 0,
+          "write_bytes": 2678784
+        },
+        "sqlite_read_io": {
+          "syscr": 318,
+          "syscw": 54,
+          "read_bytes": 0,
+          "write_bytes": 221184
+        },
+        "encode_and_peak_ms": 61.293907,
+        "decode_ms": 1.715,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 510596
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 561152
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        }
+      },
+      {
+        "pair": 3,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 63.117084,
+        "decode_ms": 1.701979,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 510596
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 561152
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1159584
+        },
+        "sqlite_write_io": {
+          "syscr": 289,
+          "syscw": 933,
+          "read_bytes": 0,
+          "write_bytes": 2682880
+        },
+        "sqlite_read_io": {
+          "syscr": 318,
+          "syscw": 54,
+          "read_bytes": 0,
+          "write_bytes": 217088
+        }
+      },
+      {
+        "pair": 4,
+        "order": [
+          "sqlite",
+          "loose_pcm"
+        ],
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1159584
+        },
+        "sqlite_write_io": {
+          "syscr": 289,
+          "syscw": 933,
+          "read_bytes": 0,
+          "write_bytes": 2678784
+        },
+        "sqlite_read_io": {
+          "syscr": 318,
+          "syscw": 54,
+          "read_bytes": 0,
+          "write_bytes": 217088
+        },
+        "encode_and_peak_ms": 62.705833,
+        "decode_ms": 1.60276,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 510596
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 561152
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        }
+      },
+      {
+        "pair": 5,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 61.674218,
+        "decode_ms": 1.629115,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 510596
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 561152
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1159584
+        },
+        "sqlite_write_io": {
+          "syscr": 289,
+          "syscw": 933,
+          "read_bytes": 0,
+          "write_bytes": 2674688
+        },
+        "sqlite_read_io": {
+          "syscr": 318,
+          "syscw": 54,
+          "read_bytes": 0,
+          "write_bytes": 225280
+        }
+      }
+    ],
+    "proc_io_note": "syscr/syscw and read_bytes/write_bytes are process counters when /proc/self/io is available; they do not isolate storage-device latency and cache warmth is OS-controlled"
+  },
+  "final": {
+    "format": "speech_replay_p6",
+    "status": "pass",
+    "voice": "piper:en_US-lessac-medium",
+    "model_identity": "sherpa-1.13.8:piper:en_US-lessac-medium",
+    "pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 544.074062,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 2.664323,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 28672,
+        "cached_sample_rate_hz": 22050
+      },
+      {
+        "pair": 2,
+        "order": [
+          "cached",
+          "direct"
+        ],
+        "cached_replay_ms": 2.455937,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 30464,
+        "cached_sample_rate_hz": 22050,
+        "direct_replay_ms": 578.286719,
+        "direct_inference_calls": 1
+      },
+      {
+        "pair": 3,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 538.61401,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 2.450625,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 29184,
+        "cached_sample_rate_hz": 22050
+      },
+      {
+        "pair": 4,
+        "order": [
+          "cached",
+          "direct"
+        ],
+        "cached_replay_ms": 2.489531,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 27892,
+        "cached_sample_rate_hz": 22050,
+        "direct_replay_ms": 503.25401,
+        "direct_inference_calls": 1
+      },
+      {
+        "pair": 5,
+        "order": [
+          "direct",
+          "cached"
+        ],
+        "direct_replay_ms": 582.578229,
+        "direct_inference_calls": 1,
+        "cached_replay_ms": 2.597604,
+        "cached_replay_inference_calls": 0,
+        "cached_pcm_samples": 30720,
+        "cached_sample_rate_hz": 22050
+      }
+    ],
+    "inference_count_total": 87,
+    "storage_corpus_entries": 8,
+    "storage_pairs": [
+      {
+        "pair": 1,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 349.327604,
+        "decode_ms": 36.691459,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 502272
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 548864
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_lookup_io": {
+          "syscr": 270,
+          "syscw": 18,
+          "read_bytes": 0,
+          "write_bytes": 69632
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1085520
+        },
+        "sqlite_write_io": {
+          "syscr": 286,
+          "syscw": 922,
+          "read_bytes": 0,
+          "write_bytes": 2629632
+        },
+        "sqlite_read_io": {
+          "syscr": 279,
+          "syscw": 26,
+          "read_bytes": 0,
+          "write_bytes": 159744
+        }
+      },
+      {
+        "pair": 2,
+        "order": [
+          "sqlite",
+          "loose_pcm"
+        ],
+        "sqlite_lookup_io": {
+          "syscr": 270,
+          "syscw": 18,
+          "read_bytes": 0,
+          "write_bytes": 69632
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1085520
+        },
+        "sqlite_write_io": {
+          "syscr": 286,
+          "syscw": 922,
+          "read_bytes": 0,
+          "write_bytes": 2633728
+        },
+        "sqlite_read_io": {
+          "syscr": 279,
+          "syscw": 26,
+          "read_bytes": 0,
+          "write_bytes": 163840
+        },
+        "encode_and_peak_ms": 61.82375,
+        "decode_ms": 1.583646,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 502272
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 548864
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        }
+      },
+      {
+        "pair": 3,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 60.699635,
+        "decode_ms": 1.654948,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 502272
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 548864
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_lookup_io": {
+          "syscr": 270,
+          "syscw": 18,
+          "read_bytes": 0,
+          "write_bytes": 69632
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1085520
+        },
+        "sqlite_write_io": {
+          "syscr": 286,
+          "syscw": 922,
+          "read_bytes": 0,
+          "write_bytes": 2682880
+        },
+        "sqlite_read_io": {
+          "syscr": 279,
+          "syscw": 26,
+          "read_bytes": 0,
+          "write_bytes": 167936
+        }
+      },
+      {
+        "pair": 4,
+        "order": [
+          "sqlite",
+          "loose_pcm"
+        ],
+        "sqlite_lookup_io": {
+          "syscr": 270,
+          "syscw": 18,
+          "read_bytes": 0,
+          "write_bytes": 69632
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1085520
+        },
+        "sqlite_write_io": {
+          "syscr": 286,
+          "syscw": 922,
+          "read_bytes": 0,
+          "write_bytes": 2650112
+        },
+        "sqlite_read_io": {
+          "syscr": 279,
+          "syscw": 26,
+          "read_bytes": 0,
+          "write_bytes": 167936
+        },
+        "encode_and_peak_ms": 60.388437,
+        "decode_ms": 1.582708,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 502272
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 548864
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        }
+      },
+      {
+        "pair": 5,
+        "order": [
+          "loose_pcm",
+          "sqlite"
+        ],
+        "encode_and_peak_ms": 72.397083,
+        "decode_ms": 1.587865,
+        "loose_pcm_files": {
+          "file_count": 8,
+          "bytes": 502272
+        },
+        "loose_pcm_write_io": {
+          "syscr": 2,
+          "syscw": 8,
+          "read_bytes": 0,
+          "write_bytes": 548864
+        },
+        "loose_pcm_read_io": {
+          "syscr": 18,
+          "syscw": 0,
+          "read_bytes": 0,
+          "write_bytes": 0
+        },
+        "sqlite_lookup_io": {
+          "syscr": 270,
+          "syscw": 18,
+          "read_bytes": 0,
+          "write_bytes": 69632
+        },
+        "sqlite_files": {
+          "file_count": 4,
+          "bytes": 1085520
+        },
+        "sqlite_write_io": {
+          "syscr": 286,
+          "syscw": 922,
+          "read_bytes": 0,
+          "write_bytes": 2711552
+        },
+        "sqlite_read_io": {
+          "syscr": 279,
+          "syscw": 26,
+          "read_bytes": 0,
+          "write_bytes": 167936
+        }
+      }
+    ],
+    "proc_io_note": "syscr/syscw and read_bytes/write_bytes are process counters when /proc/self/io is available; they do not isolate storage-device latency and cache warmth is OS-controlled"
+  },
+  "sha256": {
+    "full-test.apk": "d62714c54e14f10b62a17c8ef11c7bcd25ccf47d8a248189a36e45f4bda246b9",
+    "full.apk": "9b8ca57b1b982d08907d63f2158caf5fb3e98da577fb151dad0b6ae0a593eed0",
+    "export/manifest.json": "964608bff35fc5b18e209dbeef60fb1ec59e739a8067fd9c283a43aacf048fc5",
+    "export/audio/ch001.m4a": "e2519b4ec5aff7ac7ff807c46d9b1cb565318456d3bb1c91c1b5e19937121f7b",
+    "export/text/ch001.json": "2c2e6a9e7b2dacc41ce804d59c2aa6f8c899ed9e8ed4f7a3440863cfe2cc90ad"
+  },
+  "storage": "app.auloud.player.tts.SqliteSpeechCacheTest:........\n\nTime: 2.727\n\nOK (8 tests)",
+  "export": "app.auloud.player.render.SpeechExportTest:.\n\nTime: 3.855\n\nOK (1 test)",
+  "scribe": "valid: logs\\p6\\export",
+  "ffprobe": {
+    "index": 0,
+    "codec_name": "aac",
+    "codec_long_name": "AAC (Advanced Audio Coding)",
+    "profile": "LC",
+    "codec_type": "audio",
+    "codec_tag_string": "mp4a",
+    "codec_tag": "0x6134706d",
+    "mime_codec_string": "mp4a.40.2",
+    "sample_fmt": "fltp",
+    "sample_rate": "24000",
+    "channels": 1,
+    "channel_layout": "mono",
+    "bits_per_sample": 0,
+    "initial_padding": 0,
+    "id": "0x1",
+    "r_frame_rate": "0/0",
+    "avg_frame_rate": "0/0",
+    "time_base": "1/24000",
+    "start_pts": 0,
+    "start_time": "0.000000",
+    "duration_ts": 96256,
+    "duration": "4.010667",
+    "bit_rate": "64003",
+    "nb_frames": "94",
+    "extradata_size": 2,
+    "disposition": {
+      "default": 1,
+      "dub": 0,
+      "original": 0,
+      "comment": 0,
+      "lyrics": 0,
+      "karaoke": 0,
+      "forced": 0,
+      "hearing_impaired": 0,
+      "visual_impaired": 0,
+      "clean_effects": 0,
+      "attached_pic": 0,
+      "timed_thumbnails": 0,
+      "non_diegetic": 0,
+      "captions": 0,
+      "descriptions": 0,
+      "metadata": 0,
+      "dependent": 0,
+      "still_image": 0,
+      "multilayer": 0
+    },
+    "tags": {
+      "creation_time": "2026-12-19T15:06:54.000000Z",
+      "language": "eng",
+      "handler_name": "SoundHandle"
+    }
+  }
+}

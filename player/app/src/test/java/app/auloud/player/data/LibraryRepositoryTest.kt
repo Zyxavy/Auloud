@@ -241,12 +241,15 @@ class LibraryRepositoryTest {
     }
 
     @Test
-    fun deleteBook_removesRowAndFolder() = runBlocking {
+    fun deleteBook_removesRowFolderAndSpeech() = runBlocking {
+        val removed = mutableListOf<String>()
+        val repo = RoomLibraryRepository(dao, storage, removeSpeech = { removed.add(it) })
         repo.importBundle(bundleDir, manifest()).getOrThrow()
 
         repo.deleteBook("8f0c6c1e-3a8f-4c6e-9d54-0b6a3f1a2b77").getOrThrow()
 
         assertTrue(repo.books().first().isEmpty())
+        assertEquals(listOf(manifest().id), removed)
         assertEquals(listOf(bundleDir), storage.deletedPaths)
     }
 

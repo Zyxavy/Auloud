@@ -11,6 +11,7 @@ import app.auloud.player.bundle.Sentence
 import app.auloud.player.ingest.SPEAKER_DIALOGUE
 import app.auloud.player.ingest.SPEAKER_NARRATOR
 import app.auloud.player.tts.EngineRegistry
+import app.auloud.player.tts.TtsEngine
 import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
 import kotlinx.serialization.json.JsonPrimitive
@@ -136,7 +137,8 @@ object BeepSelfCheck {
         isDebugBuild: Boolean,
         chapterNumber: Int = CHAPTER_NUMBER,
         sentenceCount: Int = SENTENCE_COUNT,
-        bundleDirPath: String = BOOK_ID
+        bundleDirPath: String = BOOK_ID,
+        engine: TtsEngine = BeepTtsEngine()
     ): Outcome {
         if (!isDebugBuild) {
             return Outcome.Failure(
@@ -144,7 +146,6 @@ object BeepSelfCheck {
             )
         }
         require(chapterNumber >= 1) { "chapterNumber must be 1-based, got $chapterNumber." }
-        val engine = BeepTtsEngine()
         val registry = EngineRegistry(listOf(engine))
         val store = beepVoiceStore()
         val resolved = RenderVoices.resolve(registry, store) { BeepTtsEngine.VERSION }

@@ -61,6 +61,7 @@ import app.auloud.player.reader.ReaderPreviewScreen
 import app.auloud.player.reader.isListenAvailable
 import app.auloud.player.receive.ReceiveOutcome
 import app.auloud.player.receive.ReceiveScreen
+import app.auloud.player.tts.SpeechSessions
 import app.auloud.player.tts.supportsLocalNeural
 import app.auloud.player.receive.ReceiveViewModel
 import app.auloud.player.settings.FirstRunStore
@@ -76,6 +77,8 @@ import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.FrameworkSafBackend
 import app.auloud.player.storage.RoutingBundleStorage
 import app.auloud.player.storage.SafBundleStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** WP1 shell; WP5 wires the library screen. WP7 adds the player screen. */
 class MainActivity : ComponentActivity() {
@@ -120,10 +123,16 @@ class MainActivity : ComponentActivity() {
     private val libraryRepository: LibraryRepository by lazy {
         // Locals, not members: the import ViewModel outlives this activity.
         val db = database
+        val speechDir = cacheDir
         RoomLibraryRepository(
             db.bookDao(),
             routingStorage,
             progressDao = db.progressDao(),
+            removeSpeech = { id ->
+                if (BuildConfig.FLAVOR == "full") {
+                    withContext(Dispatchers.IO) { SpeechSessions.inDirectory(speechDir).remove(id) }
+                }
+            },
             // FP2: book plus progress rows fall in one Room transaction.
             inTransaction = { block -> db.withTransaction { block() } }
         )

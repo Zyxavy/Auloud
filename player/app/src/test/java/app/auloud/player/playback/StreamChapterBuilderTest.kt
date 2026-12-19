@@ -75,6 +75,7 @@ class StreamChapterBuilderTest {
             every { it.specVersion } returns "2.0"
             every { it.voices } returns emptyMap()
             every { it.title } returns "Book"
+            every { it.id } returns "stream-test"
         }
         val storage = mockk<BundleStorage> {
             every { exists("/b/c0.json") } returns true
@@ -100,7 +101,8 @@ class StreamChapterBuilderTest {
         val driver = FakeStreamTtsDriver().apply { voices = setOf("kitten:0", "kitten:1") }
         val builder = StreamChapterBuilder(
             storage, { store }, { error("Unexpected Android binding") },
-            neuralFactory = { narrator, dialogue ->
+            neuralFactory = { bookId, narrator, dialogue ->
+                assertEquals(manifest.id, bookId)
                 if (narrator == "kitten:0" && dialogue == "kitten:1") driver else null
             }
         )
@@ -125,7 +127,7 @@ class StreamChapterBuilderTest {
         store.saveMeasuredSpeeds(mapOf(VoiceTier.High to 1.1f))
         val builder = StreamChapterBuilder(
             storage, { store }, { error("Unexpected Android binding") },
-            neuralFactory = { _, _ -> error("Slow pack should remain render-only") }
+            neuralFactory = { _, _, _ -> error("Slow pack should remain render-only") }
         )
         assertNull(builder.build("/b", manifest, 0, null))
         SkipNoticeMonitor.consume()

@@ -52,7 +52,7 @@ internal class StreamChapterBuilder(
     private val voiceStore: () -> TtsVoiceStore,
     private val driverFactory: () -> StreamTtsDriver,
     private val readyWaitMs: Int = 5_000,
-    private val neuralFactory: (String, String) -> StreamTtsDriver? = { _, _ -> null },
+    private val neuralFactory: (String, String, String) -> StreamTtsDriver? = { _, _, _ -> null },
 ) {
     suspend fun build(
         bundlePath: String,
@@ -101,7 +101,7 @@ internal class StreamChapterBuilder(
         val slow = store.measuredSpeeds().any { (tier, speed) ->
             narratorId.startsWith("${tier.engine}:") && speed < VoiceOptions.MIN_SPEED
         }
-        val neural = if (selection.overrides == null && !slow) neuralFactory(narratorId, dialogueId) else null
+        val neural = if (selection.overrides == null && !slow) neuralFactory(manifest.id, narratorId, dialogueId) else null
         if (selection.overrides == null && neural == null && !canFallback) {
             return refuseStream(
                 "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +

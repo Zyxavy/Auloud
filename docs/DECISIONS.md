@@ -2119,3 +2119,9 @@ Limit queued mono PCM16 plus unplayed AudioTrack frames to four seconds or 256 K
 [P5](perf/player-p5.md) starts Automatic on offline Android speech. An optional silent check times warmed synthesis on the device. Automatic chooses the fastest verified pack that reaches the P3 threshold of 1.5 seconds of audio per second of work. Readers can try an unmeasured pack manually. A slower measured pack remains available for offline rendering.
 
 The picker and playback share model checks. The [paired receiver](perf/player-p5-lan.md) also checks the complete pronunciation data before installation. It accepts packs only while the receiver is open in Full Player on supported hardware. No model ships with the app.
+
+### D-261: Cache neural speech before playback and render processing
+
+[P6](perf/player-p6.md) stores verified local speech in an app-private SQLite database. A repeated request can return the exact same float samples across playback and rendering. Storing PCM16 here would quantize speech before playback gain and could change the samples when rendering converts it again. Keep the existing per-job PCM16 spool for recovery. Its sequential reads and writes cost less than the database in the Tab A7 fixture.
+
+The 64 MiB budget covers estimated entry bytes across books. It excludes SQLite page and journal overhead. Transactions publish complete sentences. A book deletion invalidates active cache sessions so delayed synthesis cannot restore its rows. Collect accesses in memory and apply them at the next write, after 256 distinct hits or at close. A process kill can lose the latest recency changes.

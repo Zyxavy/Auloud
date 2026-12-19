@@ -32,6 +32,7 @@ class RoomLibraryRepository(
      * Null keeps the row-only delete (callers that never delete books).
      */
     private val progressDao: ProgressDao? = null,
+    private val removeSpeech: suspend (String) -> Unit = {},
     private val inTransaction: RoomTransaction = { it() }
 ) : LibraryRepository {
 
@@ -130,6 +131,7 @@ class RoomLibraryRepository(
                 bookDao.deleteById(bookId)
                 progressDao?.deleteById(bookId)
             }
+            removeSpeech(bookId)
         }
 
     override suspend fun refreshMissing(presentBundleDirs: Collection<String>): Result<Unit> =

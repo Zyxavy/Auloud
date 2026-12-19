@@ -34,12 +34,13 @@ class EngineGraph internal constructor(
  * models), and the beep engine in debug builds only. [scratchDir] is the
  * System adapter's scratch folder.
  */
-fun buildEngineRegistry(context: Context, scratchDir: File): EngineGraph =
+internal fun buildEngineRegistry(context: Context, scratchDir: File, speech: BookSpeech? = null): EngineGraph =
     buildEngineRegistry(
         scratchDir = scratchDir,
         driverFactory = { AndroidSystemTtsDriver(context) },
         packsOf = { scanAppModelPacks(context) },
-        debug = BuildConfig.DEBUG
+        debug = BuildConfig.DEBUG,
+        speech = speech
     )
 
 /**
@@ -51,7 +52,8 @@ internal fun buildEngineRegistry(
     scratchDir: File,
     driverFactory: () -> SystemTtsDriver,
     packsOf: () -> List<ModelPack>,
-    debug: Boolean
+    debug: Boolean,
+    speech: BookSpeech? = null,
 ): EngineGraph {
     val driver = driverFactory()
     var sherpa: SherpaPiperEngine? = null
@@ -62,7 +64,12 @@ internal fun buildEngineRegistry(
         sherpa = packs.piperEngineOrNull()
         kitten = packs.kittenEngineOrNull()
         val registry = EngineRegistry(
-            listOfNotNull(adapter, sherpa, kitten, DebugRenderEngines.beepEngineIfDebug(debug))
+            listOfNotNull(
+                adapter,
+                sherpa?.let { speech?.forRender(it, packs) ?: it },
+                kitten?.let { speech?.forRender(it, packs) ?: it },
+                DebugRenderEngines.beepEngineIfDebug(debug)
+            )
         )
         EngineGraph(registry, driver, sherpa, kitten)
     } catch (e: Exception) {

@@ -22,12 +22,14 @@ internal fun neuralStreamDriver(
     narrator: String,
     dialogue: String,
     muted: Boolean = false,
+    speech: BookSpeech? = null,
 ): NeuralStreamDriver? = neuralStreamDriver(
     packs = packs,
     narrator = narrator,
     dialogue = dialogue,
     muted = muted,
     abis = processNeuralAbis(),
+    speech = speech,
 )
 
 internal fun neuralStreamDriver(
@@ -38,6 +40,7 @@ internal fun neuralStreamDriver(
     abis: List<String>,
     policy: NeuralPackPolicy = DEFAULT_NEURAL_PACK_POLICY,
     sha256: (File) -> String? = ::sha256HexOrNull,
+    speech: BookSpeech? = null,
 ): NeuralStreamDriver? {
     if (!supportsLocalNeural(abis)) return null
     if (narrator == policy.piper.voiceId && dialogue == narrator) {
@@ -48,7 +51,8 @@ internal fun neuralStreamDriver(
         }
         val voiceIds = setOf(verified.voiceId)
         if (piper.voices().none { it.id == verified.voiceId }) return null
-        return NeuralStreamDriver(BoundedVoiceEngine(piper, voiceIds), piper::release, muted)
+        val engine = speech?.piper(piper, verified) ?: piper
+        return NeuralStreamDriver(BoundedVoiceEngine(engine, voiceIds), piper::release, muted)
     }
     val narratorSid = parseCanonicalKittenSid(narrator) ?: return null
     val dialogueSid = parseCanonicalKittenSid(dialogue) ?: return null
@@ -64,7 +68,8 @@ internal fun neuralStreamDriver(
     val voiceIds = verified.voiceIds
     val offered = kitten.voices().mapTo(HashSet()) { it.id }
     if (narrator !in offered || dialogue !in offered) return null
-    return NeuralStreamDriver(BoundedVoiceEngine(kitten, voiceIds), kitten::release, muted)
+    val engine = speech?.kitten(kitten, verified) ?: kitten
+    return NeuralStreamDriver(BoundedVoiceEngine(engine, voiceIds), kitten::release, muted)
 }
 
 private class BoundedVoiceEngine(

@@ -12,4 +12,5 @@ internal fun neuralStreamDriver(
     narrator: String,
     dialogue: String,
     muted: Boolean = false,
+    speech: BookSpeech? = null,
 ): NeuralStreamDriver? = null

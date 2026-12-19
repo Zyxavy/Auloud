@@ -37,6 +37,8 @@ import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidStreamTtsDriver
 import app.auloud.player.tts.neuralStreamDriver
 import app.auloud.player.tts.scanAppModelPacks
+import app.auloud.player.tts.BookSpeech
+import app.auloud.player.tts.SpeechSessions
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
@@ -212,8 +214,11 @@ class PlaybackService : MediaSessionService() {
             storage = storage,
             voiceStore = { PrefsTtsStore.fromContext(this) },
             driverFactory = { AndroidStreamTtsDriver(this) },
-            neuralFactory = { narrator, dialogue ->
-                neuralStreamDriver(scanAppModelPacks(this), narrator, dialogue)
+            neuralFactory = { bookId, narrator, dialogue ->
+                neuralStreamDriver(
+                    scanAppModelPacks(this), narrator, dialogue,
+                    speech = BookSpeech(bookId, SpeechSessions.inDirectory(cacheDir))
+                )
             },
         )
     }

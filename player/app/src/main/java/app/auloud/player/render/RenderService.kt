@@ -25,6 +25,8 @@ import app.auloud.player.storage.SafBundleStorage
 import app.auloud.player.storage.SafPaths
 import app.auloud.player.tts.BookVoices
 import app.auloud.player.tts.EngineGraph
+import app.auloud.player.tts.BookSpeech
+import app.auloud.player.tts.SpeechSessions
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.tts.bookVoiceVersionOf
 import app.auloud.player.tts.buildEngineRegistry
@@ -524,7 +526,7 @@ class RenderService : Service() {
         // reads the graph.
         var rerenderGraph: RenderGraph? = null
         if (rerenderMode != null) {
-            rerenderGraph = buildRenderGraph()
+            rerenderGraph = buildRenderGraph(bookId)
             if (rerenderGraph == null) {
                 notifyError(
                     "Can't make new audio right now",
@@ -561,7 +563,7 @@ class RenderService : Service() {
             return
         }
         acquireWakeLock()
-        val renderGraph = rerenderGraph ?: buildRenderGraph() ?: run {
+        val renderGraph = rerenderGraph ?: buildRenderGraph(bookId) ?: run {
             failJob(
                 job, bundleDir,
                 "voice setup failed (choose narrator and dialogue voices)" +
@@ -650,10 +652,13 @@ class RenderService : Service() {
     }
 
 
-    private fun buildRenderGraph(): RenderGraph? {
+    private fun buildRenderGraph(bookId: String): RenderGraph? {
         releaseEngines()
         return try {
-            val graph = buildEngineRegistry(this, File(cacheDir, "tts-render"))
+            val graph = buildEngineRegistry(
+                this, File(cacheDir, "tts-render"),
+                speech = BookSpeech(bookId, SpeechSessions.inDirectory(cacheDir))
+            )
             engineGraph = graph
             RenderGraph(graph.registry, PrefsTtsStore.fromContext(this))
         } catch (e: Exception) {
