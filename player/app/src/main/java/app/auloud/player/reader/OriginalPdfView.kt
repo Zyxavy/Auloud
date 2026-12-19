@@ -23,11 +23,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterText
@@ -40,6 +42,7 @@ import app.auloud.player.ui.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 data class OriginalPdfSource(val storage: BundleStorage, val path: String)
 
@@ -57,6 +60,8 @@ internal fun audioPdfPage(chapter: ChapterText?, positionMs: Long, sid: Int?, le
         } }
 }
 
+private const val PDF_ZOOM = 1.75f
+private data class PdfRequest(val page: Int, val width: Int)
 private data class PdfFrame(val page: Int, val count: Int, val bitmap: Bitmap)
 
 @Composable
@@ -64,7 +69,8 @@ internal fun OriginalPdfView(
     source: OriginalPdfSource,
     audioPage: Int?,
     onManualPage: (Int?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFrame: ((Int, Bitmap) -> Unit)? = null
 ) {
     val context = LocalContext.current.applicationContext
     var requested by remember(source) { mutableIntStateOf(audioPage ?: 1) }
@@ -72,6 +78,9 @@ internal fun OriginalPdfView(
     var zoomed by remember(source) { mutableStateOf(false) }
     var frame by remember(source) { mutableStateOf<PdfFrame?>(null) }
     var failed by remember(source) { mutableStateOf(false) }
+    val reportFrame by rememberUpdatedState(onFrame)
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    val viewport = modifier.fillMaxSize().onSizeChanged { viewportWidth = it.width }
     LaunchedEffect(audioPage, following) {
         if (following && audioPage != null) requested = audioPage
     }
@@ -81,9 +90,26 @@ internal fun OriginalPdfView(
                 openPdfPages(context, source.storage, source.path).use { renderer ->
                     val count = renderer.pageCount
                     require(count > 0)
-                    snapshotFlow { requested.coerceIn(1, count) }.collect { page ->
-                        val bitmap = renderer.renderPage(page - 1)
-                        withContext(Dispatchers.Main) { frame = PdfFrame(page, count, bitmap) }
+                    fun request() = PdfRequest(
+                        requested.coerceIn(1, count),
+                        if (zoomed) (viewportWidth * PDF_ZOOM).roundToInt() else viewportWidth
+                    )
+                    // PdfRenderer is synchronous. Coalesce changes while it runs and discard stale output.
+                    snapshotFlow { request() }.collect { target ->
+                        if (target.width == 0) return@collect
+                        val bitmap = renderer.renderPage(target.page - 1, target.width)
+                        var published = false
+                        try {
+                            withContext(Dispatchers.Main) {
+                                if (target == request()) {
+                                    frame = PdfFrame(target.page, count, bitmap)
+                                    published = true
+                                    reportFrame?.invoke(target.page, bitmap)
+                                }
+                            }
+                        } finally {
+                            if (!published) bitmap.recycle()
+                        }
                     }
                 }
             }
@@ -99,13 +125,13 @@ internal fun OriginalPdfView(
     }
     val current = frame
     when {
-        failed -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        failed -> Box(viewport, contentAlignment = Alignment.Center) {
             Text("This PDF could not be opened. Switch to Text view to keep reading.")
         }
-        current == null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        current == null -> Box(viewport, contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        else -> Column(modifier.fillMaxSize()) {
+        else -> Column(viewport) {
             val targetPage = requested.coerceIn(1, current.count)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton(enabled = targetPage > 1, onClick = {
@@ -130,7 +156,7 @@ internal fun OriginalPdfView(
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val imageWidth = maxWidth * if (zoomed) 1.75f else 1f
+                val imageWidth = maxWidth * if (zoomed) PDF_ZOOM else 1f
                 key(current.page) {
                     Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
                         val image = remember(current.bitmap) { current.bitmap.asImageBitmap() }

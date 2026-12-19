@@ -1,0 +1,133 @@
+package app.auloud.player.reader
+
+import android.app.Instrumentation
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.graphics.toArgb
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import app.auloud.player.ui.theme.readerColors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class ReaderInteractionTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test
+    fun highlightZoomRotateAndNavigate() {
+        assumeTrue(Build.VERSION.SDK_INT >= 26)
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            fun rotate(landscape: Boolean) {
+                scenario.onActivity {
+                    it.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                await { (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) == landscape }
+                instrumentation.waitForIdleSync()
+                SystemClock.sleep(500)
+            }
+            rotate(false)
+            val first = highlightX(activity)
+            scenario.onActivity { it.showWord(3) }
+            SystemClock.sleep(300)
+            val next = highlightX(activity)
+            check(next > first) { "Highlight did not move ($first to $next)" }
+
+            scenario.onActivity { it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            val portrait = activity.pixelWidth
+            click("Zoom in")
+            SystemClock.sleep(500)
+            val zoom = activity.pixelWidth
+            check(zoom >= portrait)
+            click("Zoom out")
+            await { activity.pixelWidth == portrait }
+            rotate(true)
+            await { activity.lastPage == 7 && activity.pixelWidth >= portrait }
+            val landscape = activity.pixelWidth
+            click("Next page")
+            await { activity.lastPage == 8 }
+            click("Previous page")
+            await { activity.lastPage == 7 }
+            check(activity.fidelity)
+            report("portrait=$portrait zoom=$zoom landscape=$landscape highlight=$first,$next")
+        }
+    }
+
+    @Test
+    fun rapidNavigationEndsOnRequestedPage() {
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity {
+                activity = it
+                it.startPdf()
+            }
+            await { activity.pdfDone }
+            check(activity.lastPage == 2 && activity.fidelity && activity.frameCount >= 10)
+            report("pages=${activity.frameCount} bytes=${activity.renderedBytes} width=${activity.pixelWidth} height=${activity.pixelHeight}")
+        }
+    }
+
+    private fun report(message: String) = instrumentation.sendStatus(0, Bundle().apply {
+        putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nP7_VIEW $message\n")
+    })
+
+    private fun click(label: String) {
+        val automation = instrumentation.uiAutomation
+        fun find(node: AccessibilityNodeInfo, button: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            val parent = if (node.isClickable) node else button
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return parent
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                find(child, parent)?.let { return it }
+            }
+            return null
+        }
+        await {
+            val root = automation.rootInActiveWindow ?: return@await false
+            root.packageName == "app.auloud.player.readerbench" &&
+                find(root, null)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }
+    }
+
+    private fun await(condition: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + 15_000
+        while (!condition()) {
+            check(SystemClock.elapsedRealtime() < end) { "Timed out waiting for reader" }
+            SystemClock.sleep(50)
+        }
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    private fun highlightX(activity: ReaderTrialActivity): Int {
+        val view = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val latch = CountDownLatch(1)
+        var result = -1
+        PixelCopy.request(activity.window, bitmap, { result = it; latch.countDown() }, Handler(Looper.getMainLooper()))
+        check(latch.await(3, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+        val color = readerColors(dark = false, sepia = false).highlight.toArgb()
+        val pixels = IntArray(bitmap.width)
+        var left = bitmap.width
+        for (y in 0 until bitmap.height / 2) {
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+            val x = pixels.indexOf(color)
+            if (x >= 0) left = minOf(left, x)
+        }
+        check(left < bitmap.width) { "No highlight pixels" }
+        bitmap.recycle()
+        return left
+    }
+}

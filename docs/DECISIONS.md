@@ -2125,3 +2125,7 @@ The picker and playback share model checks. The [paired receiver](perf/player-p5
 [P6](perf/player-p6.md) stores verified local speech in an app-private SQLite database. A repeated request can return the exact same float samples across playback and rendering. Storing PCM16 here would quantize speech before playback gain and could change the samples when rendering converts it again. Keep the existing per-job PCM16 spool for recovery. Its sequential reads and writes cost less than the database in the Tab A7 fixture.
 
 The 64 MiB budget covers estimated entry bytes across books. It excludes SQLite page and journal overhead. Transactions publish complete sentences. A book deletion invalidates active cache sessions so delayed synthesis cannot restore its rows. Collect accesses in memory and apply them at the next write, after 256 distinct hits or at close. A process kill can lose the latest recency changes.
+
+### D-262: Render one PDF page at the displayed width
+
+[P7](perf/player-p7.md) keeps the 1,200-pixel long-edge limit and uses the measured pane width at the current zoom. A narrow pane needs fewer pixels. Wide and zoomed pages keep the old ceiling. Keep only the displayed page and one synchronous render in flight. A change of page, zoom or width invalidates an unfinished request. Recycle unpublished output and leave displayed bitmaps to Android, since Compose may still draw them. The measurements do not justify retaining adjacent pages.

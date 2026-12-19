@@ -14,6 +14,7 @@ plugins {
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
 val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val readerBenchmark = providers.gradleProperty("auloudReaderBenchmark").isPresent
 val speechBenchmark = providers.gradleProperty("auloudSpeechBenchmark").isPresent
 val tierBenchmark = providers.gradleProperty("auloudTierBenchmark").isPresent
 val streamBenchmark = providers.gradleProperty("auloudStreamBenchmark").isPresent
@@ -29,7 +30,8 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (speechBenchmark) applicationIdSuffix = ".speechbench"
+        if (readerBenchmark) applicationIdSuffix = ".readerbench"
+        else if (speechBenchmark) applicationIdSuffix = ".speechbench"
         else if (tierBenchmark) applicationIdSuffix = ".tierbench"
         else if (streamBenchmark) applicationIdSuffix = ".streambench"
         else if (voiceBenchmark) applicationIdSuffix = ".voicesbench"
@@ -104,7 +106,7 @@ android {
     }
 
     buildTypes {
-        if (searchBenchmark || performanceBenchmark) getByName("debug").isDebuggable = false
+        if (readerBenchmark || searchBenchmark || performanceBenchmark) getByName("debug").isDebuggable = false
         if (audioBenchmark) {
             require(isolatedTests && nativeAudio)
             getByName("debug").isDebuggable = false
@@ -157,6 +159,15 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+    if (readerBenchmark) {
+        require(!speechBenchmark && !tierBenchmark && !streamBenchmark && !voiceBenchmark &&
+            !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("debug").apply {
+            java.srcDir("src/readerHost/java")
+            manifest.srcFile("src/readerHost/AndroidManifest.xml")
+        }
+        sourceSets.getByName("androidTest").java.srcDir("src/readerDevice/java")
     }
     if (speechBenchmark) {
         require(!tierBenchmark && !streamBenchmark && !voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)

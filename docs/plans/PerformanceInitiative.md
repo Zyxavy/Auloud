@@ -1,7 +1,7 @@
 # Performance and Storage Initiative (P1 to P15)
 
 **Branch:** `perf/player-performance` (single branch, one work package per commit).
-**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 to P10 remain open on Player, with #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 sizes PDF pages to the reader pane. P8 to P10 remain open on Player, with #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
 
 ## 1. Ground Rules and Prior Decisions
 
@@ -46,7 +46,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#69 P4](https://github.com/Zyxavy/Auloud/issues/69) | Stream neural speech with a bounded audio buffer | Player | [Bounded PCM playback](../perf/player-p4.md), measured on the Tab A7. Physical headset check open |
 | [#70 P5](https://github.com/Zyxavy/Auloud/issues/70) | Offer voice quality tiers and device recommendations | Player | [Offline voice choices](../perf/player-p5.md) and [paired installation](../perf/player-p5-lan.md) |
 | [#71 P6](https://github.com/Zyxavy/Auloud/issues/71) | Reuse speech for replay and offline rendering | Player | [Bounded SQLite replay and render cache](../perf/player-p6.md). Keep the recovery spool |
-| [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | Open (Compose + `PdfRenderer` display) |
+| [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | [Reader and PDF measurements](../perf/player-p7.md) |
 | [#73 P8](https://github.com/Zyxavy/Auloud/issues/73) | Verify battery, thermal and screen-off playback | Player | Expanded: native vs. Kotlin 32-bit/battery gate + Gradle flag fix (D-254) |
 | [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | Expanded: BouncyCastle PQC exclude, compressed `.so`, ABI splits, codec transfer baselines |
 | [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | Expanded: lazy EPUB/PDF discovery first, shared `auloud-ingest`, PDFium vs. PDFBox |

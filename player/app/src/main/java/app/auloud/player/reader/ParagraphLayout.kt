@@ -31,14 +31,27 @@ data class ParagraphLayout(
 )
 
 /** Range to highlight for [sid] in one block, null when the sentence is elsewhere. */
-fun highlightRangeFor(sentences: List<SentenceRange>, sid: Int?): SentenceRange? =
-    if (sid == null) null else sentences.firstOrNull { it.sid == sid }
+fun highlightRangeFor(sentences: List<SentenceRange>, sid: Int?): SentenceRange? {
+    if (sid == null) return null
+    for (index in 0 until sentences.size) {
+        val sentence = sentences[index]
+        if (sentence.sid == sid) return sentence
+    }
+    return null
+}
 
-internal fun spokenHighlight(sentence: SentenceRange?, word: StreamTextRange?): SentenceRange? {
-    if (sentence == null || word == null || sentence.sid != word.sid ||
-        word.start < 0 || word.end <= word.start || word.end > sentence.end - sentence.start
-    ) return sentence
-    return sentence.copy(start = sentence.start + word.start, end = sentence.start + word.end)
+internal inline fun <T> resolveSpokenHighlight(
+    sentence: SentenceRange,
+    word: StreamTextRange?,
+    onRange: (start: Int, end: Int) -> T
+): T {
+    return if (word != null && sentence.sid == word.sid &&
+        word.start >= 0 && word.end > word.start && word.end <= sentence.end - sentence.start
+    ) {
+        onRange(sentence.start + word.start, sentence.start + word.end)
+    } else {
+        onRange(sentence.start, sentence.end)
+    }
 }
 
 fun layoutParagraph(block: Block): ParagraphLayout {
