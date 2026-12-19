@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.library.BookUiModel
+import app.auloud.player.playback.PlaybackIntents
+import app.auloud.player.playback.StreamSidMonitor
 import app.auloud.player.render.JavaFileRenderIo
 import app.auloud.player.render.RenderService
 import app.auloud.player.render.rerenderModeName
@@ -78,7 +80,17 @@ internal fun BookVoiceHost(
                 }
             },
             onPauseRender = { sendRenderAction(appContext, RenderService.ACTION_PAUSE) },
-            onBookChanged = onBookChanged,
+            onBookChanged = {
+                if (StreamSidMonitor.bookId == book.id) {
+                    val command = PlaybackIntents.bundleUpdated(appContext, book.id)
+                    try {
+                        appContext.startService(command)
+                    } catch (_: IllegalStateException) {
+                        appContext.stopService(command)
+                    }
+                }
+                onBookChanged()
+            },
             freeBytes = {
                 try {
                     File(book.bundleDir).usableSpace

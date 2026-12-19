@@ -19,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.MAX_TTS_SPEED
 import app.auloud.player.tts.MIN_TTS_SPEED
+import app.auloud.player.tts.NeuralStreamDriver
 import app.auloud.player.tts.PauseUtterance
 import app.auloud.player.tts.SpeakUtterance
 import app.auloud.player.tts.StreamCore
@@ -34,7 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * ST4: live-stream player inside [PlaybackService]: one chapter at a
- * time, spoken by the system TTS engine, nothing saved.
+ * time, spoken by the chapter driver, nothing saved.
  *
  * A [SimpleBasePlayer] subclass (confirmed in the pinned media3-common
  * 1.5.1 artifact, `docs/archive/v2/streaming.md` section 4), so the existing
@@ -109,7 +110,7 @@ class StreamPlayer(
 
     private val focusPolicy = StreamFocusPolicy()
 
-    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+    internal val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         // Focus callbacks arrive on the main looper (default for this overload).
         when (focusPolicy.onChange(change, playing)) {
             // Volume rides on each queued utterance, so requeue to apply it now.
@@ -127,7 +128,7 @@ class StreamPlayer(
         }
     }
 
-    private val noisyReceiver = object : BroadcastReceiver() {
+    internal val noisyReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             pauseForInterruption("noisy-audio")
         }
@@ -161,9 +162,7 @@ class StreamPlayer(
                 debugLog(TAG) { "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released) return
                 if (wordUtteranceId == utteranceId) clearWordRange()
-                val refill = core?.onError(utteranceId).orEmpty()
-                feed(refill)
-                if (core?.status == StreamCore.Status.Failed) onStreamFailed()
+                failUtterance(utteranceId)
             }
 
             override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
@@ -228,6 +227,7 @@ class StreamPlayer(
                 Player.Commands.Builder()
                     .add(COMMAND_PLAY_PAUSE)
                     .add(COMMAND_STOP)
+                    .add(COMMAND_RELEASE)
                     .add(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                     .add(COMMAND_SEEK_TO_NEXT)
                     .add(COMMAND_SEEK_TO_PREVIOUS)
@@ -401,9 +401,24 @@ class StreamPlayer(
         driver.stop()
     }
 
+    private fun failUtterance(id: String) {
+        val stream = core ?: return
+        if (stream.status != StreamCore.Status.Playing) return
+        val refill = stream.onError(id, fatal = driver is NeuralStreamDriver)
+        when (stream.status) {
+            StreamCore.Status.Failed -> {
+                stopQueuedSpeech()
+                onStreamFailed()
+            }
+            StreamCore.Status.Done -> onChapterDone()
+            else -> feed(refill)
+        }
+    }
+
     private fun feed(plan: List<app.auloud.player.tts.StreamUtterance>) {
         val chapter = input ?: return
         plan.forEach { utterance ->
+            if (!playing) return
             when (utterance) {
                 is SpeakUtterance -> {
                     val rate = speedFor(utterance.role)
@@ -424,11 +439,11 @@ class StreamPlayer(
                         "queue id=${utterance.id} role=${utterance.role} voice=${voice.hashCode()} " +
                             "override=$usedOverride ok=$ok"
                     }
-                    if (!ok) feed(core?.onError(utterance.id).orEmpty())
+                    if (!ok) failUtterance(utterance.id)
                 }
                 is PauseUtterance -> {
                     if (!driver.playSilence(utterance.durationMs, utterance.id)) {
-                        feed(core?.onError(utterance.id).orEmpty())
+                        failUtterance(utterance.id)
                     }
                 }
             }

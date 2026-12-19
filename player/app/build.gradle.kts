@@ -14,6 +14,7 @@ plugins {
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
 val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val streamBenchmark = providers.gradleProperty("auloudStreamBenchmark").isPresent
 val voiceBenchmark = providers.gradleProperty("auloudVoiceBenchmark").isPresent
 val performanceBenchmark = providers.gradleProperty("auloudPerformanceBenchmark").isPresent
 val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
@@ -26,7 +27,8 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (voiceBenchmark) applicationIdSuffix = ".voicesbench"
+        if (streamBenchmark) applicationIdSuffix = ".streambench"
+        else if (voiceBenchmark) applicationIdSuffix = ".voicesbench"
         else if (performanceBenchmark) applicationIdSuffix = ".performance"
         else if (searchBenchmark) applicationIdSuffix = ".phase4"
         else if (isolatedTests) applicationIdSuffix = ".phase3"
@@ -150,6 +152,10 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+    if (streamBenchmark) {
+        require(!voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTestFull").java.srcDir("src/streamDevice/java")
     }
     if (voiceBenchmark) {
         require(!performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)

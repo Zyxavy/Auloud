@@ -56,6 +56,8 @@ class SherpaPiperEngine(
         }
     }.toMap()
 
+    internal fun modelFor(stem: String): File? = complete[stem]?.second
+
     private val lock = Any()
     private val loaded = mutableMapOf<String, PiperHandle>()
     @Volatile private var released = false

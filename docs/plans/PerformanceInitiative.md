@@ -1,7 +1,7 @@
 # Performance and Storage Initiative (P1 to P15)
 
 **Branch:** `perf/player-performance` (single branch, one work package per commit).
-**Status:** P1 and P2 have Tab A7 measurements recorded; P3 is in progress on the Galaxy Tab A7. P4 to P10 remain open on Player, with #71, #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+**Status:** P1 through P4 have Tab A7 measurements. P5 to P10 remain open on Player, with #71, #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
 
 ## 1. Ground Rules and Prior Decisions
 
@@ -16,7 +16,7 @@ Every work package in this plan follows [agent-workflow.md](../agent-workflow.md
   - **D-254:** Keep Player native audio (`player-audio`) opt-in until 32-bit ARM (`armeabi-v7a`) behavior and battery cost are measured.
   - **D-255:** Keep `ffprobe` authoritative until native MP3 frame inspection matches `ffprobe` duration within the 50 ms spec tolerance and proves corruption parity.
   - **D-257:** Keep Kokoro workers scoped to one job (no persistent idle worker).
-- **Branch hygiene:** Leave active P3 changes on `perf/player-performance` untouched until committed or finished; stage only files owned by the active work package.
+- **Branch hygiene:** Stage only files owned by the active work package on `perf/player-performance`.
 
 ## 2. Measured Baselines and Observed Hotspots
 
@@ -42,8 +42,8 @@ These figures come from existing benchmark reports and local workspace inspectio
 | --- | --- | --- | --- |
 | [#66 P1](https://github.com/Zyxavy/Auloud/issues/66) | Establish device performance baselines | Player | Baseline recorded (Tab A7) |
 | [#67 P2](https://github.com/Zyxavy/Auloud/issues/67) | Prepare EPUB and PDF chapters incrementally | Player | Measured; remaining discovery cost feeds P10 |
-| [#68 P3](https://github.com/Zyxavy/Auloud/issues/68) | Benchmark neural voice packs on Android | Player | Active (17/70 trials complete; awaiting Tab A7) |
-| [#69 P4](https://github.com/Zyxavy/Auloud/issues/69) | Stream neural speech with a bounded audio buffer | Player | Open; ensure PCM output is reusable by P6 |
+| [#68 P3](https://github.com/Zyxavy/Auloud/issues/68) | Benchmark neural voice packs on Android | Player | [Measured](../perf/player-p3.md), listening deferred |
+| [#69 P4](https://github.com/Zyxavy/Auloud/issues/69) | Stream neural speech with a bounded audio buffer | Player | [Bounded PCM playback](../perf/player-p4.md), measured on the Tab A7. Physical headset check open |
 | [#70 P5](https://github.com/Zyxavy/Auloud/issues/70) | Offer voice quality tiers and device recommendations | Player | Open |
 | [#71 P6](https://github.com/Zyxavy/Auloud/issues/71) | Reuse speech for replay and offline rendering | Player | Expanded: packed spool/cache, LRU eviction, native `SpoolPcm` |
 | [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | Open (Compose + `PdfRenderer` display) |
@@ -60,8 +60,8 @@ These figures come from existing benchmark reports and local workspace inspectio
 
 | Order | Work | Dependency / Notes |
 | --- | --- | --- |
-| 1 | Finish P3 (#68) neural voice sweep | Active on Tab A7 |
-| 2 | P4 (#69) and P5 (#70) streaming and voice tiers | Depends on P3 results |
+| 1 | P3 (#68) neural voice sweep | Measurements complete, listening deferred |
+| 2 | P4 (#69) and P5 (#70) streaming and voice tiers | P4 uses P3 models. P5 remains open |
 | 3 | P11 (#77) Scribe workspace and draft performance | Independent of tablet hardware; can run whenever tablet is unavailable |
 | 4 | P12 (#78) Scribe cache pruning and packed storage | Independent of tablet hardware |
 | 5 | P6 (#71) Player speech reuse and packed spool | Depends on P4; shares bounded-cache lessons from P12 |

@@ -2107,3 +2107,9 @@ A retained Python worker shortened the next edit but held 581 MiB on CPU or 1,07
 ### D-258: Request completed sentences from Sherpa without a callback
 
 The first [P3](perf/player-p3.md) Kitten run aborted on the Galaxy Tab A7. Sherpa 1.13.8 looked up `invoke(float[]): Integer` on the compiled Kotlin lambda and JNI reported `NoSuchMethodError`. Neither offline engine uses intermediate samples. Both now call `generateWithConfig`, which passes a null callback to the same native entry point and returns the complete PCM. The isolated test exercises real Kitten and Piper handles, which the JVM tests replace with fakes.
+
+### D-259: Bound neural playback by unplayed time and bytes
+
+[P3](perf/player-p3.md) measured synthesis throughput. [P4](perf/player-p4.md) keeps Android speech as the default and enables local playback in full Player for the two tested model files. A speaker ID alone cannot distinguish fast and slow Kitten packs. Match the ONNX digest before loading a stream and refuse unsupported role combinations with a notice.
+
+Limit queued mono PCM16 plus unplayed AudioTrack frames to four seconds or 256 KiB, whichever comes first. One synthesized float sentence remains outside that budget. Use the playback head for highlights and retire old callbacks on seek. Media3 skips the release handler when the release command is unavailable. The first tablet interruption test exposed that leak, so the stream player now advertises release and the test checks driver shutdown.

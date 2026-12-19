@@ -90,6 +90,12 @@ class PrefsTtsStore(
         const val KEY_NARRATOR_STREAM_VOLUME_VOICE = "tts_narrator_stream_volume_voice"
         const val KEY_DIALOGUE_STREAM_VOLUME_VOICE = "tts_dialogue_stream_volume_voice"
 
+        internal fun affectsLiveVoice(key: String?): Boolean = when (key) {
+            KEY_NARRATOR_VOICE, KEY_DIALOGUE_VOICE, KEY_NARRATOR_SPEED, KEY_DIALOGUE_SPEED,
+            KEY_LIVE_DIALOGUE_ENABLED, KEY_LIVE_DIALOGUE_MALE, KEY_LIVE_DIALOGUE_FEMALE -> true
+            else -> false
+        }
+
         private fun keyFor(role: TtsRole): String = when (role) {
             TtsRole.Narrator -> KEY_NARRATOR_VOICE
             TtsRole.Dialogue -> KEY_DIALOGUE_VOICE

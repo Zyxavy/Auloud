@@ -82,8 +82,7 @@ object StreamRoute {
 
     /**
      * Local system voice name for a namespaced voice id, or null when
-     * the voice is not a system voice (streaming is system-only, so a
-     * Piper id refuses instead of mis-speaking).
+     * the voice belongs to a different engine.
      */
     fun systemVoiceNameOrNull(voiceId: String): String? {
         val prefix = SystemTtsAdapter.SYSTEM_NAMESPACE + ":"

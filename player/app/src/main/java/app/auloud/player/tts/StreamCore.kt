@@ -306,7 +306,7 @@ class StreamCore(
     }
 
     /** Returns refill utterances, or empty when failed/starved. */
-    fun onError(id: String): List<StreamUtterance> {
+    fun onError(id: String, fatal: Boolean = false): List<StreamUtterance> {
         if (status != Status.Playing) return emptyList()
         val utterance = active.remove(id) ?: return emptyList()
         started.remove(id)
@@ -314,7 +314,7 @@ class StreamCore(
         if (utterance is SpeakUtterance && !utterance.isHead && inProgressSid == utterance.sid) {
             inProgressSid = null
         }
-        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        if (fatal || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             status = Status.Failed
             attempt++
             active.clear()

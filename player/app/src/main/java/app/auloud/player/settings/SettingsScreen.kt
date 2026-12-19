@@ -546,9 +546,9 @@ private fun LiveVoiceSettings() {
     SwitchRow(
         label = "Three live voices (experimental)",
         supporting = if (setting.enabled) {
-            "Narrator + Male Dialogue + Female Dialogue. Applies when a live chapter loads."
+            "Android TTS uses separate male and female dialogue voices. Neural playback uses the book's dialogue voice."
         } else {
-            "Narrator + Dialogue (default). Applies when a live chapter loads."
+            "Narrator + Dialogue (default)."
         },
         checked = setting.enabled,
         onChecked = { enabled ->

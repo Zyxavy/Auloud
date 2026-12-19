@@ -200,8 +200,15 @@ internal class StreamSession(
             }
             // Timing via logcat timestamps: SystemClock is not mockable in this class's JVM tests.
             debugLog(TAG) { "stream build start chapter=$chapterPos" }
-            val built = withContext(Dispatchers.IO) {
-                buildChapter(bundlePath, manifest, chapterPos, startSid)
+            var pending: BuiltStream? = null
+            val built = try {
+                withContext(Dispatchers.IO) {
+                    buildChapter(bundlePath, manifest, chapterPos, startSid).also { pending = it }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Cancellation can win after IO builds the driver but before Main receives it.
+                pending?.driver?.shutdown()
+                throw cancelled
             }
             debugLog(TAG) { "stream build done ok=${built != null}" }
             if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) {
@@ -263,6 +270,7 @@ internal class StreamSession(
                     }
                 }
             )
+            selection = built.selection
             streamPlayer = player
             streamChapterSize = built.input.sentences.size
             host.setSessionPlayer(player.asPlayer())
@@ -297,6 +305,15 @@ internal class StreamSession(
     }
 
 
+    private var selection: StreamSelection? = null
+
+    fun invalidateVoices(updated: StreamSelection? = null) {
+        if (streamBookId == null || (updated != null && updated == selection)) return
+        host.attachRenderedPaused()
+        stopStreamPath(resumeRender = true)
+        host.abandonLoadedBook()
+    }
+
     /**
      * Opening [openBookId] stops a stream owned by a different book.
      * Same-book opens (returning from the hub) leave it playing.
@@ -329,6 +346,7 @@ internal class StreamSession(
         // Also invalidates an in-flight start, which has no player yet.
         ++streamSidGeneration
         streamPlayer = null
+        selection = null
         streamChapterPos = -1
         streamChapterSize = 0
         streamBookId = null

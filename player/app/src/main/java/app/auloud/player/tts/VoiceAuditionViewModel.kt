@@ -89,7 +89,7 @@ class VoiceAuditionViewModel(
         )
     }
 
-    /** ST6: both roles on system voices (streaming is system-only). */
+    /** ST6: both roles on system voices (level matching is system-only). */
     private fun canCalibrateLevels(): Boolean =
         isSystemVoiceId(store.voiceId(TtsRole.Narrator)) &&
             isSystemVoiceId(store.voiceId(TtsRole.Dialogue))

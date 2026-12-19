@@ -37,7 +37,7 @@ class SherpaKittenEngine(
 
     override val namespace: String = KITTEN_NAMESPACE
 
-    private val pack: KittenPack? = packs.firstNotNullOfOrNull { detectKittenPack(File(it.dirPath)) }
+    internal val pack: KittenPack? = packs.firstNotNullOfOrNull { detectKittenPack(File(it.dirPath)) }
 
     private val lock = Any()
     private var loaded: KittenHandle? = null

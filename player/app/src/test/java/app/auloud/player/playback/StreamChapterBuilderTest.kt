@@ -14,6 +14,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,8 +69,7 @@ class StreamChapterBuilderTest {
         assertEquals("stream unavailable (chapter text path unsafe)", SkipNoticeMonitor.consume())
     }
 
-    @Test
-    fun aNewLiveChapterLoadsTheSavedModeAndRetainsItsDialogueFallback() = runTest {
+    private fun chapter(): Pair<Manifest, BundleStorage> {
         val manifest = manifestWith("c0.json").also {
             every { it.specVersion } returns "2.0"
             every { it.voices } returns emptyMap()
@@ -84,6 +86,54 @@ class StreamChapterBuilderTest {
                 ]}]}
             """.trimIndent()
         }
+        return manifest to storage
+    }
+
+    @Test
+    fun neuralChapterKeepsBothSpeakerIdsAndDoesNotBindSystemSpeech() = runTest {
+        val (manifest, storage) = chapter()
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        store.setVoiceId(TtsRole.Narrator, "kitten:0")
+        store.setVoiceId(TtsRole.Dialogue, "kitten:1")
+        store.setLiveDialogueVoices(LiveDialogueVoices(true, "system:other", "system:other"))
+        val driver = FakeStreamTtsDriver().apply { voices = setOf("kitten:0", "kitten:1") }
+        val builder = StreamChapterBuilder(
+            storage, { store }, { error("Unexpected Android binding") },
+            neuralFactory = { narrator, dialogue ->
+                if (narrator == "kitten:0" && dialogue == "kitten:1") driver else null
+            }
+        )
+        val built = checkNotNull(builder.build("/b", manifest, 0, 2))
+        assertEquals(driver, built.driver)
+        assertEquals(2, built.input.startSid)
+        assertEquals(mapOf(TtsRole.Narrator to "kitten:0", TtsRole.Dialogue to "kitten:1"), built.input.voiceNames)
+        assertEquals(emptyMap<Int, String>(), built.input.voiceOverrides)
+        assertEquals(false, driver.shutDown)
+        store.setLiveDialogueVoices(LiveDialogueVoices())
+        assertEquals(built.selection, StreamSelection.read(manifest, store))
+        store.setVoiceId(TtsRole.Dialogue, "system:other")
+        assertNull(builder.build("/b", manifest, 0, null))
+        assertEquals(true, SkipNoticeMonitor.consume()?.contains("Choose voices"))
+    }
+
+    @Test
+    fun cancelledStartReleasesAnInitializingDriver() = runTest {
+        val (manifest, storage) = chapter()
+        val driver = FakeStreamTtsDriver().apply { isReady = false }
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        val created = CompletableDeferred<Unit>()
+        val builder = StreamChapterBuilder(storage, { store }, { created.complete(Unit); driver })
+        val job = launch {
+            builder.build("/b", manifest, 0, null)
+        }
+        created.await()
+        job.cancelAndJoin()
+        assertEquals(true, driver.shutDown)
+    }
+
+    @Test
+    fun aNewLiveChapterLoadsTheSavedModeAndRetainsItsDialogueFallback() = runTest {
+        val (manifest, storage) = chapter()
         val store = PrefsTtsStore(FakeSharedPreferences())
         val driver = FakeStreamTtsDriver().apply {
             defaultVoice = "plain"
