@@ -2103,3 +2103,7 @@ A disk copy of chapter text cost more I/O than the original scan. Instead, retai
 ### D-257: Keep Kokoro workers scoped to one job
 
 A retained Python worker shortened the next edit but held 581 MiB on CPU or 1,070 MiB on CUDA while idle. Cold reply times missed the adoption threshold. Warm exports already avoid inference. Keep the supervisor responsible for shutdown and cancellation, and investigate the observed variation in sentence timings before changing inference hosts. See the [Phase 5 measurements](perf/rust-migration-phase5.md).
+
+### D-258: Request completed sentences from Sherpa without a callback
+
+The first [P3](perf/player-p3.md) Kitten run aborted on the Galaxy Tab A7. Sherpa 1.13.8 looked up `invoke(float[]): Integer` on the compiled Kotlin lambda and JNI reported `NoSuchMethodError`. Neither offline engine uses intermediate samples. Both now call `generateWithConfig`, which passes a null callback to the same native entry point and returns the complete PCM. The isolated test exercises real Kitten and Piper handles, which the JVM tests replace with fakes.
