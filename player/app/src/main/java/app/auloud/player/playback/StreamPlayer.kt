@@ -110,7 +110,11 @@ class StreamPlayer(
 
     private val focusPolicy = StreamFocusPolicy()
 
+    internal val holdsWakeLock: Boolean get() = wakeLock.isHeld
+    internal var observeFocus: ((Int) -> Unit)? = null
+
     internal val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        observeFocus?.invoke(change)
         // Focus callbacks arrive on the main looper (default for this overload).
         when (focusPolicy.onChange(change, playing)) {
             // Volume rides on each queued utterance, so requeue to apply it now.

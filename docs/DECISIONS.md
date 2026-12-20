@@ -2129,3 +2129,7 @@ The 64 MiB budget covers estimated entry bytes across books. It excludes SQLite 
 ### D-262: Render one PDF page at the displayed width
 
 [P7](perf/player-p7.md) keeps the 1,200-pixel long-edge limit and uses the measured pane width at the current zoom. A narrow pane needs fewer pixels. Wide and zoomed pages keep the old ceiling. Keep only the displayed page and one synchronous render in flight. A change of page, zoom or width invalidates an unfinished request. Recycle unpublished output and leave displayed bitmaps to Android, since Compose may still draw them. The measurements do not justify retaining adjacent pages.
+
+### D-263: Keep native chapter assembly opt-in
+
+In [P8](perf/player-p8.md), Rust matched Kotlin sample output and reduced median elapsed time by 37% on the Tab A7 in a 32-bit process. The device charge counter changed once in ten trials. We cannot attribute that change to either implementation or infer energy use from CPU time. Keep D-254's Kotlin default pending a repeatable energy comparison. The Gradle flag now accepts bare or true for native audio and false or absent for Kotlin. Invalid values fail the build.

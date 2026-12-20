@@ -61,15 +61,20 @@ class StreamInterruptionTest {
             expect(1)
             instrumentation.runOnMainSync {
                 player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-                check(!player.isSpeaking)
+                check(!player.isSpeaking && !player.holdsWakeLock)
                 player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
-                check(player.isSpeaking)
+                check(player.isSpeaking && player.holdsWakeLock)
             }
             expect(1)
             instrumentation.runOnMainSync {
+                player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+                player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+                check(!player.isSpeaking && !player.holdsWakeLock)
+                player.play()
+                check(player.isSpeaking && player.holdsWakeLock)
                 player.noisyReceiver.onReceive(context, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
                 player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
-                check(!player.isSpeaking)
+                check(!player.isSpeaking && !player.holdsWakeLock)
             }
             check(events.poll(500, TimeUnit.MILLISECONDS) == null)
             instrumentation.runOnMainSync {
@@ -78,6 +83,7 @@ class StreamInterruptionTest {
             }
             expect(2)
             expect(0)
+            check(!player.holdsWakeLock)
         } finally {
             instrumentation.runOnMainSync { player.release() }
         }

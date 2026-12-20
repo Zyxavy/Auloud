@@ -12,7 +12,11 @@ plugins {
 }
 
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
-val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
+val nativeAudio = when (providers.gradleProperty("auloudNativeAudio").orNull?.lowercase()) {
+    null, "false" -> false
+    "", "true" -> true
+    else -> error("auloudNativeAudio expects true, false or a bare flag")
+}
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
 val readerBenchmark = providers.gradleProperty("auloudReaderBenchmark").isPresent
 val speechBenchmark = providers.gradleProperty("auloudSpeechBenchmark").isPresent
@@ -106,6 +110,10 @@ android {
     }
 
     buildTypes {
+        if (providers.gradleProperty("auloudEndurance").isPresent) {
+            require(streamBenchmark && tabEBuild && nativeAudio)
+            getByName("debug").isDebuggable = false
+        }
         if (readerBenchmark || searchBenchmark || performanceBenchmark) getByName("debug").isDebuggable = false
         if (audioBenchmark) {
             require(isolatedTests && nativeAudio)
