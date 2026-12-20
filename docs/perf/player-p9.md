@@ -26,18 +26,18 @@ Both flavors already package a Baseline Profile. The merged release rule files c
 
 ## Tab A7 release measurements
 
-The [raw launch and storage records](player-p9-launch.jsonl) cover three full alternating rounds out of five planned. The next install timed out. A Play Protect dialog was behind the lock screen. We left that dialog alone and removed the two isolated packages. Only the original Player remained. The figures are descriptive only. The sample is too small to rank startup or memory. The first seven observations preceded the host interruption. All rows passed the installed APK hash, launch state, process and compiler checks.
+The [raw launch and storage records](player-p9-launch.jsonl) cover all 40 trials in five alternating rounds. After trial 24 we removed and reinstalled the isolated packages, resetting their local data. During the last round we declined one optional Play Protect upload. Play Protect stayed enabled. All rows passed the installed APK hash, launch state, process and compiler checks. The table gives medians and ranges across five observations per build. Interruptions and the data reset limit comparisons of startup and memory.
 
 | Build | Installed app MiB | Cold ms | Warm ms | Warm PSS MiB |
 | --- | ---: | ---: | ---: | ---: |
-| base-core | 19.8 (19.8 to 19.8) | 535.0 (529.0 to 1110.0) | 233.0 (222.0 to 403.0) | 44.3 (43.5 to 44.3) |
-| tables-core | 15.8 (15.8 to 15.8) | 572.0 (561.0 to 1538.0) | 244.0 (226.0 to 469.0) | 43.9 (43.7 to 44.3) |
-| base-full | 72.0 (71.9 to 72.0) | 563.0 (554.0 to 810.0) | 234.0 (217.0 to 251.0) | 44.2 (44.2 to 44.5) |
-| profile | 76.9 (76.8 to 76.9) | 463.0 (444.0 to 562.0) | 149.0 (134.0 to 182.0) | 46.8 (42.2 to 47.0) |
-| tables-full | 68.0 (68.0 to 68.0) | 609.0 (564.0 to 671.0) | 250.0 (233.0 to 281.0) | 44.3 (39.3 to 44.4) |
-| compressed-full | 72.5 (72.5 to 72.5) | 589.0 (574.0 to 2081.0) | 230.0 (223.0 to 475.0) | 41.5 (39.3 to 44.6) |
-| arm64-full | 50.6 (50.6 to 50.6) | 658.0 (552.0 to 1285.0) | 227.0 (209.0 to 486.0) | 44.4 (40.0 to 60.6) |
-| arm32-full | 41.4 (41.4 to 41.4) | 862.0 (636.0 to 1320.0) | 276.0 (258.0 to 295.0) | 72.2 (71.7 to 72.2) |
+| base-core | 19.8 (19.8 to 19.8) | 535.0 (529.0 to 1110.0) | 238.0 (222.0 to 403.0) | 43.6 (43.4 to 44.3) |
+| tables-core | 15.8 (15.8 to 15.8) | 561.0 (548.0 to 1538.0) | 244.0 (221.0 to 469.0) | 43.7 (43.3 to 44.3) |
+| base-full | 72.0 (71.9 to 72.0) | 563.0 (532.0 to 810.0) | 234.0 (217.0 to 262.0) | 44.2 (42.5 to 44.5) |
+| profile | 76.9 (76.8 to 77.3) | 444.0 (404.0 to 562.0) | 152.0 (134.0 to 182.0) | 46.4 (42.2 to 47.0) |
+| tables-full | 68.0 (68.0 to 68.0) | 584.0 (564.0 to 671.0) | 233.0 (223.0 to 281.0) | 43.5 (39.3 to 44.4) |
+| compressed-full | 72.5 (72.5 to 72.5) | 589.0 (544.0 to 2081.0) | 236.0 (223.0 to 475.0) | 42.7 (39.3 to 44.6) |
+| arm64-full | 50.6 (50.6 to 50.6) | 658.0 (552.0 to 1285.0) | 227.0 (209.0 to 486.0) | 43.4 (40.0 to 60.6) |
+| arm32-full | 41.4 (41.4 to 41.4) | 862.0 (387.0 to 1320.0) | 258.0 (188.0 to 295.0) | 71.7 (63.2 to 72.2) |
 
 The resource exclusion saves roughly 4 MiB in installed app bytes in both flavors. Native compression reduced the download but slightly increased installed code size on this device. Single-ABI APKs saved storage but would require choosing the right architecture at distribution time. Keep both architectures and uncompressed native libraries. Profile-guided compilation increased code storage. The measurements cannot establish an app-specific Baseline Profile benefit.
 
@@ -52,7 +52,7 @@ The Pixel 8 emulator uses Android 15, API 35. Its ProfileInstaller broadcast ret
 Each run uses a deterministic ZIP containing the repository's valid bundle fixture with two 4 MiB synthetic audio placeholders. The files exercise storage, checksum and import paths. They are never played. Each path starts with one 8 KiB warm-up. Raw files retain it separately from the timed rounds. Five rounds alternate 8, 32, 64 and 128 KiB in forward and reverse order. Every import must create a fresh book and remove it before the next trial.
 
 - The local test reads a pre-staged copy from app-private cache. It changes receiver buffers and records SHA-256, guarded unpacking, manifest and source validation, then installation including the Room write. Total receipt is the sum of those stages. A single copy buffer is reused across entries.
-- The network test changes only the host send chunk size. The original receiver stays at 8 KiB throughout the sender sweep. The final 32 KiB default passed the host suite. The tablet tested that size through the local sweep, without a separate end-to-end run of the final default. Send time ends at the final client write. Total time ends at the validated response. Total minus receiver time includes multipart staging, transport and response overhead. Room registration is part of receiver time. PSS is sampled after each import and can miss short peaks.
+- The network test changes only the host send chunk size. The original receiver uses 8 KiB throughout the USB and first Wi-Fi sweeps. The final Wi-Fi sweep uses 32 KiB throughout. Send time ends at the final client write. Total time ends at the validated response. Total minus receiver time includes multipart staging, transport and response overhead. Room registration is part of receiver time. PSS is sampled after each import and can miss short peaks.
 - The [emulator control](player-p9-emulator.json) uses an ADB tunnel. It does not measure Wi-Fi. A first immediate retry could reach the single-connection test server before the previous socket closed. Trials now allow 300 ms between requests outside the timer.
 
 ## Tab A7 transfer results
@@ -87,6 +87,19 @@ The [private Wi-Fi run](player-p9-wifi.json) used the same synthetic bundle and 
 Median total time fell from 1,266 to 754 ms while median receipt time stayed near 132 ms. This supports testing a larger write size in Scribe's Rust sender on the same network. It does not establish the same savings in Scribe. The local 32 KiB change targets work after upload.
 
 Effective throughput divides ZIP bytes by total time minus receipt time. Local and USB tests run sequentially in one process. Memory figures include retained runtime state and cannot be attributed solely to a particular buffer size.
+
+### Final 32 KiB receiver on the Tab A7
+
+The [final Wi-Fi run](player-p9-selected-wifi.json) used the same 8,390,810-byte ZIP and SHA-256 as the first run. All 20 local imports and 20 uploads passed after separate warmups. The isolated debug build also passed all three PDF instrumentation cases.
+
+| Wi-Fi sender KiB | Write ms | Total ms | Receipt ms | Room ms | Effective MiB/s | PSS MiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 | 796.8 (784.8 to 812.8) | 1,022.4 (998.2 to 1,047.7) | 74.8 (69.4 to 75.6) | 8.5 (6.6 to 13.6) | 8.5 (8.2 to 8.6) | 138.9 (128.3 to 150.1) |
+| 32 | 734.4 (712.2 to 800.2) | 961.5 (920.1 to 1,033.1) | 81.1 (71.7 to 87.5) | 10.3 (7.7 to 23.0) | 9.1 (8.5 to 9.4) | 145.3 (119.9 to 158.5) |
+| 64 | 568.9 (549.7 to 602.3) | 785.5 (757.6 to 823.5) | 74.6 (69.2 to 77.0) | 11.0 (5.9 to 12.0) | 11.3 (10.7 to 11.6) | 133.6 (127.8 to 158.8) |
+| 128 | 453.9 (445.5 to 482.0) | 653.8 (651.3 to 687.3) | 71.8 (68.2 to 74.8) | 8.7 (6.7 to 11.2) | 13.7 (13.0 to 13.9) | 142.0 (136.2 to 150.4) |
+
+Median receipt times ranged from 71.8 to 81.1 ms across sender sizes, compared with 131.5 to 134.4 ms in the earlier session. Network and device conditions could differ between sessions. The paired local trials above provide the evidence for the buffer change. After cleanup, the only matching package was the original `app.auloud.player`.
 
 ## P15 payload baseline
 
