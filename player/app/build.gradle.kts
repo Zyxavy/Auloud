@@ -27,7 +27,51 @@ val voiceBenchmark = providers.gradleProperty("auloudVoiceBenchmark").isPresent
 val performanceBenchmark = providers.gradleProperty("auloudPerformanceBenchmark").isPresent
 val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
 val audioBenchmark = providers.gradleProperty("auloudAudioBenchmark").isPresent
+val endurance = providers.gradleProperty("auloudEndurance").isPresent
+val hostAudio = providers.gradleProperty("auloudHostAudio").orNull
+val pdfiumBenchmark = providers.gradleProperty("auloudPdfiumBenchmark").isPresent
+val ingestJniAbis = if (tabEBuild) listOf("armeabi-v7a") else listOf("armeabi-v7a", "arm64-v8a")
+val ingestJni = providers.gradleProperty("auloudIngestJni").orNull?.let { raw ->
+    require(
+        performanceBenchmark && packageTrial == null && !nativeAudio && !isolatedTests &&
+            !readerBenchmark && !speechBenchmark && !tierBenchmark && !streamBenchmark &&
+            !voiceBenchmark && !searchBenchmark && !audioBenchmark && !endurance &&
+            hostAudio == null && !pdfiumBenchmark
+    ) {
+        "auloudIngestJni requires -PauloudPerformanceBenchmark and cannot be combined with conflicting flags"
+    }
+    require(raw.isNotBlank()) { "auloudIngestJni requires an absolute jniLibs directory path" }
+    val dir = File(raw)
+    require(dir.isAbsolute && dir.isDirectory) {
+        "auloudIngestJni must point to an existing absolute directory: $raw"
+    }
+    for (abi in ingestJniAbis) {
+        require(dir.resolve("$abi/libauloud_p10_seg.so").isFile) {
+            "auloudIngestJni missing $abi/libauloud_p10_seg.so under $dir"
+        }
+    }
+    dir
+}
+val pdfGoldenSource = if (pdfiumBenchmark) {
+    require(
+        performanceBenchmark && packageTrial == null && !nativeAudio && !isolatedTests &&
+            !readerBenchmark && !speechBenchmark && !tierBenchmark && !streamBenchmark &&
+            !voiceBenchmark && !searchBenchmark && !audioBenchmark && !endurance &&
+            hostAudio == null && ingestJni == null
+    ) {
+        "auloudPdfiumBenchmark requires -PauloudPerformanceBenchmark and cannot be combined with conflicting flags"
+    }
+    rootProject.file("../spec/fixtures/pdf-golden/source/book.pdf").also { file ->
+        require(file.isFile) {
+            "auloudPdfiumBenchmark missing golden PDF fixture: $file"
+        }
+    }
+} else {
+    null
+}
 val audioDir = layout.buildDirectory.dir("generated/audio/" + if (tabEBuild) "tabE" else "arm")
+val ingestJniDir = layout.buildDirectory.dir("generated/ingestJni/" + if (tabEBuild) "tabE" else "arm")
+val pdfiumAssetsDir = layout.buildDirectory.dir("generated/pdfiumAssets")
 
 android {
     namespace = "app.auloud.player"
@@ -134,13 +178,20 @@ android {
         require(!searchBenchmark && !audioBenchmark && !isolatedTests)
         sourceSets.getByName("androidTest").java.srcDir("src/performanceDevice/java")
     }
+    if (pdfiumBenchmark) {
+        sourceSets.getByName("androidTest").apply {
+            java.srcDir("src/pdfiumDevice/java")
+            assets.srcDir("src/packageDevice/assets")
+            assets.srcDir(pdfiumAssetsDir)
+        }
+    }
     if (searchBenchmark) {
         require(!audioBenchmark && !isolatedTests)
         sourceSets.getByName("androidTest").java.srcDirs("src/searchBenchmark/java", "src/searchDevice/java")
     }
 
     buildTypes {
-        if (providers.gradleProperty("auloudEndurance").isPresent) {
+        if (endurance) {
             require(streamBenchmark && tabEBuild && nativeAudio)
             getByName("debug").isDebuggable = false
         }
@@ -228,6 +279,7 @@ android {
         sourceSets.getByName("androidTestFull").java.srcDir("src/voiceDevice/java")
     }
     if (nativeAudio) sourceSets["main"].jniLibs.srcDir(audioDir)
+    if (ingestJni != null) sourceSets.getByName("debug").jniLibs.srcDir(ingestJniDir)
     if (audioBenchmark) {
         sourceSets["androidTest"].java.srcDirs("src/audioBenchmark/java", "build/generated/phase1")
     }
@@ -268,7 +320,46 @@ if (nativeAudio) {
     tasks.named("preBuild").configure { dependsOn(buildAudio) }
 }
 
-providers.gradleProperty("auloudHostAudio").orNull?.let { directory ->
+if (ingestJni != null) {
+    val stageIngestJni by tasks.registering(Sync::class) {
+        from(ingestJni) {
+            for (abi in ingestJniAbis) include("$abi/libauloud_p10_seg.so")
+        }
+        includeEmptyDirs = false
+        into(ingestJniDir)
+    }
+    tasks.matching {
+        it.name in setOf(
+            "preCoreDebugBuild",
+            "preFullDebugBuild",
+            "mergeCoreDebugJniLibFolders",
+            "mergeFullDebugJniLibFolders"
+        )
+    }.configureEach { dependsOn(stageIngestJni) }
+}
+
+if (pdfGoldenSource != null) {
+    val stagePdfiumAssets by tasks.registering(Sync::class) {
+        from(pdfGoldenSource) {
+            into("p10")
+            rename("^book\\.pdf$", "pdf-golden.pdf")
+        }
+        includeEmptyDirs = false
+        into(pdfiumAssetsDir)
+    }
+    tasks.matching {
+        it.name in setOf(
+            "preCoreDebugAndroidTestBuild",
+            "preFullDebugAndroidTestBuild",
+            "generateCoreDebugAndroidTestAssets",
+            "generateFullDebugAndroidTestAssets",
+            "mergeCoreDebugAndroidTestAssets",
+            "mergeFullDebugAndroidTestAssets"
+        )
+    }.configureEach { dependsOn(stagePdfiumAssets) }
+}
+
+hostAudio?.let { directory ->
     tasks.withType<Test>().configureEach {
         systemProperty("auloud.testNativeAudio", "true")
         systemProperty("java.library.path", directory)
@@ -325,6 +416,11 @@ dependencies {
     // String form (not the type-safe accessor) so the script compiles
     // without a prior sync generating the flavor configuration.
     "fullImplementation"(libs.sherpa.onnx)
+    if (pdfiumBenchmark) {
+        // Goal #75 P10: approved benchmark dependency isolated to the debug host
+        // APK under -PauloudPdfiumBenchmark; never ships in standard or release.
+        debugImplementation("io.legere:pdfiumandroid:1.0.20")
+    }
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)

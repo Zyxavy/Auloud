@@ -1,7 +1,7 @@
 # Performance and Storage Initiative (P1 to P15)
 
 **Branch:** `perf/player-performance` (single branch, one work package per commit).
-**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 sizes PDF pages to the reader pane. P8 to P10 remain open on Player, with #73, #74 and #75 expanded to absorb packaging, native audio and native ingest candidates. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 sizes PDF pages to the reader pane. P8 leaves long playback endurance open. P9 reduced APK size and bundle receipt time. P10 measured chapter discovery, sentence segmentation and PDF text extraction and kept the production importer unchanged. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
 
 ## 1. Ground Rules and Prior Decisions
 
@@ -49,7 +49,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | [Reader and PDF measurements](../perf/player-p7.md) |
 | [#73 P8](https://github.com/Zyxavy/Auloud/issues/73) | Verify battery, thermal and screen-off playback | Player | [32-bit trials](../perf/player-p8.md) passed parity. Energy unresolved, Kotlin remains the default (D-263) |
 | [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | [Release and transfer trials](../perf/player-p9.md) cover APK contents, startup, receiver buffers and P15 payloads |
-| [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | Expanded: lazy EPUB/PDF discovery first, shared `auloud-ingest`, PDFium vs. PDFBox |
+| [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | [Trials complete](../perf/player-p10.md). Keep full discovery before publication, existing segmenters and PDFBox. |
 | [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | New: decouple library validation, pruned scan, event tail, `draft_meta.json`, compact JSON, batched spaCy |
 | [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | New: cache stats/prune, stdlib SQLite packed 16-bit FLAC (5 GiB soft cap), publication storage |
 | [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | New: remove redundant FFprobe calls, native MP3 LAME delay/padding gate (D-255), Rust `speech_check` |
@@ -111,7 +111,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 - **P6 (#71):** Evaluate packed per-chapter or SQLite speech reuse/spool storage with byte-bounded LRU eviction and native `SpoolPcm` in `player-audio`.
 - **P8 (#73):** Add 32-bit ARM (`armeabi-v7a`) and battery comparison between native (`player-audio`) and Kotlin offline assembly; fix `build.gradle.kts:15` so `-PauloudNativeAudio=false` actually disables it; revisit D-254 only after hardware gates pass.
 - **P9 (#74):** Benchmark `org/bouncycastle/pqc/**` exclusion across real PDF operations, measure `useLegacyPackaging` and optional per-ABI splits across APK download size, installed footprint and cold startup, and collect codec transfer baselines alongside the 8/32/64/128 KiB buffer sweep.
-- **P10 (#75):** Prototype lazy EPUB/PDF chapter-1 discovery on existing code first (preserving final chapter numbering, titles, IDs and recovery), then evaluate shared Apache-2.0 Rust `auloud-ingest` and native Apache-2.0/BSD PDFium text extraction against `pdfbox-android` (speed, peak PSS, text parity, APK size, ABIs, `minSdk 24`).
+- **P10 (#75).** Lazy Kotlin discovery found chapter one earlier on the 100-unit books. Safe publication and recovery after a later failure still need testing. Rust matched Player on all 78 cases on both ARM ABIs but matched Scribe on only 40 of 42, so keep separate segmenters. PDFium extracted text faster. A wider document sample, release size comparison and native license review remain prerequisites for replacing PDFBox.
 
 ## 6. Verification Checklist per Package
 

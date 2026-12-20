@@ -2139,3 +2139,11 @@ In [P8](perf/player-p8.md), Rust matched Kotlin sample output and reduced median
 [P9](perf/player-p9.md) removes only the Picnic and SIKE resource tables from BouncyCastle. Both release APKs shrink by about 3.95 MiB. Plain, owner-encrypted and password-required PDFs behaved consistently before and after the change. Keep the provider and other resources. Revisit these exclusions if a new PDF feature or dependency starts using those algorithms.
 
 Use 32 KiB for local bundle verification and extraction. It beat 8 KiB on every paired Tab A7 import in two runs. This limits per-file buffer growth relative to the larger trials. Keep voice-pack hashing, the LAN sender and the bundle format unchanged.
+
+### D-265: Keep the current import path after the P10 trials
+
+In [P10](perf/player-p10.md), lazy discovery found chapter one earlier on the larger EPUB and PDF samples. Keep publishing with a complete manifest. Navigation and resume depend on the final chapter list, and the trial left recovery after a later read failure untested.
+
+Keep Player and Scribe's existing sentence splitters. Rust ran faster and matched Player on both ARM ABIs, but two Scribe fixtures still differed after closing quotes. Those differences can shift sentence IDs.
+
+Keep PDFBox. PDFium extracted text faster and matched normalized paragraphs on the trial inputs. Before switching, test more document layouts and malformed files, compare release APK sizes and verify the native binary's origin and notices.
