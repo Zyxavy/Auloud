@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val packageTrial = providers.gradleProperty("auloudPackageTrial").orNull
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
 val nativeAudio = when (providers.gradleProperty("auloudNativeAudio").orNull?.lowercase()) {
     null, "false" -> false
@@ -34,7 +35,8 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (readerBenchmark) applicationIdSuffix = ".readerbench"
+        if (packageTrial != null) applicationIdSuffix = ".packbench"
+        else if (readerBenchmark) applicationIdSuffix = ".readerbench"
         else if (speechBenchmark) applicationIdSuffix = ".speechbench"
         else if (tierBenchmark) applicationIdSuffix = ".tierbench"
         else if (streamBenchmark) applicationIdSuffix = ".streambench"
@@ -49,15 +51,43 @@ android {
         versionCode = 11
         versionName = "2.1.6"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (packageTrial == "probe") {
+            "app.auloud.player.FootprintProbe"
+        } else {
+            "androidx.test.runner.AndroidJUnitRunner"
+        }
 
         // VC2 (D-129): ARM-only native packaging. The sherpa-onnx AAR
         // ships four ABIs; x86/x86_64 are emulator-only and cost about
         // 73 MB raw. The Tab E needs armeabi-v7a. Standard APKs also
         // include arm64-v8a for modern devices (D-129).
         ndk {
-            abiFilters += "armeabi-v7a"
-            if (!tabEBuild) abiFilters += "arm64-v8a"
+            if (packageTrial != "arm64") abiFilters += "armeabi-v7a"
+            if (!tabEBuild && packageTrial != "arm32") abiFilters += "arm64-v8a"
+        }
+    }
+
+    // PDFBox uses neither Picnic nor SIKE. Keep the provider and all other resources.
+    if (packageTrial == null || packageTrial == "tables") {
+        val pqc = "org/bouncycastle/pqc/crypto"
+        packaging.resources.excludes += "$pqc/picnic/lowmc.properties"
+        for (table in listOf("p434", "p503", "p610", "p751")) {
+            packaging.resources.excludes += "$pqc/sike/$table.properties"
+        }
+    }
+
+    if (packageTrial != null) {
+        require(!tabEBuild && !nativeAudio && !isolatedTests && !readerBenchmark && !speechBenchmark &&
+            !tierBenchmark && !streamBenchmark && !voiceBenchmark && !performanceBenchmark &&
+            !searchBenchmark && !audioBenchmark)
+        sourceSets.getByName("androidTest").apply {
+            java.srcDir("src/packageDevice/java")
+            assets.srcDir("src/packageDevice/assets")
+        }
+        when (packageTrial) {
+            "base", "arm32", "arm64", "tables", "probe" -> Unit
+            "compressed" -> packaging.jniLibs.useLegacyPackaging = true
+            else -> error("Unknown auloudPackageTrial: $packageTrial")
         }
     }
 

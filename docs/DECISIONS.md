@@ -2133,3 +2133,9 @@ The 64 MiB budget covers estimated entry bytes across books. It excludes SQLite 
 ### D-263: Keep native chapter assembly opt-in
 
 In [P8](perf/player-p8.md), Rust matched Kotlin sample output and reduced median elapsed time by 37% on the Tab A7 in a 32-bit process. The device charge counter changed once in ten trials. We cannot attribute that change to either implementation or infer energy use from CPU time. Keep D-254's Kotlin default pending a repeatable energy comparison. The Gradle flag now accepts bare or true for native audio and false or absent for Kotlin. Invalid values fail the build.
+
+### D-264: Exclude five unused PDF dependency tables
+
+[P9](perf/player-p9.md) removes only the Picnic and SIKE resource tables from BouncyCastle. Both release APKs shrink by about 3.95 MiB. Plain, owner-encrypted and password-required PDFs behaved consistently before and after the change. Keep the provider and other resources. Revisit these exclusions if a new PDF feature or dependency starts using those algorithms.
+
+Use 32 KiB for local bundle verification and extraction. It beat 8 KiB on every paired Tab A7 import in two runs. This limits per-file buffer growth relative to the larger trials. Keep voice-pack hashing, the LAN sender and the bundle format unchanged.

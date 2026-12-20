@@ -758,11 +758,12 @@ object BundleValidator {
             listOf("manifest.json: source sha256 is not a 64-char hex string")
         }
 
-    /** Streamed lowercase hex SHA-256: 8 KB reads, the file is never held whole. */
-    internal fun sha256Hex(input: InputStream): String {
+    /** Streamed lowercase hex SHA-256. */
+    internal fun sha256Hex(input: InputStream, bufferSize: Int = 8192): String {
+        require(bufferSize > 0)
         val digest = MessageDigest.getInstance("SHA-256")
         DigestInputStream(input, digest).use { stream ->
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(bufferSize)
             while (stream.read(buffer) >= 0) {
                 // Reading through the DigestInputStream feeds the digest.
             }

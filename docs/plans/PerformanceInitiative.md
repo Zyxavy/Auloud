@@ -48,7 +48,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#71 P6](https://github.com/Zyxavy/Auloud/issues/71) | Reuse speech for replay and offline rendering | Player | [Bounded SQLite replay and render cache](../perf/player-p6.md). Keep the recovery spool |
 | [#72 P7](https://github.com/Zyxavy/Auloud/issues/72) | Reduce reader allocations and PDF bitmap memory | Player | [Reader and PDF measurements](../perf/player-p7.md) |
 | [#73 P8](https://github.com/Zyxavy/Auloud/issues/73) | Verify battery, thermal and screen-off playback | Player | [32-bit trials](../perf/player-p8.md) passed parity. Energy unresolved, Kotlin remains the default (D-263) |
-| [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | Expanded: BouncyCastle PQC exclude, compressed `.so`, ABI splits, codec transfer baselines |
+| [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | [Release and transfer trials](../perf/player-p9.md) cover APK contents, startup, receiver buffers and P15 payloads |
 | [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | Expanded: lazy EPUB/PDF discovery first, shared `auloud-ingest`, PDFium vs. PDFBox |
 | [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | New: decouple library validation, pruned scan, event tail, `draft_meta.json`, compact JSON, batched spaCy |
 | [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | New: cache stats/prune, stdlib SQLite packed 16-bit FLAC (5 GiB soft cap), publication storage |
