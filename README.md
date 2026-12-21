@@ -79,7 +79,22 @@ The first command runs the source tree. The second refreshes the installed copy.
 | `voices` | `--sample`, `--out-dir`, `--models-dir`, `--speed`, `--voice`, `--engine` | Lists TTS voices or plays samples of them. |
 | `ui` | `--port`, `--workspace`, `--no-browser` | Starts the browser test page. |
 | `version` | none | Prints the Scribe version. |
+| `cache stats` | `--work-dir` | Counts loose and packed sentences, cache bytes, and locked books. |
+| `cache prune` | `--work-dir`, `--max-gb`, `--older-than-days`, `--dry-run` | Removes the oldest eligible sentences across books. |
 | Global | `--help`, `--install-completion`, `--show-completion` | Shows help or installs shell completion. |
+
+### Free space in the speech cache
+
+Run these commands from `scribe/`. If you built with a custom workspace, pass the same `--work-dir` to both commands. The default is `.scribe`.
+
+```powershell
+uv run scribe cache stats
+uv run scribe cache prune --max-gb 5 --older-than-days 30 --dry-run
+```
+
+Review the estimate before dropping `--dry-run`. This example targets 5 GiB and keeps entries from the last 30 days. **With only `--older-than-days 30`, Scribe removes every eligible entry older than 30 days.** Pruning skips locked books and leaves rendered chapters and published bundles intact. Future builds may need to synthesize deleted sentences again.
+
+Keep the default 24-bit FLAC for speech checks. The experimental 16-bit cache can miss clipping near the detection threshold. See [Scribe cache storage](docs/perf/scribe-p12.md) for the comparison and workspace limits.
 
 ### Common build flags
 

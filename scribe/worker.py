@@ -114,7 +114,7 @@ def _threads_arg(text):
         raise argparse.ArgumentTypeError(f"--threads: {exc}") from None
 
 
-def _synth_item(engine, cache_dir, item):
+def _synth_item(engine, cache_dir, item, pending):
     """One batch item's result dict; raises on synth failure."""
     from bundle.writer import VOICE_PITCH
     from tts.cache import CacheStats, cache_key, cache_path, get_or_synth
@@ -124,7 +124,7 @@ def _synth_item(engine, cache_dir, item):
     speed = float(item.get("speed", 1.0))
     stats = CacheStats()
     audio = get_or_synth(
-        engine, text, voice, speed, VOICE_PITCH, cache_dir, stats=stats
+        engine, text, voice, speed, VOICE_PITCH, cache_dir, stats=stats, pending=pending
     )
     key = cache_key(text, voice, speed, VOICE_PITCH, engine.engine_version)
     path = cache_path(cache_dir, key)
@@ -132,8 +132,7 @@ def _synth_item(engine, cache_dir, item):
         "index": item.get("index", 0),
         "cache_key": key,
         "cache_hit": stats.hits > 0 and stats.misses == 0,
-        # Split long sentences cache one entry per clause, so the
-        # full-text path may not exist; the audio is still correct.
+        # Packed entries and split sentences have no standalone file.
         "audio_path": str(path) if path.is_file() else "",
         "duration_ms": int(len(audio) * 1000 / engine.sample_rate),
         "sample_rate": engine.sample_rate,
@@ -147,26 +146,32 @@ def _synth_batch(engine, cache_dir, frame, threads=1):
     on the first failure the not-yet-started items are cancelled and the
     in-flight ones finish before the error is returned.
     """
+    from tts.cache import _store_batch, packed_enabled
+
     _check_threads(threads)
     items = frame.get("items", [])
-    if threads == 1:
-        results = []
-        for item in items:
-            try:
-                results.append(_synth_item(engine, cache_dir, item))
-            except Exception as exc:
-                return [], str(exc)
+    pending = {} if packed_enabled() else None
+    try:
+        if threads == 1:
+            results = [_synth_item(engine, cache_dir, item, pending) for item in items]
+        else:
+            with ThreadPoolExecutor(max_workers=threads) as pool:
+                futures = [
+                    pool.submit(_synth_item, engine, cache_dir, item, pending) for item in items
+                ]
+                done, unfinished = wait(futures, return_when=FIRST_EXCEPTION)
+                if unfinished:
+                    for future in unfinished:
+                        future.cancel()
+                    for future in done:
+                        future.result()
+                results = [f.result() for f in futures]
+        if pending:
+            with span("cache_write"):
+                _store_batch(list(pending.items()), engine.sample_rate)
         return results, None
-
-    with ThreadPoolExecutor(max_workers=threads) as pool:
-        futures = [pool.submit(_synth_item, engine, cache_dir, item) for item in items]
-        wait(futures, return_when=FIRST_EXCEPTION)
-        errors = [f.exception() for f in futures if f.done() and f.exception() is not None]
-        if errors:
-            for future in futures:
-                future.cancel()
-            return [], str(errors[0])
-        return [f.result() for f in futures], None
+    except Exception as exc:
+        return [], str(exc)
 
 
 def main(argv=None):

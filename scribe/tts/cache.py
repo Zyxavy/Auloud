@@ -14,7 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Sentence-audio cache: compressed files keyed by the full synth hash (SW6).
+"""Sentence-audio cache keyed by the full synth hash (SW6).
+
+The default stores loose PCM24 files as described below. Opting into
+SCRIBE_CACHE_FORMAT=sqlite16 stores new entries as PCM16 FLAC in a
+per-book SQLite database and still reads existing loose files.
 
 Key = sha256(text, voice, speed, pitch, engine version); one FLAC file
 per key under the cache dir (``<key>.flac``). A hit returns the stored
@@ -45,10 +49,6 @@ Notes:
   it (verified libsndfile 1.2.2 on Windows), so no separate install step.
   If ``import soundfile`` ever fails, install the wheel's requirements and
   re-run ``scribe doctor``.
-- Follow-up (not this slice): no size cap or eviction yet — a whole book
-  is a few thousand small FLACs, fine for v1; add LRU pruning if the
-  cache dir ever matters on disk. Stale ``.tmp-*`` files from killed
-  builds are ignored by readers (only ``<key>.flac`` is ever read).
 """
 
 from __future__ import annotations
@@ -59,6 +59,7 @@ import logging
 import math
 import os
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -70,6 +71,7 @@ from pathlib import Path
 import numpy as np
 
 from range_trace import span
+from tts import packed_cache
 from tts.base import TTSEngine, resample_mono
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,7 @@ logger = logging.getLogger(__name__)
 #: phonemize/ONNX call, while Kokoro's own 510-phoneme window still
 #: handles anything shorter internally. Documented, not tuned.
 MAX_SYNTH_CHARS = 1000
+
 
 # Characters that Kokoro cannot phonemize (emoji, zero-width marks, control
 # chars) are stripped before synthesis so a single un-speakable glyph
@@ -100,17 +103,14 @@ def sanitize_tts_text(text: str) -> str:
     # stay stable for ordinary sentences; only drop the bad glyphs.
     return "".join(out)
 
+
 _SPLIT_RE = re.compile(r"(?<=[,;])")
 
 
-def cache_key(
-    text: str, voice: str, speed: float, pitch: float, engine_version: str
-) -> str:
+def cache_key(text: str, voice: str, speed: float, pitch: float, engine_version: str) -> str:
     """Full-hash key over every input that can change the audio."""
     text = sanitize_tts_text(text)
-    canonical = "|".join(
-        [text, voice, repr(float(speed)), repr(float(pitch)), engine_version]
-    )
+    canonical = "|".join([text, voice, repr(float(speed)), repr(float(pitch)), engine_version])
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -157,7 +157,14 @@ def speech_parts(text: str) -> list[str]:
     return split_long_sentence(text) if len(text) > MAX_SYNTH_CHARS else [text]
 
 
+def packed_enabled() -> bool:
+    return os.environ.get("SCRIBE_CACHE_FORMAT") == "sqlite16"
+
+
 def cached_audio(cache_dir: Path | str, key: str, sample_rate: int) -> bool:
+    if packed_enabled():
+        audio = _read_cached(cache_path(cache_dir, key), sample_rate)
+        return audio is not None and audio.size > 0
     try:
         return _read_flac(cache_path(cache_dir, key), sample_rate).size > 0
     except (OSError, RuntimeError, ValueError):
@@ -225,6 +232,17 @@ def _read_cached(path: Path, sample_rate: int) -> np.ndarray | None:
     present-but-undecodable file (torn write, foreign bytes, 0-byte) is
     deleted and reported as a miss, never returned.
     """
+    if packed_enabled():
+        try:
+            data = packed_cache.read(path.parent, path.stem)
+            if data:
+                audio = _decode_flac(data, sample_rate)
+                if audio.size:
+                    return audio
+        except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError) as exc:
+            # A subsequent frame replaces a damaged blob. Leave a damaged
+            # database in place since other workers may still have it open.
+            logger.warning("Cannot read packed speech %s: %s", path.stem, exc)
     if not path.is_file():
         return None
     for attempt in range(2):
@@ -246,8 +264,36 @@ def _read_cached(path: Path, sample_rate: int) -> np.ndarray | None:
 
 def _store_cached(path: Path, audio: np.ndarray, sample_rate: int) -> None:
     """Store one cache entry (encoded outside the lock, renamed under it)."""
+    if packed_enabled():
+        _store_batch([(path, audio)], sample_rate)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_flac_atomic(path, audio, sample_rate)
+
+
+def _store_batch(entries: list[tuple[Path, np.ndarray]], sample_rate: int) -> None:
+    """Publish one book's synthesis frame, retaining loose storage as fallback."""
+    if not entries:
+        return
+    cache_dir = entries[0][0].parent
+    if any(path.parent != cache_dir for path, _ in entries):
+        raise ValueError("A synthesis frame must belong to one book")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    if packed_enabled():
+        import soundfile as sf
+
+        blobs = []
+        for path, audio in entries:
+            buffer = io.BytesIO()
+            sf.write(buffer, audio, sample_rate, format="FLAC", subtype="PCM_16")
+            blobs.append((path.stem, buffer.getvalue()))
+        try:
+            packed_cache.store(cache_dir, blobs)
+            return
+        except sqlite3.Error as exc:
+            logger.warning("Cannot pack speech, storing loose files: %s", exc)
+    for path, audio in entries:
+        _write_flac_atomic(path, audio, sample_rate)
 
 
 def _replace_entry(tmp: Path, path: Path) -> bool:
@@ -327,6 +373,7 @@ def get_or_synth(
     cache_dir: Path | str,
     *,
     stats: CacheStats | None = None,
+    pending: dict[Path, np.ndarray] | None = None,
     timer: Callable[[str], AbstractContextManager[object]] = _untimed,
 ) -> np.ndarray:
     """Return sentence audio, synthesizing only on cache miss.
@@ -346,7 +393,17 @@ def get_or_synth(
     _check_finite("pitch", pitch)
     if len(parts) > 1:
         chunks = [
-            get_or_synth(engine, part, voice, speed, pitch, cache_dir, stats=stats, timer=timer)
+            get_or_synth(
+                engine,
+                part,
+                voice,
+                speed,
+                pitch,
+                cache_dir,
+                stats=stats,
+                pending=pending,
+                timer=timer,
+            )
             for part in parts
         ]
         if any(chunk.size == 0 for chunk in chunks):
@@ -364,7 +421,9 @@ def get_or_synth(
         return cached
 
     with _MISS_LOCKS[int(key[:2], 16)]:
-        cached = _read_cached(path, engine.sample_rate)
+        cached = pending.get(path) if pending is not None else None
+        if cached is None:
+            cached = _read_cached(path, engine.sample_rate)
         if cached is not None and cached.size:
             if stats is not None:
                 stats.hits += 1
@@ -381,7 +440,10 @@ def get_or_synth(
         if not audio.size:
             return audio
         with timer("cache_write"), span("cache_write"):
-            _store_cached(path, audio, engine.sample_rate)
+            if pending is None:
+                _store_cached(path, audio, engine.sample_rate)
+            else:
+                pending[path] = audio
         if stats is not None:
             stats.misses += 1
         return audio

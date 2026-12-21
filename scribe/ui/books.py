@@ -261,42 +261,12 @@ def has_cast_edits(work_dir: Path) -> bool:
 
 
 def is_rendering(work_dir: Path) -> bool:
-    """True when the per-book lock names a live holder (stale locks ignored).
-
-    Uses :mod:`lock` liveness (Windows OpenProcess / POSIX kill) plus the
-    24 h age cap, mirroring :func:`lock.acquire_work_lock` without taking it.
-    """
+    """Read the book lock without taking it or clearing stale owners."""
     try:
-        from lock import LOCK_FILENAME, STALE_AFTER_S, _pid_alive, _read_lock
+        from lock import work_lock_held
     except ImportError:
         return False
-    path = work_dir / LOCK_FILENAME
-    if not path.is_file():
-        return False
-    data = _read_lock(path)
-    if data is None:
-        return False
-    holder = data.get("pid")
-    if isinstance(holder, int):
-        try:
-            if holder == os.getpid():
-                return True
-        except Exception:
-            pass
-    from datetime import datetime, timezone
-
-    age_s: float | None = None
-    try:
-        stamp = datetime.fromisoformat(str(data.get("started_at") or "").replace("Z", "+00:00"))
-        age_s = (datetime.now(timezone.utc) - stamp).total_seconds()
-    except (ValueError, TypeError):
-        age_s = None
-    alive = _pid_alive(holder) if isinstance(holder, int) else False
-    if not alive:
-        return False
-    if age_s is not None and age_s > STALE_AFTER_S:
-        return False
-    return True
+    return work_lock_held(work_dir)
 
 
 def read_events_tail(work_dir: Path) -> dict[str, Any] | None:

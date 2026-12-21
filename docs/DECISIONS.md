@@ -2153,3 +2153,11 @@ Keep PDFBox. PDFium extracted text faster and matched normalized paragraphs on t
 [P11](perf/scribe-p11.md) lets Books show a previous pass or failure while the manifest digest and file evidence match. Show `needs_revalidation` when Scribe cannot establish a match. File metadata can miss edits. Keep full validation on explicit checks, publication, and transfer.
 
 Keep the validation record outside the bundle. Older workspaces can still supply draft summaries through `script.json` when `draft_meta.json` is absent or stale.
+
+### D-267: Keep 24-bit speech and independent chapter copies
+
+Keep loose 24-bit FLAC as the Scribe default. In all five [P12 comparisons](perf/scribe-p12.md), 16-bit FLAC dropped the clipping warning on the boundary fixture. All 48 samples above the threshold remained detectable at 24 bits and none did at 16 bits. Keep SQLite 16-bit storage opt-in.
+
+Publish independent MP3 copies and retain private chapters in `render/audio/` for reuse. Hardlinks would let a bundle edit corrupt a private chapter. Deleting private copies after publication would force Scribe to rebuild missing chapters on the next export.
+
+For per-book work locks, supersede D-051's 24-hour expiry. A live owner keeps the lock regardless of age. Serialize stale lock recovery with a per-book operating system lock so pruning cannot replace a new owner's lock.

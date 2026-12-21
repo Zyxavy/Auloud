@@ -51,7 +51,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#74 P9](https://github.com/Zyxavy/Auloud/issues/74) | Measure startup profiles, APK footprint and LAN transfer | Player | [Release and transfer trials](../perf/player-p9.md) cover APK contents, startup, receiver buffers and P15 payloads |
 | [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | [Trials complete](../perf/player-p10.md). Keep full discovery before publication, existing segmenters and PDFBox. |
 | [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | [Five paired reruns](../perf/scribe-p11.md) measured median refresh at 1.53 s before and 0.052 s after for ten books. Scribe and desktop verification passed. |
-| [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | New: cache stats/prune, stdlib SQLite packed 16-bit FLAC (5 GiB soft cap), publication storage |
+| [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | [Verified 2026-12-21](../perf/scribe-p12.md#verification). Packed storage remains opt-in. |
 | [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | New: remove redundant FFprobe calls, native MP3 LAME delay/padding gate (D-255), Rust `speech_check` |
 | [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | New: chapter-indexed draft store replacing monolithic `script.json` loads |
 | [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | New: governed Opus (32k/24k) and 32k AAC evaluation, optional source omission decision |
@@ -83,6 +83,9 @@ These figures come from existing benchmark reports and local workspace inspectio
 - **Batched spaCy attribution (`scribe/text/speakers.py`, `scribe/text/attribution.py`):** Profile repeated paragraph parses first; deduplicate `Doc` instances per unique paragraph within a chapter and batch via `nlp.pipe()` with strict byte-identical output parity on all golden and dialogue tests.
 
 ### P12 (#78): Scribe Speech Cache and Storage
+
+[Cache and export measurements](../perf/scribe-p12.md) support keeping loose 24-bit FLAC and independent chapter copies. Packed storage remains opt-in because it missed clipping near the threshold. Full Scribe verification passed with 1,465 passes and three skips. Desktop verification passed on a full retry after four Chromium timeouts.
+
 - **Visibility and safe pruning (`scribe/tts/cache.py`, `scribe/cli.py`):** Add `scribe cache stats` and `scribe cache prune [--max-gb N] [--older-than-days D] [--dry-run]`, refusing to evict entries belonging to any book holding a live `.scribe.lock`.
 - **Packed 16-bit FLAC candidate (Python stdlib `sqlite3` first):**
   - Store compressed 16-bit FLAC blobs in a WAL-mode SQLite database (`PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=10000`, `PRAGMA auto_vacuum=INCREMENTAL`), committing once per `synth_batch` frame to support concurrent `scribe-orchestrator` workers cleanly.

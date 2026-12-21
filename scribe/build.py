@@ -159,6 +159,7 @@ from text.cast import (
 from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
 from tts.cache import CacheStats, cache_key, cached_audio, get_or_synth, speech_parts
+from tts.cache_management import enforce_budget
 
 #: Work-folder layout under ``<work_root>/<book-id>/``.
 CACHE_DIRNAME = "cache"
@@ -1633,7 +1634,7 @@ def run_build(
                 f"{Path(work_root) / prelim_id}: cannot write work folder: {exc}"
             ) from exc
     try:
-        return _run_build_locked(
+        result = _run_build_locked(
             source,
             work_root=work_root,
             out_dir=out_dir,
@@ -1669,6 +1670,8 @@ def run_build(
                 lock.release()
             except Exception:
                 pass
+    enforce_budget(Path(work_root))
+    return result
 
 
 def _run_build_locked(

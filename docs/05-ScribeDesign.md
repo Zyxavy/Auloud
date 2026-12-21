@@ -48,6 +48,12 @@ cache/             # synthesized sentence audio, keyed by hash
 out/               # the finished bundle
 ```
 
+### Sentence cache
+
+Scribe writes loose 24-bit FLAC files by default. With `SCRIBE_CACHE_FORMAT=sqlite16`, workers store 16-bit FLAC blobs in each book's `cache/speech.sqlite3`. SQLite uses WAL and a 10-second busy timeout. Workers commit once per synthesis frame. Both formats use the same sentence keys and float32 assembly spool.
+
+See [Scribe cache storage](perf/scribe-p12.md) for fallback, lock handling, pruning, and publication tradeoffs.
+
 ## 3. Data model
 
 ```python

@@ -1424,5 +1424,45 @@ def export_m4b_top(
 app.add_typer(export_app, name="export")
 
 
+cache_app = typer.Typer(help="Inspect and prune sentence audio across books.")
+app.add_typer(cache_app, name="cache")
+
+
+def _cache_report(work_dir: Path, **options) -> None:
+    from tts.cache_management import report
+
+    try:
+        typer.echo(report(work_dir, **options))
+    except (OSError, ValueError) as exc:
+        typer.echo(f"cache failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@cache_app.command("stats")
+def cache_stats(work_dir: Path = typer.Option(Path(".scribe"), "--work-dir")) -> None:
+    """Show loose and packed cache counts, disk usage and locked books."""
+    _cache_report(work_dir)
+
+
+@cache_app.command("prune")
+def cache_prune(
+    work_dir: Path = typer.Option(Path(".scribe"), "--work-dir"),
+    max_gb: float | None = typer.Option(
+        None, "--max-gb", min=0, help="Workspace limit in GiB (SCRIBE_CACHE_MAX_GB or 5)."
+    ),
+    older_than_days: float | None = typer.Option(
+        None,
+        "--older-than-days",
+        min=0,
+        help="Remove all older entries, or only enough to meet an explicit limit.",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Estimate reclamation without writing."),
+) -> None:
+    """Remove oldest sentence audio first. Skip locked books."""
+    _cache_report(
+        work_dir, prune=True, max_gb=max_gb, older_than_days=older_than_days, dry_run=dry_run
+    )
+
+
 if __name__ == "__main__":
     app()

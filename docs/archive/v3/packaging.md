@@ -16,7 +16,7 @@ How the Python Scribe ships inside the v3 app, and the measured numbers behind t
 - `ui/server.py`: 127.0.0.1-only bind guard (no `--host` flag on purpose), free-port pick from 8137 upward, per-workspace `.scribe-ui.lock` (O_EXCL plus stale rules, no same-process re-entry).
 - `ui/security.py`: per-run token (`secrets`), Host allow-list (`is_allowed_host`), constant-time token compare, `safe_join` against traversal.
 - `ui/jobs.py`: detached child processes with per-book lock, FIFO queue, stop sentinel, pause/resume/cancel, reattach after restart.
-- `lock.py`: PID-liveness plus 24 h stale pattern shared by both locks.
+- In v3 both locks used PID liveness and a 24-hour limit. [Current per-book locks](../../perf/scribe-p12.md#inspect-and-prune-a-workspace) protect live owners regardless of age.
 - `cli.py` `doctor`: 11 rows; the espeak-ng row goes advisory for the helper (see above).
 - Ready-line discipline: the ready line means "starting", the `/api/health` check is truth; the parent retries the health check (Slice 16 owns the parent side).
 

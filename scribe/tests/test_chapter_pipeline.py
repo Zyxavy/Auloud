@@ -155,6 +155,29 @@ def test_auto_fallback_assembles_cache_filled_before_rust_failure(
     assert validate_bundle(out).ok
 
 
+def test_packed_resume_reuses_speech_before_pruning(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    monkeypatch.setenv("SCRIBE_CACHE_FORMAT", "sqlite16")
+    monkeypatch.setenv("SCRIBE_CACHE_MAX_GB", "0")
+    source = _make_epub(tmp_path / "book.epub", ["One.", "Two."])
+    options = dict(
+        work_root=tmp_path / "work", out_dir=tmp_path / "out", chapters="1", show_progress=False
+    )
+    with pytest.raises(build_module.BuildError, match="simulated failure"):
+        run_build(source, engine=FakeEngine(), fail_after=1, **options)
+
+    _install_rust(monkeypatch, lambda **kw: pytest.fail("started a worker for cached speech"))
+    warm = run_build(
+        source, engine=FakeEngine(), orchestration="rust", force_chapters="1", **options
+    )
+    assert warm.cache_hits > 0 and warm.cache_misses == 0
+    assert validate_bundle(warm.bundle_dir).ok
+
+    cold = run_build(source, engine=FakeEngine(), force_chapters="1", **options)
+    assert cold.cache_misses > 0
+    assert validate_bundle(cold.bundle_dir).ok
+
+
 def test_cache_only_reassembly_and_damaged_entry(tmp_path, monkeypatch):
     _needs_ffmpeg()
     source = _make_epub(tmp_path / "book.epub", ["One.", "Two."])

@@ -132,6 +132,23 @@ def test_duplicate_text_in_batch_is_safe(tmp_path: Path) -> None:
     assert fresh.active == 0 and audio.size == len("same line.") * 10
 
 
+@pytest.mark.parametrize("threads", [1, 4])
+def test_packed_frame_retries_as_a_unit(tmp_path, monkeypatch, threads):
+    monkeypatch.setenv("SCRIBE_CACHE_FORMAT", "sqlite16")
+    frame = _frame(["first.", "first.", "last."])
+    rows, error = worker._synth_batch(SlowEngine(0, "last"), tmp_path, frame, threads)
+    assert error and not rows
+
+    rows, error = worker._synth_batch(SlowEngine(0), tmp_path, frame, threads)
+    assert error is None
+    assert sum(row["cache_hit"] for row in rows) == 1
+    assert not list(tmp_path.glob("*.flac"))
+
+    warm, error = worker._synth_batch(SlowEngine(0, "."), tmp_path, frame, threads)
+    assert error is None
+    assert len(warm) == 3 and all(row["cache_hit"] for row in warm)
+
+
 def test_bad_thread_count_rejected(tmp_path: Path) -> None:
     for bad in ("0", "9"):
         proc = subprocess.run(
