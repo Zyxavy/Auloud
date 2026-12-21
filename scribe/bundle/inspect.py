@@ -231,6 +231,8 @@ def format_inspect(result: InspectResult, *, speakers_detail: bool = False) -> s
         rendered = sum(1 for s in result.chapters if s.audio)
         render_line += f", {rendered} of {len(result.chapters)} chapters rendered"
         lines.append(render_line)
+    elif result.audio_format == "opus":
+        lines.append("audio: Ogg Opus")
     for summary in result.chapters:
         noun = "sentence" if summary.sentence_count == 1 else "sentences"
         lines.append(

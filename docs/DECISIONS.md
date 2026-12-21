@@ -2161,3 +2161,13 @@ Keep loose 24-bit FLAC as the Scribe default. In all five [P12 comparisons](perf
 Publish independent MP3 copies and retain private chapters in `render/audio/` for reuse. Hardlinks would let a bundle edit corrupt a private chapter. Deleting private copies after publication would force Scribe to rebuild missing chapters on the next export.
 
 For per-book work locks, supersede D-051's 24-hour expiry. A live owner keeps the lock regardless of age. Serialize stale lock recovery with a per-book operating system lock so pruning cannot replace a new owner's lock.
+
+### D-268: Opt-in PC exports use bundle version 1.3
+
+For [P15](plans/PerformanceInitiative.md), keep the default 64 kbps MP3 export with the original file in 1.1 for full books and 1.2 for ranges. Version 1.3 keeps named PC speakers, timing, and full or range identity. Version 2.0 retains its device rendering states and reserved speakers.
+
+Scribe can reduce transfer size with 32 kbps mono Ogg Opus. The separate FFmpeg process encodes 20 ms CBR frames. The [bundle spec](03-BundleSpec.md) defines playback duration after pre-skip and end trimming. Keep 24 kbps Opus and 32 kbps on-device AAC-LC for benchmarks only.
+
+Omitting the original is a separate explicit choice for MP3 or Opus. Keep the source hash for identity. Without the original, source verification and Original views are unavailable.
+
+Device checks remain open on Tab A7 and Tab E. Check sentence seeks within 50 ms across 30-minute chapters, tap-to-seek, and screen-off playback.

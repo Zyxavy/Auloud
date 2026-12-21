@@ -113,8 +113,8 @@ def _require_list(data: dict[str, Any], key: str) -> list[Any]:
 class AudioSpec:
     """``manifest.audio``: book-level audio params (spec section 2).
 
-    ``format`` is ``mp3`` or ``m4a`` (2.0 part 2, RN1 D-102); 1.x books
-    always use ``mp3``. In a mixed book the manifest ``format`` matches
+    PC books use MP3 or, in 1.3, Ogg Opus. Device books allow MP3
+    and M4A. In a mixed book the manifest ``format`` matches
     at least one rendered chapter; per-chapter extension plus probe are
     authoritative. Allowed values are a validator rule, not a shape rule.
     """
@@ -187,17 +187,26 @@ class SourceInfo:
 
     file: str | None = None
     sha256: str | None = None
+    omitted: bool = False
 
     @classmethod
     def from_dict(cls, data: Any) -> SourceInfo:
         if not isinstance(data, dict):
             raise BundleError("invalid field 'source' (need object)")
-        return cls(file=_optional_str(data, "file"), sha256=_optional_str(data, "sha256"))
+        if "omitted" in data and (data["omitted"] is not True or "file" in data):
+            raise BundleError("invalid source omission")
+        return cls(
+            file=_optional_str(data, "file"),
+            sha256=_optional_str(data, "sha256"),
+            omitted="omitted" in data,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if self.file is not None:
             out["file"] = self.file
+        if self.omitted:
+            out["omitted"] = True
         if self.sha256 is not None:
             out["sha256"] = self.sha256
         return out

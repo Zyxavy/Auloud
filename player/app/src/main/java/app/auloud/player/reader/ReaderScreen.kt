@@ -91,7 +91,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.auloud.player.bundle.Block
+import app.auloud.player.bundle.Manifest
 import kotlin.math.roundToInt
+
+internal fun originalOmissionNotice(manifest: Manifest?): String? {
+    if (manifest?.source?.omitted != true) return null
+    return "Original ${manifest.type.uppercase()} unavailable. " +
+        "The source file was omitted and cannot be verified."
+}
 
 /**
  * RA4: chapter rendering on the RA0 pattern (D-027).
@@ -189,6 +196,7 @@ fun ReaderScreen(
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
     originalEpub: OriginalEpubSource? = null,
+    originalNotice: String? = null,
     onFindInBook: (() -> Unit)? = null
 ) {
     var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
@@ -255,7 +263,13 @@ fun ReaderScreen(
                 }
             }
         )
-        if (originalPdf != null || originalEpub != null) {
+        if (originalNotice != null) {
+            Text(
+                originalNotice,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else if (originalPdf != null || originalEpub != null) {
             TextButton(onClick = {
                 if (showingOriginal) returnToText() else showingOriginal = true
             }, modifier = Modifier.padding(horizontal = 16.dp)) {

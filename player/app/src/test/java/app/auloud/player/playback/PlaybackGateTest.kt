@@ -4,6 +4,7 @@ import app.auloud.player.bundle.AudioInfo
 import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.Manifest
+import app.auloud.player.bundle.SourceInfo
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,6 +93,31 @@ class PlaybackGateTest {
         assertEquals(legacy, gated)
         assertTrue(gated.isNotEmpty())
         assertTrue(gated.all { it.audioRelPath.isNotBlank() })
+    }
+
+    @Test
+    fun opusRangePlaysLocalAudioInBundleOrder() {
+        val manifest = Manifest(
+            specVersion = "1.3",
+            id = "opus-range",
+            title = "Range",
+            type = "epub",
+            audio = AudioInfo(format = "opus", sampleRate = 48000, bitrateKbps = 32),
+            source = SourceInfo(sha256 = "a".repeat(64), omitted = true),
+            chapters = listOf(
+                ChapterInfo(1, "Three", "text/ch001.json", "audio/ch001.ogg", 3000L, sourceIndex = 3),
+                ChapterInfo(2, "Five", "text/ch002.json", "audio/ch002.ogg", 5000L, sourceIndex = 5)
+            )
+        )
+
+        assertEquals(PlaybackQueue.PlaybackGate.Playable, PlaybackQueue.gateFor(manifest))
+        val items = PlaybackQueue.buildPlayable(manifest, "/books/range", audioUriOf, null)
+        assertEquals(listOf(0, 1), items.map { it.chapterIndex })
+        assertEquals(
+            listOf("file:///books/range/audio/ch001.ogg", "file:///books/range/audio/ch002.ogg"),
+            items.map { it.audioUri }
+        )
+        assertEquals(listOf(3000L, 5000L), items.map { it.durationMs })
     }
 
     @Test

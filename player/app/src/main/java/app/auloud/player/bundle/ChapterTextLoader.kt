@@ -35,7 +35,11 @@ open class ChapterTextUnavailable(message: String, cause: Throwable? = null) :
     IOException(message, cause)
 
 /** RA10: PDF page-only chapter - text unavailable, listening works. */
-class ChapterTextPdfForm(message: String, val pages: List<PageMark> = emptyList()) : ChapterTextUnavailable(message)
+class ChapterTextPdfForm(
+    message: String,
+    val pages: List<PageMark> = emptyList(),
+    val version: String? = null
+) : ChapterTextUnavailable(message)
 
 class ChapterTextInvalid(message: String, cause: Throwable? = null) :
     IllegalArgumentException(message, cause)
@@ -143,7 +147,7 @@ object ChapterTextLoader {
             return Result.failure(
                 ChapterTextPdfForm(
                     "$textPath: page-only PDF chapter (text unavailable - listening still works)",
-                    pages
+                    pages, version
                 )
             )
         }
@@ -165,10 +169,8 @@ object ChapterTextLoader {
      */
     internal fun validate(textPath: String, chapter: ChapterText): Result<Unit> {
         val errors = ArrayList<String>()
-        if (chapter.specVersion != "1.0" && chapter.specVersion != "1.1" &&
-            chapter.specVersion != "1.2" && chapter.specVersion != "2.0"
-        ) {
-            errors.add("spec_version \"${chapter.specVersion}\" must be \"1.0\", \"1.1\", \"1.2\" or \"2.0\"")
+        if (chapter.specVersion !in BundleValidator.SUPPORTED_VERSIONS) {
+            errors.add("spec_version \"${chapter.specVersion}\" must be \"1.0\", \"1.1\", \"1.2\", \"1.3\" or \"2.0\"")
         }
         chapter.blocks.forEach { block ->
             if (block.type !in blockTypes) {

@@ -73,7 +73,7 @@ The first command runs the source tree. The second refreshes the installed copy.
 | --- | --- | --- |
 | `doctor` | `--models-dir` | Checks Python, ffmpeg and ffprobe, espeak-ng, the TTS engine, model files and dependencies. |
 | `draft` | `--work-dir` | Parses a book and writes the work folder with the script, cast and report files. |
-| `build` | `--work-dir`, `--out-dir`, `--models-dir`, `--strict`, `--no-progress`, `--engine`, `--chapters`, `--pages`, `--device`, `--render-speed`, `--plan`, `--events-jsonl`, `--stop-file`, `--force-chapters` | Renders chapters and writes the audiobook bundle. |
+| `build` | `--work-dir`, `--out-dir`, `--models-dir`, `--strict`, `--no-progress`, `--engine`, `--chapters`, `--pages`, `--device`, `--render-speed`, `--codec`, `--omit-source`, `--plan`, `--events-jsonl`, `--stop-file`, `--force-chapters` | Renders chapters and writes the audiobook bundle. |
 | `inspect` | `--speakers` | Prints a bundle's chapters, speakers and sample sentences. |
 | `validate` | none | Checks a bundle against the spec. |
 | `voices` | `--sample`, `--out-dir`, `--models-dir`, `--speed`, `--voice`, `--engine` | Lists TTS voices or plays samples of them. |
@@ -82,6 +82,20 @@ The first command runs the source tree. The second refreshes the installed copy.
 | `cache stats` | `--work-dir` | Counts loose and packed sentences, cache bytes, and locked books. |
 | `cache prune` | `--work-dir`, `--max-gb`, `--older-than-days`, `--dry-run` | Removes the oldest eligible sentences across books. |
 | Global | `--help`, `--install-completion`, `--show-completion` | Shows help or installs shell completion. |
+
+### Make a smaller bundle
+
+Check that your Player supports bundle **1.3** before using either option below. Older Players may reject 1.3 even if they read 2.0. For compatibility, keep the default 64 kbps MP3 and the original book.
+
+From `scribe/`, use FFmpeg with `libopus` to export 32 kbps mono Ogg Opus.
+
+```powershell
+uv run scribe build ..\MyBook.epub --codec opus
+```
+
+Add `--omit-source` to leave the original EPUB or PDF out of an Opus or MP3 bundle. You still need the book to build. Player keeps synchronized text and playback, but loses source verification and Original views. Keep your original file on the PC.
+
+Both options preserve named voices and chapter ranges. See the [codec comparison and device checks](docs/perf/scribe-p15.md) for limitations.
 
 ### Free space in the speech cache
 

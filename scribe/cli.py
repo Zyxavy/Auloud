@@ -714,6 +714,18 @@ def build(
         "({event, chapter, sid, cached, rendered, audio_ms, wall_s}) "
         "for detached-job tailing.",
     ),
+    codec: str = typer.Option(
+        "mp3",
+        "--codec",
+        help="mp3 (64 kbps) or opus (32 kbps Ogg, requires Player support for bundle 1.3). "
+        "24 kbps Opus and 32 kbps AAC are benchmark only.",
+    ),
+    omit_source: bool = typer.Option(
+        False,
+        "--omit-source",
+        help="Exclude the original EPUB or PDF. Requires bundle 1.3 support. "
+        "Source verification and Original views will be unavailable.",
+    ),
     backend_json: Path | None = typer.Option(None, "--backend-json", hidden=True),
     stop_file: Path | None = typer.Option(
         None,
@@ -750,6 +762,16 @@ def build(
     )
     from bundle.writer import BundleWriteError
     from draft import DraftError
+
+    if codec not in ("mp3", "opus"):
+        typer.echo("build failed: --codec must be mp3 or opus", err=True)
+        raise typer.Exit(code=1)
+    if codec == "opus" or omit_source:
+        typer.echo("Warning: this export requires a Player that supports bundle 1.3.", err=True)
+    if codec == "opus":
+        typer.echo("Opus uses 32 kbps. 24 kbps Opus and 32 kbps AAC are benchmark only.", err=True)
+    if omit_source:
+        typer.echo("Warning: source verification and Original views will be unavailable.", err=True)
 
     # Resolved before the plan branch so a typo'd tier fails there too.
     try:
@@ -824,6 +846,7 @@ def build(
         try:
             preflight = plan_build(
                 book,
+                codec=codec,
                 work_root=work_dir,
                 chapters=chapters,
                 pages=pages,
@@ -858,6 +881,8 @@ def build(
 
         result = run_build(
             book,
+            codec=codec,
+            omit_source=omit_source,
             work_root=work_dir,
             out_dir=out_dir,
             bundle_root=bundle_root,

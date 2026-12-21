@@ -110,9 +110,9 @@ class RoutingBundleStorage(
         fileStorage.deleteRecursively(path)
     }
 
-    /** Streams file paths; SAF paths report null (imports never target picked trees). */
     override fun openInput(path: String): InputStream? =
-        if (SafPaths.isSafPath(path)) null else fileStorage.openInput(path)
+        if (SafPaths.isSafPath(path)) safForTree(SafPaths.treeOf(path)).openInput(path)
+        else fileStorage.openInput(path)
 
     override fun openReadDescriptor(path: String): ParcelFileDescriptor? =
         if (SafPaths.isSafPath(path)) safForTree(SafPaths.treeOf(path)).openReadDescriptor(path)

@@ -50,7 +50,14 @@ from bundle.models import (
     RenderFingerprint,
     Sentence,
 )
-from bundle.rules import ALLOWED_SPEC_VERSIONS, ALLOWED_STATES, AUDIO_FORMATS, V1_SPEC_VERSIONS
+from bundle.opus import inspect_opus
+from bundle.rules import (
+    ALLOWED_SPEC_VERSIONS,
+    ALLOWED_STATES,
+    AUDIO_FORMATS,
+    AUDIO_FORMATS_BY_VERSION,
+    V1_SPEC_VERSIONS,
+)
 from draft import sha256_of_file
 from proc import no_window_kwargs
 
@@ -106,9 +113,7 @@ class AudioProbe:
 
 
 class AudioProbeError(Exception):
-    """ffprobe is missing, the file is unreadable, or has no audio stream.
-
-    Every message starts with ``ffprobe`` so callers can report it bare
+    """Audio inspection failed. Callers can report the error directly
     (``<file>: <message>``) with a single unified prefix.
     """
 
@@ -138,6 +143,54 @@ def probe_audio_ffprobe(path: Path) -> AudioProbe:
     ffprobe = shutil.which("ffprobe")
     if ffprobe is None:
         raise AudioProbeError(f"ffprobe not found on PATH ({FFPROBE_HELP})")
+    if path.suffix == ".ogg":
+        try:
+            duration_ms, packets = inspect_opus(path)
+        except (OSError, ValueError) as exc:
+            raise AudioProbeError(f"invalid Ogg Opus: {exc}") from exc
+        # Count decoded frames instead of buffering a packet list. Ogg CRC
+        # failures drop pages, so every inspected packet must decode.
+        decoded = _run_ffprobe(
+            ffprobe,
+            [
+                "-v",
+                "fatal",
+                "-f",
+                "ogg",
+                "-err_detect",
+                "explode",
+                "-count_frames",
+                "-show_entries",
+                "stream=codec_name,channels,sample_rate,nb_read_frames",
+                "-of",
+                "json",
+                str(path),
+            ],
+            120,
+        )
+        if decoded.returncode:
+            raise AudioProbeError("ffprobe could not decode Ogg Opus")
+        try:
+            (stream,) = json.loads(decoded.stdout)["streams"]
+            if (
+                stream["codec_name"] != "opus"
+                or stream["channels"] != 1
+                or int(stream["sample_rate"]) != 48000
+                or int(stream["nb_read_frames"]) != packets
+            ):
+                raise AudioProbeError("ffprobe expected one intact mono Opus stream at 48000 Hz")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AudioProbeError("ffprobe could not read Ogg Opus stream") from exc
+        return AudioProbe(
+            codec="opus",
+            channels=1,
+            sample_rate=48000,
+            bit_rate_bps=32000,
+            bit_rate_from_stream=True,
+            duration_ms=duration_ms,
+            cbr_frames=True,
+            container="ogg",
+        )
     info_raw = _run_ffprobe(
         ffprobe,
         [
@@ -369,20 +422,9 @@ def _validate_render_state_field(manifest: Manifest, result: ValidationResult) -
 
 
 def _audio_format_for_extension(audio_rel: str | None) -> str | None:
-    """``mp3``/``m4a`` from a chapter ``audio`` path extension, else ``None``.
-
-    Spec 2.0 part 2: the extension decides the chapter codec (lowercase
-    ``.mp3``/``.m4a`` only, matching the lowercase generated-file rule).
-    """
-
     if not audio_rel:
         return None
-    suffix = Path(audio_rel).suffix
-    if suffix == ".mp3":
-        return "mp3"
-    if suffix == ".m4a":
-        return "m4a"
-    return None
+    return {".mp3": "mp3", ".m4a": "m4a", ".ogg": "opus"}.get(Path(audio_rel).suffix)
 
 
 def _validate_manifest_declarations(manifest: Manifest, result: ValidationResult) -> None:
@@ -459,10 +501,19 @@ def _validate_manifest_audio(manifest: Manifest, result: ValidationResult) -> No
         return
     if audio is None:
         return
-    if audio.format not in AUDIO_FORMATS:
+    allowed = AUDIO_FORMATS_BY_VERSION.get(manifest.spec_version, AUDIO_FORMATS)
+    if audio.format == "opus":
+        if audio.format not in allowed:
+            result.errors.append("manifest.json: Opus requires spec 1.3")
+        elif audio != AudioSpec(format="opus", sample_rate=48000, bitrate_kbps=32):
+            result.errors.append("manifest.json: Opus requires mono 48000 Hz, 32 kbps CBR")
+        return
+    if audio.format not in allowed:
+        # Preserve the original diagnostics for unknown legacy formats.
+        if allowed == ("mp3",) and audio.format not in AUDIO_FORMATS:
+            allowed = AUDIO_FORMATS_BY_VERSION["2.0"]
         result.errors.append(
-            f"manifest.json: audio.format must be one of {list(AUDIO_FORMATS)}, "
-            f"got '{audio.format}'"
+            f"manifest.json: audio.format must be one of {list(allowed)}, got '{audio.format}'"
         )
     if audio.channels != 1:
         result.errors.append(
@@ -491,8 +542,7 @@ def _validate_chapter_entry_audio(
 
     A rendered chapter carries both; an unrendered 2.0 chapter omits both
     (never one without the other). 1.x chapters must always be rendered.
-    Spec 2.0 part 2: a rendered chapter's ``audio`` path ends in ``.mp3``
-    or ``.m4a`` (1.x: always ``.mp3``); the extension decides the codec.
+    PC chapters must match the book format. Device chapters may mix codecs.
     """
     has_audio = entry.audio is not None and entry.audio.strip() != ""
     has_duration = entry.duration_ms is not None
@@ -501,6 +551,11 @@ def _validate_chapter_entry_audio(
             result.errors.append(
                 f"manifest.json: chapter {entry.index} missing required field 'audio' (blank)"
             )
+        elif manifest.audio and manifest.audio.format == "opus":
+            if _audio_format_for_extension(entry.audio) != "opus":
+                result.errors.append(
+                    f"manifest.json: chapter {entry.index} Opus audio must end in .ogg"
+                )
         elif _audio_format_for_extension(entry.audio) != "mp3":
             result.errors.append(
                 f"manifest.json: chapter {entry.index} audio file {entry.audio!r} "
@@ -517,7 +572,10 @@ def _validate_chapter_entry_audio(
                 f"non-positive duration_ms {entry.duration_ms}"
             )
         return
-    if has_audio and _audio_format_for_extension(entry.audio) is None:
+    if (
+        has_audio
+        and _audio_format_for_extension(entry.audio) not in AUDIO_FORMATS_BY_VERSION["2.0"]
+    ):
         result.errors.append(
             f"manifest.json: chapter {entry.index} audio file {entry.audio!r} "
             "must end in .mp3 or .m4a (per-chapter format comes from the extension)"
@@ -845,7 +903,26 @@ def _validate_referenced_files(root: Path, manifest: Manifest, result: Validatio
 
 def _validate_source(root: Path, manifest: Manifest, result: ValidationResult) -> None:
     source = manifest.source
-    if source is None or source.file is None:
+    if manifest.spec_version == "1.3":
+        if source is None or (not source.omitted and not (source.file or "").strip()):
+            result.errors.append("manifest.json: invalid source omission")
+            return
+        if not source.sha256:
+            result.errors.append("manifest.json: source sha256 is required")
+            return
+        if source.omitted and (root / "source").exists():
+            result.errors.append("manifest.json: omitted source must have no source directory")
+    elif source is not None and source.omitted:
+        result.errors.append("manifest.json: invalid source omission")
+        return
+    if source is None:
+        return
+    if source.sha256 is not None and (
+        len(source.sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in source.sha256)
+    ):
+        result.errors.append("manifest.json: source sha256 is not a 64-char hex string")
+        return
+    if source.file is None:
         return
     path = _bundle_path(root, source.file)
     if path is None:
@@ -855,9 +932,6 @@ def _validate_source(root: Path, manifest: Manifest, result: ValidationResult) -
         result.errors.append(f"{source.file}: file missing (listed in manifest source)")
         return
     if source.sha256 is None:
-        return
-    if len(source.sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in source.sha256):
-        result.errors.append("manifest.json: source sha256 is not a 64-char hex string")
         return
     digest = sha256_of_file(path)
     if digest.lower() != source.sha256.lower():
@@ -894,6 +968,8 @@ def _validate_chapter(
         and manifest.audio is not None
         and entry.duration_ms is not None
     ):
+        if audio_path.suffix == ".ogg" and manifest.audio.format != "opus":
+            return  # The extension mismatch was already reported.
         _validate_audio(
             entry.audio,
             audio_path,
@@ -1015,7 +1091,12 @@ def _validate_chapter_versions(
     1.x chapters mix freely among 1.0/1.1/1.2 (as before); 2.0 chapters
     belong to 2.0 manifests and 1.x manifests never hold 2.0 chapters.
     """
-    if manifest.spec_version == "2.0" and chapter.spec_version != "2.0":
+    if (manifest.spec_version == "1.3") != (chapter.spec_version == "1.3"):
+        result.errors.append(
+            f"{label}: spec_version {chapter.spec_version!r} does not match "
+            f"manifest spec_version {manifest.spec_version!r}"
+        )
+    elif manifest.spec_version == "2.0" and chapter.spec_version != "2.0":
         result.errors.append(
             f"{label}: spec_version {chapter.spec_version!r} does not match "
             "manifest spec_version '2.0' (2.0 chapters belong to 2.0 books)"
@@ -1331,8 +1412,8 @@ def _validate_audio(
 ) -> None:
     """Probe checks for one rendered chapter (spec sections 2, 6-7).
 
-    ``audio_format`` comes from the chapter ``audio`` extension (``mp3``
-    or ``m4a``). MP3 chapters keep the CBR frame check; M4A chapters
+    The extension selects the probe checks. Opus measures playable duration
+    and checks packet sizes. MP3 keeps the CBR frame check. M4A chapters
     check codec ``aac`` in an mp4/m4a container plus the *average*
     bitrate (AAC has no MP3-style CBR frames, so the frame check is
     skipped) against the provisional AAC duration tolerance.
@@ -1340,11 +1421,26 @@ def _validate_audio(
     try:
         probe = probe_fn(path)
     except AudioProbeError as exc:
-        # AudioProbeError messages already start with "ffprobe"; report bare.
         result.errors.append(f"{label}: {exc}")
         return
     except Exception as exc:  # test stubs must not crash validation
         result.errors.append(f"{label}: audio probe failed: {exc}")
+        return
+    if audio_format == "opus":
+        if probe.codec != "opus" or probe.container != "ogg":
+            result.errors.append(f"{label}: expected Opus in an Ogg container")
+        if probe.channels != 1 or probe.sample_rate != 48000:
+            result.errors.append(f"{label}: expected mono Opus at 48000 Hz")
+        if probe.bit_rate_bps != 32000 or not probe.cbr_frames:
+            result.errors.append(f"{label}: expected Opus at 32 kbps CBR")
+        if (
+            probe.duration_ms is None
+            or abs(probe.duration_ms - duration_ms) > DURATION_TOLERANCE_MS
+        ):
+            result.errors.append(
+                f"{label}: Opus duration {probe.duration_ms} ms differs from "
+                f"manifest duration_ms {duration_ms} (tolerance {DURATION_TOLERANCE_MS} ms)"
+            )
         return
     is_aac = audio_format == "m4a"
     want_codec = "aac" if is_aac else "mp3"

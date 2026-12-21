@@ -54,7 +54,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | [Verified 2026-12-21](../perf/scribe-p12.md#verification). Packed storage remains opt-in. |
 | [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | [Measured probe reuse and Rust speech inspection](../perf/scribe-p13.md). FFprobe stays authoritative under D-255. |
 | [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | [Paired measurements](../perf/scribe-p14.md) showed median open time for 2,000 chapters fell from 1.5726 s to 0.0394 s. Total export times overlapped. Scribe and desktop verification passed with three Scribe skips. |
-| [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | New: governed Opus (32k/24k) and 32k AAC evaluation, optional source omission decision |
+| [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | [Host and Tab A7 results](../perf/scribe-p15.md) cover opt-in Opus and source omission. Tab E, Wi-Fi, and AAC listening checks remain open. |
 
 ## 4. Recommended Execution Order
 
@@ -69,7 +69,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | 7 | P7 (#72), P8 (#73), P9 (#74) reader, endurance, native audio, APK and transfer | Requires Tab A7 (plus 32-bit check for D-254) |
 | 8 | P10 (#75) lazy ingest, shared Rust core and PDFium benchmark | Reviews P1 to P9 first; isolate lazy algorithm before native rewrite |
 | 9 | P14 (#80) chapter-indexed draft storage | Builds on P11 metadata patterns |
-| 10 | P15 (#81) Opus bundles, 32k AAC and optional source omission | Requires explicit spec and `DECISIONS.md` approval before implementation |
+| 10 | P15 (#81) Opus bundles, 32k AAC and optional source omission | [D-268](../DECISIONS.md#d-268-opt-in-pc-exports-use-bundle-version-13) defines the PC export options |
 | 11 | Experimental: Kokoro CUDA mixed-precision spike | Optional research probe under P13 only if profiling justifies it |
 
 ## 5. Detailed Work Package Specs (New and Expanded Scope)
@@ -107,10 +107,10 @@ Only investigate mixed precision if profiling warrants it. Keep LayerNorm, STFT 
 - Keep transparent read-compatibility for legacy `script.json` directories and verify peak RSS, open latency and range-build startup on 100-chapter and 2,000-chapter synthetic fixtures.
 
 ### P15 (#81): Bundle Codec and Transfer Efficiency (Governed Spec Evolution)
-- **Requires explicit approval before code:** Update `docs/03-BundleSpec.md` and `docs/DECISIONS.md` first. Explicitly resolve the version and speaker-rule split between PC multi-voice bundles (`1.1`/`1.2`) and on-device bundles (`2.0`, restricted to `narrator`/`dialogue`).
-- **Codec evaluation:** Start with opt-in **32 kbps mono Opus in Ogg** (about 1.44 GB per 100 hours, 50% smaller than 64 kbps MP3, encoded via subprocess `ffmpeg -c:a libopus`), compare **24 kbps Opus** (about 1.08 GB per 100 hours, 62.5% smaller) via listening checks, and evaluate **32 kbps AAC-LC** for Player on-device `MediaCodec` renders. Preserve MP3 compatibility.
-- **Hardware seek gate:** Verify ExoPlayer/Media3 sentence seek accuracy within 50 ms across 30-minute chapters, tap-to-seek and screen-off playback on Tab A7 and Tab E (API 24).
-- **Source omission:** Evaluate optional `source/` omission (keeping `source.sha256` for book ID identity) as an independent decision, documenting its effect on source verification and Original PDF/EPUB views.
+
+The [bundle spec](../03-BundleSpec.md) reserves 1.3 for PC exports with 32 kbps mono Ogg Opus, explicit source omission, or both. Keep 1.1 and 1.2 MP3 defaults and the 2.0 device speaker rules.
+
+The [host comparison](../perf/scribe-p15.md#host-results) measured a 49.038% audio reduction, short of the 50% goal. After the decoder pre-roll adjustment, [all 300 Tab A7 seeks](../perf/scribe-p15.md#final-tab-a7-playback-results) met the 50 ms limit across a 30-minute chapter. Synthetic Opus taps and short screen-off progress checks passed. The tablet lacked a private Wi-Fi address for transfer and import timing. Tab E checks remain open. In a [blind comparison](../perf/scribe-p15.md#blind-listening-comparison), one listener heard no noticeable difference between 64 kbps MP3 and either Opus rate. The comparison excluded AAC. Opus at 24 kbps and AAC-LC at 32 kbps remain benchmark-only.
 
 ### Expanded Player Scope in Existing Issues (#71, #73, #74, #75)
 - **P6 (#71):** Evaluate packed per-chapter or SQLite speech reuse/spool storage with byte-bounded LRU eviction and native `SpoolPcm` in `player-audio`.

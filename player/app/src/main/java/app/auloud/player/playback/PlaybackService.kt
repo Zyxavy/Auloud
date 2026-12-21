@@ -355,7 +355,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "onCreate")
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, OpusRenderersFactory(this))
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)

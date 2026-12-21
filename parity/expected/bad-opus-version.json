@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "errors": [
+    {
+      "file": "manifest.json",
+      "rule": "AUDIO-OPUS-VERSION",
+      "message": "manifest.json: Opus requires spec 1.3"
+    }
+  ]
+}

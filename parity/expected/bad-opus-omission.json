@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "errors": [
+    {
+      "file": "manifest.json",
+      "rule": "SRC-OMITTED",
+      "message": "manifest.json: invalid source omission"
+    }
+  ]
+}

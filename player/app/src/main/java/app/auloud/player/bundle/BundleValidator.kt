@@ -15,10 +15,10 @@ import kotlinx.serialization.json.longOrNull
  * WP2: light import-time checks over an already-parsed [Manifest].
  *
  * Checks required fields are present (non-blank), each rendered chapter's
- * MP3 file exists under the bundle directory, and `duration_ms` is
+ * audio file exists under the bundle directory, and `duration_ms` is
  * positive when present.
  *
- * IN1 (spec 2.0): the version gate accepts "1.0", "1.1", "1.2" and "2.0"
+ * IN1 (spec 2.0): the version gate accepts "1.0", "1.1", "1.2", "1.3" and "2.0"
  * (anything else, e.g. "3.0", fails naming `manifest.json` and the rule,
  * which is also how pre-2.0 Players refuse 2.0 books cleanly).
  * `render_state` is absent in 1.x and required (`none`/`partial`/
@@ -77,14 +77,11 @@ object BundleValidator {
     val AUDIO_FORMATS = BundleRules.AUDIO_FORMATS
     val GAIN_ROLES = RESERVED_SPEAKERS
 
-    /**
-     * RN1: `mp3`/`m4a` from a chapter `audio` path extension, null for
-     * anything else. The extension decides the chapter codec (lowercase
-     * `.mp3`/`.m4a` only, matching the lowercase generated-file rule).
-     */
+    /** Only lowercase extensions are valid for generated chapter files. */
     fun audioFormatForExtension(audio: String): String? =
         when {
             audio.endsWith(".mp3") -> "mp3"
+            audio.endsWith(".ogg") -> "opus"
             audio.endsWith(".m4a") -> "m4a"
             else -> null
         }
@@ -104,7 +101,8 @@ object BundleValidator {
             readText,
             textSize ?: { File(it).takeIf { f -> f.isFile }?.length() },
             onChapter,
-            hashSource
+            hashSource,
+            pathExists = { File(it).exists() }
         )
 
     fun validate(
@@ -133,13 +131,15 @@ object BundleValidator {
          * one-time import paths pass true.
          */
         hashSource: Boolean = false,
+        pathExists: (String) -> Boolean = exists,
+        probeAudio: Boolean = true,
         openInput: (String) -> InputStream? = { File(it).takeIf { f -> f.isFile }?.inputStream() }
     ): List<String> {
         val errors = mutableListOf<String>()
         if (manifest.specVersion.isBlank()) {
             errors.add("manifest.json: missing required field spec_version")
         } else if (manifest.specVersion !in SUPPORTED_VERSIONS) {
-            errors.add("manifest.json: spec_version \"${manifest.specVersion}\" must be \"1.0\", \"1.1\", \"1.2\" or \"2.0\"")
+            errors.add("manifest.json: spec_version \"${manifest.specVersion}\" must be \"1.0\", \"1.1\", \"1.2\", \"1.3\" or \"2.0\"")
         }
         errors.addAll(validateRenderState(manifest))
         if (manifest.id.isBlank()) {
@@ -155,7 +155,20 @@ object BundleValidator {
             errors.add("manifest.json: missing required field audio (absent)")
         }
         val audioFormat = manifest.audio?.format
-        if (manifest.audio != null && audioFormat !in AUDIO_FORMATS) {
+        val allowedFormats = BundleRules.audioFormatsByVersion[manifest.specVersion].orEmpty()
+        if (audioFormat == "opus" && audioFormat !in allowedFormats) {
+            errors.add("manifest.json: Opus requires spec 1.3 (audio.format opus)")
+        } else if (manifest.specVersion == "1.3" && audioFormat !in allowedFormats) {
+            errors.add("manifest.json: audio.format must be mp3 or opus")
+        } else if (audioFormat == "opus" && manifest.audio != AudioInfo("opus", 1, 48000, 32, true)) {
+            errors.add("manifest.json: expected mono 48000 Hz 32 kbps CBR Opus")
+        } else if (manifest.specVersion == "1.3" && audioFormat == "mp3" &&
+            manifest.audio != AudioInfo() && manifest.audio != AudioInfo(sampleRate = 22050)
+        ) {
+            errors.add("manifest.json: expected mono 24000 or 22050 Hz 64 kbps CBR MP3")
+        } else if (audioFormat == "m4a" && audioFormat !in allowedFormats) {
+            errors.add("manifest.json: m4a audio needs spec 2.0")
+        } else if (manifest.audio != null && audioFormat !in AUDIO_FORMATS) {
             errors.add("manifest.json: audio.format \"$audioFormat\" must be \"mp3\" or \"m4a\"")
         }
         if (manifest.specVersion == "2.0") {
@@ -222,16 +235,18 @@ object BundleValidator {
                     "manifest.json: $label has non-positive duration_ms ${chapter.durationMs}"
                 )
             }
-            // RN1 (spec 2.0 part 2): the audio extension decides the
-            // chapter codec (1.x books always use .mp3).
+            val chapterFormat = audioFormatForExtension(chapter.audio)
             if (hasAudio) {
-                val chapterFormat = audioFormatForExtension(chapter.audio)
-                if (manifest.specVersion in V1_VERSIONS && chapterFormat != "mp3") {
+                if (manifest.specVersion == "1.3") {
+                    if (chapterFormat !in allowedFormats || chapterFormat != audioFormat) {
+                        errors.add("manifest.json: $label audio file ${chapter.audio} must match audio.format $audioFormat")
+                    }
+                } else if (manifest.specVersion in V1_VERSIONS && chapterFormat != "mp3") {
                     errors.add(
                         "manifest.json: $label audio file \"${chapter.audio}\" " +
                             "must end in .mp3 (m4a audio needs spec 2.0)"
                     )
-                } else if (manifest.specVersion == "2.0" && chapterFormat == null) {
+                } else if (manifest.specVersion == "2.0" && chapterFormat !in allowedFormats) {
                     errors.add(
                         "manifest.json: $label audio file \"${chapter.audio}\" " +
                             "must end in .mp3 or .m4a " +
@@ -243,6 +258,7 @@ object BundleValidator {
                 errors.add("manifest.json: $label has invalid source_index $it (need 1-based source chapter)")
             }
             errors.addAll(validateChapterFingerprint(manifest, chapter))
+            var playableMs: Long? = null
             if (hasAudio && (manifest.specVersion in V1_VERSIONS || hasDuration)) {
                 val audioPath = safeJoin(bundleDirPath, chapter.audio)
                 if (audioPath == null) {
@@ -251,6 +267,17 @@ object BundleValidator {
                     )
                 } else if (!exists(audioPath)) {
                     errors.add("manifest.json: $label audio file missing ${chapter.audio}")
+                } else if (probeAudio && manifest.specVersion == "1.3" && chapterFormat == "opus") {
+                    try {
+                        val input = requireNotNull(openInput(audioPath)) { "cannot read" }
+                        val duration = input.use { OggOpus.durationMs(it) }
+                        playableMs = duration
+                        require(chapter.durationMs != null && chapter.durationMs in (duration - 50)..(duration + 50)) {
+                            "duration_ms differs from Opus duration $duration ms"
+                        }
+                    } catch (e: Exception) {
+                        errors.add("manifest.json: $label audio file invalid ${chapter.audio} (${e.message ?: "truncated Ogg"})")
+                    }
                 }
             }
             if (readText != null && chapter.text.isNotBlank()) {
@@ -297,13 +324,17 @@ object BundleValidator {
                     } else {
                         val parsed = ChapterTextLoader.parse(chapter.text, raw)
                         val failure = parsed.exceptionOrNull()
-                        if (parsed.isFailure && failure !is ChapterTextPdfForm) {
+                        if (failure is ChapterTextPdfForm && failure.version != manifest.specVersion &&
+                            (failure.version == "1.3" || manifest.specVersion == "1.3")
+                        ) {
+                            errors.add("manifest.json: $label text file invalid ${chapter.text} (spec_version mismatch)")
+                        } else if (parsed.isFailure && failure !is ChapterTextPdfForm) {
                             errors.add(
                                 "manifest.json: $label text file invalid ${chapter.text} " +
                                     "(${failure?.message ?: "invalid"})"
                             )
                         } else if (parsed.isSuccess) {
-                            for (problem in validateAgainstManifest(manifest, chapter, parsed.getOrThrow())) {
+                            for (problem in validateAgainstManifest(manifest, chapter, parsed.getOrThrow(), playableMs)) {
                                 errors.add(
                                     "manifest.json: $label text file invalid ${chapter.text} ($problem)"
                                 )
@@ -318,7 +349,7 @@ object BundleValidator {
         errors.addAll(validateAudioFormatAgreement(manifest))
         errors.addAll(validateDeviceFields(manifest))
         errors.addAll(validateRenderStateConsistency(manifest))
-        errors.addAll(validateSource(bundleDirPath, manifest, exists, hashSource, openInput))
+        errors.addAll(validateSource(bundleDirPath, manifest, exists, hashSource, openInput, pathExists))
         return errors
     }
 
@@ -612,7 +643,8 @@ object BundleValidator {
     internal fun validateAgainstManifest(
         manifest: Manifest,
         entry: ChapterInfo,
-        chapter: ChapterText
+        chapter: ChapterText,
+        playableMs: Long? = null
     ): List<String> {
         val problems = mutableListOf<String>()
         val path = entry.text
@@ -630,7 +662,17 @@ object BundleValidator {
                     "manifest entry source_index ${entry.sourceIndex}"
             )
         }
-        if (manifest.specVersion == "2.0" && chapter.specVersion != "2.0") {
+        if (manifest.specVersion == "1.3" && chapter.durationMs != null && entry.durationMs != null &&
+            (kotlin.math.abs(chapter.durationMs - entry.durationMs) > 50 ||
+                (playableMs != null && chapter.durationMs !in (playableMs - 50)..(playableMs + 50)))
+        ) {
+            problems.add("$path: duration_ms must agree with the manifest and audio within 50 ms")
+        }
+        if ((manifest.specVersion == "1.3" || chapter.specVersion == "1.3") &&
+            manifest.specVersion != chapter.specVersion
+        ) {
+            problems.add("$path: spec_version ${chapter.specVersion} does not match manifest spec_version ${manifest.specVersion}")
+        } else if (manifest.specVersion == "2.0" && chapter.specVersion != "2.0") {
             problems.add(
                 "$path: spec_version \"${chapter.specVersion}\" does not match " +
                     "manifest spec_version '2.0' (2.0 chapters belong to 2.0 books)"
@@ -725,9 +767,26 @@ object BundleValidator {
         manifest: Manifest,
         exists: (String) -> Boolean,
         hashSource: Boolean,
-        openInput: (String) -> InputStream?
+        openInput: (String) -> InputStream?,
+        pathExists: (String) -> Boolean = exists
     ): List<String> {
-        val source = manifest.source ?: return emptyList()
+        val source = manifest.source
+        if (source?.omitted != null &&
+            (manifest.specVersion != "1.3" || !source.omitted || source.file != null)
+        ) return listOf("manifest.json: invalid source omission")
+        if (manifest.specVersion == "1.3") {
+            if (source?.sha256 == null) return listOf("manifest.json: missing source sha256")
+            if (source.omitted == true) {
+                if (pathExists(joinPath(bundleDirPath, "source"))) {
+                    return listOf("manifest.json: invalid source omission (source/ must be absent)")
+                }
+                return sha256ShapeErrors(source.sha256)
+            }
+            if (source.file == null || safeJoin(bundleDirPath, source.file) == null) {
+                return listOf("manifest.json: invalid source omission (need source.file or omitted true)")
+            }
+        }
+        if (source == null) return emptyList()
         val file = source.file ?: return emptyList()
         val sha = source.sha256
         if (!hashSource) return sha256ShapeErrors(sha)
@@ -831,6 +890,9 @@ object BundleValidator {
         if (parsed.isFailure) {
             return listOf(parsed.exceptionOrNull()?.message ?: "manifest.json: parse failed")
         }
-        return validate(bundleDir, parsed.getOrThrow())
+        val manifest = parsed.getOrThrow()
+        return if (manifest.specVersion == "1.3") {
+            validate(bundleDir, manifest, readText = { File(it).readText() }, hashSource = true)
+        } else validate(bundleDir, manifest)
     }
 }

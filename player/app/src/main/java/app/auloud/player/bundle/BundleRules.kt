@@ -2,11 +2,18 @@
 package app.auloud.player.bundle
 
 internal object BundleRules {
-    val V1_SPEC_VERSIONS = setOf("1.0", "1.1", "1.2")
-    val ALLOWED_SPEC_VERSIONS = setOf("1.0", "1.1", "1.2", "2.0")
-    val AUDIO_FORMATS = setOf("mp3", "m4a")
+    val V1_SPEC_VERSIONS = setOf("1.0", "1.1", "1.2", "1.3")
+    val ALLOWED_SPEC_VERSIONS = setOf("1.0", "1.1", "1.2", "1.3", "2.0")
+    val AUDIO_FORMATS = setOf("mp3", "m4a", "opus")
     val RESERVED_SPEAKERS = setOf("narrator", "dialogue")
     val RENDER_STATES = setOf("none", "partial", "complete")
+    val audioFormatsByVersion = mapOf(
+        "1.0" to setOf("mp3"),
+        "1.1" to setOf("mp3"),
+        "1.2" to setOf("mp3"),
+        "1.3" to setOf("mp3", "opus"),
+        "2.0" to setOf("mp3", "m4a"),
+    )
     val allowedStates = mapOf(
         (false to false) to setOf("none", "complete"),
         (false to true) to setOf("none"),
