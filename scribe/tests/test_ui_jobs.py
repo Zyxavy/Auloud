@@ -136,9 +136,7 @@ def _needs_ffmpeg() -> None:
 class FakeProcess:
     """Popen-like stub: writes UI1-format events slowly on a thread."""
 
-    def __init__(
-        self, job: dict, folder: Path, workspace: Path, behavior: dict
-    ) -> None:
+    def __init__(self, job: dict, folder: Path, workspace: Path, behavior: dict) -> None:
         self.job = dict(job)
         self.folder = Path(folder)
         self.workspace = Path(workspace)
@@ -323,8 +321,9 @@ class FakeSpawner:
 # --- client + wait helpers ---------------------------------------------------------
 
 
-def _api_client(workspace: Path, spawner: FakeSpawner | None = None,
-                token: str = "ui4-token", pid_alive_fn=None):  # type: ignore[no-untyped-def]
+def _api_client(
+    workspace: Path, spawner: FakeSpawner | None = None, token: str = "ui4-token", pid_alive_fn=None
+):  # type: ignore[no-untyped-def]
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
@@ -344,8 +343,13 @@ def _auth(token: str) -> dict[str, str]:
     return {**LOCAL, "X-Auloud-Token": token}
 
 
-def _wait_job(client, job_id: str, headers: dict[str, str], want: set[str],  # type: ignore[no-untyped-def]
-              timeout_s: float = 20.0) -> dict:
+def _wait_job(
+    client,
+    job_id: str,
+    headers: dict[str, str],
+    want: set[str],  # type: ignore[no-untyped-def]
+    timeout_s: float = 20.0,
+) -> dict:
     deadline = time.monotonic() + timeout_s
     last: dict = {}
     while time.monotonic() < deadline:
@@ -408,8 +412,17 @@ def test_build_runs_to_done_with_events_and_log(tmp_path: Path) -> None:
 
 
 def test_build_failure_shapes_error(tmp_path: Path) -> None:
-    spawner = FakeSpawner(tmp_path, [{"sentences": 2, "delay": 0.02, "fail": True,
-                                      "fail_message": "fake.epub: fake-rule: fake boom"}])
+    spawner = FakeSpawner(
+        tmp_path,
+        [
+            {
+                "sentences": 2,
+                "delay": 0.02,
+                "fail": True,
+                "fail_message": "fake.epub: fake-rule: fake boom",
+            }
+        ],
+    )
     client, token, _app = _api_client(tmp_path, spawner)
     headers = _auth(token)
     src = _make_epub(tmp_path / "src.epub", ["Chapter One"])
@@ -429,7 +442,9 @@ def test_speech_review_pauses_build_and_resumes_same_selection(tmp_path):
     source = _make_epub(tmp_path / "src.epub", ["One", "Two"])
     uploaded = _upload_epub(client, headers, source)
     _draft_done_client(client, headers, uploaded)
-    result = client.post(f"/api/books/{uploaded['book_id']}/build", json={"chapters": "2"}, headers=headers)
+    result = client.post(
+        f"/api/books/{uploaded['book_id']}/build", json={"chapters": "2"}, headers=headers
+    )
     job_id = result.json()["job_id"]
     paused = _wait_job(client, job_id, headers, {"paused", "failed"})
     assert paused["state"] == "paused" and paused["exit"] == 3
@@ -706,9 +721,7 @@ def test_sse_replay_heartbeat_and_last_event_id(tmp_path: Path) -> None:
     assert "data:" in body
     assert body.count("id:") >= 4  # 3 sentences + build_done
     # Reconnect from offset replays only the tail.
-    resumed = client.get(
-        f"/api/jobs/{job_id}/events", headers={**headers, "Last-Event-ID": "2"}
-    )
+    resumed = client.get(f"/api/jobs/{job_id}/events", headers={**headers, "Last-Event-ID": "2"})
     assert resumed.status_code == 200, resumed.text
     assert "id: 1\n" not in resumed.text
     assert "id: 3" in resumed.text
@@ -726,8 +739,15 @@ def test_sse_tail_reads_incrementally(tmp_path: Path, monkeypatch: pytest.Monkey
     folder = job_dir(tmp_path, "job-tail")
     folder.mkdir(parents=True)
     (folder / JOB_FILENAME).write_text(
-        json.dumps({"id": "job-tail", "kind": "build", "state": "running",
-                    "created": "2026-01-01T00:00:00Z", "pid": None}),
+        json.dumps(
+            {
+                "id": "job-tail",
+                "kind": "build",
+                "state": "running",
+                "created": "2026-01-01T00:00:00Z",
+                "pid": None,
+            }
+        ),
         encoding="utf-8",
     )
     events = folder / EVENTS_FILENAME
@@ -752,11 +772,18 @@ def test_sse_tail_reads_incrementally(tmp_path: Path, monkeypatch: pytest.Monkey
         stop = asyncio.Event()
         body = bytearray()
         scope = {
-            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-            "method": "GET", "scheme": "http", "path": "/api/jobs/job-tail/events",
-            "raw_path": b"/api/jobs/job-tail/events", "root_path": "", "query_string": b"",
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/api/jobs/job-tail/events",
+            "raw_path": b"/api/jobs/job-tail/events",
+            "root_path": "",
+            "query_string": b"",
             "headers": [(b"host", b"127.0.0.1:8137"), (b"x-auloud-token", token.encode())],
-            "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 8137),
+            "client": ("127.0.0.1", 50000),
+            "server": ("127.0.0.1", 8137),
         }
 
         async def receive() -> dict:
@@ -798,7 +825,7 @@ def test_read_new_lines_holds_partial_tail(tmp_path: Path) -> None:
     lines, pos = _read_new_lines(path, 0)
     assert lines == [b'{"a": 1}\r']
     with open(path, "ab") as handle:
-        handle.write(b'2}\n')
+        handle.write(b"2}\n")
     lines, pos = _read_new_lines(path, pos)
     assert lines == [b'{"b": 2}']
     assert _read_new_lines(path, pos) == ([], pos)
@@ -982,8 +1009,14 @@ def test_spawn_build_passes_workspace_out_dir(
     (tmp_path / "alice.epub").write_bytes(b"")
     manager = JobManager(tmp_path, pid_alive_fn=lambda _pid: False)
     manager._spawn_detached(
-        {"kind": "build", "book_id": "book-1", "source_file": "alice.epub", "device": "cpu",
-         "mode": "continue", "position": 217},
+        {
+            "kind": "build",
+            "book_id": "book-1",
+            "source_file": "alice.epub",
+            "device": "cpu",
+            "mode": "continue",
+            "position": 217,
+        },
         tmp_path / "jobs" / "job-1",
     )
     assert len(seen) == 1

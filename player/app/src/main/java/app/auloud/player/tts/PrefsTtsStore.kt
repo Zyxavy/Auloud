@@ -15,6 +15,27 @@ class PrefsTtsStore(
     private val prefs: SharedPreferences
 ) : TtsVoiceStore {
 
+    override fun voiceTier(): VoiceTier? =
+        VoiceTier.entries.firstOrNull { it.name == prefs.getString(KEY_TIER, null) }
+
+    override fun saveVoicePair(tier: VoiceTier?, narrator: String, dialogue: String) {
+        prefs.edit()
+            .putString(KEY_TIER, tier?.name)
+            .putString(KEY_NARRATOR_VOICE, narrator)
+            .putString(KEY_DIALOGUE_VOICE, dialogue)
+            .apply()
+    }
+
+    override fun measuredSpeeds(): Map<VoiceTier, Float> =
+        NEURAL_TIERS.associateWith { prefs.getFloat("tts_probe_v1_$it", -1f) }
+            .filterValues { it.isFinite() && it >= 0f }
+
+    override fun saveMeasuredSpeeds(speeds: Map<VoiceTier, Float>) {
+        val editor = prefs.edit()
+        NEURAL_TIERS.forEach { editor.putFloat("tts_probe_v1_$it", speeds[it] ?: -1f) }
+        editor.apply()
+    }
+
     override fun liveDialogueVoices(): LiveDialogueVoices = LiveDialogueVoices(
         enabled = prefs.getBoolean(KEY_LIVE_DIALOGUE_ENABLED, false),
         maleVoiceId = prefs.getString(KEY_LIVE_DIALOGUE_MALE, "").orEmpty(),
@@ -76,6 +97,8 @@ class PrefsTtsStore(
 
     companion object {
         /** Same file as the other settings stores (one prefs file per app). */
+        private const val KEY_TIER = "tts_voice_tier"
+        private val NEURAL_TIERS = listOf(VoiceTier.Balanced, VoiceTier.High)
         const val PREFS_NAME = "auloud_settings"
         private const val KEY_FAVORITE_VOICES = "tts_favorite_voices"
         private const val KEY_LIVE_DIALOGUE_ENABLED = "tts_live_dialogue_enabled"
@@ -89,6 +112,12 @@ class PrefsTtsStore(
         const val KEY_DIALOGUE_STREAM_VOLUME = "tts_dialogue_stream_volume"
         const val KEY_NARRATOR_STREAM_VOLUME_VOICE = "tts_narrator_stream_volume_voice"
         const val KEY_DIALOGUE_STREAM_VOLUME_VOICE = "tts_dialogue_stream_volume_voice"
+
+        internal fun affectsLiveVoice(key: String?): Boolean = when (key) {
+            KEY_NARRATOR_VOICE, KEY_DIALOGUE_VOICE, KEY_NARRATOR_SPEED, KEY_DIALOGUE_SPEED,
+            KEY_LIVE_DIALOGUE_ENABLED, KEY_LIVE_DIALOGUE_MALE, KEY_LIVE_DIALOGUE_FEMALE -> true
+            else -> false
+        }
 
         private fun keyFor(role: TtsRole): String = when (role) {
             TtsRole.Narrator -> KEY_NARRATOR_VOICE

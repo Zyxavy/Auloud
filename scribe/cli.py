@@ -595,7 +595,9 @@ def draft(
 
 @app.command()
 def suggest_speakers(
-    work_dir: Path = typer.Argument(..., help="Draft directory containing script.json and cast.yaml."),
+    work_dir: Path = typer.Argument(
+        ..., help="Draft directory containing script.json and cast.yaml."
+    ),
     model: str = typer.Option(..., help="Exact name and tag of an installed local Ollama model."),
     limit: int = typer.Option(20, min=1, max=1000, help="Maximum low-confidence quotes to review."),
 ) -> None:
@@ -642,7 +644,9 @@ def build(
         help="Directory holding kokoro-v1.0.onnx + voices-v1.0.bin.",
     ),
     review_speech: bool = typer.Option(
-        False, "--review-speech", help="Hold export until flagged speech is reviewed.",
+        False,
+        "--review-speech",
+        help="Hold export until flagged speech is reviewed.",
     ),
     strict: bool = typer.Option(
         False,
@@ -675,8 +679,7 @@ def build(
     device: str = typer.Option(
         "auto",
         "--device",
-        help="TTS device: auto (CUDA when onnxruntime reports it, else CPU), "
-        "cpu, or cuda.",
+        help="TTS device: auto (CUDA when onnxruntime reports it, else CPU), cpu, or cuda.",
     ),
     render_speed: str = typer.Option(
         "balanced",
@@ -697,8 +700,12 @@ def build(
         help="Dry run: print cached vs to-render counts plus a time "
         "estimate from recent RTF; render no audio.",
     ),
-    mode: str = typer.Option("throughput", "--mode", help="Chapter priority: listen, continue or throughput."),
-    position: int | None = typer.Option(None, "--position", help="Source chapter for continue mode."),
+    mode: str = typer.Option(
+        "throughput", "--mode", help="Chapter priority: listen, continue or throughput."
+    ),
+    position: int | None = typer.Option(
+        None, "--position", help="Source chapter for continue mode."
+    ),
     preview_dir: Path | None = typer.Option(None, "--preview-dir", hidden=True),
     events_jsonl: Path | None = typer.Option(
         None,
@@ -706,6 +713,18 @@ def build(
         help="Append progress events as JSON lines "
         "({event, chapter, sid, cached, rendered, audio_ms, wall_s}) "
         "for detached-job tailing.",
+    ),
+    codec: str = typer.Option(
+        "mp3",
+        "--codec",
+        help="mp3 (64 kbps) or opus (32 kbps Ogg, requires Player support for bundle 1.3). "
+        "24 kbps Opus and 32 kbps AAC are benchmark only.",
+    ),
+    omit_source: bool = typer.Option(
+        False,
+        "--omit-source",
+        help="Exclude the original EPUB or PDF. Requires bundle 1.3 support. "
+        "Source verification and Original views will be unavailable.",
     ),
     backend_json: Path | None = typer.Option(None, "--backend-json", hidden=True),
     stop_file: Path | None = typer.Option(
@@ -744,6 +763,16 @@ def build(
     from bundle.writer import BundleWriteError
     from draft import DraftError
 
+    if codec not in ("mp3", "opus"):
+        typer.echo("build failed: --codec must be mp3 or opus", err=True)
+        raise typer.Exit(code=1)
+    if codec == "opus" or omit_source:
+        typer.echo("Warning: this export requires a Player that supports bundle 1.3.", err=True)
+    if codec == "opus":
+        typer.echo("Opus uses 32 kbps. 24 kbps Opus and 32 kbps AAC are benchmark only.", err=True)
+    if omit_source:
+        typer.echo("Warning: source verification and Original views will be unavailable.", err=True)
+
     # Resolved before the plan branch so a typo'd tier fails there too.
     try:
         tier_workers = workers_for_speed(render_speed)
@@ -753,14 +782,10 @@ def build(
     render_speed = render_speed.strip().lower()
 
     if engine not in ("auto", "python", "rust"):
-        typer.echo(
-            f"build failed: engine must be auto, python or rust (got {engine!r})", err=True
-        )
+        typer.echo(f"build failed: engine must be auto, python or rust (got {engine!r})", err=True)
         raise typer.Exit(code=1)
     if worker_threads is not None and not 1 <= worker_threads <= 8:
-        typer.echo(
-            f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True
-        )
+        typer.echo(f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True)
         raise typer.Exit(code=1)
     if emotion not in ("off", "speed", "speed+gain"):
         typer.echo(
@@ -821,6 +846,7 @@ def build(
         try:
             preflight = plan_build(
                 book,
+                codec=codec,
                 work_root=work_dir,
                 chapters=chapters,
                 pages=pages,
@@ -855,6 +881,8 @@ def build(
 
         result = run_build(
             book,
+            codec=codec,
+            omit_source=omit_source,
             work_root=work_dir,
             out_dir=out_dir,
             bundle_root=bundle_root,
@@ -935,10 +963,10 @@ def validate(
     ),
 ) -> None:
     """Run the spec's checks over a bundle (fails loudly, no traceback)."""
-    from bundle.validate import validate_bundle
+    from bundle.verdict import validate_and_record
 
     try:
-        result = validate_bundle(bundle)
+        result = validate_and_record(bundle)
     except Exception as exc:  # noqa: BLE001 - validate must never traceback
         typer.echo(f"validate failed: {exc}", err=True)
         raise typer.Exit(code=1)
@@ -1372,6 +1400,7 @@ def export_m4b_subcommand(
 
 def _run_export_audacity(bundle, output) -> None:
     from export.audacity import AudacityError, export_audacity
+
     try:
         result = export_audacity(bundle, output=output)
     except AudacityError as exc:
@@ -1382,7 +1411,9 @@ def _run_export_audacity(bundle, output) -> None:
 
 @export_app.command("audacity")
 def export_audacity_subcommand(
-    bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."),
+    bundle: Path = typer.Argument(
+        ..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."
+    ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output zip path."),
 ) -> None:
     """Export a bundle as Audacity project (zip)."""
@@ -1391,7 +1422,9 @@ def export_audacity_subcommand(
 
 @app.command("export-audacity")
 def export_audacity_top(
-    bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."),
+    bundle: Path = typer.Argument(
+        ..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."
+    ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output zip path."),
 ) -> None:
     """Export a bundle as Audacity project (zip)."""
@@ -1422,6 +1455,46 @@ def export_m4b_top(
 
 
 app.add_typer(export_app, name="export")
+
+
+cache_app = typer.Typer(help="Inspect and prune sentence audio across books.")
+app.add_typer(cache_app, name="cache")
+
+
+def _cache_report(work_dir: Path, **options) -> None:
+    from tts.cache_management import report
+
+    try:
+        typer.echo(report(work_dir, **options))
+    except (OSError, ValueError) as exc:
+        typer.echo(f"cache failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@cache_app.command("stats")
+def cache_stats(work_dir: Path = typer.Option(Path(".scribe"), "--work-dir")) -> None:
+    """Show loose and packed cache counts, disk usage and locked books."""
+    _cache_report(work_dir)
+
+
+@cache_app.command("prune")
+def cache_prune(
+    work_dir: Path = typer.Option(Path(".scribe"), "--work-dir"),
+    max_gb: float | None = typer.Option(
+        None, "--max-gb", min=0, help="Workspace limit in GiB (SCRIBE_CACHE_MAX_GB or 5)."
+    ),
+    older_than_days: float | None = typer.Option(
+        None,
+        "--older-than-days",
+        min=0,
+        help="Remove all older entries, or only enough to meet an explicit limit.",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Estimate reclamation without writing."),
+) -> None:
+    """Remove oldest sentence audio first. Skip locked books."""
+    _cache_report(
+        work_dir, prune=True, max_gb=max_gb, older_than_days=older_than_days, dry_run=dry_run
+    )
 
 
 if __name__ == "__main__":

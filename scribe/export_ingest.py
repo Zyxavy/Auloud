@@ -124,8 +124,7 @@ DIALOGUE_CASES: tuple[DialogueCase, ...] = (
         id="two-quotes-open-order",
         scope=SCOPE_PARAGRAPHS,
         notes=(
-            "Two quotes in one paragraph number in open order: dialogue, "
-            "narration tag, dialogue."
+            "Two quotes in one paragraph number in open order: dialogue, narration tag, dialogue."
         ),
         input=(f"{_LD}I knew it,{_RD} he muttered, {_LD}listen well!{_RD}",),
     ),
@@ -145,7 +144,7 @@ DIALOGUE_CASES: tuple[DialogueCase, ...] = (
             "In double-quote mode, single quotes are nested emphasis belonging "
             "to the outer quote: one dialogue region, narration on both sides."
         ),
-        input=('He said "hi \'there\' loudly." He nodded.',),
+        input=("He said \"hi 'there' loudly.\" He nodded.",),
     ),
     DialogueCase(
         id="apostrophe-in-double-mode",
@@ -259,9 +258,7 @@ DIALOGUE_CASES: tuple[DialogueCase, ...] = (
     DialogueCase(
         id="gold-block-8",
         scope=SCOPE_PARAGRAPHS,
-        notes=(
-            "Gold shape block 8: two dialogue quotes around one narration tag."
-        ),
+        notes=("Gold shape block 8: two dialogue quotes around one narration tag."),
         input=(
             f"{_LD}I want to attempt a thing like that,{_RD} he thought. "
             f"{_LD}Hm, yes, indeed.{_RD}",

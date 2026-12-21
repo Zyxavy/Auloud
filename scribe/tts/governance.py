@@ -119,13 +119,25 @@ def memory_guard(
         iw = 0
 
     prep_val = _resolve_rss(
-        ("prep_rss_mb", "PREP_RSS_MB", "PREP_WORKER_RSS_MB",
-         "PREP_RSS_PER_WORKER_MB", "PREP_RSS", "prep_rss"),
+        (
+            "prep_rss_mb",
+            "PREP_RSS_MB",
+            "PREP_WORKER_RSS_MB",
+            "PREP_RSS_PER_WORKER_MB",
+            "PREP_RSS",
+            "prep_rss",
+        ),
         prep_rss_mb if prep_rss_mb is not None else prep_rss,
     )
     model_val = _resolve_rss(
-        ("model_rss_mb", "MODEL_RSS_MB", "MODEL_WORKER_RSS_MB",
-         "MODEL_RSS_PER_WORKER_MB", "MODEL_RSS", "model_rss"),
+        (
+            "model_rss_mb",
+            "MODEL_RSS_MB",
+            "MODEL_WORKER_RSS_MB",
+            "MODEL_RSS_PER_WORKER_MB",
+            "MODEL_RSS",
+            "model_rss",
+        ),
         model_rss_mb if model_rss_mb is not None else model_rss,
     )
 
@@ -165,11 +177,23 @@ def memory_guard(
 
     if reduced and (verbose or print_note):
         print(
-            "memory guard: estimated " + str(est // (1024*1024)) + " MB exceeds " +
-            str(int(frac*100)) + "% of available RAM " +
-            "(" + str(available_bytes // (1024*1024)) + " MB); " +
-            "reduced workers prep " + str(original[0]) + "->" + str(pw) + ", " +
-            "inference " + str(original[1]) + "->" + str(iw),
+            "memory guard: estimated "
+            + str(est // (1024 * 1024))
+            + " MB exceeds "
+            + str(int(frac * 100))
+            + "% of available RAM "
+            + "("
+            + str(available_bytes // (1024 * 1024))
+            + " MB); "
+            + "reduced workers prep "
+            + str(original[0])
+            + "->"
+            + str(pw)
+            + ", "
+            + "inference "
+            + str(original[1])
+            + "->"
+            + str(iw),
             flush=True,
         )
     return pw, iw

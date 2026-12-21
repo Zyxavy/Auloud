@@ -10,17 +10,11 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
-
-# Make ffmpeg discoverable when winget installed it without updating PATH.
-_FFMPEG_DIR = r"C:\Users\kelps\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin"
-if os.path.isdir(_FFMPEG_DIR) and _FFMPEG_DIR not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = _FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -37,10 +31,18 @@ from bundle.models import ChapterFile
 from bundle.validate import validate_bundle
 from text.cast import read_cast
 from tts.base import TTSEngine
-from tts.cache import cache_key, cache_path, _read_cached
+from tts.cache import cache_key, cache_path
 from tts.kokoro import resolve_model_paths
 
 from build import _narrator_entry
+
+# Make ffmpeg discoverable when winget installed it without updating PATH.
+_FFMPEG_DIR = (
+    r"C:\Users\kelps\AppData\Local\Microsoft\WinGet\Packages"
+    r"\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin"
+)
+if os.path.isdir(_FFMPEG_DIR) and _FFMPEG_DIR not in os.environ.get("PATH", ""):
+    os.environ["PATH"] = _FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "bench_chapter.epub"
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
@@ -152,9 +154,7 @@ def _collect_facts(source, work_root, out_dir, warm_cache_from=None):
             )
             cpath = cache_path(cache_dir, key)
             audio = _read_flac(cpath, engine.sample_rate)
-            pcm_hash = hashlib.sha256(
-                np.asarray(audio, dtype=np.float32).tobytes()
-            ).hexdigest()
+            pcm_hash = hashlib.sha256(np.asarray(audio, dtype=np.float32).tobytes()).hexdigest()
             start_ms, end_ms = timing_map.get(s.sid, (None, None))
             facts_sentences.append(
                 {
@@ -217,12 +217,8 @@ def test_render_deterministic_across_runs(tmp_path):
     f1, _, w1 = _collect_facts(FIXTURE, tmp_path / "w1", tmp_path / "o1")
     f2, _, _ = _collect_facts(FIXTURE, tmp_path / "w2", tmp_path / "o2", warm_cache_from=w1)
     assert f1["sentence_order"] == f2["sentence_order"]
-    assert [s["cache_key"] for s in f1["sentences"]] == [
-        s["cache_key"] for s in f2["sentences"]
-    ]
-    assert [s["pcm_hash"] for s in f1["sentences"]] == [
-        s["pcm_hash"] for s in f2["sentences"]
-    ]
+    assert [s["cache_key"] for s in f1["sentences"]] == [s["cache_key"] for s in f2["sentences"]]
+    assert [s["pcm_hash"] for s in f1["sentences"]] == [s["pcm_hash"] for s in f2["sentences"]]
     for a, b in zip(f1["sentences"], f2["sentences"]):
         assert abs(a["start_ms"] - b["start_ms"]) <= 1
         assert abs(a["end_ms"] - b["end_ms"]) <= 1

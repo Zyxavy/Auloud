@@ -179,6 +179,18 @@ class StreamCoreTest {
     }
 
     @Test
+    fun fatalOutputErrorStopsOnlyTheActiveAttempt() {
+        val core = core()
+        core.start(1)
+        core.seek(2)
+        core.onError("s0:1", fatal = true)
+        assertEquals(StreamCore.Status.Playing, core.status)
+        core.onError("s1:2", fatal = true)
+        assertEquals(StreamCore.Status.Failed, core.status)
+        assertEquals(null, core.onStart("s1:3"))
+    }
+
+    @Test
     fun threeConsecutiveErrorsFail() {
         val core = core()
         core.start(1)

@@ -156,9 +156,7 @@ def test_golden_rebuild_matches_committed(tmp_path: Path) -> None:
             sample_rate=assembled.sample_rate,
         )
         mp3_path = mp3_dir / f"ch{chapter.chapter:03d}.mp3"
-        encode_assembled_chapter(
-            to_encode, mp3_path, chapter_label=f"ch{chapter.chapter:03d}"
-        )
+        encode_assembled_chapter(to_encode, mp3_path, chapter_label=f"ch{chapter.chapter:03d}")
         timed.append(_with_timings(chapter, assembled.timings, assembled.duration_ms))
         audio_paths.append(mp3_path)
 
@@ -173,9 +171,7 @@ def test_golden_rebuild_matches_committed(tmp_path: Path) -> None:
         "text/ch002.json",
         "source/book.epub",
     )
-    rebuilt_files = {
-        p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file()
-    }
+    rebuilt_files = {p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file()}
     assert rebuilt_files == set(expected), f"bundle file set differs: {sorted(rebuilt_files)}"
     for rel in expected:
         if rel == "manifest.json":

@@ -57,9 +57,7 @@ def parse_range_spec(spec: str, *, total: int, kind: str) -> list[int]:
         if "-" in part:
             bounds = part.split("-")
             if len(bounds) != 2:
-                raise ValueError(
-                    f"{kind}: bad-range: {part!r} is not N or A-B (e.g. 3-5,7)"
-                )
+                raise ValueError(f"{kind}: bad-range: {part!r} is not N or A-B (e.g. 3-5,7)")
             try:
                 first = int(bounds[0].strip())
                 last = int(bounds[1].strip())
@@ -69,13 +67,11 @@ def parse_range_spec(spec: str, *, total: int, kind: str) -> list[int]:
                 ) from exc
             if first < 1 or last < 1:
                 raise ValueError(
-                    f"{kind}: bad-range: {part!r} needs 1-based values "
-                    f"(got {first}-{last})"
+                    f"{kind}: bad-range: {part!r} needs 1-based values (got {first}-{last})"
                 )
             if last < first:
                 raise ValueError(
-                    f"{kind}: bad-range: {part!r} runs backwards "
-                    "(use A-B with A <= B)"
+                    f"{kind}: bad-range: {part!r} runs backwards (use A-B with A <= B)"
                 )
             for value in range(first, last + 1):
                 picked.add(value)

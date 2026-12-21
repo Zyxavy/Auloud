@@ -49,7 +49,7 @@ suspicious rule gets logged and raised, never fixed in one implementation only.
 ## Python rendering quirks Rust must reproduce byte-for-byte (RS2 notes)
 
 - Version lists render with Python `list()` repr: `['1.0', '1.1', '1.2',
-  '2.0']`, `['none', 'partial', 'complete']`, `['mp3', 'm4a']`,
+  '1.3', '2.0']`, `['none', 'partial', 'complete']`, `['mp3', 'm4a']`,
   `[24000, 22050]`, `['narrator', 'dialogue']`.
 - Block types render as a tuple: `('heading', 'para', 'quote', 'break')`.
 - `sorted()` outputs render as lists: source indices `[1, 1, 3]`, chapter
@@ -90,6 +90,7 @@ one rule per message. `prefix` set means only the head is compared
 | NO-CHAPTERS | manifest | exact | `bad-empty` |
 | LOAD-MISSING-MANIFEST | manifest | exact | `rs4-only` |
 | AUDIO-FORMAT-VALUE | manifest | exact | `bad-manifest` |
+| AUDIO-OPUS-VERSION | manifest | exact | `bad-opus-version` |
 | AUDIO-CHANNELS | manifest | exact | `bad-manifest` |
 | AUDIO-RATE | manifest | exact | `bad-manifest` |
 | AUDIO-BITRATE | manifest | exact | `bad-manifest` |
@@ -142,6 +143,7 @@ one rule per message. `prefix` set means only the head is compared
 | SRC-FILE-MISSING | source | exact | `shape-srcfile` |
 | SRC-SHA-NOT-HEX | manifest | exact | `bad-source` |
 | SRC-SHA-MISMATCH | source | exact | `bad-manifest` |
+| SRC-OMITTED | manifest | exact | `bad-opus-omission` |
 | CHAPTER-IDX-MISMATCH | chapter | exact | `bad-chapter` |
 | VERS-GATE-CHAPTER | chapter | exact | `shape-vers` |
 | CHAPTER-SRC-INVALID | chapter | exact | `shape-src` |

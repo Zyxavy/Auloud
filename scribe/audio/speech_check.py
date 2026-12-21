@@ -16,7 +16,7 @@
 
 """Conservative pre-assembly speech sanity checks (WP7).
 
-Pure numpy inspection of a single synthesized mono float32 24 kHz sentence
+Rust or NumPy inspection of a single synthesized mono float32 24 kHz sentence
 before chapter assembly. Returns stable reason codes for clear synthesis
 defects while avoiding false alarms on quiet dialogue, brief interjections,
 ordinary narration, punctuation, and natural low-level tails.
@@ -29,6 +29,7 @@ import re
 
 import numpy as np
 
+from audio import native
 from tts.base import SAMPLE_RATE
 
 #: Canonical reason codes returned by :func:`inspect_speech`.
@@ -46,42 +47,42 @@ FRAME_SAMPLES = SAMPLE_RATE // 50
 FRAME_DURATION_S = FRAME_SAMPLES / SAMPLE_RATE
 
 # Silence thresholds (conservative so whispers / quiet dialogue pass).
-SILENCE_RMS_THRESHOLD = 0.0025      # ~ -52 dBFS overall RMS
-SILENCE_PEAK_THRESHOLD = 0.01       # ~ -40 dBFS peak
-SILENCE_ACTIVE_FRAME_RMS = 0.004    # ~ -48 dBFS per-frame activity floor
-SILENCE_MIN_ACTIVE_S = 0.06         # 60 ms active speech needed for >= 0.4 s clip
+SILENCE_RMS_THRESHOLD = 0.0025  # ~ -52 dBFS overall RMS
+SILENCE_PEAK_THRESHOLD = 0.01  # ~ -40 dBFS peak
+SILENCE_ACTIVE_FRAME_RMS = 0.004  # ~ -48 dBFS per-frame activity floor
+SILENCE_MIN_ACTIVE_S = 0.06  # 60 ms active speech needed for >= 0.4 s clip
 SILENCE_MIN_ACTIVE_FRAC = 0.08
 
 # Hard clipping thresholds (repeated flat-topped excursions near full scale).
-CLIP_THRESHOLD = 0.995              # ~ -0.04 dBFS
-CLIP_MIN_RUN_SAMPLES = 3            # consecutive samples at/above threshold
-CLIP_MIN_RUNS = 4                   # repeated hard-clipped peaks
-CLIP_LONG_RUN_SAMPLES = 24          # 1 ms continuous rail saturation
-CLIP_MIN_TOTAL_SAMPLES = 48         # 2 ms total clipped samples
-CLIP_MIN_ACTIVE_RATIO = 0.002       # 0.2% of active samples
+CLIP_THRESHOLD = 0.995  # ~ -0.04 dBFS
+CLIP_MIN_RUN_SAMPLES = 3  # consecutive samples at/above threshold
+CLIP_MIN_RUNS = 4  # repeated hard-clipped peaks
+CLIP_LONG_RUN_SAMPLES = 24  # 1 ms continuous rail saturation
+CLIP_MIN_TOTAL_SAMPLES = 48  # 2 ms total clipped samples
+CLIP_MIN_ACTIVE_RATIO = 0.002  # 0.2% of active samples
 
 # Duration vs text bounds (normalized to speed = 1.0).
-MIN_UTTERANCE_S = 0.08              # floor for brief interjections (< 12 chars)
+MIN_UTTERANCE_S = 0.08  # floor for brief interjections (< 12 chars)
 SHORT_TEXT_CHARS = 12
-MAX_SPOKEN_CPS = 40.0               # ~ 500 WPM upper ceiling
-MIN_SPOKEN_CPS = 4.5                # ~ 55 WPM lower floor
-TOO_LONG_BASE_S = 2.0               # onset/release + interjection slack
+MAX_SPOKEN_CPS = 40.0  # ~ 500 WPM upper ceiling
+MIN_SPOKEN_CPS = 4.5  # ~ 55 WPM lower floor
+TOO_LONG_BASE_S = 2.0  # onset/release + interjection slack
 
 # Internal gap thresholds (normalized to speed = 1.0).
 GAP_BASE_S = 1.2
 GAP_HEAVY_PUNCT_S = 1.8
-GAP_ABS_FLOOR_RMS = 0.002           # ~ -54 dBFS
-GAP_ABS_CEIL_RMS = 0.01             # ~ -40 dBFS
-GAP_REL_TO_SPEECH = 0.06            # ~ -24 dB below sentence speech level
+GAP_ABS_FLOOR_RMS = 0.002  # ~ -54 dBFS
+GAP_ABS_CEIL_RMS = 0.01  # ~ -40 dBFS
+GAP_REL_TO_SPEECH = 0.06  # ~ -24 dB below sentence speech level
 
 # Sustained intra-sentence level jump thresholds.
-LEVEL_ACTIVE_RMS = 0.006            # ~ -44.4 dBFS; excludes breath, keeps quiet speech
-LEVEL_WINDOW_FRAMES = 18            # 360 ms of active speech per window
-LEVEL_TRIM_START_FRAMES = 5         # 100 ms minimum onset trim
-LEVEL_TRIM_START_MAX_FRAMES = 15    # 300 ms maximum onset trim
-LEVEL_TRIM_END_FRAMES = 10          # 200 ms minimum tail trim
-LEVEL_TRIM_END_MAX_FRAMES = 25      # 500 ms maximum natural fade-out trim
-LEVEL_JUMP_DB = 15.0                # ~ 5.6x sustained amplitude ratio
+LEVEL_ACTIVE_RMS = 0.006  # ~ -44.4 dBFS; excludes breath, keeps quiet speech
+LEVEL_WINDOW_FRAMES = 18  # 360 ms of active speech per window
+LEVEL_TRIM_START_FRAMES = 5  # 100 ms minimum onset trim
+LEVEL_TRIM_START_MAX_FRAMES = 15  # 300 ms maximum onset trim
+LEVEL_TRIM_END_FRAMES = 10  # 200 ms minimum tail trim
+LEVEL_TRIM_END_MAX_FRAMES = 25  # 500 ms maximum natural fade-out trim
+LEVEL_JUMP_DB = 15.0  # ~ 5.6x sustained amplitude ratio
 
 _ELLIPSIS_RE = re.compile(r"\.\.\.|…")
 _DASH_RE = re.compile(r"--|[—–]")
@@ -255,15 +256,15 @@ def inspect_speech(pcm: np.ndarray, text: str, speed: float = 1.0) -> list[str]:
     :returns: list of stable reason codes from :data:`REASON_CODES` in
         canonical order; empty list when no defect is detected.
     """
-    samples = np.nan_to_num(
-        np.asarray(pcm, dtype=np.float32).ravel(),
-        nan=0.0,
-        posinf=1.0,
-        neginf=-1.0,
-    )
+    samples = np.asarray(pcm, dtype=np.float32).ravel()
     eff_speed = float(speed) if (math.isfinite(speed) and speed > 0.0) else 1.0
-    spoken_chars, max_spoken_chars, punct_slack_s, has_heavy_punct = _text_metrics(text or "")
+    metrics = _text_metrics(text or "")
+    mask = native.speech_mask(samples, eff_speed, metrics)
+    if mask is not None and mask < 1 << len(REASON_CODES):
+        return [reason for i, reason in enumerate(REASON_CODES) if mask & (1 << i)]
 
+    spoken_chars, max_spoken_chars, punct_slack_s, has_heavy_punct = metrics
+    samples = np.nan_to_num(samples, nan=0.0, posinf=1.0, neginf=-1.0)
     duration_s = samples.size / SAMPLE_RATE
     frame_rms = _frame_rms(samples)
 

@@ -582,16 +582,19 @@ def test_resume_uses_effective_sentence_gain(tmp_path: Path) -> None:
 
     def render(mode: str = "speed+gain") -> BuildResult:
         return run_build(
-            epub_path, work_root=work, out_dir=out, engine=engine,
-            show_progress=False, emotion=mode,
+            epub_path,
+            work_root=work,
+            out_dir=out,
+            engine=engine,
+            show_progress=False,
+            emotion=mode,
         )
 
     script = json.loads(draft.script_path.read_text(encoding="utf-8"))
     lines = []
     for chapter, name in zip(script["chapters"], ("Alice", "Robert"), strict=True):
         line = next(
-            s for b in chapter["blocks"] for s in b.get("sentences", [])
-            if s["kind"] == "dialogue"
+            s for b in chapter["blocks"] for s in b.get("sentences", []) if s["kind"] == "dialogue"
         )
         line["speaker"] = name
         line.pop("emotion", None)

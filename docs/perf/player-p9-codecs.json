@@ -1,0 +1,156 @@
+{
+  "seconds": 60,
+  "source_bytes": 524288,
+  "rows": [
+    {
+      "format": "mp3",
+      "kbps": 64,
+      "source": false,
+      "audio_bytes": 480620,
+      "zip_bytes": 480748,
+      "transfer_ms": [
+        3.4981,
+        2.5044,
+        2.559,
+        4.1252,
+        4.6233
+      ],
+      "median_ms": 3.4981
+    },
+    {
+      "format": "mp3",
+      "kbps": 64,
+      "source": true,
+      "audio_bytes": 480620,
+      "zip_bytes": 1005142,
+      "transfer_ms": [
+        8.4998,
+        14.1658,
+        39.6866,
+        4.7241,
+        19.2703
+      ],
+      "median_ms": 14.1658
+    },
+    {
+      "format": "m4a",
+      "kbps": 64,
+      "source": false,
+      "audio_bytes": 487748,
+      "zip_bytes": 487876,
+      "transfer_ms": [
+        1.2729,
+        25.3398,
+        14.2572,
+        3.9478,
+        28.5596
+      ],
+      "median_ms": 14.2572
+    },
+    {
+      "format": "m4a",
+      "kbps": 64,
+      "source": true,
+      "audio_bytes": 487748,
+      "zip_bytes": 1012270,
+      "transfer_ms": [
+        17.5238,
+        5.2059,
+        5.2779,
+        5.9983,
+        5.6548
+      ],
+      "median_ms": 5.6548
+    },
+    {
+      "format": "m4a",
+      "kbps": 32,
+      "source": false,
+      "audio_bytes": 247852,
+      "zip_bytes": 247980,
+      "transfer_ms": [
+        3.0655,
+        15.2612,
+        2.9793,
+        14.7506,
+        22.2015
+      ],
+      "median_ms": 14.7506
+    },
+    {
+      "format": "m4a",
+      "kbps": 32,
+      "source": true,
+      "audio_bytes": 247852,
+      "zip_bytes": 772374,
+      "transfer_ms": [
+        4.8387,
+        14.5767,
+        5.3013,
+        7.6713,
+        5.3168
+      ],
+      "median_ms": 5.3168
+    },
+    {
+      "format": "opus",
+      "kbps": 32,
+      "source": false,
+      "audio_bytes": 207033,
+      "zip_bytes": 207163,
+      "transfer_ms": [
+        2.9446,
+        25.2819,
+        3.2695,
+        3.1273,
+        3.073
+      ],
+      "median_ms": 3.1273
+    },
+    {
+      "format": "opus",
+      "kbps": 32,
+      "source": true,
+      "audio_bytes": 207033,
+      "zip_bytes": 731557,
+      "transfer_ms": [
+        4.6045,
+        3.6463,
+        5.3485,
+        5.7661,
+        22.041
+      ],
+      "median_ms": 5.3485
+    },
+    {
+      "format": "opus",
+      "kbps": 24,
+      "source": false,
+      "audio_bytes": 152824,
+      "zip_bytes": 152954,
+      "transfer_ms": [
+        2.64,
+        16.4763,
+        3.6964,
+        4.4008,
+        3.3993
+      ],
+      "median_ms": 3.6964
+    },
+    {
+      "format": "opus",
+      "kbps": 24,
+      "source": true,
+      "audio_bytes": 152824,
+      "zip_bytes": 677348,
+      "transfer_ms": [
+        23.2302,
+        11.845,
+        4.1519,
+        2.649,
+        4.2139
+      ],
+      "median_ms": 4.2139
+    }
+  ]
+}

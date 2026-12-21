@@ -12,7 +12,10 @@ def test_repeated_words_keep_their_greedy_frames_with_outer_separators():
 
     audio = np.tile(np.array([-0.3, 0.3], dtype=np.float32), 250)
     ranges, status = align_sentence(
-        RepeatedWords(), {"<pad>": 0, "G": 1, "O": 2, "|": 3}, audio, "Go, go!",
+        RepeatedWords(),
+        {"<pad>": 0, "G": 1, "O": 2, "|": 3},
+        audio,
+        "Go, go!",
     )
     assert status == "aligned"
     assert json.loads(json.dumps(ranges)) == [
@@ -43,9 +46,14 @@ def test_reader_offsets_count_utf16_units():
 
 
 def test_phone_export_omits_recognized_text_and_keeps_fallback():
-    data = player_file({
-        "chapter": 1, "schema": 1, "offset_unit": "utf16",
-        "chapter_sha256": "a", "audio_sha256": "b",
-        "sentences": [{"sid": 1, "status": "transcript mismatch: SECRET", "words": []}],
-    })
+    data = player_file(
+        {
+            "chapter": 1,
+            "schema": 1,
+            "offset_unit": "utf16",
+            "chapter_sha256": "a",
+            "audio_sha256": "b",
+            "sentences": [{"sid": 1, "status": "transcript mismatch: SECRET", "words": []}],
+        }
+    )
     assert data["sentences"] == [{"sid": 1, "status": "fallback", "words": []}]

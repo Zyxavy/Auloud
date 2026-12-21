@@ -63,40 +63,51 @@ object EpubStructurePipeline {
         for ((pos, doc) in book.spine.withIndex()) {
             currentCoroutineContext().ensureActive()
             onDocument(pos, total)
-            if (!doc.isLinear) {
-                drops.add("${doc.href}: skipped non-linear spine item (linear='no')")
-                continue
+            val chapter = processDocument(doc, drops, cleanDrops) { entry ->
+                readBytes(epubFile, entry)
             }
-            val bytes = readBytes(epubFile, doc.href)
-            if (bytes.isFailure) {
-                val cause = bytes.exceptionOrNull()?.message ?: "unreadable"
-                drops.add("${doc.href}: could not read item ($cause)")
-                continue
-            }
-            val parsed = EpubStructureWalker.parseDocument(bytes.getOrThrow(), doc.href)
-            if (parsed.isFailure) {
-                val cause = parsed.exceptionOrNull()?.message ?: "unparseable"
-                drops.add(cause)
-                continue
-            }
-            val body = parsed.getOrThrow()
-            if (body.footnoteStrips > 0) {
-                drops.add("${doc.href}: stripped ${body.footnoteStrips} footnote marker(s)")
-            }
-            val input = SpineDocInput(
-                href = doc.href,
-                tocTitle = doc.tocTitle,
-                isNav = doc.isNav,
-                hasImages = body.hasImages,
-                blocks = body.blocks,
-                footnoteStrips = body.footnoteStrips
-            )
-            val chapter = StructureCleaner.cleanDocument(input, cleanDrops)
             if (chapter != null) raw.add(chapter)
         }
         drops.addAll(cleanDrops)
         onDocument(total, total)
         val merged = StructureCleaner.mergeTiny(raw, drops)
         return StructureResult(chapters = StructureCleaner.assemble(merged), drops = drops)
+    }
+
+    internal fun processDocument(
+        doc: EpubSpineDocument,
+        parseDrops: MutableList<String>,
+        cleanDrops: MutableList<String>,
+        readBytes: (String) -> Result<ByteArray>
+    ): RawIngestChapter? {
+        if (!doc.isLinear) {
+            parseDrops.add("${doc.href}: skipped non-linear spine item (linear='no')")
+            return null
+        }
+        val bytes = readBytes(doc.href)
+        if (bytes.isFailure) {
+            val cause = bytes.exceptionOrNull()?.message ?: "unreadable"
+            parseDrops.add("${doc.href}: could not read item ($cause)")
+            return null
+        }
+        val parsed = EpubStructureWalker.parseDocument(bytes.getOrThrow(), doc.href)
+        if (parsed.isFailure) {
+            val cause = parsed.exceptionOrNull()?.message ?: "unparseable"
+            parseDrops.add(cause)
+            return null
+        }
+        val body = parsed.getOrThrow()
+        if (body.footnoteStrips > 0) {
+            parseDrops.add("${doc.href}: stripped ${body.footnoteStrips} footnote marker(s)")
+        }
+        val input = SpineDocInput(
+            href = doc.href,
+            tocTitle = doc.tocTitle,
+            isNav = doc.isNav,
+            hasImages = body.hasImages,
+            blocks = body.blocks,
+            footnoteStrips = body.footnoteStrips
+        )
+        return StructureCleaner.cleanDocument(input, cleanDrops)
     }
 }

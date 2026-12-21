@@ -14,17 +14,17 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Streaming CBR MP3 encode via ffmpeg subprocess + ffprobe check (SW7).
+"""Streaming CBR MP3 and Ogg Opus encode via ffmpeg subprocess + ffprobe check (SW7).
 
 One chapter = ONE ffmpeg process reading raw PCM (mono 24 kHz int16) on
-stdin and writing ``-codec:a libmp3lame -b:a 64k`` (CBR), exactly as the
+stdin and writing 64 kbps MP3 or 32 kbps Ogg Opus, exactly as the
 bundle spec requires ("encode from one continuous buffer"). ffmpeg runs as
 a subprocess only — never linked.
 
 The build streams normalized PCM16 from a private spool. Reference callers
 can also supply a float32 buffer. Both use the same encoder and probe.
 
-Post-encode check: the MP3 duration (via the shared SW2 probe helper
+Post-encode check: the audio duration (via the shared SW2 probe helper
 :func:`bundle.validate.probe_audio_ffprobe` — reused by import, not
 duplicated) must agree with the sample-count duration within 50 ms. On
 mismatch a loud :class:`DurationMismatchError` names the chapter and both
@@ -47,7 +47,7 @@ import numpy as np
 
 from audio.assemble import AssembledChapter, ms_for_samples
 from audio.stream import CHUNK_SAMPLES, StreamChapter
-from bundle.validate import AudioProbeError, probe_audio_ffprobe
+from bundle.validate import AudioProbeError, ProbeFn, probe_audio_ffprobe
 from proc import no_window_kwargs
 from tts.base import SAMPLE_RATE
 
@@ -55,6 +55,10 @@ from tts.base import SAMPLE_RATE
 AUDIO_CODEC = "libmp3lame"
 #: MP3 bitrate (spec: 64 kbps CBR).
 BITRATE_KBPS = 64
+OPUS_CODEC = "libopus"
+OPUS_KBPS = 32
+OPUS_FRAME_MS = 20
+AUDIO_SUFFIX = {"mp3": ".mp3", "opus": ".ogg"}
 #: Post-encode tolerance (spec section 6 rule 4; mirrors the validator).
 DURATION_TOLERANCE_MS = 50
 FFMPEG_HELP = (
@@ -90,19 +94,20 @@ def encode_chapter_pcm(
     expected_duration_ms: int,
     sample_rate: int = SAMPLE_RATE,
     chapter_label: str = "chapter",
+    probe_fn: ProbeFn = probe_audio_ffprobe,
 ) -> int:
-    """Stream ``pcm`` into ONE ffmpeg process and check the MP3 duration.
+    """Stream ``pcm`` into ONE ffmpeg process and check playable duration.
 
     :param pcm: mono float32 audio at ``sample_rate`` (the exact
         :class:`AssembledChapter` buffer — timings come from this same
         data, never from re-measuring the MP3).
-    :param out_path: destination MP3 (parent dirs created).
+    :param out_path: destination .mp3 or .ogg (32 kbps Opus).
     :param expected_duration_ms: sample-count duration
         (``AssembledChapter.duration_ms``).
     :param chapter_label: name used in error messages (e.g. ``ch001``).
-    :returns: the ffprobe-measured MP3 duration in ms (within 50 ms of
+    :returns: the probed duration in ms (within 50 ms of
         ``expected_duration_ms``).
-    :raises EncodeError: ffmpeg missing/failed or MP3 unprobable.
+    :raises EncodeError: ffmpeg missing/failed or audio could not be probed.
     :raises DurationMismatchError: durations disagree — investigate
         encoder delay/padding; timings are left untouched.
     """
@@ -122,15 +127,36 @@ def encode_chapter_pcm(
         _float_to_int16_bytes(audio[start : start + CHUNK_SAMPLES])
         for start in range(0, audio.size, CHUNK_SAMPLES)
     )
-    return _encode_chunks(chunks, out_path, expected_duration_ms, chapter_label)
+    return _encode_chunks(chunks, out_path, expected_duration_ms, chapter_label, probe_fn)
 
 
 def _encode_chunks(
-    chunks: Iterable[bytes], out_path: Path | str, expected_duration_ms: int, chapter_label: str
+    chunks: Iterable[bytes],
+    out_path: Path | str,
+    expected_duration_ms: int,
+    chapter_label: str,
+    probe_fn: ProbeFn,
 ) -> int:
     ffmpeg = _ffmpeg_path()
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    opus = out.suffix == AUDIO_SUFFIX["opus"]
+    options = (
+        [
+            "-c:a",
+            OPUS_CODEC,
+            "-ac",
+            "1",
+            "-b:a",
+            f"{OPUS_KBPS}k",
+            "-vbr",
+            "off",
+            "-frame_duration",
+            str(OPUS_FRAME_MS),
+        ]
+        if opus
+        else ["-codec:a", AUDIO_CODEC, "-b:a", f"{BITRATE_KBPS}k"]
+    )
     cmd = [
         ffmpeg,
         "-v",
@@ -144,10 +170,7 @@ def _encode_chunks(
         str(SAMPLE_RATE),
         "-i",
         "pipe:0",
-        "-codec:a",
-        AUDIO_CODEC,
-        "-b:a",
-        f"{BITRATE_KBPS}k",
+        *options,
         str(out),
     ]
     try:
@@ -218,20 +241,21 @@ def _encode_chunks(
         )
 
     try:
-        probe = probe_audio_ffprobe(out)
-    except AudioProbeError as exc:
+        probe = probe_fn(out)
+    except (AudioProbeError, OSError) as exc:
         raise EncodeError(f"{chapter_label}: {exc}") from exc
+    label = "Opus" if opus else "MP3"
     if probe.duration_ms is None:
-        raise EncodeError(f"{chapter_label}: could not determine MP3 duration.")
+        raise EncodeError(f"{chapter_label}: could not determine {label} duration.")
     if not probe.cbr_frames:
-        raise EncodeError(f"{chapter_label}: MP3 has broken constant-bitrate frames.")
+        raise EncodeError(f"{chapter_label}: {label} has broken constant-bitrate frames.")
     drift = abs(probe.duration_ms - int(expected_duration_ms))
     if drift > DURATION_TOLERANCE_MS:
         raise DurationMismatchError(
-            f"{chapter_label}: MP3 duration {probe.duration_ms} ms differs from "
+            f"{chapter_label}: {label} duration {probe.duration_ms} ms differs from "
             f"sample-count duration {expected_duration_ms} ms by {drift} ms "
             f"(tolerance {DURATION_TOLERANCE_MS} ms) — encoder delay/padding "
-            "suspected; investigate (MP3 Info/Xing header kept), do not adjust timings."
+            "suspected; investigate, do not adjust timings."
         )
     return probe.duration_ms
 
@@ -254,6 +278,7 @@ def encode_assembled_chapter(
     out_path: Path | str,
     *,
     chapter_label: str = "chapter",
+    probe_fn: ProbeFn = probe_audio_ffprobe,
 ) -> int:
     """Encode an :class:`AssembledChapter` buffer; check its own duration.
 
@@ -269,7 +294,7 @@ def encode_assembled_chapter(
         )
     if isinstance(assembled, StreamChapter):
         return _encode_chunks(
-            assembled.pcm16_chunks(), out_path, assembled.duration_ms, chapter_label
+            assembled.pcm16_chunks(), out_path, assembled.duration_ms, chapter_label, probe_fn
         )
     return encode_chapter_pcm(
         assembled.pcm,
@@ -277,4 +302,5 @@ def encode_assembled_chapter(
         expected_duration_ms=assembled.duration_ms,
         sample_rate=assembled.sample_rate,
         chapter_label=chapter_label,
+        probe_fn=probe_fn,
     )

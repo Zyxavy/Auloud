@@ -14,8 +14,10 @@ bad-empty	manifest.json	NO-CHAPTERS	manifest.json: no chapters listed
 bad-json	manifest.json	JSON-SYNTAX-MANIFEST	manifest.json: invalid or incomplete manifest
 bad-manifest	manifest.json	AUDIO-BITRATE	manifest.json: audio.format "ogg" must be "mp3" or "m4a"
 bad-noaudio	manifest.json	AUDIO-MISSING-1X	manifest.json: missing required field audio (absent)
+bad-opus-omission	manifest.json	SRC-OMITTED	manifest.json: invalid source omission
+bad-opus-version	manifest.json	AUDIO-OPUS-VERSION	manifest.json: Opus requires spec 1.3
 bad-source	manifest.json	SRC-SHA-NOT-HEX	manifest.json: source sha256 is not a 64-char hex string
-bad-vers	manifest.json	VERS-GATE-MANIFEST	manifest.json: spec_version "9.9" must be "1.0", "1.1", "1.2" or "2.0"
+bad-vers	manifest.json	VERS-GATE-MANIFEST	manifest.json: spec_version "9.9" must be "1.0", "1.1", "1.2", "1.3" or "2.0"
 missing-field	manifest.json	SHAPE-REQ-STR	manifest.json: invalid or incomplete manifest: Field 'title'
 missing-mp3	manifest.json	AUDIO-FILE-MISSING	manifest.json: chapter 1 text file missing text/ch001.json
 multivoice-golden	-	-	-
@@ -23,6 +25,7 @@ partial-aac-golden	-	-	-
 partial-golden	-	-	-
 pdf-golden	-	-	-
 rendered-aac-golden	-	-	-
+rendered-opus-golden	-	-	-
 scribe-golden	-	-	-
 shape-audio-req	manifest.json	SHAPE-AUDIO-REQUIRED	manifest.json: invalid or incomplete manifest
 shape-chapter	manifest.json	SHAPE-CHAPTER-ENTRY	manifest.json: invalid or incomplete manifest
@@ -50,7 +53,7 @@ shape-source	manifest.json	SHAPE-SOURCE-OBJECT	manifest.json: invalid or incompl
 shape-src	text/ch001.json	CHAPTER-SRC-ABSENT-MISMATCH	text/ch001.json: invalid source_index 0 (need 1-based source chapter))
 shape-srcfile	source/book.epub	SRC-FILE-MISSING	source/book.epub: file missing (listed in manifest source)
 shape-srcrange	manifest.json	SRC-IDX-DUP	manifest.json: chapter 2 missing source_index (range bundles need source_index on every chapter)
-shape-vers	text/ch001.json	VERS-GATE-CHAPTER	text/ch001.json: spec_version "9.9" must be "1.0", "1.1", "1.2" or "2.0")
+shape-vers	text/ch001.json	VERS-GATE-CHAPTER	text/ch001.json: spec_version "9.9" must be "1.0", "1.1", "1.2", "1.3" or "2.0")
 shape-voice	manifest.json	SHAPE-VOICE-ENTRY	manifest.json: invalid or incomplete manifest
 shape-voices	manifest.json	SHAPE-VOICES-OBJECT	manifest.json: invalid or incomplete manifest
 unrendered-golden	-	-	-

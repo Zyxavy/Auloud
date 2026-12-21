@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -25,7 +24,9 @@ def _has_ffmpeg() -> bool:
 
 
 def _has_models() -> bool:
-    return (MODELS_DIR / "kokoro-v1.0.onnx").is_file() and (MODELS_DIR / "voices-v1.0.bin").is_file()
+    return (MODELS_DIR / "kokoro-v1.0.onnx").is_file() and (
+        MODELS_DIR / "voices-v1.0.bin"
+    ).is_file()
 
 
 @pytest.mark.skipif(not _has_ffmpeg() or not _has_models(), reason="missing ffmpeg or models")
@@ -47,11 +48,16 @@ def test_bench_runs_and_reports_metrics(tmp_path: Path, monkeypatch: pytest.Monk
         cli.app,
         [
             "bench",
-            "--devices", "cpu",
-            "--fixture", str(FIXTURE),
-            "--out-dir", str(out_dir),
-            "--report", str(report),
-            "--work-root", str(tmp_path / ".scribe"),
+            "--devices",
+            "cpu",
+            "--fixture",
+            str(FIXTURE),
+            "--out-dir",
+            str(out_dir),
+            "--report",
+            str(report),
+            "--work-root",
+            str(tmp_path / ".scribe"),
         ],
     )
     assert result.exit_code == 0, result.output

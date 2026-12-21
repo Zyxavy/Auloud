@@ -60,6 +60,18 @@ def _library() -> ct.CDLL | None:
             ct.c_size_t,
         ]
         lib.scribe_pcm16.restype = ct.c_ssize_t
+        inspect = getattr(lib, "scribe_inspect_speech", None)
+        if inspect is not None:
+            inspect.argtypes = [
+                ct.c_void_p,
+                ct.c_size_t,
+                ct.c_double,
+                ct.c_size_t,
+                ct.c_size_t,
+                ct.c_double,
+                ct.c_bool,
+            ]
+            inspect.restype = ct.c_int32
         return lib
     except (OSError, AttributeError):
         return None
@@ -67,6 +79,17 @@ def _library() -> ct.CDLL | None:
 
 def available() -> bool:
     return _library() is not None
+
+
+def speech_mask(
+    samples: np.ndarray, speed: float, metrics: tuple[int, int, float, bool]
+) -> int | None:
+    inspect = getattr(_library(), "scribe_inspect_speech", None)
+    if inspect is None or not samples.flags.aligned:
+        return None
+    _validate(samples)
+    mask = inspect(samples.ctypes.data, samples.size, speed, *metrics)
+    return mask if mask >= 0 else None
 
 
 def _validate(samples: np.ndarray) -> None:

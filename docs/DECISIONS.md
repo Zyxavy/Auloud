@@ -2103,3 +2103,71 @@ A disk copy of chapter text cost more I/O than the original scan. Instead, retai
 ### D-257: Keep Kokoro workers scoped to one job
 
 A retained Python worker shortened the next edit but held 581 MiB on CPU or 1,070 MiB on CUDA while idle. Cold reply times missed the adoption threshold. Warm exports already avoid inference. Keep the supervisor responsible for shutdown and cancellation, and investigate the observed variation in sentence timings before changing inference hosts. See the [Phase 5 measurements](perf/rust-migration-phase5.md).
+
+### D-258: Request completed sentences from Sherpa without a callback
+
+The first [P3](perf/player-p3.md) Kitten run aborted on the Galaxy Tab A7. Sherpa 1.13.8 looked up `invoke(float[]): Integer` on the compiled Kotlin lambda and JNI reported `NoSuchMethodError`. Neither offline engine uses intermediate samples. Both now call `generateWithConfig`, which passes a null callback to the same native entry point and returns the complete PCM. The isolated test exercises real Kitten and Piper handles, which the JVM tests replace with fakes.
+
+### D-259: Bound neural playback by unplayed time and bytes
+
+[P3](perf/player-p3.md) measured synthesis throughput. [P4](perf/player-p4.md) keeps Android speech as the default and enables local playback in full Player for the two tested model files. A speaker ID alone cannot distinguish fast and slow Kitten packs. Match the ONNX digest before loading a stream and refuse unsupported role combinations with a notice.
+
+Limit queued mono PCM16 plus unplayed AudioTrack frames to four seconds or 256 KiB, whichever comes first. One synthesized float sentence remains outside that budget. Use the playback head for highlights and retire old callbacks on seek. Media3 skips the release handler when the release command is unavailable. The first tablet interruption test exposed that leak, so the stream player now advertises release and the test checks driver shutdown.
+
+### D-260: Choose live voices from local measurements
+
+[P5](perf/player-p5.md) starts Automatic on offline Android speech. An optional silent check times warmed synthesis on the device. Automatic chooses the fastest verified pack that reaches the P3 threshold of 1.5 seconds of audio per second of work. Readers can try an unmeasured pack manually. A slower measured pack remains available for offline rendering.
+
+The picker and playback share model checks. The [paired receiver](perf/player-p5-lan.md) also checks the complete pronunciation data before installation. It accepts packs only while the receiver is open in Full Player on supported hardware. No model ships with the app.
+
+### D-261: Cache neural speech before playback and render processing
+
+[P6](perf/player-p6.md) stores verified local speech in an app-private SQLite database. A repeated request can return the exact same float samples across playback and rendering. Storing PCM16 here would quantize speech before playback gain and could change the samples when rendering converts it again. Keep the existing per-job PCM16 spool for recovery. Its sequential reads and writes cost less than the database in the Tab A7 fixture.
+
+The 64 MiB budget covers estimated entry bytes across books. It excludes SQLite page and journal overhead. Transactions publish complete sentences. A book deletion invalidates active cache sessions so delayed synthesis cannot restore its rows. Collect accesses in memory and apply them at the next write, after 256 distinct hits or at close. A process kill can lose the latest recency changes.
+
+### D-262: Render one PDF page at the displayed width
+
+[P7](perf/player-p7.md) keeps the 1,200-pixel long-edge limit and uses the measured pane width at the current zoom. A narrow pane needs fewer pixels. Wide and zoomed pages keep the old ceiling. Keep only the displayed page and one synchronous render in flight. A change of page, zoom or width invalidates an unfinished request. Recycle unpublished output and leave displayed bitmaps to Android, since Compose may still draw them. The measurements do not justify retaining adjacent pages.
+
+### D-263: Keep native chapter assembly opt-in
+
+In [P8](perf/player-p8.md), Rust matched Kotlin sample output and reduced median elapsed time by 37% on the Tab A7 in a 32-bit process. The device charge counter changed once in ten trials. We cannot attribute that change to either implementation or infer energy use from CPU time. Keep D-254's Kotlin default pending a repeatable energy comparison. The Gradle flag now accepts bare or true for native audio and false or absent for Kotlin. Invalid values fail the build.
+
+### D-264: Exclude five unused PDF dependency tables
+
+[P9](perf/player-p9.md) removes only the Picnic and SIKE resource tables from BouncyCastle. Both release APKs shrink by about 3.95 MiB. Plain, owner-encrypted and password-required PDFs behaved consistently before and after the change. Keep the provider and other resources. Revisit these exclusions if a new PDF feature or dependency starts using those algorithms.
+
+Use 32 KiB for local bundle verification and extraction. It beat 8 KiB on every paired Tab A7 import in two runs. This limits per-file buffer growth relative to the larger trials. Keep voice-pack hashing, the LAN sender and the bundle format unchanged.
+
+### D-265: Keep the current import path after the P10 trials
+
+In [P10](perf/player-p10.md), lazy discovery found chapter one earlier on the larger EPUB and PDF samples. Keep publishing with a complete manifest. Navigation and resume depend on the final chapter list, and the trial left recovery after a later read failure untested.
+
+Keep Player and Scribe's existing sentence splitters. Rust ran faster and matched Player on both ARM ABIs, but two Scribe fixtures still differed after closing quotes. Those differences can shift sentence IDs.
+
+Keep PDFBox. PDFium extracted text faster and matched normalized paragraphs on the trial inputs. Before switching, test more document layouts and malformed files, compare release APK sizes and verify the native binary's origin and notices.
+
+### D-266: Use saved validation results only for display
+
+[P11](perf/scribe-p11.md) lets Books show a previous pass or failure while the manifest digest and file evidence match. Show `needs_revalidation` when Scribe cannot establish a match. File metadata can miss edits. Keep full validation on explicit checks, publication, and transfer.
+
+Keep the validation record outside the bundle. Older workspaces can still supply draft summaries through `script.json` when `draft_meta.json` is absent or stale.
+
+### D-267: Keep 24-bit speech and independent chapter copies
+
+Keep loose 24-bit FLAC as the Scribe default. In all five [P12 comparisons](perf/scribe-p12.md), 16-bit FLAC dropped the clipping warning on the boundary fixture. All 48 samples above the threshold remained detectable at 24 bits and none did at 16 bits. Keep SQLite 16-bit storage opt-in.
+
+Publish independent MP3 copies and retain private chapters in `render/audio/` for reuse. Hardlinks would let a bundle edit corrupt a private chapter. Deleting private copies after publication would force Scribe to rebuild missing chapters on the next export.
+
+For per-book work locks, supersede D-051's 24-hour expiry. A live owner keeps the lock regardless of age. Serialize stale lock recovery with a per-book operating system lock so pruning cannot replace a new owner's lock.
+
+### D-268: Opt-in PC exports use bundle version 1.3
+
+For [P15](plans/PerformanceInitiative.md), keep the default 64 kbps MP3 export with the original file in 1.1 for full books and 1.2 for ranges. Version 1.3 keeps named PC speakers, timing, and full or range identity. Version 2.0 retains its device rendering states and reserved speakers.
+
+Scribe can reduce transfer size with 32 kbps mono Ogg Opus. The separate FFmpeg process encodes 20 ms CBR frames. The [bundle spec](03-BundleSpec.md) defines playback duration after pre-skip and end trimming. Keep 24 kbps Opus and 32 kbps on-device AAC-LC for benchmarks only.
+
+Omitting the original is a separate explicit choice for MP3 or Opus. Keep the source hash for identity. Without the original, source verification and Original views are unavailable.
+
+Device checks remain open on Tab A7 and Tab E. Check sentence seeks within 50 ms across 30-minute chapters, tap-to-seek, and screen-off playback.

@@ -140,12 +140,14 @@ from fastapi.responses import (
 )
 from starlette.exceptions import HTTPException as _HTTPException
 
-from text.dialogue_cast import read_draft_quotes
+from draft_store import IndexedChapters, chapter_counts
+from text.dialogue_cast import draft_chapters, iter_draft_quotes
 
 from .books import (
     delete_book,
     find_source_files,
     get_book_detail,
+    read_draft,
     scan_books,
 )
 from .jobs import JobManager, check_job_id
@@ -231,15 +233,34 @@ def _job_error_response(exc: Exception, fallback_file: str) -> JSONResponse:
         return JSONResponse(shaped, status_code=404)
     shaped = _split_shaped(str(exc), fallback_file, "bad-request")
     rule = shaped.get("rule", "")
-    if rule in ("bad-state", "work-lock-held", "cannot-pause", "name-taken",
-                "exists", "no-valid-bundle"):
+    if rule in (
+        "bad-state",
+        "work-lock-held",
+        "cannot-pause",
+        "name-taken",
+        "exists",
+        "no-valid-bundle",
+    ):
         return JSONResponse(shaped, status_code=409)
-    if rule in ("path-traversal", "bad-job-id", "bad-device", "bad-speed",
-                "bad-request", "bad-extension", "chapters-pages-exclusive",
-                "bad-range", "pages-need-pdf", "pages-no-cover",
-                "cuda-unavailable", "plan-failed", "draft-failed",
-                "bad-destination", "open-unsupported", "unwritable",
-                "verify-failed"):
+    if rule in (
+        "path-traversal",
+        "bad-job-id",
+        "bad-device",
+        "bad-speed",
+        "bad-request",
+        "bad-extension",
+        "chapters-pages-exclusive",
+        "bad-range",
+        "pages-need-pdf",
+        "pages-no-cover",
+        "cuda-unavailable",
+        "plan-failed",
+        "draft-failed",
+        "bad-destination",
+        "open-unsupported",
+        "unwritable",
+        "verify-failed",
+    ):
         return JSONResponse(shaped, status_code=400)
     # Unknown ValueErrors from the manager are conflicts when they name a
     # busy book, else bad requests.
@@ -457,9 +478,7 @@ def create_app(
         ``{file, rule, message}`` with rule ``internal`` and no stack.
         """
         if isinstance(exc, _HTTPException):
-            return JSONResponse(
-                {"detail": str(exc.detail)}, status_code=exc.status_code
-            )
+            return JSONResponse({"detail": str(exc.detail)}, status_code=exc.status_code)
         try:
             kind = type(exc).__name__
             msg = str(exc)[:300] or kind
@@ -556,9 +575,7 @@ def create_app(
                 root, book_id, draft_jobs=_effective_draft_jobs(app), probe=probe
             )
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         except KeyError:
             return JSONResponse(
                 _error_shape(
@@ -587,9 +604,7 @@ def create_app(
         try:
             result = delete_book(root, book_id, draft_jobs_mem=mem, manager=manager)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         except KeyError:
             return JSONResponse(
                 _error_shape(
@@ -620,9 +635,7 @@ def create_app(
         try:
             safe_join(root, safe)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), safe, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), safe, "path-traversal"), status_code=400)
         # Stream to a unique temp (O_CREAT|O_EXCL) in chunks so a large
         # upload never sits whole in RAM. The temp carries a ``.part``
         # suffix the book scan never matches, so a crashed upload can never
@@ -675,8 +688,7 @@ def create_app(
                         _error_shape(
                             safe,
                             "too-large",
-                            f"{safe}: too-large: upload exceeds "
-                            f"{MAX_UPLOAD_BYTES} bytes",
+                            f"{safe}: too-large: upload exceeds {MAX_UPLOAD_BYTES} bytes",
                         ),
                         status_code=413,
                     )
@@ -709,9 +721,7 @@ def create_app(
             except OSError:
                 pass
             return JSONResponse(
-                _error_shape(
-                    safe, "empty-file", f"{safe}: empty-file: upload is empty"
-                ),
+                _error_shape(safe, "empty-file", f"{safe}: empty-file: upload is empty"),
                 status_code=400,
             )
         # Atomic exclusive placement: os.link fails when the target exists,
@@ -745,7 +755,8 @@ def create_app(
                     pass
                 return JSONResponse(
                     _error_shape(
-                        candidate_name, "unwritable",
+                        candidate_name,
+                        "unwritable",
                         f"{candidate_name}: unwritable: {exc}",
                     ),
                     status_code=400,
@@ -793,8 +804,7 @@ def create_app(
         except Exception:
             pass
         return JSONResponse(
-            {"book_id": book_id, "filename": final.name, "status": "drafting",
-             "job_id": job["id"]},
+            {"book_id": book_id, "filename": final.name, "status": "drafting", "job_id": job["id"]},
             status_code=202,
         )
 
@@ -812,9 +822,7 @@ def create_app(
         try:
             check_book_id(book_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         body = payload or {}
         chapters = body.get("chapters")
         pages = body.get("pages")
@@ -880,9 +888,7 @@ def create_app(
         try:
             check_book_id(book_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         body = payload or {}
         chapters = body.get("chapters")
         pages = body.get("pages")
@@ -929,16 +935,12 @@ def create_app(
         except DraftError as exc:
             # DraftError subclasses ValueError: catch first so stale-source
             # failures keep the draft-failed rule, not bad-request.
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "draft-failed"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "draft-failed"), status_code=400)
         except ValueError as exc:
             # BuildError + selection errors are already shaped
             # ``file: rule: message`` by the library (bad-range,
             # chapters-pages-exclusive, pages-need-pdf, pages-no-cover).
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "bad-request"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "bad-request"), status_code=400)
         except Exception as exc:  # plan never leaks a traceback
             return JSONResponse(
                 _error_shape(book_id, "plan-failed", f"{book_id}: plan-failed: {exc}"),
@@ -972,7 +974,8 @@ def create_app(
         detected, name = gpu_overlay.detect_gpu()
         status = overlay.status() if overlay else "none"
         return {
-            "detected": detected, "name": name,
+            "detected": detected,
+            "name": name,
             "overlay": status,
             "overlay_dir": str(overlay.path) if overlay else None,
             "active": bool(overlay and overlay.active()),
@@ -984,17 +987,31 @@ def create_app(
     def _gpu_setup(payload: dict[str, Any] | None = None) -> JSONResponse:
         if not payload or payload.get("accept_license") is not True:
             return JSONResponse(
-                {"file": "gpu", "rule": "license-not-accepted",
-                 "message": "Accept the NVIDIA license before installing"}, status_code=400,
+                {
+                    "file": "gpu",
+                    "rule": "license-not-accepted",
+                    "message": "Accept the NVIDIA license before installing",
+                },
+                status_code=400,
             )
         if overlay is None:
             return JSONResponse(
-                {"file": "gpu", "rule": "no-overlay-dir",
-                 "message": "The helper has no GPU overlay directory"}, status_code=409,
+                {
+                    "file": "gpu",
+                    "rule": "no-overlay-dir",
+                    "message": "The helper has no GPU overlay directory",
+                },
+                status_code=409,
             )
         if not gpu_overlay.detect_gpu()[0]:
-            return JSONResponse({"file": "gpu", "rule": "gpu-not-detected",
-                                 "message": "No NVIDIA GPU was detected"}, status_code=409)
+            return JSONResponse(
+                {
+                    "file": "gpu",
+                    "rule": "gpu-not-detected",
+                    "message": "No NVIDIA GPU was detected",
+                },
+                status_code=409,
+            )
         try:
             return JSONResponse(manager.create_gpu_setup(), status_code=202)
         except ValueError as exc:
@@ -1015,9 +1032,7 @@ def create_app(
         try:
             check_job_id(job_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), job_id, "bad-job-id"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), job_id, "bad-job-id"), status_code=400)
         try:
             return JSONResponse(manager.get_job(job_id))
         except (KeyError, ValueError) as exc:
@@ -1046,10 +1061,14 @@ def create_app(
         if active:
             try:
                 data = listening.listen(folder, work, chapter)
-                return Response(data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+                return Response(
+                    data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"}
+                )
             except ValueError:
                 pass
-        return JSONResponse(_error_shape(job_id, "not-ready", "Chapter unavailable"), status_code=409)
+        return JSONResponse(
+            _error_shape(job_id, "not-ready", "Chapter unavailable"), status_code=409
+        )
 
     @app.get("/api/jobs/{job_id}/chapters")
     def _job_chapters(job_id: str) -> Response:
@@ -1065,9 +1084,7 @@ def create_app(
         try:
             check_job_id(job_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), job_id, "bad-job-id"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), job_id, "bad-job-id"), status_code=400)
         try:
             return JSONResponse(manager.pause(job_id))
         except (KeyError, ValueError) as exc:
@@ -1079,9 +1096,7 @@ def create_app(
         try:
             check_job_id(job_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), job_id, "bad-job-id"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), job_id, "bad-job-id"), status_code=400)
         try:
             return JSONResponse(manager.resume(job_id))
         except (KeyError, ValueError) as exc:
@@ -1093,9 +1108,7 @@ def create_app(
         try:
             check_job_id(job_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), job_id, "bad-job-id"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), job_id, "bad-job-id"), status_code=400)
         try:
             return JSONResponse(manager.cancel(job_id))
         except (KeyError, ValueError) as exc:
@@ -1240,9 +1253,7 @@ def create_app(
                 from device import resolve_device_providers
             except ImportError as exc:
                 return JSONResponse(
-                    _error_shape(
-                        "settings", "plan-failed", f"settings: plan-failed: {exc}"
-                    ),
+                    _error_shape("settings", "plan-failed", f"settings: plan-failed: {exc}"),
                     status_code=500,
                 )
             try:
@@ -1261,9 +1272,7 @@ def create_app(
             return JSONResponse(
                 _split_shaped(str(exc), "settings", "path-traversal"), status_code=400
             )
-        return JSONResponse(
-            _keepawake.set_settings(root, keep_awake=keep_awake, device=device)
-        )
+        return JSONResponse(_keepawake.set_settings(root, keep_awake=keep_awake, device=device))
 
     # --- UI6: Cast view ----------------------------------------------------
     # Thin operators over ui.cast (pure ops) and text.cast (model/merge/
@@ -1291,7 +1300,10 @@ def create_app(
     @app.put("/api/books/{book_id}/narration")
     @app.post("/api/books/{book_id}/narration/{action}")
     def _narration_settings(
-        request: Request, book_id: str, action: str | None = None, payload: dict[str, Any] | None = None,
+        request: Request,
+        book_id: str,
+        action: str | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> Response:
         from audio.narration import Narration
         from lock import WorkLockError
@@ -1301,7 +1313,9 @@ def create_app(
         if bad is not None:
             return bad
         if not (work / "script.json").is_file():
-            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+            return JSONResponse(
+                _error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404
+            )
         data = payload or {}
         try:
             if request.method == "GET":
@@ -1319,7 +1333,9 @@ def create_app(
                         wav = narration.preview(root, work, tuning, data)
                     finally:
                         preview_lock.release()
-                    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+                    return Response(
+                        wav, media_type="audio/wav", headers={"Cache-Control": "no-store"}
+                    )
                 else:
                     raise ValueError("Unknown narration action")
             return JSONResponse(dict(**tuning.payload(), revision=tuning.revision()))
@@ -1336,32 +1352,29 @@ def create_app(
         if bad is not None or work is None:
             return bad
         if not work.is_dir():
-            return JSONResponse(_error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404)
+            return JSONResponse(
+                _error_shape(book_id, "draft-missing", "Draft the book first."), status_code=404
+            )
         try:
             if action == "listen":
                 review.lookup(work, identity)
                 wav = safe_join(work, "speech", f"{identity}.wav")
-                return Response(wav.read_bytes(), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+                return Response(
+                    wav.read_bytes(), media_type="audio/wav", headers={"Cache-Control": "no-store"}
+                )
             review.decide(work, identity, action)
             return JSONResponse(review.findings(work))
         except (ValueError, OSError) as exc:
             return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
 
-    def _read_script(work_dir: Path) -> dict[str, Any] | None:
-        path = work_dir / "script.json"
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
     def _narration_lines(script: dict[str, Any] | None) -> int:
-        if not script or not isinstance(script.get("chapters"), list):
+        chapters = (script or {}).get("chapters")
+        if isinstance(chapters, IndexedChapters):
+            return sum(chapter_counts(chapters, i)[0] for i in range(len(chapters)))
+        if not isinstance(chapters, list):
             return 0
         total = 0
-        for chapter in script["chapters"]:
+        for chapter in chapters:
             if not isinstance(chapter, dict):
                 continue
             for block in chapter.get("blocks") or []:
@@ -1403,13 +1416,12 @@ def create_app(
     ) -> dict[str, Any]:
         from . import cast as _castmod
 
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
+        script = read_draft(work_dir)
+        quotes = iter_draft_quotes(script)
         speaker_ms, has_audio = _bundle_speaker_ms(book_id)
-        rows, minor = _castmod.build_cast_stats(
+        rows, minor, quotes_total, low_total = _castmod.build_cast_stats(
             cast, quotes, _narration_lines(script), speaker_ms
         )
-        low_total = sum(1 for q in quotes if q.sentences[0].confidence == "low")
         validation = _castmod.shaped_validation_errors(cast)
         payload: dict[str, Any] = {
             "book_id": book_id,
@@ -1420,7 +1432,7 @@ def create_app(
             "stats": rows,
             "minor": minor,
             "impact_preview": True,
-            "quotes_total": len(quotes),
+            "quotes_total": quotes_total,
             "low_confidence_total": low_total,
             "has_audio": has_audio,
             "validation": validation,
@@ -1436,9 +1448,7 @@ def create_app(
             body = exc.shaped()
             status = 404 if exc.rule == "cast-not-found" else 400
             return JSONResponse(body, status_code=status)
-        return JSONResponse(
-            _split_shaped(str(exc), fallback_file, "bad-request"), status_code=400
-        )
+        return JSONResponse(_split_shaped(str(exc), fallback_file, "bad-request"), status_code=400)
 
     def _check_engine_param(raw: Any) -> tuple[str, JSONResponse | None]:
         """Validate an ``engine`` query/body value (SW3, default kokoro)."""
@@ -1630,9 +1640,7 @@ def create_app(
         try:
             voice = _castmod.check_voice_name(name)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), name, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), name, "path-traversal"), status_code=400)
         thash = _voices_hash()
         # Clips are version-keyed per engine; try each supported engine so
         # Piper clips serve without the caller naming the engine.
@@ -1644,11 +1652,7 @@ def create_app(
                 found, is_versioned, version = hit[0], hit[1], candidate_version
                 break
         if found is not None:
-            cache = (
-                "public, max-age=31536000, immutable"
-                if is_versioned
-                else "no-cache"
-            )
+            cache = "public, max-age=31536000, immutable" if is_versioned else "no-cache"
             return FileResponse(
                 str(found),
                 media_type="audio/wav",
@@ -1706,9 +1710,7 @@ def create_app(
         return _sample_job_response(wanted, regenerate=regenerate, engine=engine)
 
     @app.post("/api/voices/{name}/sample")
-    async def _voice_sample_one(
-        name: str, payload: dict[str, Any] | None = None
-    ) -> JSONResponse:
+    async def _voice_sample_one(name: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Per-voice convenience for the same generation job (same contract)."""
         from .cast import available_voices, check_voice_name
 
@@ -1719,9 +1721,7 @@ def create_app(
         try:
             voice = check_voice_name(name)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), name, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), name, "path-traversal"), status_code=400)
         known, _source = available_voices(root, engine)
         if voice not in known:
             return JSONResponse(
@@ -1807,7 +1807,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(old_cast, new_cast, _read_script(work_dir))
+        response["affected"] = _castmod.cast_impact(old_cast, new_cast, read_draft(work_dir))
         response["saved_comments"] = had_comments
         return JSONResponse(response)
 
@@ -1842,12 +1842,18 @@ def create_app(
         if preview:
             if body.get("expected_mtime") != current_mtime:
                 return JSONResponse(
-                    _error_shape("cast.yaml", "conflict", "The cast changed. Reload before editing."),
+                    _error_shape(
+                        "cast.yaml", "conflict", "The cast changed. Reload before editing."
+                    ),
                     status_code=409,
                 )
             impact = await asyncio.to_thread(
-                _castmod.cast_impact, current, staged, _read_script(work_dir),
-                work_dir=work_dir, models=_castmod.resolve_models_dir(root),
+                _castmod.cast_impact,
+                current,
+                staged,
+                read_draft(work_dir),
+                work_dir=work_dir,
+                models=_castmod.resolve_models_dir(root),
             )
             return JSONResponse(impact)
         try:
@@ -1868,7 +1874,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(current, staged, _read_script(work_dir))
+        response["affected"] = _castmod.cast_impact(current, staged, read_draft(work_dir))
         response["applied"] = len(ops or [])
         response["saved_comments"] = had_comments
         return JSONResponse(response)
@@ -1904,8 +1910,8 @@ def create_app(
                 ),
                 status_code=400,
             )
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
+        script = read_draft(work_dir)
+        quotes = iter_draft_quotes(script)
         low = [q.payload() for q in quotes if q.sentences[0].confidence == "low"]
         return JSONResponse(
             {
@@ -1962,7 +1968,7 @@ def create_app(
                 ),
                 status_code=400,
             )
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return JSONResponse(
                 _error_shape(
@@ -1972,29 +1978,31 @@ def create_app(
                 ),
                 status_code=404,
             )
-        quotes = read_draft_quotes(script)
-        if confidence == "low":
-            quotes = [q for q in quotes if q.sentences[0].confidence == "low"]
         search = params.get("search", "").strip().casefold()
-        if search:
-            quotes = [q for q in quotes if search in q.payload()["text"].casefold()]
         try:
             cast, _, _ = _castmod.read_cast_state(work_dir)
         except Exception:
             cast = None
         speaker = params.get("speaker", "")
-        if speaker:
-            quotes = [
-                q for q in quotes if cast is not None
-                and any(v.character == speaker for v in q.voices(cast))
-            ]
-        total = len(quotes)
+        total = 0
         start = (page - 1) * per_page
         items: list[dict[str, Any]] = []
-        for entry in quotes[start : start + per_page]:
+        for entry in iter_draft_quotes(script):
+            if confidence == "low" and entry.sentences[0].confidence != "low":
+                continue
+            if search and search not in entry.payload()["text"].casefold():
+                continue
+            if speaker and (
+                cast is None or not any(v.character == speaker for v in entry.voices(cast))
+            ):
+                continue
+            total += 1
+            if not start < total <= start + per_page:
+                continue
             roles = (
                 list(dict.fromkeys(voice.character for voice in entry.voices(cast)))
-                if cast is not None else []
+                if cast is not None
+                else []
             )
             item = {**entry.payload(), "rule": "", "resolved": roles[0] if roles else None}
             item["overridden"] = cast is not None and entry.overridden(cast)
@@ -2014,7 +2022,11 @@ def create_app(
 
     @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest")
     async def _suggest_quote(
-        book_id: str, chapter: int, block: int, quote: int, payload: dict[str, Any],
+        book_id: str,
+        chapter: int,
+        block: int,
+        quote: int,
+        payload: dict[str, Any],
     ) -> JSONResponse:
         from text.speaker_suggestions import review_quotes
 
@@ -2037,7 +2049,7 @@ def create_app(
             return _cast_patch_error(exc, "cast.yaml")
         if payload.get("expected_mtime") != mtime:
             return error(409, "conflict", "The cast changed. Reload the book.")
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return error(404, "draft-missing", "Draft the book first.")
 
@@ -2046,7 +2058,11 @@ def create_app(
                 return error(409, "suggestion-busy", "Wait for the current suggestion to finish.")
             try:
                 rows = review_quotes(
-                    script, cast, model=model, limit=1, target=(chapter, block, quote),
+                    script,
+                    cast,
+                    model=model,
+                    limit=1,
+                    target=(chapter, block, quote),
                     expected_text=text,
                 )
             except ValueError as exc:
@@ -2055,7 +2071,8 @@ def create_app(
                 suggestion_lock.release()
             if not rows:
                 return error(
-                    400, "suggestion-unavailable",
+                    400,
+                    "suggestion-unavailable",
                     "Choose an unedited low-confidence quote in a book with named characters.",
                 )
             return JSONResponse(
@@ -2068,7 +2085,11 @@ def create_app(
     @app.get("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")
     @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene")
     async def _quote_scene(
-        request: Request, book_id: str, chapter: int, block: int, quote: int,
+        request: Request,
+        book_id: str,
+        chapter: int,
+        block: int,
+        quote: int,
         payload: dict[str, Any] | None = None,
     ) -> Response:
         from bundle.models import ChapterFile
@@ -2084,17 +2105,10 @@ def create_app(
             return bad if bad is not None else error(404, "draft-missing", "Draft the book first.")
         if chapter < 1 or block < 0 or quote < 1:
             return error(400, "bad-request", "The chapter, block and quote must be valid numbers.")
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return error(404, "draft-missing", "Draft the book first.")
-        chapters = script.get("chapters")
-        source = next(
-            (
-                item for item in chapters
-                if isinstance(item, dict) and item.get("chapter") == chapter
-            ),
-            None,
-        ) if isinstance(chapters, list) else None
+        source = next(draft_chapters(script, number=chapter), None)
         if source is None:
             return error(404, "quote-not-found", "This quote is no longer in the draft.")
         try:
@@ -2125,7 +2139,9 @@ def create_app(
             try:
                 from build import CACHE_DIRNAME
 
-                audio = render_wav(plan, _castmod.resolve_models_dir(root), work_dir / CACHE_DIRNAME)
+                audio = render_wav(
+                    plan, _castmod.resolve_models_dir(root), work_dir / CACHE_DIRNAME
+                )
             except Exception as exc:
                 log.warning("Scene preview failed for %s", book_id, exc_info=True)
                 return error(400, "preview-failed", f"Could not make this preview. {exc}")
@@ -2149,32 +2165,29 @@ def create_app(
 
     @app.post("/api/books/{book_id}/validate")
     async def _validate(book_id: str) -> JSONResponse:
-        """Re-run the bundle validator for one book (inline, read-only).
+        """Re-run the bundle validator for one book and save its verdict.
 
         Returns ``{book_id, valid, validation, bundles}`` with
         validation errors shaped ``{file, rule, message}`` (wording
-        identical to ``scribe validate``; rule is ``validation``). Never
-        writes; a missing book is 404, a bad id is 400.
+        identical to ``scribe validate``; rule is ``validation``). A missing
+        book is 404, a bad id is 400.
         """
         from .books import check_book_id
 
         try:
             check_book_id(book_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         try:
             detail = get_book_detail(
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
+                validate=True,
                 probe=_validate_probe(),
             )
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         except KeyError:
             return JSONResponse(
                 _error_shape(
@@ -2221,9 +2234,7 @@ def create_app(
         return {"drives": drives}
 
     @app.post("/api/books/{book_id}/transfer")
-    async def _transfer(
-        book_id: str, payload: dict[str, Any] | None = None
-    ) -> JSONResponse:
+    async def _transfer(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Copy the book's valid bundle to an outside destination (202+job).
 
         Body ``{destination: <absolute path>, force?: bool, bundle?: <rel>}``.
@@ -2241,9 +2252,7 @@ def create_app(
         try:
             check_book_id(book_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         body = payload or {}
         destination = body.get("destination")
         force = body.get("force", False)
@@ -2279,28 +2288,23 @@ def create_app(
             from .transfer import validate_destination as _validate_dest
         except ImportError as exc:
             return JSONResponse(
-                _error_shape(
-                    book_id, "plan-failed", f"{book_id}: plan-failed: {exc}"
-                ),
+                _error_shape(book_id, "plan-failed", f"{book_id}: plan-failed: {exc}"),
                 status_code=500,
             )
         try:
             await asyncio.to_thread(_validate_dest, destination)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), "dest", "bad-destination"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), "dest", "bad-destination"), status_code=400)
         try:
             detail = get_book_detail(
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
+                validate=True,
                 probe=_validate_probe(),
             )
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         except KeyError:
             return JSONResponse(
                 _error_shape(
@@ -2312,9 +2316,7 @@ def create_app(
             )
         bundles = detail.get("bundles") or []
         if wanted_bundle:
-            picked = next(
-                (b for b in bundles if b.get("path") == wanted_bundle), None
-            )
+            picked = next((b for b in bundles if b.get("path") == wanted_bundle), None)
             if picked is None:
                 return JSONResponse(
                     _error_shape(
@@ -2334,9 +2336,7 @@ def create_app(
                     status_code=409,
                 )
         else:
-            picked = next(
-                (b for b in bundles if b.get("valid") and b.get("path")), None
-            )
+            picked = next((b for b in bundles if b.get("valid") and b.get("path")), None)
             if picked is None:
                 return JSONResponse(
                     _error_shape(
@@ -2380,9 +2380,7 @@ def create_app(
         )
 
     @app.post("/api/books/{book_id}/open-folder")
-    async def _open_folder(
-        book_id: str, payload: dict[str, Any] | None = None
-    ) -> JSONResponse:
+    async def _open_folder(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Open the transfer destination in the OS file manager (Windows).
 
         Body ``{destination?: <absolute path>}`` (defaults to the book's
@@ -2395,9 +2393,7 @@ def create_app(
         try:
             check_book_id(book_id)
         except ValueError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
+            return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         body = payload or {}
         destination = body.get("destination")
         if destination is None:
@@ -2407,9 +2403,7 @@ def create_app(
                 record = await asyncio.to_thread(_get_record, root, book_id)
             except Exception:
                 record = None
-            destination = (
-                record.get("destination") if isinstance(record, dict) else None
-            )
+            destination = record.get("destination") if isinstance(record, dict) else None
             if not destination:
                 return JSONResponse(
                     _error_shape(

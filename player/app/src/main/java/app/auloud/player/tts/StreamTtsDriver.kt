@@ -21,29 +21,13 @@ interface StreamTtsListener {
     fun onRangeStart(utteranceId: String, start: Int, end: Int) {}
 }
 
-/**
- * ST3: seam for live `speak()` streaming over the system TTS engine.
- *
- * Single `TextToSpeech` instance, voice set per utterance (plan variant
- * (a)); a two-instance variant (b) implements this same seam later only
- * if the ST0 gate chooses it. Pure Kotlin except the Android
- * implementation below; tests inject a fake.
- *
- * Returning false means the utterance was not queued (not ready, blank
- * text, unknown or online-only voice, engine error): callers map it to
- * an error event on that id. `stop()` clears the engine queue; dropped
- * utterances produce no callbacks, and the core's attempt bump makes
- * stragglers stale anyway.
- *
- * API 24 safe: `TextToSpeech` constructor plus API 21 calls only
- * (`speak` with params, `playSilentUtterance`, `stop`).
- */
+/** A chapter uses one driver. System voices use local names, neural voices use full IDs. */
 interface StreamTtsDriver {
     /** True once the engine reported `SUCCESS` (false = not ready). */
     val isReady: Boolean
 
     /**
-     * Offline system voice names usable by [speak] (empty when not
+     * Offline voice names usable by [speak] (empty when not
      * ready): the service refuses the stream before any silence when
      * the needed voice is absent.
      */
@@ -59,7 +43,7 @@ interface StreamTtsDriver {
     fun setListener(listener: StreamTtsListener?)
 
     /**
-     * Queue [text] with the named offline system voice at [speechRate]
+     * Queue [text] with the named offline voice at [speechRate]
      * (clamped to [MIN_TTS_SPEED]..[MAX_TTS_SPEED]) and per-utterance
      * [volume] (0..1, ST6 calibrates it; the param attenuates only).
      */

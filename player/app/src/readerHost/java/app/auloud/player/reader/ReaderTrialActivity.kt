@@ -1,0 +1,158 @@
+package app.auloud.player.reader
+
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import app.auloud.player.bundle.Block
+import app.auloud.player.bundle.ChapterText
+import app.auloud.player.bundle.Sentence
+import app.auloud.player.data.ReaderMark
+import app.auloud.player.storage.FileBundleStorage
+import app.auloud.player.tts.StreamTextRange
+import app.auloud.player.ui.theme.AuloudTheme
+import app.auloud.player.ui.theme.ThemeMode
+import java.io.File
+import kotlinx.coroutines.delay
+
+class ReaderTrialActivity : ComponentActivity() {
+    private val chapter = ChapterText("2.0", 1, "Harbor", blocks = (1..160).map { id ->
+        val line = "Boats moved along the harbor wall. The ferry carried passengers past the lighthouse on trip $id."
+        Block(id, "para", sentences = listOf(Sentence(id, "narrator", text = line)))
+    })
+    private val marks = (1..160).map {
+        ReaderMark(it.toLong(), "harbor", 0, it, 38, it, 61, true, "ferry", "")
+    }
+    private enum class Phase { Ready, Reading, Pdf, Manual }
+    private var phase by mutableStateOf(Phase.Ready)
+    private var word by mutableIntStateOf(0)
+    private var page by mutableIntStateOf(1)
+    @Volatile var readingDone = false
+        private set
+    @Volatile var pdfDone = false
+        private set
+    @Volatile var lastPage = 0
+        private set
+    @Volatile var pixelWidth = 0
+        private set
+    @Volatile var pixelHeight = 0
+        private set
+    @Volatile var frameCount = 0
+        private set
+    @Volatile var renderedBytes = 0L
+        private set
+    @Volatile var fidelity = true
+        private set
+
+    fun showWord(index: Int) { word = index }
+    fun startReading() { phase = Phase.Reading }
+    fun startPdf() { phase = Phase.Pdf }
+    fun manualPage(number: Int) {
+        phase = Phase.Manual
+        page = number
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val pdf = File(cacheDir, "reader-trial.pdf")
+        createPdf(pdf)
+        val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath)
+        setContent {
+            AuloudTheme(ThemeMode.Light) {
+                Box(Modifier.fillMaxSize()) {
+                    if (phase == Phase.Pdf || phase == Phase.Manual) {
+                        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                        val width = if (phase != Phase.Manual) 420.dp else if (landscape) 520.dp else 360.dp
+                        OriginalPdfView(source, page, {}, Modifier.width(width), ::observeFrame)
+                    } else {
+                        val sid = word / 5 + 1
+                        val start = (word % 5) * 6
+                        ChapterContent(
+                            ReaderState(
+                                chapter = chapter, currentSid = sid, isPlaying = true,
+                                spokenRange = StreamTextRange(sid, start, start + 5)
+                            ),
+                            ReaderFontSize.Medium, ReaderLineSpacing.Normal, false,
+                            {}, {}, {}, {}, chapterMarks = marks
+                        )
+                    }
+                }
+                LaunchedEffect(phase) {
+                    when (phase) {
+                        Phase.Reading -> {
+                            for (i in 1..150) {
+                                word = i
+                                delay(28)
+                            }
+                            delay(350)
+                            readingDone = true
+                        }
+                        Phase.Pdf -> {
+                            for (i in 1..24) {
+                                page = i
+                                delay(145)
+                            }
+                            for (i in 23 downTo 2) {
+                                page = i
+                                delay(18)
+                            }
+                            while (lastPage != 2) delay(25)
+                            delay(250)
+                            pdfDone = true
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeFrame(number: Int, bitmap: Bitmap) {
+        pixelWidth = bitmap.width
+        pixelHeight = bitmap.height
+        val center = bitmap.getPixel(pixelWidth / 2, pixelHeight / 2)
+        fidelity = fidelity && center == pageColor(number) && bitmap.getPixel(2, 2) == Color.WHITE
+        renderedBytes += bitmap.allocationByteCount
+        frameCount++
+        lastPage = number
+    }
+
+    private fun pageColor(page: Int) = Color.rgb(page * 9, 80, 150)
+
+    private fun createPdf(file: File) {
+        val paint = Paint().apply { textSize = 14f }
+        val document = PdfDocument()
+        try {
+            for (number in 1..24) {
+                val sheet = document.startPage(PdfDocument.PageInfo.Builder(612, 792, number).create())
+                paint.color = Color.BLACK
+                repeat(34) {
+                    sheet.canvas.drawText("Harbor log $number. The ferry left the lighthouse at dawn.", 40f, 40f + it * 20, paint)
+                }
+                paint.color = pageColor(number)
+                sheet.canvas.drawRect(260f, 350f, 352f, 442f, paint)
+                document.finishPage(sheet)
+            }
+            file.outputStream().use { document.writeTo(it) }
+        } finally {
+            document.close()
+        }
+    }
+}

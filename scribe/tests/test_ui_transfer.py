@@ -169,9 +169,7 @@ def test_validate_unknown_and_bad_id(tmp_path: Path) -> None:
     assert bad.status_code == 400
     assert bad.json()["rule"] == "path-traversal"
     # Token guard (POST needs it; GET detail does not).
-    denied = client.post(
-        f"/api/books/{_book_id}/validate", json={}, headers=LOCAL
-    )
+    denied = client.post(f"/api/books/{_book_id}/validate", json={}, headers=LOCAL)
     assert denied.status_code == 403
 
 
@@ -381,9 +379,7 @@ def test_forced_transfer_failure_keeps_old_destination(
     assert final["error"]["rule"] == "unwritable"
     assert (dest / "b1" / "manifest.json").read_bytes() == before
     leftovers = [
-        p.name
-        for p in dest.iterdir()
-        if p.name.endswith(".auloud-bak") or ".tmp-" in p.name
+        p.name for p in dest.iterdir() if p.name.endswith(".auloud-bak") or ".tmp-" in p.name
     ]
     assert leftovers == []
 
@@ -451,9 +447,7 @@ def test_open_folder_mocked_and_missing_record(tmp_path: Path) -> None:
     client, token = _api_client(ws, open_fn=lambda p: seen.append(p))
     headers = _auth(token)
     # No transfer yet and no explicit destination: 400.
-    missing = client.post(
-        f"/api/books/{book_id}/open-folder", json={}, headers=headers
-    )
+    missing = client.post(f"/api/books/{book_id}/open-folder", json={}, headers=headers)
     assert missing.status_code == 400
     target = tmp_path / "somewhere"
     target.mkdir()
@@ -611,3 +605,35 @@ def test_slow_destination_check_does_not_block_health(
     health, lag = asyncio.run(run())
     assert health.status_code == 200
     assert lag < 0.5, f"event loop was blocked for {lag:.2f}s by the destination check"
+
+
+def test_refresh_never_probes_and_actions_recheck_cached_success(tmp_path: Path) -> None:
+    ws, book_id = _make_valid_transfer_book(tmp_path)
+    original = _stub_probe({"ch001.mp3": 1832400, "ch002.mp3": 1640100})
+    calls = []
+
+    def probe(path):
+        calls.append(path)
+        return original(path)
+
+    client, token = _api_client(ws, probe=probe)
+    headers = _auth(token)
+    url = f"/api/books/{book_id}"
+    assert client.get(url, headers=headers).json()["validation_status"] == "needs_revalidation"
+    assert client.get("/api/books", headers=headers).json()["books"][0]["valid"] is False
+    assert not calls
+    assert client.post(url + "/validate", headers=headers).json()["valid"]
+    assert len(calls) == 2
+    assert client.get(url, headers=headers).json()["validation_status"] == "verified"
+    assert client.get("/api/books", headers=headers).json()["books"][0]["valid"]
+    assert len(calls) == 2
+    assert client.post(url + "/validate", headers=headers).json()["valid"]
+    assert len(calls) == 4
+    (tmp_path / "dest").mkdir()
+    other, token = _api_client(ws, probe=_stub_probe())
+    response = other.post(
+        url + "/transfer", headers=_auth(token), json={"destination": str(tmp_path / "dest")}
+    )
+    assert response.status_code == 409
+    assert response.json()["rule"] == "no-valid-bundle"
+    assert client.get(url, headers=headers).json()["validation_status"] == "invalid"

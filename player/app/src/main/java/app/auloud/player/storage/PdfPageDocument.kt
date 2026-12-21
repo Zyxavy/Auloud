@@ -42,12 +42,21 @@ private suspend fun copyPdfToSeekableFile(context: Context, original: ParcelFile
     }
 }
 
-internal fun PdfRenderer.renderPage(index: Int): Bitmap = openPage(index).use { page ->
-    val scale = 1200f / maxOf(page.width, page.height)
-    val width = (page.width * scale).roundToInt().coerceAtLeast(1)
-    val height = (page.height * scale).roundToInt().coerceAtLeast(1)
-    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-        eraseColor(Color.WHITE)
-        page.render(this, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+internal fun pdfRenderSize(width: Int, height: Int, targetWidth: Int): Pair<Int, Int> {
+    require(width > 0 && height > 0 && targetWidth > 0)
+    val scale = minOf(targetWidth.toDouble() / width, 1200.0 / maxOf(width, height))
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+}
+
+internal fun PdfRenderer.renderPage(index: Int, targetWidth: Int): Bitmap = openPage(index).use { page ->
+    val (width, height) = pdfRenderSize(page.width, page.height, targetWidth)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
+        bitmap.eraseColor(Color.WHITE)
+        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        bitmap
+    } catch (error: Throwable) {
+        bitmap.recycle()
+        throw error
     }
 }

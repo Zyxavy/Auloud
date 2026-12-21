@@ -53,10 +53,7 @@ class _FakeVoice:
         self.calls += 1
         self.configs.append(config)
         # One chunk per word: proves concatenation across chunks.
-        return [
-            _FakeChunk(np.full(100, 0.5, dtype=np.float32), self.rate)
-            for _ in text.split()
-        ]
+        return [_FakeChunk(np.full(100, 0.5, dtype=np.float32), self.rate) for _ in text.split()]
 
 
 def _pair(models_dir: Path, stem: str) -> tuple[Path, Path]:
@@ -112,9 +109,7 @@ def test_engine_missing_voices_is_file_not_found(tmp_path: Path) -> None:
         PiperEngine(tmp_path, voice_loader=lambda *a: None)
 
 
-def test_engine_missing_runtime_is_import_error(
-    tmp_path: Path, monkeypatch: object
-) -> None:
+def test_engine_missing_runtime_is_import_error(tmp_path: Path, monkeypatch: object) -> None:
     import sys
 
     _pair(tmp_path, "v")
@@ -230,9 +225,7 @@ def test_check_piper_models_info_without_pairs(tmp_path: Path) -> None:
     assert "optional" in result.detail
 
 
-def test_check_piper_models_missing_runtime_is_fail(
-    tmp_path: Path, monkeypatch: object
-) -> None:
+def test_check_piper_models_missing_runtime_is_fail(tmp_path: Path, monkeypatch: object) -> None:
     import sys
 
     mp = monkeypatch  # type: ignore[union-attr]

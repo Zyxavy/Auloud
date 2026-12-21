@@ -20,10 +20,7 @@ def _epub(path: Path) -> Path:
     ch1 = epub.EpubHtml(title="Chapter One", file_name="ch1.xhtml", lang="en")
     # Single quotes: a quoted region spanning two sentences splits into two
     # dialogue sentences that share one quote key (MV2).
-    ch1.content = (
-        "<h1>Chapter One</h1>"
-        "<p>'Stop. You shall not pass.' he shouted angrily.</p>"
-    )
+    ch1.content = "<h1>Chapter One</h1><p>'Stop. You shall not pass.' he shouted angrily.</p>"
     book.add_item(ch1)
     book.toc = [epub.Link("ch1.xhtml", "Chapter One", "ch1")]
     book.add_item(epub.EpubNcx())

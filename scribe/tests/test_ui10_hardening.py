@@ -556,7 +556,8 @@ def test_bad_field_types_are_shaped(tmp_path: Path) -> None:
     resp = client.post("/api/voices/sample", json={"regenerate": "yes"}, headers=headers)
     assert resp.status_code == 400
     resp = client.post(
-        "/api/books/abc/transfer", json={"destination": "/tmp/x", "force": "yes"},
+        "/api/books/abc/transfer",
+        json={"destination": "/tmp/x", "force": "yes"},
         headers=headers,
     )
     assert resp.status_code == 400
@@ -634,9 +635,7 @@ def test_sse_query_param_reconnect_and_heartbeat(tmp_path: Path) -> None:
     assert "id: 1\n" not in resumed.text
     assert "id: 3" in resumed.text
     # Bad offset falls back to 0 (full replay, never 500).
-    bad_off = client.get(
-        f"/api/jobs/{job_id}/events", headers={**headers, "Last-Event-ID": "junk"}
-    )
+    bad_off = client.get(f"/api/jobs/{job_id}/events", headers={**headers, "Last-Event-ID": "junk"})
     assert bad_off.status_code == 200
     assert "id: 1" in bad_off.text
 
@@ -780,9 +779,7 @@ def test_pause_refused_for_voices_and_transfer(tmp_path: Path) -> None:
     }
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     probe = _stub_probe({"ch001.mp3": 1832400, "ch002.mp3": 1640100})
-    t_client, t_token = _api_client(
-        ws, spawner=FakeSpawner(ws), validate_probe=probe
-    )
+    t_client, t_token = _api_client(ws, spawner=FakeSpawner(ws), validate_probe=probe)
     t_headers = _auth(t_token)
     dest = tmp_path / "tablet"
     dest.mkdir(parents=True, exist_ok=True)

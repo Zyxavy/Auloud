@@ -202,9 +202,7 @@ class RichProgressListener:
             chapter = event.get("chapter")
             title = event.get("title") or ""
             total = event.get("chapters_total") or self.total
-            self._progress.update(
-                self._task, description=f"[{chapter}/{total}] {title}"
-            )
+            self._progress.update(self._task, description=f"[{chapter}/{total}] {title}")
             self._progress.advance(self._task)
         elif kind == "build_done":
             self._progress.update(self._task, description="Rendering chapters")

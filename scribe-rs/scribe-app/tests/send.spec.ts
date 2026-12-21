@@ -8,6 +8,7 @@ const bundle = fixture("validate.json").bundles[0];
 async function open(page: Page, extra: Record<string, Answer> = {}) {
   await installApi(page, {
     "GET /api/books": "books-list.json",
+    "POST /api/books/book-alice/validate": "validate.json",
     "GET /api/books/book-alice": { body: { ...fixture("book-detail.json"), id: "book-alice", bundles: [bundle] } },
     ...extra,
   });
@@ -30,6 +31,20 @@ test("send from the keyboard and clear the pairing code", async ({ page }) => {
   await expect(send).toContainText("Received demo bundle");
   await expect(send.getByLabel("Pairing code")).toHaveValue("");
   await send.screenshot({ path: "tests/screenshots/send.png" });
+});
+
+test("Wi-Fi refuses a failed selection even when a different bundle passes", async ({ page }) => {
+  const send = await open(page, {
+    "POST /api/books/book-alice/validate": { body: {
+      ...fixture("validate.json"),
+      bundles: [{ ...bundle, valid: false }, { ...bundle, path: "bundles/other" }],
+    } },
+  });
+  await send.getByLabel("Tablet address").fill("192.168.1.5");
+  await send.getByLabel("Pairing code").fill("012345");
+  await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
+  await expect(send).toContainText("The selected audiobook did not pass its checks");
+  await expect(send.getByLabel("Pairing code")).toHaveValue("");
 });
 
 test("another book reuses the tablet address with a blank pairing code", async ({ page }) => {

@@ -3,6 +3,8 @@
 
 use std::slice;
 
+mod speech;
+
 pub fn peak(samples: &[f32]) -> Option<f32> {
     player_audio::peak(samples.iter().copied())
 }
@@ -25,6 +27,27 @@ pub fn pcm16(samples: &[f32], voice: f32, chapter: f32, output: &mut [i16]) -> O
 
 fn valid<T>(ptr: *const T, len: usize) -> bool {
     !ptr.is_null() && ptr.is_aligned() && len <= isize::MAX as usize / size_of::<T>()
+}
+
+/// Returns a mask in Python REASON_CODES order, or -1 for unsupported input.
+///
+/// # Safety
+/// Input must remain readable and unchanged for len floats throughout the call.
+#[no_mangle]
+pub unsafe extern "C" fn scribe_inspect_speech(
+    input: *const f32,
+    len: usize,
+    speed: f64,
+    spoken: usize,
+    expanded: usize,
+    slack: f64,
+    heavy: bool,
+) -> i32 {
+    if !valid(input, len) || !speed.is_finite() || speed <= 0.0 {
+        return -1;
+    }
+    let samples = unsafe { slice::from_raw_parts(input, len) };
+    speech::inspect_speech(samples, speed, spoken, expanded, slack, heavy)
 }
 
 /// Returns the sample count or -1 on failure.

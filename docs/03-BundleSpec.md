@@ -1,8 +1,8 @@
-# Bundle Spec v2.0
+# Bundle Spec v1.3 and v2.0
 
-The **book bundle** is the contract between Scribe (PC) and the Player (Android). Scribe writes it; the Player only reads it. Change this document before changing either program.
+The **book bundle** is the contract between Scribe (PC) and the Player (Android). Scribe writes PC bundles. The Player also writes device bundles. Change this document before changing either program.
 
-Changelog: v2.0 adds unrendered books (D-082, Slice 9 IN1): text plus sentence structure with no audio and no timings. A `render_state` field (`none`, `partial`, `complete`) makes `audio`, `duration_ms`, `start_ms` and `end_ms` conditional; on-device speakers are the reserved keys `narrator` and `dialogue`. Because required fields become conditional, this is a major version. Readers accept `spec_version` "1.0", "1.1", "1.2" and "2.0". Scribe writes "2.0" only for unrendered or partially rendered books; fully rendered PC books keep writing "1.1" (full) or "1.2" (range). v1.2 was additive only for range builds (D7). A range render lists only rendered chapters, renumbered consecutively 1..K, each MAY carry `source_index` (1-based chapter number in the source book), and the bundle `id` is derived from the source hash **plus the range** (full builds keep the existing id). Old Players ignore the extra field (`ignoreUnknownKeys`). No existing required field changes in v1.2. Under v1.2, Scribe wrote "1.1" for full builds (no `source_index`, byte-identical to v1.1) and "1.2" for range builds (with `source_index`). v2.0 part 2 (RN1, D-102) adds device rendering, additive inside 2.0 with no version bump: AAC-LC in M4A as a second audio entry alongside MP3 (mixed books legal, per-chapter format from the file extension), an optional per-chapter `render_fingerprint`, an optional manifest `gain_db` per role, an optional manifest `encoder_offset_ms`, and partial-book playlist/progress rules at spec level only. The AAC duration tolerance is provisional until the RN10 beep measurement confirms or loosens it.
+Changelog: v2.0 adds unrendered books (D-082, Slice 9 IN1): text plus sentence structure with no audio and no timings. A `render_state` field (`none`, `partial`, `complete`) makes `audio`, `duration_ms`, `start_ms` and `end_ms` conditional; on-device speakers are the reserved keys `narrator` and `dialogue`. Because required fields become conditional, this is a major version. v1.2 was additive only for range builds (D7). A range render lists only rendered chapters, renumbered consecutively 1..K, each MAY carry `source_index` (1-based chapter number in the source book), and the bundle `id` is derived from the source hash **plus the range** (full builds keep the existing id). Old Players ignore the extra field (`ignoreUnknownKeys`). No existing required field changes in v1.2. Under v1.2, Scribe wrote "1.1" for full builds (no `source_index`, byte-identical to v1.1) and "1.2" for range builds (with `source_index`). v2.0 part 2 (RN1, D-102) adds device rendering, additive inside 2.0 with no version bump: AAC-LC in M4A as a second audio entry alongside MP3 (mixed books legal, per-chapter format from the file extension), an optional per-chapter `render_fingerprint`, an optional manifest `gain_db` per role, an optional manifest `encoder_offset_ms`, and partial-book playlist/progress rules at spec level only. The AAC duration tolerance is provisional until the RN10 beep measurement confirms or loosens it.
 
 ## 1. Folder layout
 
@@ -10,8 +10,8 @@ Changelog: v2.0 adds unrendered books (D-082, Slice 9 IN1): text plus sentence s
 <BookName>/
   manifest.json
   cover.jpg                # optional
-  source/book.epub         # the original file, unchanged (or book.pdf)
-  audio/ch001.mp3          # or ch001.m4a for device-rendered chapters (section 2)
+  source/book.epub         # original EPUB or PDF unless explicitly omitted in 1.3
+  audio/ch001.mp3          # or ch001.ogg in 1.3 or ch001.m4a in 2.0
   audio/ch002.mp3
   text/ch001.json
   text/ch002.json
@@ -23,7 +23,7 @@ Rules:
 - All text files are UTF-8 (NFC normalized), with `\n` line endings.
 - All times are **integer milliseconds** (rendered chapters only; unrendered chapters carry no times).
 - `text/chNNN.json` files always exist: text plus sentence structure is present even with no audio.
-- Audio files (`audio/chNNN.mp3` for MP3 chapters, `audio/chNNN.m4a` for AAC chapters, section 2) exist only for rendered chapters. A `none` book (section 3) has no `audio/` files at all; a `partial` book has audio only for its rendered chapters.
+- Audio files (`audio/chNNN.mp3` for MP3 chapters, `audio/chNNN.ogg` for Opus chapters, `audio/chNNN.m4a` for AAC chapters, section 2) exist only for rendered chapters. A `none` book (section 3) has no `audio/` files at all; a `partial` book has audio only for its rendered chapters.
 - The Player ignores unknown fields, so newer Scribe versions can add fields without breaking older Players. A change of the major number in `spec_version` (e.g. 2.0) means breaking changes.
 
 ## 2. Audio
@@ -40,11 +40,34 @@ For MP3, CBR keeps seeking and timestamps accurate; variable bitrate can make th
 
 AAC has no frame-level CBR the way MP3 does, so the spec states the AAC bitrate honestly: the encoder runs constrained targeting 64 kbps mono, and validation checks the *average* bitrate against 64 kbps within tolerance (section 7), never frame sizes. Manifest `cbr: true` on an AAC book means the constrained setting was used, not that frames are identical.
 
-Per-chapter format: a chapter's format comes from its `audio` path extension (`.mp3` or `.m4a`, 1.x books always `.mp3`); the extension must agree with the probed codec (section 7). Mixed books (some chapters MP3 from Scribe, some M4A from the device) are legal: the manifest `audio` object carries the shared channel/rate/bitrate params, its `format` matches at least one rendered chapter, and each chapter is checked against its own extension. Per-chapter extension plus probe are authoritative, never the manifest value alone.
+The chapter extension determines the expected codec. The probe must agree with the extension.
+
+| Version | Manifest `audio.format` | Chapter extensions |
+| --- | --- | --- |
+| 1.0 through 1.2 | `mp3` | `.mp3` |
+| 1.3 | `mp3` or `opus` | All `.mp3` or all `.ogg`, matching the manifest |
+| 2.0 with audio | `mp3` or `m4a` | `.mp3` and `.m4a` may coexist. At least one chapter matches the manifest. |
+
+For Opus, Scribe runs FFmpeg as a separate process with `-c:a libopus -ac 1 -b:a 32k -vbr off -frame_duration 20`. Each chapter has one Ogg Opus stream. The manifest declares the decoded rate of 48000 Hz, independent of the input sample rate.
+
+```json
+{ "format": "opus", "channels": 1, "sample_rate": 48000, "bitrate_kbps": 32, "cbr": true }
+```
 
 Section 2 applies to rendered chapters only. Unrendered books (`render_state` `none`, section 3) carry no audio at all and omit the manifest `audio` object. Partial books (`partial`) carry audio only for their rendered chapters; the manifest `audio` object is present for `partial` and `complete` books.
 
 ## 3. `manifest.json`
+
+For fully rendered PC books, Scribe includes the original file by default and writes MP3 in version 1.1 for full books or 1.2 for ranges. Selecting Opus or explicitly omitting the original selects version 1.3 for the manifest and every chapter file (D-268). Either option works independently. Both preserve the book `type`, source-derived `id`, range numbering and `source_index`, named speakers, and sentence timings.
+
+Version 1.3 requires a `source` object with the original file's SHA-256 as 64 hexadecimal digits. Exactly one of these forms applies.
+
+| Export | Required fields besides `sha256` | Bundle contents |
+| --- | --- | --- |
+| Include original | `file` with the source path, no `omitted` key | Unchanged original at the referenced path |
+| Omit original | `"omitted": true`, no `file` key | No `source/` directory |
+
+A missing or unreadable source must never trigger automatic omission. With explicit omission, the hash preserves identity. The Player cannot verify the source bytes or offer Original PDF or EPUB views. Playback and synchronized text remain available.
 
 ```json
 {
@@ -70,7 +93,7 @@ Section 2 applies to rendered chapters only. Unrendered books (`render_state` `n
 }
 ```
 
-Required fields (1.x): `spec_version`, `id`, `title`, `type`, `audio`, `chapters` (each with `index`, `title`, `audio`, `text`, `duration_ms`). In 2.0 the manifest `audio` and the per-chapter `audio`/`duration_ms` are conditional (see below); everything else keeps its 1.x status. Everything else is optional. `id` is a UUID that never changes for a given book; the Player keys saved progress by it. Range builds (Slice 6 D7): the bundle lists only rendered chapters, renumbered consecutively 1..K (`index` and file stems `ch001` follow the bundle order, not the source order). Each entry MAY carry `source_index` (1-based chapter number in the source book; absent for full builds, never null). The bundle `id` for a range build is UUIDv5 over `auloud:book:<sha256-hex>:chapters:<a-b,c>` (source hash plus the selected source indices); a full build keeps the existing id (UUIDv5 over `auloud:book:<sha256-hex>`), so the Player keeps saved progress across rebuilds and different ranges never collide.
+Required fields (1.x): `spec_version`, `id`, `title`, `type`, `audio`, `chapters` (each with `index`, `title`, `audio`, `text`, `duration_ms`). In 2.0 the manifest `audio` and the per-chapter `audio`/`duration_ms` are conditional (see below); everything else keeps its 1.x status. Other fields are optional except for the 1.3 source requirement. `id` is a UUID that never changes for a given book; the Player keys saved progress by it. Range builds (Slice 6 D7): the bundle lists only rendered chapters, renumbered consecutively 1..K (`index` and file stems `ch001` follow the bundle order, not the source order). Each entry MAY carry `source_index` (1-based chapter number in the source book; absent for full builds, never null). The bundle `id` for a range build is UUIDv5 over `auloud:book:<sha256-hex>:chapters:<a-b,c>` (source hash plus the selected source indices); a full build keeps the existing id (UUIDv5 over `auloud:book:<sha256-hex>`), so the Player keeps saved progress across rebuilds and different ranges never collide.
 
 Spec 2.0 unrendered books (Slice 9 IN1, D-082): a book with text and sentence structure but no audio and no timings. The manifest carries `render_state`, one of `none` (no chapter rendered), `partial` (some chapters rendered) or `complete` (every chapter rendered). `render_state` is required in 2.0 manifests and absent (never null) in 1.x manifests. Conditional fields in 2.0, by per-chapter rendered state: a rendered chapter entry carries `audio` (non-blank path) and `duration_ms` (positive integer) exactly as in 1.x; an unrendered chapter entry omits both keys (absent, never null) and always carries `text`. The manifest `audio` object is omitted for `none` books and present for `partial` and `complete` books. Per-chapter state is inferred from the presence of `duration_ms`; the manifest `render_state` must agree with it (`none`: every chapter unrendered; `partial`: at least one of each; `complete`: every chapter rendered).
 
@@ -158,7 +181,7 @@ Sentence fields:
 | --- | --- | --- |
 | `sid` | yes | integer, starts at 1 and increases by 1 through the chapter (across blocks) |
 | `speaker` | yes | key in `manifest.voices` (`"narrator"` for narration; in 2.0 books only `"narrator"` or `"dialogue"`, section 3) |
-| `start_ms`, `end_ms` | 1.x yes; 2.0 conditional | position in this chapter's audio file (MP3 or M4A). Present with integer timings for rendered chapters; omitted (absent, never null) for every sentence of an unrendered chapter. Within one chapter file, either every sentence carries both keys or none does. |
+| `start_ms`, `end_ms` | 1.x yes; 2.0 conditional | position in this chapter's audio file (MP3, Ogg Opus or M4A). Present with integer timings for rendered chapters; omitted (absent, never null) for every sentence of an unrendered chapter. Within one chapter file, either every sentence carries both keys or none does. |
 | `text` | yes | display text, UTF-8 |
 | `spans` | no | inline formatting: `[{"start": 0, "end": 3, "style": "italic"}]`, character offsets into `text`; styles: `italic`, `bold` |
 | `page` | no | 1-based source page in `source/book.pdf` (PDF text path only; absent for EPUB, never null) |
@@ -186,7 +209,7 @@ Rules: `page` on a sentence is the 1-based source page it was extracted from. `p
 
 Legacy page-sync only (v1.0 option (b), still valid): a chapter MAY instead carry `pages` without `blocks` (no sentences). The Player shows a page until playback reaches the next page's `start_ms`.
 
-Range bundles (v1.2, D7): a chapter file's `chapter` is the consecutive bundle index (1..K) and it MAY carry `source_index` (the 1-based source-book chapter it was rendered from; absent for full builds, never null). Example: source chapters 3-4 rendered as a range become bundle chapters 1-2 with `source_index` 3 and 4. Readers ignore `source_index` for layout and playback; it exists so operators can map a range bundle back to the source book.
+Range bundles (v1.2 and v1.3, D7): a chapter file's `chapter` is the consecutive bundle index (1..K) and it MAY carry `source_index` (the 1-based source-book chapter it was rendered from; absent for full builds, never null). Example: source chapters 3-4 rendered as a range become bundle chapters 1-2 with `source_index` 3 and 4. Readers ignore `source_index` for layout and playback; it exists so operators can map a range bundle back to the source book.
 
 ## 6. Timing rules
 
@@ -195,22 +218,23 @@ Rules 1-5 apply to rendered chapters and sentences (those carrying timings). Unr
 1. `start_ms` of the first sentence in a chapter is 0.
 2. For every sentence: `0 <= start_ms < end_ms <= duration_ms`.
 3. Sentences are in order and do not overlap; the next sentence's `start_ms` is at or after the previous `end_ms`. Short gaps for pauses are allowed; the Player highlights the previous sentence until the next `start_ms`.
-4. `duration_ms` in the manifest, the chapter file, and the probed audio agree within 50 ms for MP3 chapters. For M4A chapters the tolerance is provisionally the same 50 ms (PROVISIONAL until the RN10 beep measurement confirms or loosens it); the measured encoder constant is recorded as manifest `encoder_offset_ms` and applied to timings when they are written, so readers need no per-format correction.
+4. `duration_ms` in the manifest, the chapter file, and the probed audio agree within 50 ms for MP3 and Opus chapters. For Ogg Opus, compute playable milliseconds as `(final granule position - OpusHead pre-skip) / 48`. The final granule accounts for end trimming. Readers apply no extra offset. For M4A chapters the tolerance is provisionally the same 50 ms (PROVISIONAL until the RN10 beep measurement confirms or loosens it); the measured encoder constant is recorded as manifest `encoder_offset_ms` and applied to timings when they are written, so readers need no per-format correction.
 5. Timings are measured on the same continuous buffer that was encoded, not summed from separate per-sentence files after encoding. Encoder delay is a constant offset recorded in `encoder_offset_ms`, not per-sentence drift.
 
 ## 7. Validation (Scribe runs this before finishing)
 
-- All referenced files exist; `sha256` of the source matches.
+- All referenced files exist. Verify the source hash against the included file. Skip that comparison for explicit omission in 1.3.
+- Reject `source.omitted` outside 1.3. In 1.3 reject missing or invalid hashes, both `file` and `omitted`, neither key, and any `omitted` value other than boolean `true`. A null `file` still counts as a key.
 - Every `speaker` exists in `manifest.voices`.
 - `sid` values are consecutive; timing rules in section 6 hold.
-- Chapter `audio` paths end in `.mp3` or `.m4a` (1.x books: always `.mp3`); the extension decides the expected codec. Manifest `audio.format` is `mp3` or `m4a` and matches at least one rendered chapter (`none` books carry no `audio` object, so the rule is vacuous for them). Mixed MP3/M4A books are legal.
+- Reject any extension, codec, or manifest format outside the applicable row in section 2. Check each Opus chapter for Ogg framing, mono Opus, a 48000 Hz decoded rate, 32 kbps CBR with 20 ms frames, and the duration tolerance in section 6.
 - MP3 chapters: codec mp3, mono, CBR frames, average bitrate within tolerance of 64 kbps, duration within 50 ms of `duration_ms`. M4A chapters: codec aac in an mp4/m4a container, mono, average bitrate within 16 kbps of 64 kbps (no frame-size check: AAC has no MP3-style CBR frames, so the average wanders with content and the check catches gross misconfiguration only), duration within the provisional 50 ms AAC tolerance of `duration_ms`.
 - Text is valid UTF-8.
-- `spec_version` is "1.0", "1.1", "1.2" or "2.0" (manifest and every chapter file; readers accept all four, writers pick per section 3).
+- Readers accept `spec_version` "1.0", "1.1", "1.2", "1.3", and "2.0". Reject a version mismatch if either the chapter or the manifest declares "1.3".
 - `render_state` is absent in 1.x bundles and required in 2.0 bundles (`none`, `partial` or `complete`).
 - In 2.0 bundles: the manifest `audio` object is absent for `none` and present for `partial`/`complete`; each chapter entry carries `audio` plus `duration_ms` when rendered and omits both when unrendered (never one without the other); `render_state` agrees with the chapters (`none`: all unrendered; `partial`: at least one of each; `complete`: all rendered); chapter file `duration_ms` presence matches its manifest entry; within one chapter file either every sentence carries `start_ms`/`end_ms` or none does; unrendered chapters carry `blocks` and no `pages`; every sentence `speaker` is `narrator` or `dialogue` and `voices` contains both keys.
 - `gain_db` (when present, 2.0 only): non-empty object, keys a subset of `narrator`/`dialogue`, values finite numbers. `encoder_offset_ms` (when present, 2.0 only): integer. `render_fingerprint` (when present, 2.0 only, rendered chapters only): `engine` non-blank; `voices` and `speeds` carry `narrator` and `dialogue` (non-blank voice ids, speeds above 0); `engine_versions` non-empty with non-blank strings.
-- Invalid combinations are rejected naming the file and the rule, for example `manifest.json: render_state "half" must be one of none, partial, complete`, `manifest.json: chapter 2 has audio without duration_ms (rendered chapters need both)`, `text/ch001.json: sentence 3 carries timings but the chapter has no duration_ms`, `text/ch001.json: sentence 2 has speaker "Ana" (2.0 books allow only narrator and dialogue)`, `manifest.json: chapter 1 audio file "audio/ch001.ogg" must end in .mp3 or .m4a (per-chapter format comes from the extension)`, `audio/ch001.m4a: codec is 'mp3', expected 'aac' for .m4a chapters`, `manifest.json: gain_db has unknown role "Ana" (need narrator and/or dialogue)`.
+- Invalid combinations are rejected naming the file and the rule, for example `manifest.json: render_state "half" must be one of none, partial, complete`, `manifest.json: chapter 2 has audio without duration_ms (rendered chapters need both)`, `text/ch001.json: sentence 3 carries timings but the chapter has no duration_ms`, `text/ch001.json: sentence 2 has speaker "Ana" (2.0 books allow only narrator and dialogue)`, `manifest.json: 2.0 chapter 1 audio file "audio/ch001.ogg" must end in .mp3 or .m4a (per-chapter format comes from the extension)`, `audio/ch001.m4a: codec is 'mp3', expected 'aac' for .m4a chapters`, `manifest.json: gain_db has unknown role "Ana" (need narrator and/or dialogue)`.
 - Manifest chapter `index` values are consecutive 1..N in bundle order.
 - When `source_index` is present (manifest entry or chapter file): 1-based, unique, strictly increasing in bundle order; the chapter file `source_index` matches its manifest entry when both are present.
 - When `pages` is present with `blocks`: sorted by `page` and `start_ms`, first `start_ms` 0, each entry matches the first sentence on that page, page numbers 1-based.
@@ -226,7 +250,7 @@ Provide this as `scribe validate <bundle>`, and reuse the same checks in the Pla
 - Missing optional fields (cover, spans, pages, sentence page, source_index, gain_db, encoder_offset_ms, render_fingerprint) fall back to defaults.
 - Unknown fields are ignored, so v1.0 Players read v1.1 bundles (pages) and v1.2 range bundles (source_index, renumbered) as text, and older 2.0 readers skip part 2 fields they predate. Position stays `{book id, chapter index, position_ms}` where chapter index is the bundle-consecutive index; because range bundles carry a range-derived id, saved progress never points at the wrong chapter.
 - Partial books (spec level only; the player mapping is Slice 10 RN7 code, not contract): chapter `index` is the stable key and is never renumbered when later chapters render; playlist order follows bundle chapter order; an unrendered chapter has no media item. Progress stays `{book id, chapter index, ...}` in chapter coordinates. When playback reaches the end of the rendered portion it stops with a message (player UX, not a validation rule).
-- Version gate: a 1.x reader refuses a 2.0 bundle at the version check (`manifest.json: spec_version "2.0" must be "1.0", "1.1" or "1.2"`) and never reaches the missing-audio paths, so old Players fail cleanly with the file and the rule. A 2.0 reader accepts 1.x bundles unchanged (rendered books keep playing with read-along) and rejects anything newer the same way (for example "3.0").
+- Reject unsupported versions before opening audio. Older Players may reject 1.3 even if they support 2.0. For those Players, export MP3 with the original included.
 
 ## 9. Test bundle for Slice 1 (hand-made)
 

@@ -38,19 +38,26 @@ SPEED = 1.0
 SENTENCES = [
     "Yes.",
     "The quiet alder fox crosses the mossy hill at dawn.",
-    "She said nothing for a long moment, and the silence between them grew heavier than any answer she could have given him then.",
+    "She said nothing for a long moment, and the silence between "
+    "them grew heavier than any answer she could have given him then.",
     "Run.",
-    "Beyond the last fence the field opened into a wide grey pasture where the mist still hung in ribbons above the wet grass.",
+    "Beyond the last fence the field opened into a wide grey pasture "
+    "where the mist still hung in ribbons above the wet grass.",
     "What do you mean by that?",
-    "Every town keeps at least one secret it would rather the road forget, and this one had kept three.",
+    "Every town keeps at least one secret it would "
+    "rather the road forget, and this one had kept three.",
     "Listen.",
-    "He counted the coins twice, slid them across the worn oak, and waited for the innkeeper to look up from the ledger.",
+    "He counted the coins twice, slid them across the worn oak, "
+    "and waited for the innkeeper to look up from the ledger.",
     "No.",
-    "The lantern guttered once, twice, then settled into a steady yellow glow that made the maps on the wall look older than they were.",
+    "The lantern guttered once, twice, then settled into a steady yellow "
+    "glow that made the maps on the wall look older than they were.",
     "Come inside before the rain finds you.",
-    "A patient man learns that most questions answer themselves if you leave them alone long enough.",
+    "A patient man learns that most questions answer "
+    "themselves if you leave them alone long enough.",
     "Here.",
-    "They walked until the path gave out, then followed the stream, and followed it still when the stream became a trickle.",
+    "They walked until the path gave out, then followed the "
+    "stream, and followed it still when the stream became a trickle.",
     "Is that all?",
 ]
 
@@ -106,7 +113,10 @@ def main(argv=None) -> int:
 
     def _shared():
         with ThreadPoolExecutor(max_workers=2) as pool:
-            return [f.result() for f in [pool.submit(serial_engine.synth, t, VOICE, SPEED) for t in sentences]]
+            return [
+                f.result()
+                for f in [pool.submit(serial_engine.synth, t, VOICE, SPEED) for t in sentences]
+            ]
 
     results["shared_k2"] = {
         "wall_s": _time(_shared),

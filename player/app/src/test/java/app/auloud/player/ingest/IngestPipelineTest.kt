@@ -792,6 +792,72 @@ class IngestPipelineTest {
     }
 
     @Test
+    fun epubPublishesBeforePreparingChapterTwoAndRestartsAfterInterruptedImport() {
+        val epub = fixtureEpub("scribe-golden")
+        val storage = MemStorage()
+        val library = MemLibrary()
+        val interrupted = MemStorage()
+        val prepared = mutableListOf<Int>()
+        library.afterStore = {
+            assertEquals(listOf(1), prepared)
+            interrupted.files.putAll(storage.files)
+        }
+        val (outcome, _) = runImport(
+            epub, storage, library, clock = { 1000L },
+            onPrepareProgress = {
+                if (it.phase == ImportPhase.Preparing) prepared.add(it.chapterIndex)
+            }
+        )
+        val report = (outcome as IngestOutcome.Imported).report
+        assertEquals(listOf(1, 2), prepared)
+        val dir = report.bundleDir
+        assertTrue(interrupted.exists("$dir/text/ch001.json"))
+        assertTrue(!interrupted.exists("$dir/text/ch002.json"))
+        assertEquals(listOf(dir), StaleImportSweep.sweep(dir.substringBeforeLast('/'), interrupted))
+        val (retry, _) = runImport(epub, interrupted, library.apply { afterStore = null }, clock = { 1000L })
+        assertEquals(outcome, retry)
+        assertEquals(storage.files.keys, interrupted.files.keys)
+        for ((path, bytes) in storage.files) {
+            assertTrue(path, bytes.contentEquals(interrupted.files.getValue(path)))
+        }
+    }
+
+    @Test
+    fun pdfCancelDuringLaterPreparationRemovesPublishedBookAndAllowsRetry() = runBlocking {
+        val pdf = temp.newFile("partial.pdf").apply { writeText("fixture") }
+        val pages = List(41) { "Page ${it + 1}. \"Ready?\" she asked." }
+        val storage = MemStorage()
+        val library = MemLibrary()
+        val prepared = mutableListOf<Int>()
+        library.afterStore = { assertEquals(listOf(1), prepared) }
+        try {
+            IngestPipeline.importPdf(
+                pdf, temp.root.absolutePath.replace('\\', '/') + "/Auloud", storage, library,
+                openBook = { FakePdfBook(pages) },
+                onPrepareProgress = {
+                    if (it.phase == ImportPhase.Preparing) {
+                        prepared.add(it.chapterIndex)
+                        if (it.chapterIndex == 2) {
+                            val dir = library.books.values.single().bundlePath
+                            assertTrue(storage.exists("$dir/text/ch001.json"))
+                            assertTrue(!storage.exists("$dir/text/ch002.json"))
+                            throw kotlinx.coroutines.CancellationException("cancel during preparation")
+                        }
+                    }
+                }
+            )
+            failNow("expected cancellation")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(listOf(1, 2), prepared)
+        }
+        assertTrue(storage.files.isEmpty())
+        assertTrue(library.books.isEmpty())
+        library.afterStore = null
+        val (retry, _) = runPdfImport(pdf, FakePdfBook(pages), storage, library)
+        assertEquals(3, (retry as IngestOutcome.Imported).report.chapters)
+    }
+
+    @Test
     fun stagedImport_opensAfterFirstChapter() {
         // Gated second-chapter write: the book must open (row, manifest,
         // chapter one, marker) while the rest still streams behind.

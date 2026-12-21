@@ -1,0 +1,36 @@
+{
+  "spec_version": "1.2",
+  "id": "f9f50efc-2c9f-5b93-ba7c-9fb8c9d7b019",
+  "title": "The Signal",
+  "type": "epub",
+  "audio": {
+    "format": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 32,
+    "cbr": true
+  },
+  "voices": {
+    "Ana": {
+      "engine": "tone",
+      "voice": "ana",
+      "speed": 1.0,
+      "pitch": 1.0
+    },
+    "Ben": {
+      "engine": "tone",
+      "voice": "ben",
+      "speed": 1.0,
+      "pitch": 1.0
+    }
+  },
+  "chapters": [
+    {
+      "index": 1,
+      "title": "One",
+      "audio": "audio/ch001.ogg",
+      "text": "text/ch001.json",
+      "duration_ms": 1000
+    }
+  ]
+}

@@ -170,7 +170,7 @@ class ReceiveServerTest {
         val server = ReceiveServer(0, code, root, storage, library)
         server.start()
         try {
-            val (status, body) = post(server.listeningPort, "000000", sha256Hex(ByteArray(0)), ByteArray(0))
+            val (status, body) = post(server.listeningPort, "000000", null, ByteArray(0), multipart = false)
             assertEquals(403, status)
             assertTrue(body.contains("bad-code"))
         } finally {
@@ -383,6 +383,72 @@ class ReceiveServerTest {
     }
 
     @Test
+    fun interruptedUploadsCanRetryWithoutLosingTheInstalledBook() {
+        val root = booksRoot()
+        val server = ReceiveServer(0, code, root, storage, library)
+        val installed = java.io.File(root, "wifi-book-1/manifest.json")
+        server.start()
+        try {
+            for (version in 1..2) {
+                val entries = validEntries().toMutableMap()
+                val title = "Wi-Fi Book v$version"
+                entries["manifest.json"] = entries.getValue("manifest.json").decodeToString()
+                    .replace("Wi-Fi Book", title).encodeToByteArray()
+                val zip = zipBytes(entries)
+                val digest = sha256Hex(zip)
+                val body = multipartBody("test-cut", "bundle", "book.zip", zip)
+                java.net.Socket("127.0.0.1", server.listeningPort).use { socket ->
+                    socket.soTimeout = 10_000
+                    val head = "POST /bundle HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n" +
+                        "X-Pairing-Code: $code\r\nX-Sha256: $digest\r\n" +
+                        "Content-Type: multipart/form-data; boundary=test-cut\r\n" +
+                        "Content-Length: ${body.size}\r\n\r\n"
+                    socket.getOutputStream().apply {
+                        write(head.encodeToByteArray())
+                        write(body, 0, body.size / 2)
+                        flush()
+                    }
+                    socket.shutdownOutput()
+                    val status = socket.getInputStream().bufferedReader().readLine()
+                    assertTrue(status == null || " 400 " in status || " 409 " in status)
+                }
+                assertEquals(version - 1, library.imported.size)
+                if (version == 1) assertTrue(!installed.exists())
+                else assertTrue("Wi-Fi Book v1" in installed.readText())
+                assertTrue(strayTemps(root).isEmpty())
+
+                val (status, response) = post(server.listeningPort, code, digest, zip)
+                assertEquals(200, status)
+                assertEquals(version == 2, "\"updated\":true" in response)
+                assertEquals(version, library.imported.size)
+                assertTrue(title in installed.readText())
+                assertTrue(strayTemps(root).isEmpty())
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun allReceiptBuffersPreserveContentAndReportCompletedStages() = runBlocking {
+        val zip = zipBytes(validEntries())
+        val archive = temp.newFile("book.zip").apply { writeBytes(zip) }
+        for (kib in listOf(8, 32, 64, 128)) {
+            val root = temp.newFolder("books-$kib")
+            var result: ReceiveTimings? = null
+            val outcome = ReceivePipeline.receiveMeasured(
+                archive, sha256Hex(zip), root.path, storage, library, kib * 1024
+            ) { result = it }
+            assertTrue(outcome is ReceiveOutcome.Imported && !outcome.updated)
+            val timings = requireNotNull(result)
+            assertTrue(listOf(timings.hashNs, timings.unpackNs, timings.validateNs, timings.registerNs).all { it >= 0 })
+            for ((name, bytes) in validEntries()) {
+                assertArrayEquals(bytes, root.resolve("wifi-book-1/$name").readBytes())
+            }
+        }
+    }
+
+    @Test
     fun updatedBundleReplacesInsteadOfDuplicating() {
         val root = booksRoot()
         val first = zipBytes(validEntries())
@@ -586,7 +652,7 @@ class ReceiveServerTest {
         try {
             var last = 0
             for (i in 0..ReceiveServer.MAX_BAD_GUESSES) {
-                last = post(server.listeningPort, "000000", null, ByteArray(0)).first
+                last = post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first
             }
             assertEquals(429, last)
         } finally {
@@ -609,7 +675,7 @@ class ReceiveServerTest {
             val futures = (1..50).map {
                 pool.submit(Callable {
                     go.await()
-                    post(server.listeningPort, "000000", null, ByteArray(0)).first
+                    post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first
                 })
             }
             go.countDown()
@@ -629,7 +695,7 @@ class ReceiveServerTest {
         server.start()
         try {
             repeat(ReceiveServer.MAX_BAD_GUESSES + 1) {
-                post(server.listeningPort, "000000", null, ByteArray(0))
+                post(server.listeningPort, "000000", null, ByteArray(0), multipart = false)
             }
             val body = zipBytes(validEntries())
             val (status, _) = post(server.listeningPort, code, sha256Hex(body), body)
@@ -685,9 +751,9 @@ class ReceiveServerTest {
         server.start()
         val pool = Executors.newSingleThreadExecutor()
         try {
-            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0)).first })
+            val first = pool.submit(Callable { post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first })
             Thread.sleep(300)
-            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0)).first }
+            val second = runCatching { post(server.listeningPort, "000000", null, ByteArray(0), multipart = false).first }
             assertTrue("second connection must be refused", second.isFailure)
             assertEquals(403, first.get(10, TimeUnit.SECONDS))
         } finally {

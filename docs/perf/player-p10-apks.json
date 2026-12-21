@@ -1,0 +1,130 @@
+{
+  "base64": {
+    "host": {
+      "bytes": 16341064,
+      "sha256": "7c0d97faf0921181ed4a890374935b88f72a53e38f8e228ee858a8f4c7ff9328",
+      "libs": {
+        "lib/arm64-v8a/libandroidx.graphics.path.so": 10096,
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252
+      }
+    },
+    "test": {
+      "bytes": 464143,
+      "sha256": "750697c99490c9e9a2ad504a5b9b632b28cfffd2ac4b9243ec4d61e0e8ac6e85",
+      "libs": {}
+    }
+  },
+  "base32": {
+    "host": {
+      "bytes": 16359071,
+      "sha256": "53d554f26a0e9e5cf311366ee9f7fdf22405738d2f16cad37cdba6a1f58fc5f8",
+      "libs": {
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252
+      }
+    },
+    "test": {
+      "bytes": 466421,
+      "sha256": "28b099713bce34e96834406cc212f702546e47be35de5396a76b15019ba02d63",
+      "libs": {}
+    }
+  },
+  "rust64": {
+    "host": {
+      "bytes": 16930642,
+      "sha256": "288237a77fb05d1ee90fe934bdfe25eea5e40375298bdbe536ee340fb414f09c",
+      "libs": {
+        "lib/arm64-v8a/libandroidx.graphics.path.so": 10096,
+        "lib/arm64-v8a/libauloud_p10_seg.so": 330816,
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libauloud_p10_seg.so": 236220
+      }
+    },
+    "test": {
+      "bytes": 464143,
+      "sha256": "750697c99490c9e9a2ad504a5b9b632b28cfffd2ac4b9243ec4d61e0e8ac6e85",
+      "libs": {}
+    }
+  },
+  "rust32": {
+    "host": {
+      "bytes": 16604615,
+      "sha256": "b968a5b2d4b7959f2c0db86d291942241f0fabfad1c2e982973a30edbf85cd35",
+      "libs": {
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libauloud_p10_seg.so": 236220
+      }
+    },
+    "test": {
+      "bytes": 466421,
+      "sha256": "28b099713bce34e96834406cc212f702546e47be35de5396a76b15019ba02d63",
+      "libs": {}
+    }
+  },
+  "pdf64": {
+    "host": {
+      "bytes": 24957666,
+      "sha256": "307ef7234ba8eaa678e6c47c4d29b775a8718e908b2bdc7b8bbf07e79ff296f8",
+      "libs": {
+        "lib/arm64-v8a/libandroidx.graphics.path.so": 10096,
+        "lib/arm64-v8a/libpdfium.so": 4771352,
+        "lib/arm64-v8a/libpdfiumandroid.so": 366760,
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libpdfium.so": 3194528,
+        "lib/armeabi-v7a/libpdfiumandroid.so": 218556
+      }
+    },
+    "test": {
+      "bytes": 492230,
+      "sha256": "bbdc17aa2284b4dc128cf375b093de40903c91a803574234fd8be9122c718fb8",
+      "libs": {}
+    }
+  },
+  "pdf32": {
+    "host": {
+      "bytes": 19814735,
+      "sha256": "f4423d68b31680f1ec832f0a7dd1ff8f4afddb0bfe247ad5044a9d1e714d7855",
+      "libs": {
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libpdfium.so": 3194528,
+        "lib/armeabi-v7a/libpdfiumandroid.so": 218556
+      }
+    },
+    "test": {
+      "bytes": 494878,
+      "sha256": "6bbe644077aabfe63636218642762e8b4dab70ce60a17ed295bd60ceb690e841",
+      "libs": {}
+    }
+  },
+  "initial_rust64": {
+    "host": {
+      "bytes": 16930690,
+      "sha256": "ed3478499373ea3545e039bb6357ef590248fc9002373df1011f121143654211",
+      "libs": {
+        "lib/arm64-v8a/libandroidx.graphics.path.so": 10096,
+        "lib/arm64-v8a/libauloud_p10_seg.so": 330896,
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libauloud_p10_seg.so": 236268
+      }
+    },
+    "test": {
+      "bytes": 464143,
+      "sha256": "750697c99490c9e9a2ad504a5b9b632b28cfffd2ac4b9243ec4d61e0e8ac6e85",
+      "libs": {}
+    }
+  },
+  "initial_rust32": {
+    "host": {
+      "bytes": 16604656,
+      "sha256": "30b738dd4447c6a3391a317bc60e5b4cb6e868c0aff5ca60dc767c9b4d5e11c6",
+      "libs": {
+        "lib/armeabi-v7a/libandroidx.graphics.path.so": 7252,
+        "lib/armeabi-v7a/libauloud_p10_seg.so": 236268
+      }
+    },
+    "test": {
+      "bytes": 466421,
+      "sha256": "28b099713bce34e96834406cc212f702546e47be35de5396a76b15019ba02d63",
+      "libs": {}
+    }
+  }
+}

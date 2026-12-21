@@ -21,6 +21,10 @@ object ImportErrors {
     fun headlineForOne(raw: String): String {
         val lower = raw.lowercase()
         return when {
+            "cannot read pdf (" in lower && "password" in lower.substringAfter("cannot read pdf (") ->
+                "This PDF requires a password. Choose a copy that opens without one."
+            "cannot read pdf (" in lower ->
+                "This PDF could not be read."
             "book folder already exists" in lower ->
                 "Another copy of this book just finished importing."
             "encryption.xml" in lower || "drm" in lower ->

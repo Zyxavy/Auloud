@@ -51,21 +51,20 @@ any other raw surface resolve to a generic, never crash. Speed offsets
 only, no pitch shifting (decision 4). Per-voice leveling happens in
 :func:`audio.stream.assemble_chapter` (decision 5), never in the cache.
 
-Resume: each chapter's encoded MP3 plus its timed chapter JSON live under
-``<work-dir>/<book-id>/render/`` (``audio/chNNN.mp3``,
-``text/chNNN.json``). A chapter is skipped when :func:`chapter_up_to_date`
-finds a valid MP3 plus matching timings already on disk: same sentence
+Resume: each private chapter pair lives under render/ for MP3 or
+render-opus/ for Opus. A chapter is skipped when :func:`chapter_up_to_date`
+finds valid audio plus matching timings already on disk: same sentence
 ``(sid, speaker, text, spans)`` sequence as the script
 (see :func:`_sentence_key`), same chapter title
 and block structure (break blocks carry pauses but no sentences), same
 cast voices/speeds, pitch and engine version, and the same assembly
 fingerprint (:func:`_assembly_fingerprint` — pause/loudness/encode
 constant values read live from their modules plus manual
-:data:`BUFFER_VERSION` for construction-code changes), plus an MP3 whose
+:data:`BUFFER_VERSION` for construction-code changes), plus audio whose
 ffprobe duration agrees within 50 ms and whose frames are intact CBR. Skipped chapters are never
 re-synthesized, re-assembled, or re-encoded — finished files are untouched,
 and sentence-audio cache hits make even re-rendered chapters cheap.
-The JSON commits the MP3 digest and any fallback silence. Resume retries
+The JSON commits the audio digest and any fallback silence. Resume retries
 chapters with omissions, missing evidence or a different take on disk.
 
 Strictness: ``--strict`` aborts the whole build on the first chapter error
@@ -109,7 +108,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -130,6 +129,7 @@ import audio.encode as encode_mod
 from bundle.models import Block, ChapterFile, Sentence, Voice
 from bundle.validate import (
     AudioProbeError,
+    ChapterProbe,
     DURATION_TOLERANCE_MS,
     ValidationResult,
     probe_audio_ffprobe,
@@ -138,7 +138,6 @@ from bundle.validate import (
 from bundle.writer import VOICE_PITCH, write_bundle
 from draft import (
     CAST_FILENAME,
-    SCRIPT_FILENAME,
     book_id_for_file,
     book_id_for_range,
     format_duration,
@@ -146,6 +145,7 @@ from draft import (
     run_draft,
     sha256_of_file,
 )
+from draft_store import IndexedChapters, read_script
 from range_trace import event, span
 from text.cast import (
     NARRATOR,
@@ -159,6 +159,7 @@ from text.cast import (
 from text.dialogue_cast import resolve_dialogue_voice
 from tts.base import TTSEngine
 from tts.cache import CacheStats, cache_key, cached_audio, get_or_synth, speech_parts
+from tts.cache_management import enforce_budget
 
 #: Work-folder layout under ``<work_root>/<book-id>/``.
 CACHE_DIRNAME = "cache"
@@ -192,7 +193,11 @@ _CHAPTER_STEM_RE = re.compile(r"^ch(\d+)$")
 BUFFER_VERSION = 2
 
 
-def _assembly_fingerprint() -> dict[str, Any]:
+def _render_dir(work_dir: Path, codec: str) -> Path:
+    return work_dir / (RENDER_DIRNAME if codec == "mp3" else "render-opus")
+
+
+def _assembly_fingerprint(codec: str = "mp3") -> dict[str, Any]:
     """Assembly fingerprint from the ACTUAL constant values (no hand bump).
 
     Reads pause lengths (``PAUSE_*_MS``), the loudness target
@@ -212,10 +217,16 @@ def _assembly_fingerprint() -> dict[str, Any]:
         },
         "peak_target_dbfs": assemble_mod.PEAK_TARGET_DBFS,
         "peak_target": assemble_mod.PEAK_TARGET,
-        "encode": {
-            "codec": encode_mod.AUDIO_CODEC,
-            "bitrate_kbps": encode_mod.BITRATE_KBPS,
-        },
+        "encode": (
+            {"codec": encode_mod.AUDIO_CODEC, "bitrate_kbps": encode_mod.BITRATE_KBPS}
+            if codec == "mp3"
+            else {
+                "codec": encode_mod.OPUS_CODEC,
+                "bitrate_kbps": encode_mod.OPUS_KBPS,
+                "frame_duration_ms": encode_mod.OPUS_FRAME_MS,
+                "vbr": False,
+            }
+        ),
         "buffer": BUFFER_VERSION,
         "speech_check": 1,
     }
@@ -240,16 +251,45 @@ class BuildStoppedError(BuildError):
     """
 
 
+class _IndexedChapterFiles(Sequence[ChapterFile]):
+    def __init__(self, rows: IndexedChapters):
+        self.rows = rows
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        return ChapterFile.from_dict(self.rows[index])
+
+
+def script_chapters(rows: Sequence[dict]) -> Sequence[ChapterFile]:
+    """Keep indexed drafts seekable and validate legacy drafts as before."""
+    if isinstance(rows, IndexedChapters):
+        return _IndexedChapterFiles(rows)
+    return [ChapterFile.from_dict(row) for row in rows]
+
+
 @dataclass
 class ScriptInfo:
     """Outcome of :func:`ensure_script` (fresh script or a just-run draft)."""
 
-    chapters: list[ChapterFile] = field(default_factory=list)
+    chapters: Sequence[ChapterFile] = field(default_factory=list)
     work_dir: Path = Path(".")
     book_id: str = ""
     sha256: str = ""
     title: str = ""
     redrafted: bool = False
+
+    def selected(self, numbers: list[int]) -> Iterator[ChapterFile]:
+        """Resolve source numbers in playback order without fetching other chapter bodies."""
+        if isinstance(self.chapters, _IndexedChapterFiles):
+            positions = {n: i for i, n in enumerate(self.chapters.rows.numbers)}
+        else:
+            positions = {c.chapter: i for i, c in enumerate(self.chapters)}
+        for number in numbers:
+            yield self.chapters[positions[number]]
 
 
 @dataclass
@@ -379,12 +419,14 @@ PLAN_RTF_WINDOW = 20
 BUILD_STATS_FILENAME = "build_stats.json"
 
 
-def _chapter_page_ranges(chapters: list[ChapterFile]) -> dict[int, tuple[int, int]]:
+def _chapter_page_ranges(chapters: Sequence[ChapterFile]) -> dict[int, tuple[int, int]]:
     """``{source_chapter: (min_page, max_page)}`` from sentence provenance.
 
     Chapters with no paged sentences are absent (EPUB books resolve no
     pages; ``--pages`` on them is a clean error naming the rule).
     """
+    if isinstance(chapters, _IndexedChapterFiles):
+        return chapters.rows.page_ranges
     ranges: dict[int, tuple[int, int]] = {}
     for chapter in chapters:
         pages = [
@@ -398,7 +440,7 @@ def _chapter_page_ranges(chapters: list[ChapterFile]) -> dict[int, tuple[int, in
 
 
 def _resolve_selection(
-    chapters: list[ChapterFile],
+    chapters: Sequence[ChapterFile],
     *,
     chapters_spec: str | None,
     pages_spec: str | None,
@@ -558,27 +600,23 @@ def ensure_script(source: Path | str, *, work_root: Path | str = Path(".scribe")
         raise BuildError(f"{src.name}: cannot read source file: {exc}") from exc
 
     work_dir = Path(work_root) / book_id
-    script_path = work_dir / SCRIPT_FILENAME
-    if script_path.is_file():
-        try:
-            data = _read_json(script_path)
-            if (
-                isinstance(data, dict)
-                and data.get("source_sha256") == sha
-                and data.get("attribution_rules_version") == ATTRIBUTION_RULES_VERSION
-            ):
-                chapters = [ChapterFile.from_dict(c) for c in data["chapters"]]
-                if chapters:
-                    return ScriptInfo(
-                        chapters=chapters,
-                        work_dir=work_dir,
-                        book_id=book_id,
-                        sha256=sha,
-                        title=str(data.get("title") or src.stem),
-                        redrafted=False,
-                    )
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass  # Anything off about the old script -> re-draft below.
+    try:
+        data = read_script(work_dir)
+        if (
+            data.get("source_sha256") == sha
+            and data.get("attribution_rules_version") == ATTRIBUTION_RULES_VERSION
+        ):
+            chapters = script_chapters(data["chapters"])
+            if chapters:
+                return ScriptInfo(
+                    chapters=chapters,
+                    work_dir=work_dir,
+                    book_id=book_id,
+                    sha256=sha,
+                    title=str(data.get("title") or src.stem),
+                )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # Anything off about the old script -> re-draft below.
 
     result = run_draft(src, work_root=work_root)
     return ScriptInfo(
@@ -945,6 +983,7 @@ def _fingerprint(
     *,
     emotion: str = "off",
     narration: Narration = Narration(),
+    codec: str = "mp3",
 ) -> dict[str, Any]:
     """Render fingerprint for one chapter: everything (besides sentence
     text) that can change its audio or its shipped JSON. The cast half is
@@ -1014,7 +1053,7 @@ def _fingerprint(
             for name, engine in engines.items()
             if name in {voice.engine for voice in plan.values()}
         },
-        "assembly": _assembly_fingerprint(),
+        "assembly": _assembly_fingerprint(codec),
         "title": chapter.title,
         "blocks": blocks,
     }
@@ -1045,6 +1084,7 @@ def chapter_up_to_date(
     fingerprint: dict[str, Any],
     *,
     expected_silence: dict[str, int] | None = None,
+    evidence: ChapterProbe | None = None,
 ) -> ChapterFile | None:
     """Return the stored timed chapter when the render artifacts are fresh.
 
@@ -1054,14 +1094,14 @@ def chapter_up_to_date(
     a positive duration, and the stored fingerprint equals ``fingerprint``
     (per-chapter: title, block structure, cast voices/speeds plus
     kind/split_pair, pitch,
-    engine version, assembly version); plus the render MP3 exists with an
+    engine version, assembly version); plus the rendered audio exists with an
     ffprobe duration within 50 ms of the stored duration and intact
     constant-bitrate frames. ANY deviation (missing/corrupt files,
     title/text/cast/engine/assembly edits, duration drift, torn MP3 with
     broken CBR frames) returns ``None`` -> re-render.
     """
-    json_path, mp3_path = Path(render_json), Path(render_mp3)
-    if not (json_path.is_file() and mp3_path.is_file()):
+    json_path, audio_path = Path(render_json), Path(render_mp3)
+    if not (json_path.is_file() and audio_path.is_file()):
         return None
     try:
         raw = _read_json(json_path)
@@ -1097,12 +1137,18 @@ def chapter_up_to_date(
     if not validation.ok:
         return None
     try:
-        if raw.get("audio_sha256") != sha256_of_file(mp3_path):
+        digest = sha256_of_file(audio_path)
+        if raw.get("audio_sha256") != digest:
             return None
-        probe = probe_audio_ffprobe(mp3_path)
+        probe = (
+            evidence.measure(audio_path, digest) if evidence else probe_audio_ffprobe(audio_path)
+        )
     except (AudioProbeError, OSError):
         return None
     if probe.duration_ms is None:
+        return None
+    expected_codec = "opus" if audio_path.suffix == ".ogg" else "mp3"
+    if getattr(probe, "codec", expected_codec) != expected_codec:
         return None
     if not getattr(probe, "cbr_frames", None):
         # Truncated/torn MP3s keep the header duration but break frame
@@ -1168,7 +1214,7 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # newline="\n": chapter JSON joins the bundle, whose spec mandates \n.
     path.write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -1316,6 +1362,7 @@ def plan_build(
     device: str = "auto",
     force_chapters: Any = None,
     emotion: str = "off",
+    codec: str = "mp3",
 ) -> PlanResult:
     """Dry run: cached vs to-render counts plus a time estimate (no audio).
 
@@ -1340,6 +1387,8 @@ def plan_build(
     """
     from text.cast import read_cast as _read_cast
 
+    if codec not in encode_mod.AUDIO_SUFFIX:
+        raise BuildError("codec must be mp3 or opus")
     script = ensure_script(source, work_root=work_root)
     normalized_device = str(device or "auto").strip().lower()
     if normalized_device not in ("auto", "cpu", "cuda"):
@@ -1374,17 +1423,16 @@ def plan_build(
     cached_ch = to_render_ch = 0
     cached_sent = to_render_sent = 0
     to_render_chars = 0
-    for chapter in script.chapters:
-        if chapter.chapter not in selected:
-            continue
+    render = _render_dir(work_dir, codec)
+    for chapter in script.selected(selected):
         stem = f"ch{chapter.chapter:0{width}d}"
-        mp3_path = work_dir / RENDER_DIRNAME / "audio" / f"{stem}.mp3"
-        json_path = work_dir / RENDER_DIRNAME / "text" / f"{stem}.json"
+        audio_path = render / "audio" / f"{stem}{encode_mod.AUDIO_SUFFIX[codec]}"
+        json_path = render / "text" / f"{stem}.json"
         fingerprint: dict[str, Any] | None = None
         if engines:
             try:
                 fingerprint = _fingerprint(
-                    cast, engines, chapter, emotion=emotion, narration=narration
+                    cast, engines, chapter, emotion=emotion, narration=narration, codec=codec
                 )
             except Exception:
                 fingerprint = None
@@ -1393,7 +1441,7 @@ def plan_build(
             hit = None
         elif fingerprint is not None:
             try:
-                hit = chapter_up_to_date(chapter, json_path, mp3_path, fingerprint)
+                hit = chapter_up_to_date(chapter, json_path, audio_path, fingerprint)
             except Exception:
                 hit = None
         sentences = chapter.sentences_in_order()
@@ -1510,6 +1558,8 @@ def run_build(
     emotion: str = "off",
     rust_workers: int | None = None,
     engine_auto: bool = False,
+    codec: str = "mp3",
+    omit_source: bool = False,
 ) -> BuildResult:
     """Render ``source`` EPUB or PDF to a validated bundle; return the totals.
 
@@ -1597,6 +1647,13 @@ def run_build(
     """
     from lock import WorkLockError, acquire_work_lock
 
+    if codec not in encode_mod.AUDIO_SUFFIX:
+        raise BuildError("codec must be mp3 or opus")
+    if not isinstance(omit_source, bool):
+        raise BuildError("omit_source must be a boolean")
+    if codec == "opus" and preview_dir is not None:
+        raise BuildError("live preview requires MP3")
+
     def _stopped() -> bool:
         try:
             if stop_event is not None and stop_event.is_set():
@@ -1633,8 +1690,10 @@ def run_build(
                 f"{Path(work_root) / prelim_id}: cannot write work folder: {exc}"
             ) from exc
     try:
-        return _run_build_locked(
+        result = _run_build_locked(
             source,
+            codec=codec,
+            omit_source=omit_source,
             work_root=work_root,
             out_dir=out_dir,
             bundle_root=bundle_root,
@@ -1669,6 +1728,8 @@ def run_build(
                 lock.release()
             except Exception:
                 pass
+    enforce_budget(Path(work_root))
+    return result
 
 
 def _run_build_locked(
@@ -1701,6 +1762,8 @@ def _run_build_locked(
     emotion: str = "off",
     rust_workers: int | None = None,
     engine_auto: bool = False,
+    codec: str = "mp3",
+    omit_source: bool = False,
 ) -> BuildResult:
     """Inner build (lock already held); see :func:`run_build`."""
     from progress import FanoutProgress, RichProgressListener, make_event
@@ -1735,8 +1798,7 @@ def _run_build_locked(
     is_range = selected != list(range(1, len(all_chapters) + 1))
     narration = Narration.load(work_dir)
     order = playback_order(selected, mode, position)
-    by_index = {chapter.chapter: chapter for chapter in all_chapters}
-    render_chapters = [by_index[index] for index in order]
+    render_chapters = list(script.selected(order))
     width = 4 if len(all_chapters) > 999 else 3
     playback = Playback(preview_dir, work_dir, order, width)
     # Force-chapters: bypass the resume-cache read for these source chapters.
@@ -1777,8 +1839,10 @@ def _run_build_locked(
     voice, speed, narrator_engine = _narrator_entry(cast_path)
 
     cache_dir = work_dir / CACHE_DIRNAME
-    render_audio = work_dir / RENDER_DIRNAME / "audio"
-    render_text = work_dir / RENDER_DIRNAME / "text"
+    render = _render_dir(work_dir, codec)
+    suffix = encode_mod.AUDIO_SUFFIX[codec]
+    render_audio = render / "audio"
+    render_text = render / "text"
     render_audio.mkdir(parents=True, exist_ok=True)
     render_text.mkdir(parents=True, exist_ok=True)
 
@@ -1786,7 +1850,7 @@ def _run_build_locked(
     # must not leave stale chNNN files behind even when this run aborts.
     # UI1: keep is the FULL chapter count (range builds must not delete
     # unselected chapters' render files; they are resume cache).
-    stale_render = remove_stale_chapter_files(render_audio, len(all_chapters), ".mp3")
+    stale_render = remove_stale_chapter_files(render_audio, len(all_chapters), suffix)
     stale_render += remove_stale_chapter_files(render_text, len(all_chapters), ".json")
 
     # Progress: the CLI Rich bar is one listener implementation (same
@@ -1967,6 +2031,7 @@ def _run_build_locked(
     encoders = 2
     encode_pool = ThreadPoolExecutor(max_workers=encoders)
     encode_slots = threading.BoundedSemaphore(encoders)
+    probes = {index: ChapterProbe() for index in selected}
 
     def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
@@ -1982,8 +2047,11 @@ def _run_build_locked(
             hit = chapter_up_to_date(
                 chapter,
                 render_text / f"{stem}.json",
-                render_audio / f"{stem}.mp3",
-                _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration),
+                render_audio / f"{stem}{suffix}",
+                _fingerprint(
+                    cast, engines, chapter, emotion=emotion, narration=narration, codec=codec
+                ),
+                evidence=probes[index],
             )
         if hit is not None:
             metadata = _read_json(render_text / f"{stem}.json")
@@ -2012,7 +2080,7 @@ def _run_build_locked(
                 "(no bundle written; resume re-renders uncached)"
             )
         stem = f"ch{index:0{width}d}"
-        mp3_path = render_audio / f"{stem}.mp3"
+        audio_path = render_audio / f"{stem}{suffix}"
         json_path = render_text / f"{stem}.json"
         plan = resolve_chapter(
             cast,
@@ -2022,7 +2090,9 @@ def _run_build_locked(
             narrator_engine=narrator_engine,
             emotion=emotion,
         )
-        fingerprint = _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration)
+        fingerprint = _fingerprint(
+            cast, engines, chapter, emotion=emotion, narration=narration, codec=codec
+        )
         # Rust already checked and reported reusable chapters before synthesis.
         if orchestration != "rust":
             hit = _up_to_date(chapter)
@@ -2033,7 +2103,7 @@ def _run_build_locked(
                 hit=True,
                 timed=hit,
                 plan=plan,
-                audio_path=mp3_path,
+                audio_path=audio_path,
                 audio_ms=hit.duration_ms,
             )
         playback.mark(index, "rendering")
@@ -2129,18 +2199,23 @@ def _run_build_locked(
                 raise BuildError("; ".join(validation.errors))
 
             def _do_encode() -> None:
-                staged_audio = mp3_path.with_suffix(".pending.mp3")
+                staged_audio = audio_path.with_suffix(f".pending{suffix}")
                 staged_text = json_path.with_suffix(".pending.json")
                 try:
                     with stage_times.timed("encode"), span("encode", chapter=index):
-                        encode_assembled_chapter(assembled, staged_audio, chapter_label=stem)
+                        encode_assembled_chapter(
+                            assembled,
+                            staged_audio,
+                            chapter_label=stem,
+                            probe_fn=probes[index].measure,
+                        )
                     payload = timed_chapter.to_dict()
                     payload[RENDER_FINGERPRINT_KEY] = fingerprint
                     payload["speech_issues"] = issues[index]
                     payload["fallback_silence_ms"] = {
                         str(sid): assemble_mod.PAUSE_SENTENCE_MS for sid in omitted_sids
                     }
-                    payload["audio_sha256"] = sha256_of_file(staged_audio)
+                    payload["audio_sha256"] = probes[index].digest
                     _write_json(staged_text, payload)
                     with span("validation", chapter=index):
                         verified = chapter_up_to_date(
@@ -2149,12 +2224,13 @@ def _run_build_locked(
                             staged_audio,
                             fingerprint,
                             expected_silence=payload["fallback_silence_ms"],
+                            evidence=probes[index],
                         )
                     if verified is None:
                         raise BuildError(f"chapter {index} failed validation after encode")
                     if stopped_fn():
                         raise BuildStoppedError(f"build: stopped before publishing chapter {index}")
-                    staged_audio.replace(mp3_path)
+                    staged_audio.replace(audio_path)
                     staged_text.replace(json_path)
                     if omitted_sids:
                         playback.mark(index, "failed")
@@ -2206,7 +2282,7 @@ def _run_build_locked(
             title=chapter.title,
             timed=timed_chapter,
             plan=plan,
-            audio_path=mp3_path,
+            audio_path=audio_path,
             audio_ms=assembled.duration_ms,
             stats=chapter_stats,
             sentences=len(timed_chapter.sentences_in_order()),
@@ -2555,11 +2631,14 @@ def _run_build_locked(
         source,
         bundle_dir,
         voices=voices_map,
+        codec=codec,
+        omit_source=omit_source,
         source_indices=selected if is_range else None,
         bundle_id=bundle_id,
+        chapter_probes=[probes[index] for index in selected],
     )
 
-    stale_bundle = remove_stale_chapter_files(bundle_dir / "audio", len(selected), ".mp3")
+    stale_bundle = remove_stale_chapter_files(bundle_dir / "audio", len(selected), suffix)
     stale_bundle += remove_stale_chapter_files(bundle_dir / "text", len(selected), ".json")
 
     # The render loop only saw the orchestrator's fills as cache hits: count them as rendered.

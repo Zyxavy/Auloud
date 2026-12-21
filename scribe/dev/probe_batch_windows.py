@@ -112,8 +112,7 @@ def main() -> int:
         else:
             audio_s = np.asarray(result[0], dtype=np.float32).size / 24000
         print(
-            f"{label:>20} {wall:>7.2f} {_runs:>5} {audio_s:>8.2f} "
-            f"{1000 * wall / len(texts):>8.1f}"
+            f"{label:>20} {wall:>7.2f} {_runs:>5} {audio_s:>8.2f} {1000 * wall / len(texts):>8.1f}"
         )
 
     print()

@@ -385,12 +385,15 @@ class LibraryViewModel(
                             // chapter text becomes chapter-scoped errors.
                             val unchanged = manifestMtime != null &&
                                 validationStamps?.get(dir) == manifestMtime
-                            // Unchanged manifest: still check audio and text files exist
-                            // (cheap), skip only the chapter JSON parse.
+                            // Keep cheap existence checks on rescans. Only new or changed
+                            // manifests need chapter parsing and streamed integrity checks.
                             val chapterReader: ((String) -> String?)? =
                                 if (unchanged) null else storage::readText
                             val problems = BundleValidator.validate(
-                                dir, manifest, storage::exists, chapterReader, storage::sizeBytes
+                                dir, manifest, storage::exists, chapterReader, storage::sizeBytes,
+                                hashSource = !unchanged && manifest.specVersion == "1.3",
+                                openInput = storage::openInput,
+                                probeAudio = !unchanged
                             )
                             if (problems.isEmpty() && !unchanged) stampIfSettled(dir, manifestMtime)
                             val (chapterProblems, manifestProblems) = problems.partition(::isChapterFileProblem)
@@ -602,6 +605,7 @@ private data class RenderPart(
  */
 internal fun isChapterFileProblem(message: String): Boolean =
     "audio file missing" in message ||
+        "audio file invalid" in message ||
         "text file missing" in message ||
         "text file invalid" in message ||
         "text file too large" in message

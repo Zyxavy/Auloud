@@ -1,0 +1,387 @@
+{
+  "transport": "adb",
+  "zip_bytes": 8390810,
+  "sha256": "19b68138da55d9d76d72b9ee67e6374bcaf81c2a9f5d60ff1aa44465ed1d02f0",
+  "local_warmup": {
+    "trial": 0,
+    "buffer_kib": 8,
+    "hash_ns": 47928959,
+    "unpack_ns": 68747083,
+    "validate_ns": 49948698,
+    "register_ns": 114682865,
+    "pss_kb": 121805
+  },
+  "local": [
+    {
+      "trial": 1,
+      "buffer_kib": 8,
+      "hash_ns": 27473907,
+      "unpack_ns": 58490209,
+      "validate_ns": 10382500,
+      "register_ns": 10678073,
+      "pss_kb": 122334
+    },
+    {
+      "trial": 2,
+      "buffer_kib": 32,
+      "hash_ns": 21467396,
+      "unpack_ns": 29326563,
+      "validate_ns": 10281615,
+      "register_ns": 11093541,
+      "pss_kb": 122658
+    },
+    {
+      "trial": 3,
+      "buffer_kib": 64,
+      "hash_ns": 21304219,
+      "unpack_ns": 23333593,
+      "validate_ns": 10461510,
+      "register_ns": 10832500,
+      "pss_kb": 123073
+    },
+    {
+      "trial": 4,
+      "buffer_kib": 128,
+      "hash_ns": 21006042,
+      "unpack_ns": 23224583,
+      "validate_ns": 10907239,
+      "register_ns": 10174688,
+      "pss_kb": 123673
+    },
+    {
+      "trial": 5,
+      "buffer_kib": 128,
+      "hash_ns": 20659687,
+      "unpack_ns": 21929063,
+      "validate_ns": 11501615,
+      "register_ns": 12468489,
+      "pss_kb": 122797
+    },
+    {
+      "trial": 6,
+      "buffer_kib": 64,
+      "hash_ns": 25859792,
+      "unpack_ns": 26259688,
+      "validate_ns": 11668229,
+      "register_ns": 10766145,
+      "pss_kb": 123213
+    },
+    {
+      "trial": 7,
+      "buffer_kib": 32,
+      "hash_ns": 26419427,
+      "unpack_ns": 30179011,
+      "validate_ns": 10184948,
+      "register_ns": 7588802,
+      "pss_kb": 123517
+    },
+    {
+      "trial": 8,
+      "buffer_kib": 8,
+      "hash_ns": 35732135,
+      "unpack_ns": 59473645,
+      "validate_ns": 10398125,
+      "register_ns": 13025625,
+      "pss_kb": 123749
+    },
+    {
+      "trial": 9,
+      "buffer_kib": 8,
+      "hash_ns": 34996406,
+      "unpack_ns": 58503646,
+      "validate_ns": 9835104,
+      "register_ns": 9948177,
+      "pss_kb": 123981
+    },
+    {
+      "trial": 10,
+      "buffer_kib": 32,
+      "hash_ns": 27347760,
+      "unpack_ns": 32474896,
+      "validate_ns": 10493907,
+      "register_ns": 11424011,
+      "pss_kb": 124285
+    },
+    {
+      "trial": 11,
+      "buffer_kib": 64,
+      "hash_ns": 21521562,
+      "unpack_ns": 24101511,
+      "validate_ns": 9914844,
+      "register_ns": 10713906,
+      "pss_kb": 124701
+    },
+    {
+      "trial": 12,
+      "buffer_kib": 128,
+      "hash_ns": 20188802,
+      "unpack_ns": 23699635,
+      "validate_ns": 9695417,
+      "register_ns": 10380989,
+      "pss_kb": 125301
+    },
+    {
+      "trial": 13,
+      "buffer_kib": 128,
+      "hash_ns": 20061823,
+      "unpack_ns": 21125052,
+      "validate_ns": 9108907,
+      "register_ns": 11131250,
+      "pss_kb": 125897
+    },
+    {
+      "trial": 14,
+      "buffer_kib": 64,
+      "hash_ns": 25540729,
+      "unpack_ns": 27693438,
+      "validate_ns": 10002969,
+      "register_ns": 13769219,
+      "pss_kb": 126301
+    },
+    {
+      "trial": 15,
+      "buffer_kib": 32,
+      "hash_ns": 29329792,
+      "unpack_ns": 34497135,
+      "validate_ns": 10004219,
+      "register_ns": 10496511,
+      "pss_kb": 126609
+    },
+    {
+      "trial": 16,
+      "buffer_kib": 8,
+      "hash_ns": 42080521,
+      "unpack_ns": 59915729,
+      "validate_ns": 8999375,
+      "register_ns": 10039375,
+      "pss_kb": 126833
+    },
+    {
+      "trial": 17,
+      "buffer_kib": 8,
+      "hash_ns": 36569896,
+      "unpack_ns": 61860833,
+      "validate_ns": 8943281,
+      "register_ns": 10027344,
+      "pss_kb": 127061
+    },
+    {
+      "trial": 18,
+      "buffer_kib": 32,
+      "hash_ns": 27548437,
+      "unpack_ns": 31912813,
+      "validate_ns": 9326146,
+      "register_ns": 14496718,
+      "pss_kb": 127365
+    },
+    {
+      "trial": 19,
+      "buffer_kib": 64,
+      "hash_ns": 21311146,
+      "unpack_ns": 23957031,
+      "validate_ns": 9006719,
+      "register_ns": 9848333,
+      "pss_kb": 127769
+    },
+    {
+      "trial": 20,
+      "buffer_kib": 128,
+      "hash_ns": 19555677,
+      "unpack_ns": 22143229,
+      "validate_ns": 10076042,
+      "register_ns": 14675000,
+      "pss_kb": 128373
+    }
+  ],
+  "warmup": {
+    "buffer_kib": 8,
+    "send_ns": 297994800,
+    "total_ns": 684967700,
+    "trial": 0,
+    "receipt_ns": 139125000,
+    "registration_ns": 42865261,
+    "pss_kb": 137980
+  },
+  "rows": [
+    {
+      "buffer_kib": 8,
+      "send_ns": 301728400,
+      "total_ns": 525654100,
+      "trial": 1,
+      "receipt_ns": 101679531,
+      "registration_ns": 6882968,
+      "pss_kb": 147253
+    },
+    {
+      "buffer_kib": 32,
+      "send_ns": 280577800,
+      "total_ns": 522629900,
+      "trial": 2,
+      "receipt_ns": 107654219,
+      "registration_ns": 10211719,
+      "pss_kb": 155804
+    },
+    {
+      "buffer_kib": 64,
+      "send_ns": 260717300,
+      "total_ns": 506518300,
+      "trial": 3,
+      "receipt_ns": 100630886,
+      "registration_ns": 6364271,
+      "pss_kb": 164428
+    },
+    {
+      "buffer_kib": 128,
+      "send_ns": 263042000,
+      "total_ns": 507633500,
+      "trial": 4,
+      "receipt_ns": 108035052,
+      "registration_ns": 10185938,
+      "pss_kb": 172959
+    },
+    {
+      "buffer_kib": 128,
+      "send_ns": 264161400,
+      "total_ns": 513453800,
+      "trial": 5,
+      "receipt_ns": 106963906,
+      "registration_ns": 7079896,
+      "pss_kb": 182569
+    },
+    {
+      "buffer_kib": 64,
+      "send_ns": 283318100,
+      "total_ns": 528680000,
+      "trial": 6,
+      "receipt_ns": 109618958,
+      "registration_ns": 13222969,
+      "pss_kb": 130873
+    },
+    {
+      "buffer_kib": 32,
+      "send_ns": 292665700,
+      "total_ns": 528336800,
+      "trial": 7,
+      "receipt_ns": 99814323,
+      "registration_ns": 6509271,
+      "pss_kb": 139389
+    },
+    {
+      "buffer_kib": 8,
+      "send_ns": 326942600,
+      "total_ns": 573555700,
+      "trial": 8,
+      "receipt_ns": 102798958,
+      "registration_ns": 9828959,
+      "pss_kb": 147889
+    },
+    {
+      "buffer_kib": 8,
+      "send_ns": 320428700,
+      "total_ns": 566494400,
+      "trial": 9,
+      "receipt_ns": 99995990,
+      "registration_ns": 6983490,
+      "pss_kb": 158325
+    },
+    {
+      "buffer_kib": 32,
+      "send_ns": 309607400,
+      "total_ns": 549153000,
+      "trial": 10,
+      "receipt_ns": 104035886,
+      "registration_ns": 9227917,
+      "pss_kb": 164909
+    },
+    {
+      "buffer_kib": 64,
+      "send_ns": 287793800,
+      "total_ns": 520291300,
+      "trial": 11,
+      "receipt_ns": 97000833,
+      "registration_ns": 5960938,
+      "pss_kb": 173265
+    },
+    {
+      "buffer_kib": 128,
+      "send_ns": 246654600,
+      "total_ns": 534886500,
+      "trial": 12,
+      "receipt_ns": 100839167,
+      "registration_ns": 9861042,
+      "pss_kb": 181877
+    },
+    {
+      "buffer_kib": 128,
+      "send_ns": 223213400,
+      "total_ns": 497399600,
+      "trial": 13,
+      "receipt_ns": 105985677,
+      "registration_ns": 10734531,
+      "pss_kb": 131021
+    },
+    {
+      "buffer_kib": 64,
+      "send_ns": 297268200,
+      "total_ns": 537432900,
+      "trial": 14,
+      "receipt_ns": 102801355,
+      "registration_ns": 6770781,
+      "pss_kb": 139509
+    },
+    {
+      "buffer_kib": 32,
+      "send_ns": 292725600,
+      "total_ns": 544882900,
+      "trial": 15,
+      "receipt_ns": 101689218,
+      "registration_ns": 8805520,
+      "pss_kb": 148017
+    },
+    {
+      "buffer_kib": 8,
+      "send_ns": 293362900,
+      "total_ns": 521590100,
+      "trial": 16,
+      "receipt_ns": 101383906,
+      "registration_ns": 8222343,
+      "pss_kb": 156505
+    },
+    {
+      "buffer_kib": 8,
+      "send_ns": 266488000,
+      "total_ns": 495958200,
+      "trial": 17,
+      "receipt_ns": 101595625,
+      "registration_ns": 9281615,
+      "pss_kb": 165029
+    },
+    {
+      "buffer_kib": 32,
+      "send_ns": 266548400,
+      "total_ns": 521658700,
+      "trial": 18,
+      "receipt_ns": 97613281,
+      "registration_ns": 6277188,
+      "pss_kb": 173525
+    },
+    {
+      "buffer_kib": 64,
+      "send_ns": 263161300,
+      "total_ns": 492326100,
+      "trial": 19,
+      "receipt_ns": 102587239,
+      "registration_ns": 8483542,
+      "pss_kb": 181941
+    },
+    {
+      "buffer_kib": 128,
+      "send_ns": 278254600,
+      "total_ns": 505726500,
+      "trial": 20,
+      "receipt_ns": 99135521,
+      "registration_ns": 6451823,
+      "pss_kb": 190719
+    }
+  ]
+}

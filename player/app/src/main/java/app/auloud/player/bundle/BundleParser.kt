@@ -6,6 +6,9 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 /**
  * WP2: reads and parses `manifest.json` from a bundle directory.
@@ -74,7 +77,25 @@ object BundleParser {
     fun parseText(text: String): Result<Manifest> {
         if (BundleValidator.utf8ByteLength(text) > MAX_MANIFEST_BYTES) return tooLarge()
         return try {
-            Result.success(json.decodeFromString(Manifest.serializer(), text))
+            val root = json.parseToJsonElement(text).jsonObject
+            val source = root["source"] as? JsonObject
+            if (source != null && "omitted" in source &&
+                ("file" in source || source["omitted"] != JsonPrimitive(true) ||
+                    root["spec_version"] != JsonPrimitive("1.3"))
+            ) {
+                return Result.failure(IllegalArgumentException("manifest.json: invalid source omission"))
+            }
+            if (root["spec_version"] == JsonPrimitive("1.3")) {
+                val audio = root["audio"] as? JsonObject
+                require(audio != null && "format" in audio) { "missing audio.format" }
+                if (audio["format"] == JsonPrimitive("opus")) {
+                    require(audio["channels"] == JsonPrimitive(1) && audio["cbr"] == JsonPrimitive(true) &&
+                        audio["sample_rate"] == JsonPrimitive(48000) && audio["bitrate_kbps"] == JsonPrimitive(32)
+                    ) { "expected mono 48000 Hz 32 kbps CBR Opus" }
+                }
+                require("render_state" !in root) { "render_state must be absent in 1.x bundles" }
+            }
+            Result.success(json.decodeFromJsonElement(Manifest.serializer(), root))
         } catch (e: SerializationException) {
             Result.failure(
                 IllegalArgumentException("manifest.json: invalid or incomplete manifest: ${e.message}", e)

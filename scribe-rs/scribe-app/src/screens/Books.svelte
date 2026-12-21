@@ -152,7 +152,7 @@
                 <input type="radio" name="book" value={book.id} checked={selected === book.id} onchange={() => requests.select(book.id)} />
                 <strong>{title}</strong>
               </label>
-              <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
+              <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && book.validation_status !== "needs_revalidation" && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
               {#if progress}<span class="draft-progress">{progress}</span>{/if}
             </div>
             <div class="meta">
@@ -217,7 +217,7 @@
             {#key selected}<Render bookId={selected} {detail} {device} {jobs}
               isPdf={selectedBook?.source_type === "pdf"}
               onqueued={() => { validationRevision++; void requests.refresh(); }} />{/key}
-            {#key [selected, validationRevision]}<Validate bookId={selected} {detail} />{/key}
+            {#key [selected, validationRevision]}<Validate bookId={selected} {detail} onchecked={() => void requests.refresh()} />{/key}
             {#key selected}<Send {detail} {jobs} bind:address={tabletAddress} bind:sending={wifiSending} />{/key}
           {/if}
         </section>

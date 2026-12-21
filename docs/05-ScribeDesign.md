@@ -48,6 +48,12 @@ cache/             # synthesized sentence audio, keyed by hash
 out/               # the finished bundle
 ```
 
+### Sentence cache
+
+Scribe writes loose 24-bit FLAC files by default. With `SCRIBE_CACHE_FORMAT=sqlite16`, workers store 16-bit FLAC blobs in each book's `cache/speech.sqlite3`. SQLite uses WAL and a 10-second busy timeout. Workers commit once per synthesis frame. Both formats use the same sentence keys and float32 assembly spool.
+
+See [Scribe cache storage](perf/scribe-p12.md) for fallback, lock handling, pruning, and publication tradeoffs.
+
 ## 3. Data model
 
 ```python
@@ -139,9 +145,13 @@ Implementations: `KokoroEngine` (native 24 kHz, matching the spec) and `PiperEng
 
 ## 10. Assembly and timings
 
+Before assembly, `inspect_speech` uses the optional Rust `scribe_inspect_speech` function to check sentence audio. Python maps its result to ordered reason codes and falls back to NumPy if needed. The [P13 speech benchmark](perf/scribe-p13.md#speech-inspection) found identical reason lists across 544 calls per round.
+
 Chapter exports spool float32 speech to a private temporary file while collecting voice peaks and counting speech and pause samples. Each sentence starts at the current offset and ends before its following pause. Convert both offsets to milliseconds only when recording timings.
 
 Replay at most 48,000 samples at a time, apply voice and chapter gain in sequence, and insert silence from the timing plan. Rust handles peak detection and PCM16 conversion with a NumPy fallback. Pipe mono 24 kHz PCM16 into FFmpeg for 64 kbps CBR MP3. Check the encoded duration with ffprobe against the sample count within 50 ms. The encoder releases the spool on completion, cancellation or failure. See [Phase 2 measurements](perf/rust-migration-phase2.md).
+
+Each chapter keeps one FFprobe result during a build. Encode or resume checks the audio SHA-256 around the probe. Bundle validation reuses that result only for a matching staged copy. Explicit validation always probes rendered audio again. The [P13 export benchmark](perf/scribe-p13.md#export-and-explicit-validation) measured 50 probes for 50 unchanged chapters, down from 100. FFprobe remains authoritative under D-255 because the experimental MP3 inspector accepted damaged payloads.
 
 ## 11. Module layout
 

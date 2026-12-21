@@ -145,6 +145,33 @@ def test_report_contains_chapters_counts_drops_estimate(tmp_path: Path) -> None:
     assert "RTF" in report
 
 
+def test_compact_script_and_matching_metadata(tmp_path: Path) -> None:
+    source, result = _run(tmp_path)
+    raw = result.script_path.read_bytes()
+    script = json.loads(raw)
+    assert (
+        raw
+        == (
+            json.dumps(script, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+        ).encode()
+    )
+    stat = result.script_path.stat()
+    assert json.loads((result.work_dir / "draft_meta.json").read_bytes()) == {
+        "book_id": result.book_id,
+        "title": "Draft Test Book",
+        "author": "Draft Author",
+        "source_file": source.name,
+        "source_sha256": sha256_of_file(source),
+        "attribution_rules_version": script["attribution_rules_version"],
+        "chapter_count": 2,
+        "total_sentences": sum(
+            len(block["sentences"]) for ch in script["chapters"] for block in ch["blocks"]
+        ),
+        "script_mtime_ns": stat.st_mtime_ns,
+        "script_size": len(raw),
+    }
+
+
 def test_twice_run_byte_identical(tmp_path: Path) -> None:
     epub_path = _make_draft_epub(tmp_path / "mini.epub")
     first = run_draft(epub_path, work_root=tmp_path / "work-a")
@@ -198,6 +225,8 @@ def test_cli_draft_writes_work_folder(tmp_path: Path) -> None:
     assert len(folders) == 1
     assert {p.name for p in folders[0].iterdir()} == {
         "script.json",
+        "script_meta.json",
+        "draft_meta.json",
         "cast.yaml",
         "draft_report.md",
         "cast_report.md",

@@ -88,6 +88,7 @@ class StreamSessionTest {
     private val voices = mutableListOf<StreamVoice>()
     private val players = mutableListOf<Player>()
     private var builds = 0
+    private val selection = mockk<StreamSelection>()
     private var buildGate: CompletableDeferred<Unit>? = null
     private var buildResult: Boolean = true
 
@@ -112,7 +113,8 @@ class StreamSessionTest {
                     sentences = emptyList(), startSid = 1, voiceNames = emptyMap<TtsRole, String>(),
                     speeds = emptyMap(), volumes = emptyMap(), pausesAfterSid = emptyMap(),
                     title = "t", bookTitle = "bt"
-                )
+                ),
+                selection
             )
         },
         voiceFactory = { _, _, cb ->
@@ -179,6 +181,23 @@ class StreamSessionTest {
             check(System.currentTimeMillis() < end) { "timeout waiting for attach; saw $events" }
             Thread.sleep(5)
         }
+    }
+
+    @Test
+    fun voiceChangeDropsQueuedSpeechAndIgnoresOldChapterCompletion() {
+        val s = session()
+        s.startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
+        awaitAttached(1)
+        s.invalidateVoices(selection)
+        assertEquals("b", s.streamBookId)
+        s.invalidateVoices()
+        callbacks.first().onChapterDone()
+        awaitEvent("release:0")
+        awaitEvent("abandon")
+        assertEquals(null, s.streamBookId)
+        assertEquals(null, s.streamPlayer)
+        assertEquals(1, builds)
+        assertFalse("gap-acquire" in events)
     }
 
     @Test

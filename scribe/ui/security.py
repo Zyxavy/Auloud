@@ -93,9 +93,9 @@ def strip_extended_prefix(text: str | Path) -> str:
     """
     raw = str(text)
     if raw.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + raw[len("\\\\?\\UNC\\"):]
+        return "\\\\" + raw[len("\\\\?\\UNC\\") :]
     if raw.startswith("\\\\?\\"):
-        return raw[len("\\\\?\\"):]
+        return raw[len("\\\\?\\") :]
     return raw
 
 

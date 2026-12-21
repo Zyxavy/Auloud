@@ -161,9 +161,7 @@ TIMING_CASES: tuple[TimingCase, ...] = (
     TimingCase(
         id="heading-pause",
         notes="Heading sentence takes the 800 ms heading pause.",
-        blocks=(
-            VectorBlock(id=1, type="heading", sentences=(_s(24000, 24000, 1),)),
-        ),
+        blocks=(VectorBlock(id=1, type="heading", sentences=(_s(24000, 24000, 1),)),),
     ),
     TimingCase(
         id="quote-like-para",
@@ -210,11 +208,17 @@ TIMING_CASES: tuple[TimingCase, ...] = (
                 type="para",
                 sentences=(
                     VectorSentence(
-                        sid=1, kind="dialogue", sample_rate=24000, samples=24000,
+                        sid=1,
+                        kind="dialogue",
+                        sample_rate=24000,
+                        samples=24000,
                         split_pair=1,
                     ),
                     VectorSentence(
-                        sid=2, kind="narration", sample_rate=24000, samples=12000,
+                        sid=2,
+                        kind="narration",
+                        sample_rate=24000,
+                        samples=12000,
                         split_pair=1,
                     ),
                     _s(24000, 24000, 3),
@@ -232,7 +236,10 @@ TIMING_CASES: tuple[TimingCase, ...] = (
                 sentences=(
                     _s(16000, 8000, 1),
                     VectorSentence(
-                        sid=2, kind="dialogue", sample_rate=22050, samples=11025,
+                        sid=2,
+                        kind="dialogue",
+                        sample_rate=22050,
+                        samples=11025,
                     ),
                     _s(44100, 22050, 3),
                     _s(8000, 4000, 4),
@@ -320,7 +327,10 @@ def build_case_expectation(case: TimingCase) -> dict[str, object]:
         out_blocks.append({"id": block.id, "type": block.type, "sentences": rows})
         chapter_blocks.append(Block(id=block.id, type=block.type, sentences=sentences))
     chapter = ChapterFile(
-        spec_version="1.0", chapter=1, title=f"Vector {case.id}", duration_ms=0,
+        spec_version="1.0",
+        chapter=1,
+        title=f"Vector {case.id}",
+        duration_ms=0,
         blocks=chapter_blocks,
     )
 
@@ -493,9 +503,7 @@ def export_all(fixtures_dir: Path | str | None = None) -> list[Path]:
     target = root / TIMING_VECTORS_DIRNAME
     target.mkdir(parents=True, exist_ok=True)
     vectors_path = target / "timing-vectors.json"
-    vectors_path.write_text(
-        canonical_json(build_timing_vectors()), encoding="utf-8", newline="\n"
-    )
+    vectors_path.write_text(canonical_json(build_timing_vectors()), encoding="utf-8", newline="\n")
     readme_path = target / "README.md"
     readme_path.write_text(TIMING_VECTORS_README, encoding="utf-8", newline="\n")
     return [vectors_path, readme_path]

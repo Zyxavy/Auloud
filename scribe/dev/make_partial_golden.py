@@ -141,9 +141,7 @@ def main() -> int:
         for entry in manifest["chapters"]:
             ch = json.loads((fixture / entry["text"]).read_text(encoding="utf-8"))
             chapters.append(ch)
-        audio_sizes = {
-            p.name: p.stat().st_size for p in sorted((fixture / "audio").glob("*.mp3"))
-        }
+        audio_sizes = {p.name: p.stat().st_size for p in sorted((fixture / "audio").glob("*.mp3"))}
         readme = f"""# partial-golden: range-bundle contract (Slice 6 UI1, spec v1.2)
 
 Two-chapter range bundle built by the REAL Scribe pipeline with a FAKE

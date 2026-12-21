@@ -1,0 +1,84 @@
+{
+  "abi_version": 1,
+  "counts": {
+    "total": 42,
+    "by_source": {
+      "ingest-parity": 15,
+      "dialogue-cases": 27
+    },
+    "utf16_vs_utf8_exact_matches": 42,
+    "utf16_vs_utf8_mismatches": 0,
+    "invalid_bounds": 0,
+    "round_trip_failures": 0,
+    "scribe_vs_rust_exact_matches": 40,
+    "scribe_vs_rust_mismatches": 2
+  },
+  "utf16_vs_utf8_mismatches": [],
+  "mismatches": [
+    {
+      "id": "dialogue-cases:mixed-spacing-roundtrip:p0",
+      "source": "dialogue-cases",
+      "file": "spec/fixtures/dialogue-cases.json",
+      "input": "\"Hello.\"  Double  spaced.  She left.",
+      "utf16_len": 36,
+      "scribe_bounds_utf16": [
+        0,
+        27,
+        36
+      ],
+      "rust_utf16_bounds": [
+        0,
+        10,
+        27,
+        36
+      ],
+      "rust_utf8_bounds": [
+        0,
+        10,
+        27,
+        36
+      ],
+      "scribe_sentences": [
+        "\"Hello.\"  Double  spaced.  ",
+        "She left."
+      ],
+      "rust_sentences": [
+        "\"Hello.\"  ",
+        "Double  spaced.  ",
+        "She left."
+      ],
+      "scribe_round_trip_ok": true,
+      "rust_round_trip_ok": true
+    },
+    {
+      "id": "dialogue-cases:leading-trailing-space-roundtrip:p0",
+      "source": "dialogue-cases",
+      "file": "spec/fixtures/dialogue-cases.json",
+      "input": "  Leading space \u201cquoted words.\u201d  Trailing.  ",
+      "utf16_len": 44,
+      "scribe_bounds_utf16": [
+        0,
+        44
+      ],
+      "rust_utf16_bounds": [
+        0,
+        33,
+        44
+      ],
+      "rust_utf8_bounds": [
+        0,
+        33,
+        44
+      ],
+      "scribe_sentences": [
+        "  Leading space \u201cquoted words.\u201d  Trailing.  "
+      ],
+      "rust_sentences": [
+        "  Leading space \u201cquoted words.\u201d  ",
+        "Trailing.  "
+      ],
+      "scribe_round_trip_ok": true,
+      "rust_round_trip_ok": true
+    }
+  ]
+}

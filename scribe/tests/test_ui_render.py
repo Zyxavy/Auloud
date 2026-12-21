@@ -112,9 +112,7 @@ def _make_pdf(path: Path) -> Path:
             top += 40.0
         y = top
         for part in (1, 2):
-            text = f"Story page {page_no} part {part} " + " ".join(
-                [_pdf_sentence("elm")] * 8
-            )
+            text = f"Story page {page_no} part {part} " + " ".join([_pdf_sentence("elm")] * 8)
             rect = pymupdf.Rect(72, y, 523, 782)
             unused = page.insert_textbox(rect, text, fontsize=11)
             unused_h = unused.height if hasattr(unused, "height") else float(unused)
@@ -129,11 +127,7 @@ def _script_sentences(work_root: Path, book_id: str) -> dict[int, list[str]]:
     script = json.loads((work_root / book_id / "script.json").read_text(encoding="utf-8"))
     out: dict[int, list[str]] = {}
     for chapter in script["chapters"]:
-        texts = [
-            s["text"]
-            for block in chapter["blocks"]
-            for s in block.get("sentences", [])
-        ]
+        texts = [s["text"] for block in chapter["blocks"] for s in block.get("sentences", [])]
         out[int(chapter["chapter"])] = texts
     return out
 
@@ -249,9 +243,7 @@ def test_plan_after_range_build_covers_only_the_delta(tmp_path: Path) -> None:
     assert narrow.json()["cached_sentences"] == len(by_chapter[1])
     assert narrow.json()["to_render_sentences"] == 0
     # Wider plan covers exactly the delta: ch1 cached, ch2 to render.
-    wide = client.post(
-        f"/api/books/{book_id}/plan", json={"chapters": "1-2"}, headers=headers
-    )
+    wide = client.post(f"/api/books/{book_id}/plan", json={"chapters": "1-2"}, headers=headers)
     assert wide.status_code == 200, wide.text
     plan = wide.json()
     assert plan["selected_chapters"] == [1, 2]
@@ -288,9 +280,7 @@ def test_plan_range_grammar_errors_verbatim(tmp_path: Path) -> None:
     _src, book_id = _draft_epub(tmp_path)
     client, token = _api_client(tmp_path)
     headers = _auth(token)
-    backwards = client.post(
-        f"/api/books/{book_id}/plan", json={"chapters": "5-3"}, headers=headers
-    )
+    backwards = client.post(f"/api/books/{book_id}/plan", json={"chapters": "5-3"}, headers=headers)
     assert backwards.status_code == 400, backwards.text
     body = backwards.json()
     assert body["rule"] == "bad-range"
@@ -305,9 +295,7 @@ def test_plan_range_grammar_errors_verbatim(tmp_path: Path) -> None:
     else:  # pragma: no cover - the grammar always rejects backwards ranges
         raise AssertionError("parse_range_spec accepted a backwards range")
     assert "runs backwards" in body["message"]
-    oor = client.post(
-        f"/api/books/{book_id}/plan", json={"chapters": "99"}, headers=headers
-    )
+    oor = client.post(f"/api/books/{book_id}/plan", json={"chapters": "99"}, headers=headers)
     assert oor.status_code == 400
     assert oor.json()["rule"] == "bad-range"
     assert "out of range" in oor.json()["message"]
@@ -319,9 +307,7 @@ def test_plan_range_grammar_errors_verbatim(tmp_path: Path) -> None:
     assert both.status_code == 400
     assert both.json()["rule"] == "chapters-pages-exclusive"
     assert "cannot be used together" in both.json()["message"]
-    typed = client.post(
-        f"/api/books/{book_id}/plan", json={"chapters": 3}, headers=headers
-    )
+    typed = client.post(f"/api/books/{book_id}/plan", json={"chapters": 3}, headers=headers)
     assert typed.status_code == 400
     assert typed.json()["rule"] == "bad-request"
 
@@ -329,9 +315,7 @@ def test_plan_range_grammar_errors_verbatim(tmp_path: Path) -> None:
 def test_plan_pages_rejected_for_epub(tmp_path: Path) -> None:
     _src, book_id = _draft_epub(tmp_path)
     client, token = _api_client(tmp_path)
-    resp = client.post(
-        f"/api/books/{book_id}/plan", json={"pages": "1-2"}, headers=_auth(token)
-    )
+    resp = client.post(f"/api/books/{book_id}/plan", json={"pages": "1-2"}, headers=_auth(token))
     assert resp.status_code == 400, resp.text
     assert resp.json()["rule"] == "pages-need-pdf"
     assert "EPUB" in resp.json()["message"]
@@ -354,9 +338,7 @@ def test_plan_pages_resolve_to_covering_chapters(tmp_path: Path) -> None:
     assert "pages 1 map to chapter(s) 1" in plan["page_resolution"]
     assert "whole covering chapters render" in plan["page_resolution"]
     assert plan["page_resolution"] in plan["message"]
-    across = client.post(
-        f"/api/books/{book_id}/plan", json={"pages": "2-3"}, headers=headers
-    )
+    across = client.post(f"/api/books/{book_id}/plan", json={"pages": "2-3"}, headers=headers)
     assert across.status_code == 200, across.text
     assert across.json()["selected_chapters"] == [1, 2]
 
@@ -420,10 +402,7 @@ def test_settings_device_round_trip_and_validation(tmp_path: Path) -> None:
         cuda = client.put("/api/settings", json={"device": "cuda"}, headers=headers)
         assert cuda.status_code == 400
         assert cuda.json()["rule"] == "cuda-unavailable"
-        assert (
-            f"{cuda.json()['file']}: {cuda.json()['rule']}: {cuda.json()['message']}"
-            == str(exc)
-        )
+        assert f"{cuda.json()['file']}: {cuda.json()['rule']}: {cuda.json()['message']}" == str(exc)
     else:
         cuda = client.put("/api/settings", json={"device": "cuda"}, headers=headers)
         assert cuda.status_code == 200, cuda.text
@@ -431,12 +410,9 @@ def test_settings_device_round_trip_and_validation(tmp_path: Path) -> None:
     # Empty and non-bool payloads stay 400; missing token stays 403.
     assert client.put("/api/settings", json={}, headers=headers).status_code == 400
     assert (
-        client.put("/api/settings", json={"keep_awake": "yes"}, headers=headers).status_code
-        == 400
+        client.put("/api/settings", json={"keep_awake": "yes"}, headers=headers).status_code == 400
     )
-    assert (
-        client.put("/api/settings", json={"device": "cpu"}, headers=LOCAL).status_code == 403
-    )
+    assert client.put("/api/settings", json={"device": "cpu"}, headers=LOCAL).status_code == 403
 
 
 def test_build_uses_settings_device_default(tmp_path: Path) -> None:
@@ -453,16 +429,18 @@ def test_build_uses_settings_device_default(tmp_path: Path) -> None:
     assert stored.status_code == 200
     defaulted = client.post(f"/api/books/{first_id}/build", json={}, headers=headers)
     assert defaulted.status_code == 202, defaulted.text
-    assert client.get(f"/api/jobs/{defaulted.json()['job_id']}", headers=headers).json()[
-        "device"
-    ] == "cpu"
+    assert (
+        client.get(f"/api/jobs/{defaulted.json()['job_id']}", headers=headers).json()["device"]
+        == "cpu"
+    )
     explicit = client.post(
         f"/api/books/{second_id}/build", json={"device": "auto"}, headers=headers
     )
     assert explicit.status_code == 202, explicit.text
-    assert client.get(f"/api/jobs/{explicit.json()['job_id']}", headers=headers).json()[
-        "device"
-    ] == "auto"
+    assert (
+        client.get(f"/api/jobs/{explicit.json()['job_id']}", headers=headers).json()["device"]
+        == "auto"
+    )
     assert [c["device"] for c in spawner.calls if c.get("kind") == "build"] == [
         "cpu",
         "auto",
@@ -505,9 +483,7 @@ def test_build_render_speed_reaches_the_child_and_bad_tier_is_400(tmp_path: Path
     assert bad.json()["message"] == "'ludicrous' must be one of ['slow', 'balanced', 'fast']"
     assert spawner.calls == []
     # A tier rides the job into the child.
-    ok = client.post(
-        f"/api/books/{book_id}/build", json={"render_speed": "fast"}, headers=headers
-    )
+    ok = client.post(f"/api/books/{book_id}/build", json={"render_speed": "fast"}, headers=headers)
     assert ok.status_code == 202, ok.text
     # Missing tier on a second book records the CLI default.
     other = _make_epub(tmp_path / "other.epub", ["Chapter One"], title="Other")
@@ -543,15 +519,15 @@ def test_frontend_render_step_offline_tokens_and_empty_states() -> None:
         'id="render-chapters"',
         'id="render-chapters-drop"',
         'id="render-chapters-sum"',
-        'Chapters — all ',
+        "Chapters — all ",
         'id="render-pages"',
         'id="render-preflight"',
         'id="render-start"',
         'id="render-live"',
         'id="render-device"',
         'id="render-speed"',
-        'renderLiveStep',
-        'latestBuildJob',
+        "renderLiveStep",
+        "latestBuildJob",
         "whole covering chapters",
         "No timing history yet",
         "Draft has not finished yet",

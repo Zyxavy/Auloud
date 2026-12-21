@@ -43,12 +43,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from bundle.models import Manifest  # noqa: E402
+from bundle.rules import ALLOWED_SPEC_VERSIONS  # noqa: E402
 from bundle.validate import AudioProbe, validate_bundle  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent.parent
 FIXTURES = REPO / "spec" / "fixtures"
 EXPECTED = REPO / "parity" / "expected"
 PROBES = REPO / "parity" / "probes"
+VERSION_PATTERN = re.escape(f"must be one of {list(ALLOWED_SPEC_VERSIONS)}")
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ RULES: list[Rule] = [
     Rule(
         "VERS-GATE-MANIFEST",
         "manifest",
-        r"must be one of \['1\.0', '1\.1', '1\.2', '2\.0'\]",
+        VERSION_PATTERN,
         None,
         "bad-manifest",
     ),
@@ -117,6 +119,7 @@ RULES: list[Rule] = [
     Rule("NO-CHAPTERS", "manifest", r"no chapters listed", None, "bad-empty"),
     Rule("LOAD-MISSING-MANIFEST", "manifest", r"file missing in", None, "rs4-only"),
     Rule("AUDIO-FORMAT-VALUE", "manifest", r"audio\.format must be one of", None, "bad-manifest"),
+    Rule("AUDIO-OPUS-VERSION", "manifest", r"Opus requires spec 1\.3", None, "bad-opus-version"),
     Rule("AUDIO-CHANNELS", "manifest", r"audio\.channels must be 1 \(mono\)", None, "bad-manifest"),
     Rule("AUDIO-RATE", "manifest", r"audio\.sample_rate must be one of", None, "bad-manifest"),
     Rule("AUDIO-BITRATE", "manifest", r"audio\.bitrate_kbps must be 64", None, "bad-manifest"),
@@ -323,12 +326,13 @@ RULES: list[Rule] = [
         "bad-source",
     ),
     Rule("SRC-SHA-MISMATCH", "source", r"sha256 mismatch", None, "bad-manifest"),
+    Rule("SRC-OMITTED", "manifest", r"invalid source omission", None, "bad-opus-omission"),
     # --- chapter content ---
     Rule("CHAPTER-IDX-MISMATCH", "chapter", r"manifest lists index", None, "bad-chapter"),
     Rule(
         "VERS-GATE-CHAPTER",
         "chapter",
-        r"must be one of \['1\.0', '1\.1', '1\.2', '2\.0'\]",
+        VERSION_PATTERN,
         None,
         "shape-vers",
     ),
@@ -749,17 +753,20 @@ def stub_probe(bundle_dir: Path, overrides: dict):
     if manifest is not None:
         for entry in manifest.chapters:
             if entry.audio and entry.duration_ms is not None:
-                is_aac = Path(entry.audio).suffix == ".m4a"
+                codec, container = {
+                    ".m4a": ("aac", "mov,mp4,m4a,3gp,3g2,mj2"),
+                    ".ogg": ("opus", "ogg"),
+                }.get(Path(entry.audio).suffix, ("mp3", "mp3"))
                 audio = manifest.audio
                 by_audio[entry.audio] = AudioProbe(
-                    codec="aac" if is_aac else "mp3",
+                    codec=codec,
                     channels=audio.channels if audio else 1,
                     sample_rate=audio.sample_rate if audio else 24000,
                     bit_rate_bps=(audio.bitrate_kbps if audio else 64) * 1000,
                     bit_rate_from_stream=True,
                     duration_ms=entry.duration_ms,
                     cbr_frames=True,
-                    container="mov,mp4,m4a,3gp,3g2,mj2" if is_aac else "mp3",
+                    container=container,
                 )
 
     def probe(path: Path) -> AudioProbe:

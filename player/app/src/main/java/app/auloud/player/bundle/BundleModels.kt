@@ -84,5 +84,6 @@ data class AudioInfo(
 @Serializable
 data class SourceInfo(
     val file: String? = null,
-    val sha256: String? = null
+    val sha256: String? = null,
+    val omitted: Boolean? = null
 )

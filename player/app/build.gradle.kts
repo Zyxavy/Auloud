@@ -11,12 +11,67 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val packageTrial = providers.gradleProperty("auloudPackageTrial").orNull
 val tabEBuild = providers.gradleProperty("auloudTabE").isPresent
-val nativeAudio = providers.gradleProperty("auloudNativeAudio").isPresent
+val nativeAudio = when (providers.gradleProperty("auloudNativeAudio").orNull?.lowercase()) {
+    null, "false" -> false
+    "", "true" -> true
+    else -> error("auloudNativeAudio expects true, false or a bare flag")
+}
 val isolatedTests = providers.gradleProperty("auloudIsolatedTests").isPresent
+val readerBenchmark = providers.gradleProperty("auloudReaderBenchmark").isPresent
+val speechBenchmark = providers.gradleProperty("auloudSpeechBenchmark").isPresent
+val tierBenchmark = providers.gradleProperty("auloudTierBenchmark").isPresent
+val streamBenchmark = providers.gradleProperty("auloudStreamBenchmark").isPresent
+val voiceBenchmark = providers.gradleProperty("auloudVoiceBenchmark").isPresent
+val performanceBenchmark = providers.gradleProperty("auloudPerformanceBenchmark").isPresent
 val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
 val audioBenchmark = providers.gradleProperty("auloudAudioBenchmark").isPresent
+val endurance = providers.gradleProperty("auloudEndurance").isPresent
+val hostAudio = providers.gradleProperty("auloudHostAudio").orNull
+val pdfiumBenchmark = providers.gradleProperty("auloudPdfiumBenchmark").isPresent
+val ingestJniAbis = if (tabEBuild) listOf("armeabi-v7a") else listOf("armeabi-v7a", "arm64-v8a")
+val ingestJni = providers.gradleProperty("auloudIngestJni").orNull?.let { raw ->
+    require(
+        performanceBenchmark && packageTrial == null && !nativeAudio && !isolatedTests &&
+            !readerBenchmark && !speechBenchmark && !tierBenchmark && !streamBenchmark &&
+            !voiceBenchmark && !searchBenchmark && !audioBenchmark && !endurance &&
+            hostAudio == null && !pdfiumBenchmark
+    ) {
+        "auloudIngestJni requires -PauloudPerformanceBenchmark and cannot be combined with conflicting flags"
+    }
+    require(raw.isNotBlank()) { "auloudIngestJni requires an absolute jniLibs directory path" }
+    val dir = File(raw)
+    require(dir.isAbsolute && dir.isDirectory) {
+        "auloudIngestJni must point to an existing absolute directory: $raw"
+    }
+    for (abi in ingestJniAbis) {
+        require(dir.resolve("$abi/libauloud_p10_seg.so").isFile) {
+            "auloudIngestJni missing $abi/libauloud_p10_seg.so under $dir"
+        }
+    }
+    dir
+}
+val pdfGoldenSource = if (pdfiumBenchmark) {
+    require(
+        performanceBenchmark && packageTrial == null && !nativeAudio && !isolatedTests &&
+            !readerBenchmark && !speechBenchmark && !tierBenchmark && !streamBenchmark &&
+            !voiceBenchmark && !searchBenchmark && !audioBenchmark && !endurance &&
+            hostAudio == null && ingestJni == null
+    ) {
+        "auloudPdfiumBenchmark requires -PauloudPerformanceBenchmark and cannot be combined with conflicting flags"
+    }
+    rootProject.file("../spec/fixtures/pdf-golden/source/book.pdf").also { file ->
+        require(file.isFile) {
+            "auloudPdfiumBenchmark missing golden PDF fixture: $file"
+        }
+    }
+} else {
+    null
+}
 val audioDir = layout.buildDirectory.dir("generated/audio/" + if (tabEBuild) "tabE" else "arm")
+val ingestJniDir = layout.buildDirectory.dir("generated/ingestJni/" + if (tabEBuild) "tabE" else "arm")
+val pdfiumAssetsDir = layout.buildDirectory.dir("generated/pdfiumAssets")
 
 android {
     namespace = "app.auloud.player"
@@ -24,23 +79,59 @@ android {
 
     defaultConfig {
         applicationId = "app.auloud.player"
-        if (searchBenchmark) applicationIdSuffix = ".phase4"
+        if (packageTrial != null) applicationIdSuffix = ".packbench"
+        else if (readerBenchmark) applicationIdSuffix = ".readerbench"
+        else if (speechBenchmark) applicationIdSuffix = ".speechbench"
+        else if (tierBenchmark) applicationIdSuffix = ".tierbench"
+        else if (streamBenchmark) applicationIdSuffix = ".streambench"
+        else if (voiceBenchmark) applicationIdSuffix = ".voicesbench"
+        else if (performanceBenchmark) applicationIdSuffix = ".performance"
+        else if (searchBenchmark) applicationIdSuffix = ".phase4"
         else if (isolatedTests) applicationIdSuffix = ".phase3"
+        buildConfigField("String", "SPEECH_ENGINE_VERSION", "\"${libs.versions.sherpa.onnx.get()}\"")
         buildConfigField("boolean", "NATIVE_AUDIO", nativeAudio.toString())
         minSdk = 24
         targetSdk = 36
         versionCode = 11
         versionName = "2.1.6"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (packageTrial == "probe") {
+            "app.auloud.player.FootprintProbe"
+        } else {
+            "androidx.test.runner.AndroidJUnitRunner"
+        }
 
         // VC2 (D-129): ARM-only native packaging. The sherpa-onnx AAR
         // ships four ABIs; x86/x86_64 are emulator-only and cost about
         // 73 MB raw. The Tab E needs armeabi-v7a. Standard APKs also
         // include arm64-v8a for modern devices (D-129).
         ndk {
-            abiFilters += "armeabi-v7a"
-            if (!tabEBuild) abiFilters += "arm64-v8a"
+            if (packageTrial != "arm64") abiFilters += "armeabi-v7a"
+            if (!tabEBuild && packageTrial != "arm32") abiFilters += "arm64-v8a"
+        }
+    }
+
+    // PDFBox uses neither Picnic nor SIKE. Keep the provider and all other resources.
+    if (packageTrial == null || packageTrial == "tables") {
+        val pqc = "org/bouncycastle/pqc/crypto"
+        packaging.resources.excludes += "$pqc/picnic/lowmc.properties"
+        for (table in listOf("p434", "p503", "p610", "p751")) {
+            packaging.resources.excludes += "$pqc/sike/$table.properties"
+        }
+    }
+
+    if (packageTrial != null) {
+        require(!tabEBuild && !nativeAudio && !isolatedTests && !readerBenchmark && !speechBenchmark &&
+            !tierBenchmark && !streamBenchmark && !voiceBenchmark && !performanceBenchmark &&
+            !searchBenchmark && !audioBenchmark)
+        sourceSets.getByName("androidTest").apply {
+            java.srcDir("src/packageDevice/java")
+            assets.srcDir("src/packageDevice/assets")
+        }
+        when (packageTrial) {
+            "base", "arm32", "arm64", "tables", "probe" -> Unit
+            "compressed" -> packaging.jniLibs.useLegacyPackaging = true
+            else -> error("Unknown auloudPackageTrial: $packageTrial")
         }
     }
 
@@ -83,13 +174,28 @@ android {
     }
 
     sourceSets.getByName("test").java.srcDir("src/searchBenchmark/java")
+    if (performanceBenchmark) {
+        require(!searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTest").java.srcDir("src/performanceDevice/java")
+    }
+    if (pdfiumBenchmark) {
+        sourceSets.getByName("androidTest").apply {
+            java.srcDir("src/pdfiumDevice/java")
+            assets.srcDir("src/packageDevice/assets")
+            assets.srcDir(pdfiumAssetsDir)
+        }
+    }
     if (searchBenchmark) {
         require(!audioBenchmark && !isolatedTests)
         sourceSets.getByName("androidTest").java.srcDirs("src/searchBenchmark/java", "src/searchDevice/java")
     }
 
     buildTypes {
-        if (searchBenchmark) getByName("debug").isDebuggable = false
+        if (endurance) {
+            require(streamBenchmark && tabEBuild && nativeAudio)
+            getByName("debug").isDebuggable = false
+        }
+        if (readerBenchmark || searchBenchmark || performanceBenchmark) getByName("debug").isDebuggable = false
         if (audioBenchmark) {
             require(isolatedTests && nativeAudio)
             getByName("debug").isDebuggable = false
@@ -143,7 +249,37 @@ android {
         buildConfig = true
         compose = true
     }
+    if (readerBenchmark) {
+        require(!speechBenchmark && !tierBenchmark && !streamBenchmark && !voiceBenchmark &&
+            !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("debug").apply {
+            java.srcDir("src/readerHost/java")
+            manifest.srcFile("src/readerHost/AndroidManifest.xml")
+        }
+        sourceSets.getByName("androidTest").java.srcDir("src/readerDevice/java")
+    }
+    if (speechBenchmark) {
+        require(!tierBenchmark && !streamBenchmark && !voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTestFull").java.srcDir("src/speechDevice/java")
+    }
+    if (tierBenchmark) {
+        require(!streamBenchmark && !voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("debug").apply {
+            java.srcDir("src/tierHost/java")
+            manifest.srcFile("src/tierHost/AndroidManifest.xml")
+        }
+        sourceSets.getByName("androidTest").java.srcDir("src/tierDevice/java")
+    }
+    if (streamBenchmark) {
+        require(!voiceBenchmark && !performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTestFull").java.srcDir("src/streamDevice/java")
+    }
+    if (voiceBenchmark) {
+        require(!performanceBenchmark && !searchBenchmark && !audioBenchmark && !isolatedTests)
+        sourceSets.getByName("androidTestFull").java.srcDir("src/voiceDevice/java")
+    }
     if (nativeAudio) sourceSets["main"].jniLibs.srcDir(audioDir)
+    if (ingestJni != null) sourceSets.getByName("debug").jniLibs.srcDir(ingestJniDir)
     if (audioBenchmark) {
         sourceSets["androidTest"].java.srcDirs("src/audioBenchmark/java", "build/generated/phase1")
     }
@@ -184,7 +320,46 @@ if (nativeAudio) {
     tasks.named("preBuild").configure { dependsOn(buildAudio) }
 }
 
-providers.gradleProperty("auloudHostAudio").orNull?.let { directory ->
+if (ingestJni != null) {
+    val stageIngestJni by tasks.registering(Sync::class) {
+        from(ingestJni) {
+            for (abi in ingestJniAbis) include("$abi/libauloud_p10_seg.so")
+        }
+        includeEmptyDirs = false
+        into(ingestJniDir)
+    }
+    tasks.matching {
+        it.name in setOf(
+            "preCoreDebugBuild",
+            "preFullDebugBuild",
+            "mergeCoreDebugJniLibFolders",
+            "mergeFullDebugJniLibFolders"
+        )
+    }.configureEach { dependsOn(stageIngestJni) }
+}
+
+if (pdfGoldenSource != null) {
+    val stagePdfiumAssets by tasks.registering(Sync::class) {
+        from(pdfGoldenSource) {
+            into("p10")
+            rename("^book\\.pdf$", "pdf-golden.pdf")
+        }
+        includeEmptyDirs = false
+        into(pdfiumAssetsDir)
+    }
+    tasks.matching {
+        it.name in setOf(
+            "preCoreDebugAndroidTestBuild",
+            "preFullDebugAndroidTestBuild",
+            "generateCoreDebugAndroidTestAssets",
+            "generateFullDebugAndroidTestAssets",
+            "mergeCoreDebugAndroidTestAssets",
+            "mergeFullDebugAndroidTestAssets"
+        )
+    }.configureEach { dependsOn(stagePdfiumAssets) }
+}
+
+hostAudio?.let { directory ->
     tasks.withType<Test>().configureEach {
         systemProperty("auloud.testNativeAudio", "true")
         systemProperty("java.library.path", directory)
@@ -241,6 +416,11 @@ dependencies {
     // String form (not the type-safe accessor) so the script compiles
     // without a prior sync generating the flavor configuration.
     "fullImplementation"(libs.sherpa.onnx)
+    if (pdfiumBenchmark) {
+        // Goal #75 P10: approved benchmark dependency isolated to the debug host
+        // APK under -PauloudPdfiumBenchmark; never ships in standard or release.
+        debugImplementation("io.legere:pdfiumandroid:1.0.20")
+    }
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)

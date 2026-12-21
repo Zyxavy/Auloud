@@ -270,9 +270,7 @@ _CAST = {
 }
 
 
-def test_prelabels_validate_and_carry_machine_notes(
-    script_path: Path, tmp_path: Path
-) -> None:
+def test_prelabels_validate_and_carry_machine_notes(script_path: Path, tmp_path: Path) -> None:
     records = collect_labeled(script_path, "b", _CAST)
     assert len(records) == 6
     explicit = next(r for r in records if (r["chapter"], r["block"]) == (1, 5))
@@ -281,9 +279,7 @@ def test_prelabels_validate_and_carry_machine_notes(
     assert explicit["rule"] == "explicit"
     sampled = stratified_sample(records, 4)
     text = render_prelabels(sampled, book="b")
-    assert text.startswith(
-        "# UNVERIFIED MACHINE PRE-LABELS - correct speaker fields by hand\n"
-    )
+    assert text.startswith("# UNVERIFIED MACHINE PRE-LABELS - correct speaker fields by hand\n")
     assert "# machine: Alice (explicit, high)" in text
     out = tmp_path / "pre.yaml"
     out.write_text(text, encoding="utf-8")

@@ -49,9 +49,7 @@ from text.dialogue import (
     split_paragraph_dialogue,
 )
 
-VECTORS_PATH = (
-    Path(__file__).resolve().parents[2] / "spec" / "fixtures" / "dialogue-cases.json"
-)
+VECTORS_PATH = Path(__file__).resolve().parents[2] / "spec" / "fixtures" / "dialogue-cases.json"
 
 
 def _load_vectors() -> dict:

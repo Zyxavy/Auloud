@@ -1,4 +1,5 @@
 """Task 4: emotion modifier table and apply_speed composition."""
+
 from __future__ import annotations
 
 from text.emotion import (
@@ -30,6 +31,7 @@ def test_defaults():
 def test_composition_multiplicative():
     # base 0.9 * ANGRY 1.08 = 0.972
     import pytest
+
     assert apply_speed(0.9, "ANGRY") == pytest.approx(0.972)
 
 

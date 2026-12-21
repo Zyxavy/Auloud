@@ -292,9 +292,7 @@ def test_get_cast_stats_and_warnings(tmp_path: Path) -> None:
 
 def test_get_cast_unknown_book_and_bad_id(tmp_path: Path) -> None:
     client, token = _api_client(tmp_path)
-    missing = client.get(
-        "/api/books/00000000-0000-0000-0000-000000000000/cast", headers={**LOCAL}
-    )
+    missing = client.get("/api/books/00000000-0000-0000-0000-000000000000/cast", headers={**LOCAL})
     assert missing.status_code == 404
     bad = client.get("/api/books/bad:id/cast", headers={**LOCAL})
     assert bad.status_code == 400
@@ -335,9 +333,7 @@ def test_patch_every_op_round_trips(tmp_path: Path) -> None:
     client, token = _api_client(tmp_path)
     mtime = _get_mtime(client, book_id)
     names = client.get(f"/api/books/{book_id}/cast", headers={**LOCAL}).json()
-    first_character = next(
-        r["character"] for r in names["stats"] if r["kind"] == "character"
-    )
+    first_character = next(r["character"] for r in names["stats"] if r["kind"] == "character")
     resp = _patch(
         client,
         token,
@@ -602,9 +598,12 @@ def test_put_full_replace_with_guard(tmp_path: Path) -> None:
     )
     assert bad.status_code == 400
     assert "narrator.voice" in bad.json()["rule"]
-    assert client.put(
-        f"/api/books/{book_id}/cast", json={"cast": new_cast}, headers=_auth(token)
-    ).status_code == 400
+    assert (
+        client.put(
+            f"/api/books/{book_id}/cast", json={"cast": new_cast}, headers=_auth(token)
+        ).status_code
+        == 400
+    )
 
 
 # --- API: quotes picker --------------------------------------------------------
@@ -629,29 +628,45 @@ def test_review_and_cast_delta_use_the_rendered_sentences(tmp_path: Path) -> Non
     client, token = _api_client(tmp_path)
     response = client.get(f"/api/books/{book_id}/cast", headers=LOCAL).json()
     character = next(iter(response["cast"]["characters"]))
-    edited = _patch(client, token, book_id, [
-        {"op": "add_override", "match": "^Second sentence", "speaker": character},
-    ], response["mtime"])
+    edited = _patch(
+        client,
+        token,
+        book_id,
+        [
+            {"op": "add_override", "match": "^Second sentence", "speaker": character},
+        ],
+        response["mtime"],
+    )
     assert edited.status_code == 200, edited.text
     result = edited.json()
     assert result["affected"] == {"quotes": 1, "chapters": [chapter["chapter"]]}
     planned = resolve_chapter(
-        result["cast"], ChapterFile.from_dict(script["chapters"][0]),
-        narrator_voice="af_heart", narrator_speed=1.0,
+        result["cast"],
+        ChapterFile.from_dict(script["chapters"][0]),
+        narrator_voice="af_heart",
+        narrator_speed=1.0,
     )
-    quote, = client.get(f"/api/books/{book_id}/quotes", headers=LOCAL).json()["quotes"]
+    (quote,) = client.get(f"/api/books/{book_id}/quotes", headers=LOCAL).json()["quotes"]
     assert quote["resolved_roles"] == [v.character for v in planned.values()]
     assert quote["resolved"] == "default_male"
-    speed = _patch(client, token, book_id, [
-        {"op": "set_speed", "character": character, "speed": 1.1},
-    ], result["mtime"])
+    speed = _patch(
+        client,
+        token,
+        book_id,
+        [
+            {"op": "set_speed", "character": character, "speed": 1.1},
+        ],
+        result["mtime"],
+    )
     assert speed.status_code == 200, speed.text
     assert speed.json()["affected"] == {"quotes": 1, "chapters": [chapter["chapter"]]}
 
 
 @pytest.mark.parametrize("before", ["The bell rang.", "\U0001f600"])
 def test_scene_previews_the_saved_cast_with_narration_and_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: str,
 ) -> None:
     import io
     import wave
@@ -699,7 +714,9 @@ def test_scene_previews_the_saved_cast_with_narration_and_context(
     old_cast = {"expected_mtime": preview.json()["mtime"]}
     assert client.post(path, json=old_cast, headers=LOCAL).status_code == 403
     cast_response = _patch(
-        client, token, book_id,
+        client,
+        token,
+        book_id,
         [{"op": "set_speed", "character": "default_male", "speed": 1.1}],
         preview.json()["mtime"],
     ).json()
@@ -721,9 +738,16 @@ def test_scene_previews_the_saved_cast_with_narration_and_context(
         ("Open the door.", cast_response["cast"]["default_male"]["voice"], 1.1),
         ("She turned.", cast_response["cast"]["narrator"]["voice"], 1.0),
     ]
-    assert sorted(p.relative_to(work) for p in work.rglob("*") if "cache" not in p.relative_to(work).parts) == previous_files
+    assert (
+        sorted(
+            p.relative_to(work) for p in work.rglob("*") if "cache" not in p.relative_to(work).parts
+        )
+        == previous_files
+    )
     calls.clear()
-    replay = client.post(path, json={"expected_mtime": cast_response["mtime"]}, headers=_auth(token))
+    replay = client.post(
+        path, json={"expected_mtime": cast_response["mtime"]}, headers=_auth(token)
+    )
     assert replay.status_code == 200
     assert calls == []
     assert client.get(path.replace("/1/scene", "/99/scene"), headers=LOCAL).status_code == 404
@@ -748,7 +772,8 @@ def test_scene_reports_invalid_kokoro_model(tmp_path: Path) -> None:
 
 
 def test_only_one_scene_synthesis_runs_at_a_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
@@ -799,9 +824,7 @@ def test_quotes_pagination_and_low_filter(tmp_path: Path) -> None:
             "resolved",
         }
         assert entry["text"].strip()
-    paged = client.get(
-        f"/api/books/{book_id}/quotes?per_page=2&page=2", headers={**LOCAL}
-    ).json()
+    paged = client.get(f"/api/books/{book_id}/quotes?per_page=2&page=2", headers={**LOCAL}).json()
     assert paged["total"] == first["total"]
     assert len(paged["quotes"]) == 2
     assert paged["quotes"] != first["quotes"][:2]
@@ -810,15 +833,20 @@ def test_quotes_pagination_and_low_filter(tmp_path: Path) -> None:
     # continuation); the filter itself must still be sound: a subset, all low.
     assert low["total"] <= first["total"]
     assert all(q["confidence"] == "low" for q in low["quotes"])
-    assert client.get(
-        f"/api/books/{book_id}/quotes?confidence=nope", headers={**LOCAL}
-    ).status_code == 400
-    assert client.get(
-        f"/api/books/{book_id}/quotes?per_page=9999", headers={**LOCAL}
-    ).status_code == 400
-    assert client.get(
-        "/api/books/00000000-0000-0000-0000-000000000000/quotes", headers={**LOCAL}
-    ).status_code == 404
+    assert (
+        client.get(f"/api/books/{book_id}/quotes?confidence=nope", headers={**LOCAL}).status_code
+        == 400
+    )
+    assert (
+        client.get(f"/api/books/{book_id}/quotes?per_page=9999", headers={**LOCAL}).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/api/books/00000000-0000-0000-0000-000000000000/quotes", headers={**LOCAL}
+        ).status_code
+        == 404
+    )
 
 
 def test_quote_search_filters_before_paging_and_reassignment_replaces_key(tmp_path: Path) -> None:
@@ -870,8 +898,14 @@ def test_suggestion_requires_token_and_current_cast_and_never_edits(tmp_path, mo
     assert not calls
     reply = client.post(path, headers=_auth(token), json=body)
     assert reply.json() == {"suggested_speaker": None, "evidence": None, "elapsed_ms": 5}
-    assert calls == [{"target": (q["chapter"], q["block"], q["quote"]), "limit": 1,
-                      "expected_text": q["text"], "model": "test:latest"}]
+    assert calls == [
+        {
+            "target": (q["chapter"], q["block"], q["quote"]),
+            "limit": 1,
+            "expected_text": q["text"],
+            "model": "test:latest",
+        }
+    ]
     assert before == _cast_text(tmp_path, book_id)
 
 
@@ -919,9 +953,12 @@ def test_report_escapes_malicious_input(tmp_path: Path) -> None:
     assert isinstance(doc["low_confidence"], list)
     assert len(doc["low_confidence"]) >= 3
     assert all(q["confidence"] == "low" for q in doc["low_confidence"])
-    assert client.get(
-        "/api/books/00000000-0000-0000-0000-000000000000/cast/report", headers={**LOCAL}
-    ).status_code == 404
+    assert (
+        client.get(
+            "/api/books/00000000-0000-0000-0000-000000000000/cast/report", headers={**LOCAL}
+        ).status_code
+        == 404
+    )
 
 
 # --- API: voices + audition clips -----------------------------------------------
@@ -957,9 +994,7 @@ def _write_voice_archive(models_dir: Path, names: list[str]) -> None:
 
 
 def test_voices_list_is_engine_with_models(tmp_path: Path) -> None:
-    _write_voice_archive(
-        tmp_path / "models", ["zm_yunxi", "af_heart", "am_adam", "ef_dora"]
-    )
+    _write_voice_archive(tmp_path / "models", ["zm_yunxi", "af_heart", "am_adam", "ef_dora"])
     client, _token = _api_client(tmp_path)
     resp = client.get("/api/cast/voices", headers={**LOCAL})
     assert resp.status_code == 200, resp.text
@@ -989,9 +1024,7 @@ def test_voices_list_piper_engine_with_pairs(tmp_path: Path) -> None:
     assert doc["engine"] == "piper"
     assert doc["voices"] == ["en_US-test-low"]
     assert doc["engine_version"].startswith("piper-tts ")
-    assert doc["details"] == [
-        {"name": "en_US-test-low", "locale": "en-US", "gender": "unknown"}
-    ]
+    assert doc["details"] == [{"name": "en_US-test-low", "locale": "en-US", "gender": "unknown"}]
 
 
 def test_voices_list_piper_without_pairs_is_empty_not_palette(
@@ -1032,9 +1065,7 @@ def test_voices_unknown_name_rejected_not_palette_gated(tmp_path: Path) -> None:
     _write_voice_archive(tmp_path / "models", ["zm_yunxi", "af_heart"])
     client, token = _api_client(tmp_path)
     headers = {**LOCAL, "X-Auloud-Token": token}
-    bad = client.post(
-        "/api/voices/no_such_voice_xyz/sample", json={}, headers=headers
-    )
+    bad = client.post("/api/voices/no_such_voice_xyz/sample", json={}, headers=headers)
     assert bad.status_code == 400, bad.text
     assert bad.json()["rule"] == "unknown-voice"
     assert "not a known kokoro voice" in bad.json()["message"]
@@ -1113,13 +1144,19 @@ def test_cast_preview_matches_deferred_range_work(tmp_path, monkeypatch):
     client, token = _api_client(tmp_path)
     engine = FakeEngine()
     monkeypatch.setattr(scene, "load_preview_engine", lambda name, models: engine)
-    options = dict(work_root=tmp_path / ".scribe", bundle_root=tmp_path / "bundles",
-                   engine=engine, show_progress=False)
+    options = dict(
+        work_root=tmp_path / ".scribe",
+        bundle_root=tmp_path / "bundles",
+        engine=engine,
+        show_progress=False,
+    )
     run_build(source, **options)
     engine.calls.clear()
     path = f"/api/books/{book_id}/cast"
-    edit = {"ops": [{"op": "set_speed", "character": "narrator", "speed": 1.2}],
-            "expected_mtime": _get_mtime(client, book_id)}
+    edit = {
+        "ops": [{"op": "set_speed", "character": "narrator", "speed": 1.2}],
+        "expected_mtime": _get_mtime(client, book_id),
+    }
     before = _cast_text(tmp_path, book_id)
     preview = client.patch(path + "?preview=true", json=edit, headers=_auth(token))
     assert preview.status_code == 200, preview.text
@@ -1137,4 +1174,5 @@ def test_cast_preview_matches_deferred_range_work(tmp_path, monkeypatch):
     assert first.cache_misses + second.cache_misses == len(engine.calls) == impact["requests"]
     assert first.bundle_dir != second.bundle_dir
     from bundle.validate import validate_bundle
+
     assert validate_bundle(first.bundle_dir).ok and validate_bundle(second.bundle_dir).ok

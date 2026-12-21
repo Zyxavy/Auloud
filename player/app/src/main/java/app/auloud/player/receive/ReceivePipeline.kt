@@ -6,6 +6,7 @@ import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.ingest.ImportLocks
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.tts.ModelPacks
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -24,7 +25,7 @@ import java.util.zip.ZipInputStream
  *
  * File-branch only: the temp folder and the final folder live under the
  * file books root (picked SAF trees never host receives), so unzip and
- * hashing use `java.io` streams with an 8 KB buffer and the whole bundle
+ * hashing use `java.io` streams with 32 KiB buffers and the whole bundle
  * is never held in memory. Moves and deletes go through [BundleStorage]
  * like the EPUB import pipeline.
  *
@@ -36,6 +37,13 @@ sealed interface ReceiveOutcome {
     data class Duplicate(val bookId: String, val title: String) : ReceiveOutcome
     data class Failed(val problems: List<String>) : ReceiveOutcome
 }
+
+internal data class ReceiveTimings(
+    val hashNs: Long,
+    val unpackNs: Long,
+    val validateNs: Long,
+    val registerNs: Long
+)
 
 object ReceivePipeline {
 
@@ -67,7 +75,7 @@ object ReceivePipeline {
     /** Parked manifest name inside [BACKUP_PREFIX] dirs (see above). */
     const val MANIFEST_BAK = "manifest.json.auloud-bak"
 
-    private const val BUFFER_SIZE = 8192
+    private const val BUNDLE_BUFFER_SIZE = 32 * 1024
 
     suspend fun receive(
         zipFile: File,
@@ -75,13 +83,25 @@ object ReceivePipeline {
         booksRoot: String,
         storage: BundleStorage,
         library: LibraryRepository
+    ): ReceiveOutcome = receiveMeasured(zipFile, claimedSha256, booksRoot, storage, library)
+
+    internal suspend fun receiveMeasured(
+        zipFile: File,
+        claimedSha256: String?,
+        booksRoot: String,
+        storage: BundleStorage,
+        library: LibraryRepository,
+        bufferSize: Int = BUNDLE_BUFFER_SIZE,
+        onTimings: ((ReceiveTimings) -> Unit)? = null
     ): ReceiveOutcome {
+        require(bufferSize > 0) { "bufferSize must be positive" }
         if (claimedSha256.isNullOrBlank()) {
             return ReceiveOutcome.Failed(
                 listOf("bundle.zip: missing-sha256: the X-Sha256 header is required")
             )
         }
-        val actual = sha256Hex(zipFile)
+        val hashStart = System.nanoTime()
+        val actual = sha256Hex(zipFile, bufferSize)
             ?: return ReceiveOutcome.Failed(
                 listOf("bundle.zip: unreadable: cannot read the received file")
             )
@@ -90,10 +110,12 @@ object ReceivePipeline {
                 listOf("bundle.zip: hash-mismatch: sha256 does not match (resend the bundle)")
             )
         }
+        val hashNs = System.nanoTime() - hashStart
         val root = File(booksRoot)
         val tempDir = File(root, TEMP_PREFIX + randomHex())
+        val unpackStart = System.nanoTime()
         try {
-            unzipGuarded(zipFile, tempDir)
+            unzipGuarded(zipFile, tempDir, bufferSize)
         } catch (e: IOException) {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(
@@ -109,18 +131,22 @@ object ReceivePipeline {
             val single = kids.singleOrNull { File(it, "manifest.json").isFile }
             if (single != null) bundleDir = single
         }
+        val unpackNs = System.nanoTime() - unpackStart
+        val validateStart = System.nanoTime()
         val manifest = BundleParser.parse(bundleDir).getOrElse { cause ->
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(
                 listOf(cause.message ?: "manifest.json: invalid manifest")
             )
         }
-        if (!BUNDLE_ID_SHAPE.matches(manifest.id)) {
+        if (!BUNDLE_ID_SHAPE.matches(manifest.id) ||
+            manifest.id.equals(ModelPacks.MODELS_DIR_NAME, ignoreCase = true)
+        ) {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(
                 listOf(
                     "manifest.json: bad-id: bundle id must be letters, " +
-                        "digits, dot, dash or underscore"
+                        "digits, dot, dash or underscore and not 'models'"
                 )
             )
         }
@@ -138,10 +164,15 @@ object ReceivePipeline {
             storage.deleteRecursively(tempDir.path)
             return ReceiveOutcome.Failed(problems)
         }
+        val validateNs = System.nanoTime() - validateStart
+        val registerStart = System.nanoTime()
         // Locks on the bundle id so two receives of one book cannot race the live/backup swap.
-        return ImportLocks.withBookLock(manifest.id) {
+        val outcome = ImportLocks.withBookLock(manifest.id) {
             swapIntoPlace(root, tempDir, bundleDir, manifest, storage, library)
         }
+        val registerNs = System.nanoTime() - registerStart
+        onTimings?.invoke(ReceiveTimings(hashNs, unpackNs, validateNs, registerNs))
+        return outcome
     }
 
     private suspend fun swapIntoPlace(
@@ -246,9 +277,9 @@ object ReceivePipeline {
         }
     }
 
-    internal fun sha256Hex(file: File): String? {
+    internal fun sha256Hex(file: File, bufferSize: Int = DEFAULT_BUFFER_SIZE): String? {
         return try {
-            file.inputStream().use { BundleValidator.sha256Hex(it) }
+            file.inputStream().use { BundleValidator.sha256Hex(it, bufferSize) }
         } catch (_: Exception) {
             null
         }
@@ -300,12 +331,13 @@ object ReceivePipeline {
      * unpacked totals past the caps above, and empty zips.
      */
     @Throws(IOException::class)
-    internal fun unzipGuarded(zipFile: File, destDir: File) {
+    internal fun unzipGuarded(zipFile: File, destDir: File, bufferSize: Int = BUNDLE_BUFFER_SIZE) {
         val base = destDir.canonicalFile
         var entries = 0
         var total = 0L
         try {
-            ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            val buf = ByteArray(bufferSize)
+            ZipInputStream(zipFile.inputStream().buffered(bufferSize)).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     entries++
@@ -330,8 +362,7 @@ object ReceivePipeline {
                         target.mkdirs()
                     } else {
                         target.parentFile?.mkdirs()
-                        target.outputStream().buffered().use { out ->
-                            val buf = ByteArray(BUFFER_SIZE)
+                        target.outputStream().buffered(bufferSize).use { out ->
                             while (true) {
                                 val read = zip.read(buf)
                                 if (read <= 0) break

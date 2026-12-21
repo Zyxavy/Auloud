@@ -10,6 +10,7 @@ import soundfile as sf
 from typer.testing import CliRunner
 
 import sys
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cli
@@ -72,20 +73,24 @@ def test_ffmpeg_runs_once_per_chapter(tmp_path: Path, monkeypatch: pytest.Monkey
     assert [Path(c[c.index("-i") + 1]).name for c in calls] == ["ch001.mp3", "ch002.mp3"]
 
 
-def test_labels_carry_running_chapter_offset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_labels_carry_running_chapter_offset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _fake_ffmpeg(monkeypatch, {"ch001.mp3": 2.0, "ch002.mp3": 3.0})
     out = tmp_path / "out.zip"
     export_audacity(GOLDEN, output=out)
     rows = _label_rows(out)
     # chapter 1 has 19 sentences; chapter 2 starts at the decoded length of chapter 1 (2.0 s)
     assert float(rows[0][0]) == 0.0
-    assert float(rows[19][0]) == pytest.approx(2.0)          # chapter 2 sid 1 at 0 ms
-    assert float(rows[20][0]) == pytest.approx(2.9)          # chapter 2 sid 2 at 900 ms
-    assert float(rows[20][1]) == pytest.approx(3.0)          # 1000 ms end plus the 2.0 s offset
+    assert float(rows[19][0]) == pytest.approx(2.0)  # chapter 2 sid 1 at 0 ms
+    assert float(rows[20][0]) == pytest.approx(2.9)  # chapter 2 sid 2 at 900 ms
+    assert float(rows[20][1]) == pytest.approx(3.0)  # 1000 ms end plus the 2.0 s offset
     assert rows[20][2].startswith("narrator: A brindled cat")
 
 
-def test_speaker_names_are_indexed_in_files_and_escaped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_speaker_names_are_indexed_in_files_and_escaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     name = 'A: B"C/D'
     bundle = tmp_path / "bundle"
     (bundle / "text").mkdir(parents=True)

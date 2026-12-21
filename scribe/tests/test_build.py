@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -51,7 +53,8 @@ from build import (
 )
 from bundle.inspect import InspectError, format_inspect, inspect_bundle
 from bundle.models import ChapterFile
-from bundle.validate import validate_bundle
+from bundle.validate import AudioProbe, AudioProbeError, ChapterProbe, validate_bundle
+from bundle.writer import BundleWriteError
 from draft import SCRIPT_FILENAME, book_id_for_file, run_draft
 from text.cast import read_cast, write_cast
 from tts.base import TTSEngine
@@ -111,10 +114,10 @@ class FlakyEncode:
         self.real = real
         self.marker = marker
 
-    def __call__(self, to_encode, mp3_path, chapter_label: str = "") -> None:
+    def __call__(self, to_encode, mp3_path, chapter_label: str = "", **kwargs) -> None:
         if self.marker in str(mp3_path):
             raise RuntimeError(f"encode boom on purpose: {mp3_path.name}")
-        return self.real(to_encode, mp3_path, chapter_label=chapter_label)
+        return self.real(to_encode, mp3_path, chapter_label=chapter_label, **kwargs)
 
 
 def _make_epub(
@@ -163,6 +166,88 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def test_build_probes_each_chapter_once_and_explicit_validation_probes_again(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["One", "Two"])
+    calls = []
+    run = subprocess.run
+
+    def record(command, *args, **kwargs):
+        if Path(command[0]).stem.lower() == "ffprobe":
+            calls.append(Path(command[-1]))
+        return run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    for skipped in (0, 2):
+        calls.clear()
+        result = run_build(
+            source,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            workers=2,
+            show_progress=False,
+        )
+        assert result.skipped == skipped
+        assert len(calls) == 2
+        calls.clear()
+        assert validate_bundle(result.bundle_dir).ok
+        assert sorted(path.name for path in calls) == ["ch001.mp3", "ch002.mp3"]
+
+
+def test_build_rejects_changed_staged_audio_with_same_size_and_mtime(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["One"])
+    copy = shutil.copyfile
+
+    def corrupt(src, dst, **kwargs):
+        result = copy(src, dst, **kwargs)
+        path = Path(dst)
+        if path.suffix == ".mp3":
+            stat = Path(src).stat()
+            data = bytearray(path.read_bytes())
+            data[-1] ^= 1
+            path.write_bytes(data)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(shutil, "copyfile", corrupt)
+    with pytest.raises(BundleWriteError, match="does not match the validated chapter"):
+        run_build(
+            source,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            show_progress=False,
+        )
+    assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_failed_or_mutating_probe_never_certifies_a_copy(tmp_path, monkeypatch):
+    path = tmp_path / "chapter.mp3"
+    path.write_bytes(b"first")
+    evidence = ChapterProbe()
+    good = AudioProbe("mp3", 1, 24000, 64000, True, 1000, True)
+
+    def fail(_path):
+        raise AudioProbeError("ffprobe failed")
+
+    def mutate(path):
+        path.write_bytes(b"other")
+        return good
+
+    for probe in (fail, mutate):
+        monkeypatch.setattr("bundle.validate.probe_audio_ffprobe", probe)
+        with pytest.raises(AudioProbeError):
+            evidence.measure(path)
+        with pytest.raises(AudioProbeError):
+            evidence.verified_copy(path)
+        path.write_bytes(b"first")
+    monkeypatch.setattr("bundle.validate.probe_audio_ffprobe", lambda _: good)
+    assert evidence.measure(path) == good
+    assert evidence.verified_copy(path) == good
+
+
 # ---------------------------------------------------------------------------
 # (a) kill simulation: abort, resume, identical bundle (modulo created_at)
 # ---------------------------------------------------------------------------
@@ -172,9 +257,7 @@ def test_kill_resume_identical_bundle(tmp_path: Path) -> None:
     """fail_after=1 aborts; rerun resumes (skips + cache reuse) and matches
     an uninterrupted build byte-for-byte except manifest.created_at."""
     _needs_ffmpeg()
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     work_kill = tmp_path / "work-kill"
     out_kill = tmp_path / "out-kill"
     killer = FakeEngine()
@@ -217,7 +300,11 @@ def test_kill_resume_identical_bundle(tmp_path: Path) -> None:
         private = json.loads((render1 / "text" / name).read_text(encoding="utf-8"))
         exported = json.loads((out_kill / "text" / name).read_text(encoding="utf-8"))
         assert build_module.RENDER_FINGERPRINT_KEY in private
-        assert {build_module.RENDER_FINGERPRINT_KEY, "audio_sha256", "fallback_silence_ms"}.isdisjoint(exported)
+        assert {
+            build_module.RENDER_FINGERPRINT_KEY,
+            "audio_sha256",
+            "fallback_silence_ms",
+        }.isdisjoint(exported)
 
     # Finished chapters untouched: chapter-1 artifacts bit-identical.
     assert _sha(render1 / "audio" / "ch001.mp3") == mp3_before
@@ -457,9 +544,7 @@ def test_scribe_log_and_totals(tmp_path: Path) -> None:
     assert str(tmp_path / "out") in summary
 
 
-def test_build_cli_prints_totals(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_cli_prints_totals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Thin CLI wiring: real library, fake engine, totals reach stdout."""
     _needs_ffmpeg()
     import build as build_module
@@ -518,11 +603,12 @@ def test_shrinking_book_leaves_no_orphans(tmp_path: Path) -> None:
     (bundle) gone, and stale render files gone; the bundle still validates."""
     _needs_ffmpeg()
     out = tmp_path / "out"
-    big = _make_epub(
-        tmp_path / "big.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    big = _make_epub(tmp_path / "big.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     run_build(
-        big, work_root=tmp_path / "work", out_dir=out, engine=FakeEngine(),
+        big,
+        work_root=tmp_path / "work",
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
     assert (out / "audio" / "ch003.mp3").is_file()
@@ -538,7 +624,10 @@ def test_shrinking_book_leaves_no_orphans(tmp_path: Path) -> None:
     stale_text.write_text("{}", encoding="utf-8")
 
     run_build(
-        small, work_root=tmp_path / "work", out_dir=out, engine=FakeEngine(),
+        small,
+        work_root=tmp_path / "work",
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
     assert not (out / "audio" / "ch003.mp3").exists()
@@ -632,9 +721,7 @@ def test_title_only_edit_rerenders_that_chapter(tmp_path: Path) -> None:
     assert validate_bundle(out).ok
 
 
-def test_buffer_version_bump_rerenders_all(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_buffer_version_bump_rerenders_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Bumping BUFFER_VERSION re-renders every chapter once.
 
     The manual version covers only buffer/timing-construction changes that
@@ -667,9 +754,7 @@ def test_buffer_version_bump_rerenders_all(
     )
     assert (steady.rendered, steady.skipped) == (0, 2)
 
-    monkeypatch.setattr(
-        build_module, "BUFFER_VERSION", build_module.BUFFER_VERSION + 1
-    )
+    monkeypatch.setattr(build_module, "BUFFER_VERSION", build_module.BUFFER_VERSION + 1)
     bumped = run_build(
         epub_path,
         work_root=work_root,
@@ -1040,8 +1125,12 @@ def test_slow_encoders_bound_assembled_chapters(tmp_path, monkeypatch):
     monkeypatch.setattr(build_module, "assemble_chapter", count_assembly)
     monkeypatch.setattr(build_module, "encode_assembled_chapter", slow_encode)
     result = run_build(
-        source, engine=FakeEngine(), workers=2, work_root=tmp_path / "work",
-        out_dir=tmp_path / "out", show_progress=False,
+        source,
+        engine=FakeEngine(),
+        workers=2,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        show_progress=False,
     )
     assert not overflow.is_set()
     assert pending == 0
@@ -1072,8 +1161,12 @@ def test_cancel_during_encode_preserves_completed_take(tmp_path, monkeypatch):
 def test_resume_repairs_only_damaged_chapter(tmp_path, damage):
     _needs_ffmpeg()
     source = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two"])
-    options = dict(work_root=tmp_path / "work", out_dir=tmp_path / "out",
-                   engine=FakeEngine(), show_progress=False)
+    options = dict(
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+    )
     first = run_build(source, **options)
     path = first.work_dir / "render/text/ch002.json"
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -1094,9 +1187,7 @@ def test_resume_repairs_only_damaged_chapter(tmp_path, damage):
     assert validate_bundle(retry.bundle_dir).ok
 
 
-def test_missing_cbr_attribute_rerenders(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_missing_cbr_attribute_rerenders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A probe object lacking ``cbr_frames`` must re-render, not raise.
 
     The gate lives outside the per-chapter try in ``run_build``, so an
@@ -1109,13 +1200,20 @@ def test_missing_cbr_attribute_rerenders(
     from bundle.models import Block, ChapterFile, Sentence
 
     sentence = Sentence(
-        sid=1, speaker="narrator", start_ms=0, end_ms=100,
-        text="Hello world.", spans=[],
+        sid=1,
+        speaker="narrator",
+        start_ms=0,
+        end_ms=100,
+        text="Hello world.",
+        spans=[],
     )
     block = Block(id=1, type="para", level=None, text=None, sentences=[sentence])
     script_chapter = ChapterFile(
-        spec_version="1.0", chapter=1, title="Chapter One",
-        duration_ms=600, blocks=[block],
+        spec_version="1.0",
+        chapter=1,
+        title="Chapter One",
+        duration_ms=600,
+        blocks=[block],
     )
     cast = {"narrator": {"voice": "v", "speed": 1.0}}
     engine = FakeEngine()
@@ -1133,29 +1231,17 @@ def test_missing_cbr_attribute_rerenders(
     bare = types.SimpleNamespace(duration_ms=600)
     assert not hasattr(bare, "cbr_frames")
     monkeypatch.setattr(build_module, "probe_audio_ffprobe", lambda _p: bare)
-    assert (
-        build_module.chapter_up_to_date(
-            script_chapter, json_path, mp3_path, fingerprint
-        )
-        is None
-    )
+    assert build_module.chapter_up_to_date(script_chapter, json_path, mp3_path, fingerprint) is None
 
     # Explicit None -> also re-render.
     none_cbr = types.SimpleNamespace(duration_ms=600, cbr_frames=None)
     monkeypatch.setattr(build_module, "probe_audio_ffprobe", lambda _p: none_cbr)
-    assert (
-        build_module.chapter_up_to_date(
-            script_chapter, json_path, mp3_path, fingerprint
-        )
-        is None
-    )
+    assert build_module.chapter_up_to_date(script_chapter, json_path, mp3_path, fingerprint) is None
 
     # Sanity: intact CBR probe still hits.
     good = types.SimpleNamespace(duration_ms=600, cbr_frames=True)
     monkeypatch.setattr(build_module, "probe_audio_ffprobe", lambda _p: good)
-    hit = build_module.chapter_up_to_date(
-        script_chapter, json_path, mp3_path, fingerprint
-    )
+    hit = build_module.chapter_up_to_date(script_chapter, json_path, mp3_path, fingerprint)
     assert hit is not None and hit.title == "Chapter One"
 
 
@@ -1252,9 +1338,7 @@ def test_workers_produce_the_identical_bundle(tmp_path: Path) -> None:
     """workers=4 writes the same bundle bytes as workers=1; only the event
     order changes, and the cumulative event totals match the run totals."""
     _needs_ffmpeg()
-    epub_path = _make_distinct_epub(
-        tmp_path / "book.epub", ["One", "Two", "Three", "Four"]
-    )
+    epub_path = _make_distinct_epub(tmp_path / "book.epub", ["One", "Two", "Three", "Four"])
     serial = run_build(
         epub_path,
         work_root=tmp_path / "work-1",

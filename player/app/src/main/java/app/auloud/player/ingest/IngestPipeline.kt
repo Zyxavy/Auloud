@@ -31,10 +31,8 @@ enum class ImportPhase { Structure, Preparing, Saving, Checking }
  * chapter just finished and [chapterTitle] its title. [phase] is null for
  * PDF page-range events. Callbacks run on the import dispatcher thread
  * (IO); IN8 forwards them to Main. [onProgress] fires while chapter files
- * land (Saving); [onPrepareProgress] fires during the structure pass, while
- * chapters split/tag (Preparing) and while they self-check (Checking), so
- * the screen moves from the first moment instead of going silent for the
- * whole upfront pass on big books.
+ * land (Saving). [onPrepareProgress] reports structure, preparation
+ * immediately before each save, and the final self-check.
  */
 data class ImportProgress(
     val chapterIndex: Int,
@@ -87,12 +85,10 @@ sealed interface IngestOutcome {
  * IN7: EPUB import pipeline composing IN3-IN6 with a spec 2.0 writer
  * (Slice 9).
  *
- * Flow for [importEpub]: hash the source, reject duplicates by hash
- * BEFORE doing work, read the container (IN3), clean structure (IN4),
- * split sentences (IN5), tag dialogue (IN6), write the unrendered book
- * to a temp folder inside [booksRoot], self-validate the temp folder
- * with IN1's validator and loaders, atomically rename to the final
- * folder (`<booksRoot>/<bookId>`), and upsert the library row.
+ * After duplicate detection and structure cleanup, stage the full manifest,
+ * source, optional cover and first chapter. Move the folder and publish the
+ * library row before preparing later chapters. Validate the finished book
+ * before clearing the import marker.
  *
  * Storage writes go through [BundleStorage] (D-081): the book folder
  * layout (`manifest.json`, `source/book.epub`, `text/chNNN.json`,
@@ -134,9 +130,8 @@ object IngestPipeline {
      * @param onProgress per-chapter completion callback (IO thread,
      * write phase only).
      * @param onPrepareProgress progress callback (IO thread) for the
-     * structure pass (per spine document), the split/tag pass and the
-     * self-check pass (per chapter); default silent, so the write-phase
-     * event counts asserted in tests never change.
+     * structure discovery (per spine document), preparation just before
+     * each chapter write, and final self-check (per chapter).
      * @param readBook container-read seam (default IN3, injectable).
      * @param readSpine optional spine-bytes seam; default reads from one shared archive.
      */
@@ -299,13 +294,17 @@ object IngestPipeline {
      * tail needs that differs per format. Built inside the per-book lock,
      * after the duplicate check, so a duplicate never pays for it.
      */
-    private data class StructuredHead(
+    private class StructuredHead(
         val title: String,
         val author: String?,
         val language: String?,
         val coverBytes: ByteArray?,
-        val structure: StructureResult
-    )
+        structure: StructureResult
+    ) {
+        val pending = ArrayDeque(structure.chapters)
+        val words = structure.chapters.sumOf { it.wordCount }
+        val drops = structure.drops
+    }
 
     private sealed interface HeadResult {
         data class Ready(val head: StructuredHead) : HeadResult
@@ -313,12 +312,8 @@ object IngestPipeline {
     }
 
     /**
-     * Shared staged tail for [importEpub] and [importPdf]: split/tag with
-     * prepare progress, manifest plus source plus cover plus chapter one,
-     * move, early row upsert (the book opens here), remaining chapters
-     * streaming behind, self-check, marker removal. Same files either
-     * way; only the head (container read, title, source name, bundle
-     * type) differs per format.
+     * Both formats use the finalized chapter list for the full manifest.
+     * Split and tag each chapter only when writing it.
      */
     private suspend fun CoroutineScope.importStructured(
         sourceFile: File,
@@ -356,8 +351,8 @@ object IngestPipeline {
                 val author = head.author
                 val language = head.language
                 val coverBytes = head.coverBytes
-                val structure = head.structure
-                if (structure.chapters.isEmpty()) {
+                val pending = head.pending
+                if (pending.isEmpty()) {
                     return@withBookLock IngestOutcome.Failed(listOf(emptyMessage))
                 }
 
@@ -367,24 +362,8 @@ object IngestPipeline {
                 storage.deleteRecursively(temp)
 
                 val warnings = ArrayList<String>()
-                val dialogues = LinkedHashMap<Int, ChapterDialogue>()
-                val total = structure.chapters.size
-                var prepared = 0
-                for (chapter in structure.chapters) {
-                    this.ensureActive()
-                    val split = SentenceSplitter.splitChapter(chapter, warnings)
-                    dialogues[chapter.index] = DialogueTagger.tagChapter(chapter, split, warnings)
-                    prepared++
-                    onPrepareProgress(
-                        ImportProgress(
-                            chapterIndex = chapter.index,
-                            chaptersDone = prepared,
-                            totalChapters = total,
-                            chapterTitle = chapter.title,
-                            phase = ImportPhase.Preparing
-                        )
-                    )
-                }
+                val total = pending.size
+                this.ensureActive()
                 val manifestInput = IngestWriter.ManifestInput(
                     bookId = bookId,
                     title = title,
@@ -392,7 +371,7 @@ object IngestPipeline {
                     language = language,
                     sha256Hex = sha,
                     coverRel = if (coverBytes != null) IngestWriter.COVER_REL else null,
-                    chapters = structure.chapters.map { chapter ->
+                    chapters = pending.map { chapter ->
                         IngestWriter.ChapterEntry(
                             index = chapter.index,
                             title = chapter.title,
@@ -404,141 +383,133 @@ object IngestPipeline {
                     type = bundleType
                 )
 
-            var done = 0
-            val manifest: Manifest = IngestWriter.buildManifestModel(manifestInput)
-            suspend fun emitWritten(chapter: IngestChapter) {
-                this.ensureActive()
-                done++
-                onProgress(
-                    ImportProgress(
+                val manifest: Manifest = IngestWriter.buildManifestModel(manifestInput)
+                suspend fun writeChapterTo(dir: String, chapter: IngestChapter) {
+                    this.ensureActive()
+                    val split = SentenceSplitter.splitChapter(chapter, warnings)
+                    this.ensureActive()
+                    val dialogue = DialogueTagger.tagChapter(chapter, split, warnings)
+                    this.ensureActive()
+                    val progress = ImportProgress(
                         chapterIndex = chapter.index,
-                        chaptersDone = done,
+                        chaptersDone = chapter.index,
                         totalChapters = total,
                         chapterTitle = chapter.title,
-                        phase = ImportPhase.Saving
+                        phase = ImportPhase.Preparing
                     )
-                )
-            }
-            fun writeChapterTo(dir: String, chapter: IngestChapter) {
-                val dialogue = dialogues[chapter.index]
-                    ?: throw IOException(
-                        "text/${IngestWriter.chapterRel(chapter.index, total)}: " +
-                            "missing dialogue tags for chapter ${chapter.index} (internal error)"
-                    )
-                val rel = IngestWriter.chapterRel(chapter.index, total)
-                storage.writeText(
-                    join(dir, rel),
-                    IngestWriter.renderChapterJson(chapter, dialogue)
-                )
-            }
-            try {
-                // Staged import (fast open): the marker names the
-                // in-progress book for rescan; the manifest, source and
-                // first chapter land before the move, so the book opens
-                // while the rest streams behind. Same files as the old
-                // order, only sooner.
-                storage.writeText(join(temp, IMPORTING_FILENAME), bookId)
-                storage.writeText(
-                    join(temp, IngestWriter.MANIFEST_REL),
-                    IngestWriter.renderManifestJson(manifestInput)
-                )
-                storage.copySourceFile(sourceFile.absolutePath, join(temp, sourceFileName))
-                if (coverBytes != null) {
-                    storage.writeBytes(join(temp, IngestWriter.COVER_REL), coverBytes)
-                }
-                val first = structure.chapters.firstOrNull()
-                    ?: return@withBookLock failAndClean(storage, temp, "no chapters to write")
-                writeChapterTo(temp, first)
-                emitWritten(first)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                return@withBookLock failAndClean(storage, temp, e.message ?: "cannot write book")
-            } catch (e: Exception) {
-                return@withBookLock failAndClean(
-                    storage, temp, e.message ?: "cannot write book"
-                )
-            }
-
-            this.ensureActive()
-            try {
-                storage.movePath(temp, finalDir)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return@withBookLock failAndClean(
-                    storage, temp, e.message ?: "cannot move book into place"
-                )
-            }
-            movedDir = finalDir
-
-            this.ensureActive()
-            // Set before the upsert: a cancel mid-upsert may leave the row behind.
-            rowBookId = bookId
-            val upserted = library.importBundle(finalDir, manifest)
-            if (upserted.isFailure) {
-                val reason = upserted.exceptionOrNull()?.message ?: "library upsert failed"
-                storage.deleteRecursively(finalDir)
-                movedDir = null
-                rowBookId = null
-                return@withBookLock IngestOutcome.Failed(listOf(reason))
-            }
-
-            // The book is openable from here (manifest, source, chapter
-            // one); the remaining chapters stream into the final dir
-            // with the same per-chapter progress as before.
-            try {
-                for (chapter in structure.chapters.drop(1)) {
+                    onPrepareProgress(progress)
                     this.ensureActive()
-                    writeChapterTo(finalDir, chapter)
-                    emitWritten(chapter)
+                    val rel = IngestWriter.chapterRel(chapter.index, total)
+                    val json = IngestWriter.renderChapterJson(chapter, dialogue)
+                    this.ensureActive()
+                    storage.writeText(join(dir, rel), json)
+                    this.ensureActive()
+                    onProgress(progress.copy(phase = ImportPhase.Saving))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                return@withBookLock failAndCleanFinal(
-                    storage, library, bookId, finalDir,
-                    e.message ?: "cannot write book"
-                )
-            } catch (e: Exception) {
-                return@withBookLock failAndCleanFinal(
-                    storage, library, bookId, finalDir,
-                    e.message ?: "cannot write book"
-                )
-            }
+                try {
+                    // Staged import (fast open): the marker names the
+                    // in-progress book for rescan; the manifest, source and
+                    // first chapter land before the move, so the book opens
+                    // while the rest streams behind. Same files as the old
+                    // order, only sooner.
+                    this.ensureActive()
+                    storage.writeText(join(temp, IMPORTING_FILENAME), bookId)
+                    storage.writeText(
+                        join(temp, IngestWriter.MANIFEST_REL),
+                        IngestWriter.renderManifestJson(manifestInput)
+                    )
+                    storage.copySourceFile(sourceFile.absolutePath, join(temp, sourceFileName))
+                    if (coverBytes != null) {
+                        storage.writeBytes(join(temp, IngestWriter.COVER_REL), coverBytes)
+                    }
+                    writeChapterTo(temp, pending.removeFirst())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    return@withBookLock failAndClean(storage, temp, e.message ?: "cannot write book")
+                } catch (e: Exception) {
+                    return@withBookLock failAndClean(
+                        storage, temp, e.message ?: "cannot write book"
+                    )
+                }
 
-            this.ensureActive()
-            val problems = selfValidate(storage, finalDir, manifest) {
-                onPrepareProgress(it.copy(phase = ImportPhase.Checking))
-            }
-            if (problems.isNotEmpty()) {
-                return@withBookLock failAndCleanFinal(
-                    storage, library, bookId, finalDir, problems
-                )
-            }
-            storage.deleteRecursively(join(finalDir, IMPORTING_FILENAME))
-            if (storage.exists(join(finalDir, IMPORTING_FILENAME))) {
-                // A stuck marker would hide the book from rescan and the
-                // reader forever; fail loud instead of shipping that.
-                return@withBookLock failAndCleanFinal(
-                    storage, library, bookId, finalDir,
-                    "cannot clear the import marker (still importing)"
-                )
-            }
+                this.ensureActive()
+                try {
+                    storage.movePath(temp, finalDir)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@withBookLock failAndClean(
+                        storage, temp, e.message ?: "cannot move book into place"
+                    )
+                }
+                movedDir = finalDir
 
-            IngestOutcome.Imported(
-                ImportReport(
-                    bookId = bookId,
-                    bundleDir = finalDir,
-                    title = title,
-                    author = author,
-                    chapters = total,
-                    words = structure.chapters.sumOf { it.wordCount },
-                    drops = structure.drops.toList(),
-                    warnings = warnings.toList(),
-                    elapsedMs = clock() - startMs
+                this.ensureActive()
+                // Set before the upsert: a cancel mid-upsert may leave the row behind.
+                rowBookId = bookId
+                val upserted = library.importBundle(finalDir, manifest)
+                if (upserted.isFailure) {
+                    val reason = upserted.exceptionOrNull()?.message ?: "library upsert failed"
+                    storage.deleteRecursively(finalDir)
+                    movedDir = null
+                    rowBookId = null
+                    return@withBookLock IngestOutcome.Failed(listOf(reason))
+                }
+
+                // The book is openable from here (manifest, source, chapter
+                // one); the remaining chapters stream into the final dir
+                // with the same per-chapter progress as before.
+                try {
+                    while (pending.isNotEmpty()) {
+                        writeChapterTo(finalDir, pending.removeFirst())
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    return@withBookLock failAndCleanFinal(
+                        storage, library, bookId, finalDir,
+                        e.message ?: "cannot write book"
+                    )
+                } catch (e: Exception) {
+                    return@withBookLock failAndCleanFinal(
+                        storage, library, bookId, finalDir,
+                        e.message ?: "cannot write book"
+                    )
+                }
+
+                this.ensureActive()
+                val problems = selfValidate(storage, finalDir, manifest) {
+                    onPrepareProgress(it.copy(phase = ImportPhase.Checking))
+                }
+                if (problems.isNotEmpty()) {
+                    return@withBookLock failAndCleanFinal(
+                        storage, library, bookId, finalDir, problems
+                    )
+                }
+                storage.deleteRecursively(join(finalDir, IMPORTING_FILENAME))
+                if (storage.exists(join(finalDir, IMPORTING_FILENAME))) {
+                    // A stuck marker would hide the book from rescan and the
+                    // reader forever; fail loud instead of shipping that.
+                    return@withBookLock failAndCleanFinal(
+                        storage, library, bookId, finalDir,
+                        "cannot clear the import marker (still importing)"
+                    )
+                }
+
+                IngestOutcome.Imported(
+                    ImportReport(
+                        bookId = bookId,
+                        bundleDir = finalDir,
+                        title = title,
+                        author = author,
+                        chapters = total,
+                        words = head.words,
+                        drops = head.drops.toList(),
+                        warnings = warnings.toList(),
+                        elapsedMs = clock() - startMs
+                    )
                 )
-            )
             }
         } catch (e: CancellationException) {
             if (tempDir != null) storage.deleteRecursively(tempDir)
@@ -607,10 +578,7 @@ object IngestPipeline {
     }
 
     /**
-     * Validates the temp book with IN1's validator (manifest rules plus
-     * the chapter text-file checks through the storage seams) so only
-     * conforming books ever reach the rename. Returns the error list
-     * (empty means valid).
+     * Validate the published book before removing its import marker.
      */
     private suspend fun selfValidate(
         storage: BundleStorage,

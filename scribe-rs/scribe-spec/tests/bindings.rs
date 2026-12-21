@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-use scribe_spec::{allowed_states, FORMATS, SPEAKERS, STATES, V1, VERSIONS};
+use scribe_spec::{allowed_formats, allowed_states, FORMATS, SPEAKERS, STATES, V1, VERSIONS};
 use std::{env, fs, path::Path};
 
 fn check(path: &str, source: String) {
@@ -31,6 +31,17 @@ fn app_rules_match_spec() {
         py.push_str(&format!("{name} = ({args})\n"));
         kt.push_str(&format!("    val {name} = setOf({args})\n"));
     }
+    py.push_str("AUDIO_FORMATS_BY_VERSION = {\n");
+    kt.push_str("    val audioFormatsByVersion = mapOf(\n");
+    for version in VERSIONS {
+        let formats = allowed_formats(version);
+        let args = format!(r#""{}""#, formats.join(r#"", ""#));
+        let comma = if formats.len() == 1 { "," } else { "" };
+        py.push_str(&format!("    \"{version}\": ({args}{comma}),\n"));
+        kt.push_str(&format!("        \"{version}\" to setOf({args}),\n"));
+    }
+    py.push_str("}\n");
+    kt.push_str("    )\n");
     py.push_str("ALLOWED_STATES = {\n");
     kt.push_str("    val allowedStates = mapOf(\n");
     for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {

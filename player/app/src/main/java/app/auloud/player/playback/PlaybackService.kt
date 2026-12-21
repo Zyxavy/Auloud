@@ -1,6 +1,7 @@
 package app.auloud.player.playback
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -18,6 +19,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import app.auloud.player.BuildConfig
+import app.auloud.player.bundle.BundleParser
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
@@ -33,6 +35,10 @@ import app.auloud.player.render.RenderStateStore
 import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidStreamTtsDriver
+import app.auloud.player.tts.neuralStreamDriver
+import app.auloud.player.tts.scanAppModelPacks
+import app.auloud.player.tts.BookSpeech
+import app.auloud.player.tts.SpeechSessions
 import app.auloud.player.tts.PrefsTtsStore
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FileBundleStorage
@@ -208,6 +214,12 @@ class PlaybackService : MediaSessionService() {
             storage = storage,
             voiceStore = { PrefsTtsStore.fromContext(this) },
             driverFactory = { AndroidStreamTtsDriver(this) },
+            neuralFactory = { bookId, narrator, dialogue ->
+                neuralStreamDriver(
+                    scanAppModelPacks(this), narrator, dialogue,
+                    speech = BookSpeech(bookId, SpeechSessions.inDirectory(cacheDir))
+                )
+            },
         )
     }
     private val streamHost = object : StreamHost {
@@ -245,6 +257,8 @@ class PlaybackService : MediaSessionService() {
             currentMap = null
             currentManifest = null
             currentBundlePath = null
+            pendingRenderedItems = emptyList()
+            exoPlayer?.clearMediaItems()
             stopSelf()
         }
         override fun stopService() = stopSelf()
@@ -255,7 +269,15 @@ class PlaybackService : MediaSessionService() {
             host = streamHost,
             saver = saver,
             streamGap = streamGap,
-            buildChapter = { path, manifest, pos, sid -> streamBuilder.build(path, manifest, pos, sid) },
+            buildChapter = { path, manifest, pos, sid ->
+                // The reader can save new voices while rendered audio is still attached.
+                val latest = BundleParser.parseFrom(storage, path.trimEnd('/') + "/manifest.json").getOrNull()
+                if (latest == null || latest.id != manifest.id) {
+                    refuseStream("stream unavailable (book changed)")
+                } else {
+                    streamBuilder.build(path, latest, pos, sid)
+                }
+            },
             voiceFactory = { driver, navigator, callbacks ->
                 StreamVoice(this, driver, navigator, callbacks)
             },
@@ -322,10 +344,18 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    private val voicePreferences by lazy { getSharedPreferences(PrefsTtsStore.PREFS_NAME, MODE_PRIVATE) }
+    private val voiceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (PrefsTtsStore.affectsLiveVoice(key) && stream.streamBookId != null) {
+            val updated = currentManifest?.let { StreamSelection.read(it, PrefsTtsStore.fromContext(this)) }
+            stream.invalidateVoices(updated)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "onCreate")
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, OpusRenderersFactory(this))
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
@@ -343,6 +373,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(listener)
         exoPlayer = player
         session = buildSession(player)
+        voicePreferences.registerOnSharedPreferenceChangeListener(voiceListener)
         saver.markSaved()
         // 5 s save cadence while playing. The loop itself allocates nothing
         // per tick; only an actual save launches a write coroutine.
@@ -384,9 +415,7 @@ class PlaybackService : MediaSessionService() {
                 ++loadGeneration
                 streamHost.attachRenderedPaused()
                 stream.stopStreamPath(resumeRender = false)
-                pendingRenderedItems = emptyList()
                 streamHost.abandonLoadedBook()
-                exoPlayer?.clearMediaItems()
             }
             return super.onStartCommand(rawIntent, flags, startId)
         }
@@ -480,6 +509,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Log.i(TAG, "onDestroy")
+        voicePreferences.unregisterOnSharedPreferenceChangeListener(voiceListener)
         ticker?.cancel()
         ticker = null
         saveDetachedPosition("destroy")

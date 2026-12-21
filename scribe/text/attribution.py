@@ -74,8 +74,9 @@ so crowded blocks stay review candidates via confidence.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any
 
 from text.dialogue import (
@@ -94,6 +95,7 @@ from text.speakers import (
     extract_candidates,
     is_pronoun,
     normalize_name,
+    parse_unique,
     pronoun_gender,
     relation_gender,
 )
@@ -284,60 +286,58 @@ def _quote_span(parsed: ParagraphDialogue, quote_no: int) -> tuple[int, int] | N
     return (indices[0], indices[-1])
 
 
-def _tag_candidates(
-    context: QuoteContext,
-    parsed: ParagraphDialogue,
-    span: tuple[int, int],
-    *,
-    nlp: Any | None,
-) -> tuple[list[Candidate], list[Candidate], AttributionCue | None]:
-    """Candidates and cue from the narration sentences around a quote.
+@dataclass(frozen=True)
+class _Tag:
+    text: str
+    following: bool
+    introductory: bool = False
 
-    Prefer immediately adjacent narration sentences in the same block:
-    index ``last + 1`` when it is narration (the following tag), then index
-    ``first - 1`` when it is narration (the preceding tag). Anything else
-    except an introductory tag before a standalone quote is out of scope. Each
-    adjacent sentence is parsed once; the candidate extraction and the
-    emotion cue share that parse. The cue is the following tag's, else the
-    preceding tag's (the same following-first order as the tag rules).
-    """
+
+def _tags(context: QuoteContext, parsed: ParagraphDialogue, span: tuple[int, int]) -> list[_Tag]:
+    """Adjacent narration in priority order, or a standalone quote's introduction."""
     first, last = span
-    gender_ctx = _surrounding(context) or None
-    following: list[Candidate] = []
-    preceding: list[Candidate] = []
-    cue: AttributionCue | None = None
     if (
-        first == 0 and last == len(parsed.sentences) - 1 and not context.continued
+        first == 0
+        and last == len(parsed.sentences) - 1
+        and not context.continued
         and context.prev_text.rstrip().endswith((":", "\u2014", "\u2013"))
     ):
         previous = split_paragraph_dialogue(context.prev_text).sentences
         if previous and previous[-1].kind == NARRATION:
             text = previous[-1].text.rstrip(" \t\r\n:\ufeff\u2014\u2013")
-            doc = _parse(text, nlp)
-            if any(
-                token.dep_ == "ROOT" and token.lemma_.lower() in SPEECH_VERBS
-                and any(c.dep_ == "nsubj" and c.pos_ == "PROPN" for c in token.children)
-                for token in doc
-            ):
-                cue = _cue_from_doc(doc, text)
-                preceding = extract_candidates(text, nlp=nlp, gender_context=gender_ctx, doc=doc)
-        return following, preceding, cue
-    for idx, is_following in ((last + 1, True), (first - 1, False)):
-        if not 0 <= idx < len(parsed.sentences):
+            return [_Tag(text, following=False, introductory=True)]
+        return []
+    return [
+        _Tag(parsed.sentences[idx].text, following)
+        for idx, following in ((last + 1, True), (first - 1, False))
+        if 0 <= idx < len(parsed.sentences) and parsed.sentences[idx].kind == NARRATION
+    ]
+
+
+def _tag_candidates(
+    context: QuoteContext, tags: list[_Tag], docs: dict[str, Any]
+) -> tuple[list[Candidate], list[Candidate], AttributionCue | None]:
+    """Share parses only. Speaker gender and cue priority depend on the quote."""
+    gender_ctx = _surrounding(context) or None
+    following: list[Candidate] = []
+    preceding: list[Candidate] = []
+    cue: AttributionCue | None = None
+    for tag in tags:
+        doc = docs[tag.text.strip()]
+        if tag.introductory and not any(
+            token.dep_ == "ROOT"
+            and token.lemma_.lower() in SPEECH_VERBS
+            and any(c.dep_ == "nsubj" and c.pos_ == "PROPN" for c in token.children)
+            for token in doc
+        ):
             continue
-        sentence = parsed.sentences[idx]
-        if sentence.kind != NARRATION:
-            continue
-        doc = _parse(sentence.text, nlp)
-        candidates = extract_candidates(
-            sentence.text, nlp=nlp, gender_context=gender_ctx, doc=doc
-        )
-        if is_following:
+        candidates = extract_candidates(tag.text, gender_context=gender_ctx, doc=doc)
+        if tag.following:
             following = candidates
         else:
             preceding = candidates
         if cue is None:
-            cue = _cue_from_doc(doc, sentence.text)
+            cue = _cue_from_doc(doc, tag.text)
     return (following, preceding, cue)
 
 
@@ -438,38 +438,37 @@ def attribute_quotes(
     re-parsed once (cached by ``(book, chapter, block)``) with the MV2
     splitter; sentence-splitting logic is reused, never forked.
     """
-    attributions: list[Attribution] = []
-    history: list[_HistoryEntry] = []
-    parsed_by_block: dict[tuple[str, int, int], ParagraphDialogue] = {}
-    prev_context: QuoteContext | None = None
-    prev_parsed: ParagraphDialogue | None = None
-    block_start = 0
+    return [
+        att
+        for _, chapter in groupby(contexts, key=lambda c: (c.book, c.chapter))
+        for att in _attribute_chapter(chapter, nlp)
+    ]
 
+
+def _attribute_chapter(contexts: Iterable[QuoteContext], nlp: Any | None) -> list[Attribution]:
+    prepared = []
+    parsed_by_block: dict[int, ParagraphDialogue] = {}
     for context in contexts:
-        if prev_context is not None and (prev_context.book, prev_context.chapter) != (
-            context.book,
-            context.chapter,
-        ):
-            history = []  # a new chapter is a new scene: never keep a stale speaker
-        block_key = (context.book, context.chapter, context.block)
-        if prev_context is None or block_key != (
-            prev_context.book,
-            prev_context.chapter,
-            prev_context.block,
-        ):
-            block_start = len(history)
-        parsed = parsed_by_block.get(block_key)
+        parsed = parsed_by_block.get(context.block)
         if parsed is None:
             parsed = split_paragraph_dialogue(
                 context.block_text, chapter=context.chapter, block=context.block
             )
-            parsed_by_block[block_key] = parsed
+            parsed_by_block[context.block] = parsed
         span = _quote_span(parsed, context.quote)
-        following: list[Candidate] = []
-        preceding: list[Candidate] = []
-        cue: AttributionCue | None = None
-        if span is not None:
-            following, preceding, cue = _tag_candidates(context, parsed, span, nlp=nlp)
+        tags = _tags(context, parsed, span) if span is not None else []
+        prepared.append((context, parsed, span, tags))
+    docs = parse_unique((tag.text.strip() for _, _, _, tags in prepared for tag in tags), nlp=nlp)
+    attributions: list[Attribution] = []
+    history: list[_HistoryEntry] = []
+    prev_context: QuoteContext | None = None
+    prev_parsed: ParagraphDialogue | None = None
+    block_start = 0
+
+    for context, parsed, span, tags in prepared:
+        if prev_context is None or prev_context.block != context.block:
+            block_start = len(history)
+        following, preceding, cue = _tag_candidates(context, tags, docs)
 
         speaker = UNKNOWN_SPEAKER
         confidence = CONFIDENCE_LOW

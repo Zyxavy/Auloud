@@ -3,6 +3,7 @@ package app.auloud.player.storage
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * WP3/WP5 refinement: [BundleStorage] over a persisted SAF tree URI.
@@ -61,6 +62,9 @@ class SafBundleStorage(
         val rel = SafPaths.requireRelInTree(path, treeUri)
         return backend.readText(rel)
     }
+
+    override fun openInput(path: String): InputStream? =
+        openReadDescriptor(path)?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
 
     override fun openReadDescriptor(path: String): ParcelFileDescriptor? =
         backend.openReadDescriptor(SafPaths.requireRelInTree(path, treeUri))

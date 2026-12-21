@@ -183,9 +183,25 @@ def test_contrast_light_and_dark() -> None:
 #: are sub-elements of their component; ``.brand`` scopes the serif wordmark.
 COMPONENTS = ("auloud-table", "stepper", "tray", "player-row", "chips", "chip")
 UTILITIES = (
-    "empty", "errors", "row-actions", "muted", "num", "skip", "ghost",
-    "on", "good", "busy", "done", "active", "over",
-    "step-title", "step-body", "tray-row", "tray-prog", "toast", "brand",
+    "empty",
+    "errors",
+    "row-actions",
+    "muted",
+    "num",
+    "skip",
+    "ghost",
+    "on",
+    "good",
+    "busy",
+    "done",
+    "active",
+    "over",
+    "step-title",
+    "step-body",
+    "tray-row",
+    "tray-prog",
+    "toast",
+    "brand",
 )
 
 
@@ -193,13 +209,26 @@ def test_five_components_present_and_no_sixth() -> None:
     text = _index_text()
     style = _style_block(text)
     for needle in (
-        "auloud-table", "stepper", 'id="tray"',
-        'id="player-row"', 'class="chip',
+        "auloud-table",
+        "stepper",
+        'id="tray"',
+        'id="player-row"',
+        'class="chip',
     ):
         assert needle in text, needle
     assert ".chip {" in style, "chip CSS rule missing"
-    for banned in ('class="card"', ".card {", ".card,", 'class="modal"', ".modal",
-                    'role="dialog"', "<dialog", ".dialog {", ".popover", 'class="popover"'):
+    for banned in (
+        'class="card"',
+        ".card {",
+        ".card,",
+        'class="modal"',
+        ".modal",
+        'role="dialog"',
+        "<dialog",
+        ".dialog {",
+        ".popover",
+        'class="popover"',
+    ):
         assert banned not in text, f"sixth component {banned} must go"
     css_classes = set(re.findall(r"\.([A-Za-z][\w-]*)", style))
     allowed = set(COMPONENTS) | set(UTILITIES)
@@ -239,11 +268,17 @@ def test_accessibility_basics() -> None:
     assert ":focus-visible" in text, "visible focus rings missing"
     for sel in ("select:focus-visible", "audio:focus-visible"):
         assert sel in text, f"{sel} missing"
-    for label in ('aria-label="Pick an EPUB or PDF"', 'for="transfer-path"',
-                    'id="render-chapters-sum"', 'for="render-device"',
-                    'for="render-speed"',
-                   'aria-label="Voice for', 'aria-label="Speed for',
-                   'for="cast-first-person"', 'aria-label="Override chapter"'):
+    for label in (
+        'aria-label="Pick an EPUB or PDF"',
+        'for="transfer-path"',
+        'id="render-chapters-sum"',
+        'for="render-device"',
+        'for="render-speed"',
+        'aria-label="Voice for',
+        'aria-label="Speed for',
+        'for="cast-first-person"',
+        'aria-label="Override chapter"',
+    ):
         assert label in text, f"programmatic label missing: {label}"
     assert "<button" in text and "new Promise" in text  # real buttons, async actions
     assert "<select" in text, "dropdowns must stay native selects"
@@ -262,16 +297,32 @@ def test_copy_conventions() -> None:
     text = _index_text()
     assert "padStart(2" in text, "clocks pad to 58:32 shape"
     assert 'toFixed(1) + "x RTF"' in text, "RTF renders as 24.8x RTF"
-    for needle in ('data.file + ": " + data.rule + ": " + data.message',
-                     'job.error.file + ": " + job.error.rule',
-                     "data.draft_error.file",
-                     "data.draft_error.rule"):
+    for needle in (
+        'data.file + ": " + data.rule + ": " + data.message',
+        'job.error.file + ": " + job.error.rule',
+        "data.draft_error.file",
+        "data.draft_error.rule",
+    ):
         assert needle in text, needle
-    for empty in ("No books yet", "Pick a book", "No voices listed",
-                  "No jobs yet", "Draft has not finished yet", "Nothing valid yet"):
+    for empty in (
+        "No books yet",
+        "Pick a book",
+        "No voices listed",
+        "No jobs yet",
+        "Draft has not finished yet",
+        "Nothing valid yet",
+    ):
         assert empty in text, f"empty state missing: {empty}"
     assert ">OK<" not in text and ">Submit<" not in text, "verb-first buttons only"
-    for label in ("Upload and draft", "Start render", "Regenerate all",
-                  "Validate now", "Copy to tablet folder", "Save cast",
-                  "Clear selection", "Reload cast", "Remove override"):
+    for label in (
+        "Upload and draft",
+        "Start render",
+        "Regenerate all",
+        "Validate now",
+        "Copy to tablet folder",
+        "Save cast",
+        "Clear selection",
+        "Reload cast",
+        "Remove override",
+    ):
         assert label in text, f"verb-first label missing: {label}"

@@ -21,7 +21,10 @@ def powershell(script, *args):
     env.pop("PSMODULEPATH", None)
     return subprocess.run(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *args],
-        env=env, capture_output=True, text=True, timeout=60,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
 
 
@@ -36,12 +39,17 @@ def test_installed_files_must_match_both_manifests(tmp_path):
     licenses = tmp_path / "licenses"
     put(tmp_path / "scribe-app.exe")
     names = (
-        "python/python.exe", "ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe",
-        "gpu-requirements.txt", "scribe-orchestrator.exe",
+        "python/python.exe",
+        "ffmpeg/ffmpeg.exe",
+        "ffmpeg/ffprobe.exe",
+        "gpu-requirements.txt",
+        "scribe-orchestrator.exe",
     )
     files = [{"path": name, "sha256": put(helper / name)} for name in names]
     manifest = {
-        "variant": "cpu", "files": files, "scribe": {"version": "1.0"},
+        "variant": "cpu",
+        "files": files,
+        "scribe": {"version": "1.0"},
         "orchestrator": {"profile": "release", "version": "1.0", "sha256": files[-1]["sha256"]},
     }
     put(helper / "helper-manifest.json", json.dumps(manifest))
@@ -77,21 +85,29 @@ def test_release_checks_both_signers_and_lists_every_upload(tmp_path):
         build = tmp_path / f"player/app/build/outputs/apk/{flavor}/release"
         apk = f"app-{flavor}-release.apk"
         put(build / apk, flavor)
-        put(build / "output-metadata.json", json.dumps({
-            "applicationId": "app.auloud.player",
-            "variantName": f"{flavor}Release",
-            "elements": [{"outputFile": apk, "versionName": "4.5.6", "versionCode": 7}],
-        }))
+        put(
+            build / "output-metadata.json",
+            json.dumps(
+                {
+                    "applicationId": "app.auloud.player",
+                    "variantName": f"{flavor}Release",
+                    "elements": [{"outputFile": apk, "versionName": "4.5.6", "versionCode": 7}],
+                }
+            ),
+        )
     signer = tmp_path / "apksigner.cmd"
     expected = "a" * 64
     args = script, "-SignerSha256", expected, "-ApkSigner", signer, "-Destination"
     for full_digest, name in (("b" * 64, "wrong"), (expected, "correct")):
-        put(signer, f"""@echo off
+        put(
+            signer,
+            f"""@echo off
 set digest={expected}
 if "%~nx3"=="Auloud-Player-4.5.6-full.apk" set digest={full_digest}
 echo Signer #1 certificate SHA-256 digest: %digest%
 exit /b 0
-""")
+""",
+        )
         out = tmp_path / name
         result = powershell(*args, out)
         checksum = out / "SHA256SUMS.txt"
@@ -101,10 +117,15 @@ exit /b 0
             continue
         assert result.returncode == 0, result.stderr
         expected_assets = {
-            "Auloud-Scribe-1.2.3-x64-setup.exe", "Scribe-licenses.zip", "Scribe-LICENSE.txt",
-            "Auloud-Player-4.5.6-full.apk", "Auloud-Player-4.5.6-core.apk",
-            "Player-core-LICENSE.txt", "Player-core-NOTICE.txt",
-            "Player-full-LICENSE.txt", "Player-full-NOTICE.txt",
+            "Auloud-Scribe-1.2.3-x64-setup.exe",
+            "Scribe-licenses.zip",
+            "Scribe-LICENSE.txt",
+            "Auloud-Player-4.5.6-full.apk",
+            "Auloud-Player-4.5.6-core.apk",
+            "Player-core-LICENSE.txt",
+            "Player-core-NOTICE.txt",
+            "Player-full-LICENSE.txt",
+            "Player-full-NOTICE.txt",
         }
         assert set(checksum.read_text().splitlines()) == {
             f"{hashlib.sha256((out / file).read_bytes()).hexdigest()}  {file}"

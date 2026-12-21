@@ -58,9 +58,14 @@ No cast editing, no transfer record here.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from draft_store import IndexedChapters, chapter_counts, read_script
 
 #: Work-folder root name inside the workspace (mirrors the CLI default).
 WORK_DIRNAME = ".scribe"
@@ -122,6 +127,18 @@ def check_book_id(book_id: str) -> str:
     return text
 
 
+def _scan_directory(folder: str, name: str) -> bool:
+    if name.startswith(".") or name.lower() in SKIP_DIR_PARTS:
+        return False
+    if os.name == "nt":
+        try:
+            attributes = os.lstat(os.path.join(folder, name)).st_file_attributes
+            return not (attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except OSError:
+            return False
+    return True
+
+
 def find_source_files(workspace: Path | str) -> list[Path]:
     """Source EPUB/PDF files under ``workspace`` (sorted, confined skips).
 
@@ -129,53 +146,64 @@ def find_source_files(workspace: Path | str) -> list[Path]:
     dirs, so bundle-internal ``source/book.epub`` copies and the work
     folders themselves never appear as books.
     """
-    root = Path(workspace)
-    found: list[Path] = []
-    for suffix in ("*.epub", "*.pdf", "*.EPUB", "*.PDF", "*.Epub", "*.Pdf"):
-        for path in root.rglob(suffix):
-            try:
-                rel = path.relative_to(root)
-            except ValueError:
-                continue
-            if any(part in SKIP_DIR_PARTS or part.startswith(".") for part in rel.parts[:-1]):
-                continue
-            if path.suffix.lower() not in SOURCE_SUFFIXES:
-                continue
-            if path.is_file():
-                found.append(path)
-    # Deduplicate case-variant glob overlap (Windows is case-insensitive).
-    uniq = sorted({p.resolve() for p in found})
-    return uniq
+    found = set()
+    for folder, dirs, files in os.walk(workspace):
+        dirs[:] = [d for d in dirs if _scan_directory(folder, d)]
+        for name in files:
+            path = Path(folder) / name
+            if path.suffix.lower() in SOURCE_SUFFIXES and path.is_file():
+                found.add(path.resolve())
+    return sorted(found)
+
+
+@lru_cache(maxsize=4096)
+def _source_identity(path: Path, size: int, mtime_ns: int) -> tuple[str, str]:
+    from draft import book_id_for_file
+
+    return book_id_for_file(path)
 
 
 def _book_id_for_source(path: Path) -> tuple[str, str] | None:
-    """``(book_id, sha256)`` for a source file, or None when unreadable."""
     try:
-        from draft import book_id_for_file
-    except ImportError:
+        stat = path.stat()
+        return _source_identity(path, stat.st_size, stat.st_mtime_ns)
+    except (ImportError, OSError):
         return None
-    try:
-        return book_id_for_file(path)
-    except OSError:
-        return None
+
+
+@lru_cache(maxsize=4096)
+def _source_metadata(path: Path, sha256: str) -> tuple[str, str | None]:
+    from draft import read_book_metadata
+
+    return read_book_metadata(path)
 
 
 def _read_json_file(path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
 
-def _script_chapters(script: dict[str, Any]) -> list[dict[str, Any]]:
+def read_draft(work_dir: Path) -> dict[str, Any] | None:
+    try:
+        return read_script(work_dir)
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _script_chapters(script: dict[str, Any]) -> list[dict[str, Any]] | IndexedChapters:
     chapters = script.get("chapters")
-    return chapters if isinstance(chapters, list) else []
+    return chapters if isinstance(chapters, (list, IndexedChapters)) else []
 
 
 def _script_sentence_total(script: dict[str, Any]) -> int:
+    chapters = _script_chapters(script)
+    if isinstance(chapters, IndexedChapters):
+        return sum(sum(chapter_counts(chapters, i)) for i in range(len(chapters)))
     total = 0
-    for chapter in _script_chapters(script):
+    for chapter in chapters:
         if not isinstance(chapter, dict):
             continue
         for block in chapter.get("blocks") or []:
@@ -185,6 +213,44 @@ def _script_sentence_total(script: dict[str, Any]) -> int:
             if isinstance(sentences, list):
                 total += len(sentences)
     return total
+
+
+def _draft_summary(work_dir: Path) -> dict[str, Any] | None:
+    from draft import book_id_for_sha256
+    from text.attribution import ATTRIBUTION_RULES_VERSION
+
+    path = work_dir / SCRIPT_FILENAME
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    meta = _read_json_file(work_dir / "draft_meta.json")
+    if (
+        meta
+        and meta.get("book_id") == work_dir.name
+        and meta.get("script_size") == stat.st_size
+        and meta.get("script_mtime_ns") == stat.st_mtime_ns
+        and meta.get("attribution_rules_version") == ATTRIBUTION_RULES_VERSION
+        and isinstance(meta.get("title"), str)
+        and isinstance(meta.get("author"), (str, type(None)))
+        and isinstance(meta.get("source_sha256"), str)
+        and re.fullmatch("[0-9a-f]{64}", meta["source_sha256"])
+        and book_id_for_sha256(meta["source_sha256"]) == work_dir.name
+        and all(
+            type(meta.get(k)) is int and meta[k] >= 0 for k in ("chapter_count", "total_sentences")
+        )
+    ):
+        return meta
+    script = read_draft(work_dir)
+    if script is None:
+        return None
+    return {
+        "title": script.get("title"),
+        "author": script.get("author"),
+        "source_file": script.get("source_file"),
+        "chapter_count": len(_script_chapters(script)),
+        "total_sentences": _script_sentence_total(script),
+    }
 
 
 def has_cast_edits(work_dir: Path) -> bool:
@@ -199,71 +265,38 @@ def has_cast_edits(work_dir: Path) -> bool:
     if not (script.is_file() and cast.is_file()):
         return False
     try:
-        return (
-            cast.stat().st_mtime > script.stat().st_mtime + CAST_EDIT_TOLERANCE_S
-        )
+        return cast.stat().st_mtime > script.stat().st_mtime + CAST_EDIT_TOLERANCE_S
     except OSError:
         return False
 
 
 def is_rendering(work_dir: Path) -> bool:
-    """True when the per-book lock names a live holder (stale locks ignored).
-
-    Uses :mod:`lock` liveness (Windows OpenProcess / POSIX kill) plus the
-    24 h age cap, mirroring :func:`lock.acquire_work_lock` without taking it.
-    """
+    """Read the book lock without taking it or clearing stale owners."""
     try:
-        from lock import LOCK_FILENAME, STALE_AFTER_S, _pid_alive, _read_lock
+        from lock import work_lock_held
     except ImportError:
         return False
-    path = work_dir / LOCK_FILENAME
-    if not path.is_file():
-        return False
-    data = _read_lock(path)
-    if data is None:
-        return False
-    holder = data.get("pid")
-    if isinstance(holder, int):
-        try:
-            import os
-
-            if holder == os.getpid():
-                return True
-        except Exception:
-            pass
-    from datetime import datetime, timezone
-
-    age_s: float | None = None
-    try:
-        stamp = datetime.fromisoformat(str(data.get("started_at") or "").replace("Z", "+00:00"))
-        age_s = (datetime.now(timezone.utc) - stamp).total_seconds()
-    except (ValueError, TypeError):
-        age_s = None
-    alive = _pid_alive(holder) if isinstance(holder, int) else False
-    if not alive:
-        return False
-    if age_s is not None and age_s > STALE_AFTER_S:
-        return False
-    return True
+    return work_lock_held(work_dir)
 
 
 def read_events_tail(work_dir: Path) -> dict[str, Any] | None:
     """Last JSON object of the work-dir ``events.jsonl`` seam, or None."""
-    path = work_dir / EVENTS_FILENAME
-    if not path.is_file():
-        # UI4 job folders (when they exist) keep their own events.jsonl;
-        # UI3 has no job store, so there is nothing else to tail.
-        return None
+    limit = 256 * 1024
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with (work_dir / EVENTS_FILENAME).open("rb") as stream:
+            start = max(0, stream.seek(0, os.SEEK_END) - limit)
+            stream.seek(start)
+            lines = stream.read(limit).split(b"\n")
     except OSError:
         return None
+    if start:
+        lines.pop(0)  # Partial line at the start of the window.
     for line in reversed(lines):
-        if not line.strip():
+        if len(line) > 64 * 1024:
             continue
         try:
             data = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(data, dict):
             return data
@@ -325,34 +358,37 @@ def parse_validation_errors(errors: list[str]) -> list[dict[str, str]]:
 def validate_bundle_safe(
     bundle_dir: Path, *, probe: Any | None = None
 ) -> tuple[bool, list[dict[str, str]]]:
-    """Run the bundle validator without ever raising (read-only for the UI).
+    """Explicit checks always run in full, even with a matching verdict."""
+    try:
+        from bundle.verdict import validate_and_record
 
-    Returns ``(ok, errors)`` with errors shaped ``{file, rule, message}``.
-    ``probe`` is the :func:`bundle.validate.validate_bundle` seam (tests
-    inject a stub; production uses real ffprobe).
-    """
-    try:
-        from bundle.validate import validate_bundle
-    except ImportError as exc:
-        return False, [
-            {
-                "file": "bundle",
-                "rule": "validation",
-                "message": f"validator unavailable: {exc}",
-            }
-        ]
-    try:
-        if probe is not None:
-            result = validate_bundle(bundle_dir, probe=probe)
-        else:
-            result = validate_bundle(bundle_dir)
-    except Exception as exc:  # validate must never break a status scan
+        result = validate_and_record(bundle_dir, probe=probe)
+    except Exception as exc:
         return False, [
             {"file": "bundle", "rule": "validation", "message": f"validation crashed: {exc}"}
         ]
-    if result.ok:
-        return True, []
-    return False, parse_validation_errors(list(result.errors))
+    return result.ok, parse_validation_errors(result.errors)
+
+
+def _bundle_status(bundle: Path, *, validate=False, probe=None) -> tuple[str, list[dict[str, str]]]:
+    if validate:
+        ok, errors = validate_bundle_safe(bundle, probe=probe)
+    else:
+        from bundle.verdict import last_validation
+
+        result = last_validation(bundle)
+        if result is None:
+            return "needs_revalidation", []
+        ok, errors = result.ok, parse_validation_errors(result.errors)
+    return ("verified" if ok else "invalid"), errors
+
+
+def _book_status(statuses: list[str]) -> str:
+    if "needs_revalidation" in statuses:
+        return "needs_revalidation"
+    if "verified" in statuses:
+        return "verified"
+    return "invalid" if statuses else "none"
 
 
 def _read_cast_summary(work_dir: Path) -> dict[str, Any]:
@@ -398,6 +434,28 @@ def _read_cast_summary(work_dir: Path) -> dict[str, Any]:
     }
 
 
+def _chapter_data(chapters: list[dict[str, Any]] | IndexedChapters):
+    if isinstance(chapters, IndexedChapters):
+        for i, number in enumerate(chapters.numbers):
+            yield number, chapters.titles[i], sum(chapter_counts(chapters, i)), chapters.chars[i]
+        return
+    for raw in chapters:
+        if not isinstance(raw, dict):
+            continue
+        sentences = 0
+        chars = 0
+        for block in raw.get("blocks") or []:
+            if not isinstance(block, dict):
+                continue
+            for sentence in block.get("sentences") or []:
+                if not isinstance(sentence, dict):
+                    continue
+                sentences += 1
+                text = sentence.get("text")
+                chars += len(str(text).strip()) if isinstance(text, str) else 0
+        yield raw.get("chapter"), str(raw.get("title") or ""), sentences, chars
+
+
 def _chapter_summaries(script: dict[str, Any]) -> tuple[list[dict[str, Any]], int, float]:
     """``(chapters, total_sentences, total_chars)`` for the detail stepper.
 
@@ -415,27 +473,13 @@ def _chapter_summaries(script: dict[str, Any]) -> tuple[list[dict[str, Any]], in
     chapters: list[dict[str, Any]] = []
     total_sentences = 0
     total_chars = 0
-    for raw in _script_chapters(script):
-        if not isinstance(raw, dict):
-            continue
-        sentences = 0
-        chars = 0
-        for block in raw.get("blocks") or []:
-            if not isinstance(block, dict):
-                continue
-            for sentence in block.get("sentences") or []:
-                if not isinstance(sentence, dict):
-                    continue
-                sentences += 1
-                text = sentence.get("text")
-                chars += len(str(text).strip()) if isinstance(text, str) else 0
+    for index, title, sentences, chars in _chapter_data(_script_chapters(script)):
         total_sentences += sentences
         total_chars += chars
-        index = raw.get("chapter")
         chapters.append(
             {
                 "index": index if isinstance(index, int) else 0,
-                "title": str(raw.get("title") or ""),
+                "title": title,
                 "sentences": sentences,
                 "est_seconds": round(estimate_seconds(chars), 1),
             }
@@ -468,6 +512,7 @@ def scan_books(
         book_id_for_sha256 = None  # type: ignore[assignment]
 
     books: dict[str, dict[str, Any]] = {}
+    statuses: dict[str, list[str]] = {}
     bundle_ids: dict[str, list[str]] = {}
     try:
         from .transfer import is_on_tablet as _is_on_tablet
@@ -520,9 +565,7 @@ def scan_books(
         entry["source_file"] = rel
         entry["source_type"] = source.suffix.lower().lstrip(".")
         try:
-            from draft import read_book_metadata
-
-            title, author = read_book_metadata(source)
+            title, author = _source_metadata(source, _sha)
         except Exception:
             title, author = source.stem, None
         entry["title"] = title or source.stem
@@ -538,28 +581,19 @@ def scan_books(
             book_id = child.name
             if _ID_RE.fullmatch(book_id) is None:
                 continue
-            script = _read_json_file(child / SCRIPT_FILENAME)
-            if script is None:
-                # A work dir without a readable script still marks the book
-                # (draft failed or is mid-run); title stays source-derived.
-                if book_id in books:
-                    pass
-                else:
-                    _ensure(book_id)
-                entry = books[book_id]
-            else:
-                entry = _ensure(book_id)
-                chapters = _script_chapters(script)
-                entry["drafted"] = len(chapters) > 0
-                entry["chapters"] = len(chapters)
-                entry["sentences"] = _script_sentence_total(script)
-                title = script.get("title")
+            summary = _draft_summary(child)
+            entry = _ensure(book_id)
+            if summary is not None:
+                entry["drafted"] = summary["chapter_count"] > 0
+                entry["chapters"] = summary["chapter_count"]
+                entry["sentences"] = summary["total_sentences"]
+                title = summary.get("title")
                 if isinstance(title, str) and title.strip():
                     entry["title"] = title
-                author = script.get("author")
+                author = summary.get("author")
                 entry["author"] = author if isinstance(author, str) else None
                 if entry["source_file"] is None:
-                    source_name = script.get("source_file")
+                    source_name = summary.get("source_file")
                     if isinstance(source_name, str) and source_name:
                         entry["source_file"] = source_name
             entry["cast_edited"] = has_cast_edits(child)
@@ -567,10 +601,7 @@ def scan_books(
             entry["rendering"] = rendering
             tail = read_events_tail(child)
             if rendering:
-                script_total = entry["sentences"] or 0
-                if not script_total and script is not None:
-                    script_total = _script_sentence_total(script)
-                entry["rendering_percent"] = rendering_percent(script_total, tail)
+                entry["rendering_percent"] = rendering_percent(entry["sentences"], tail)
             else:
                 entry["rendering_percent"] = None
             job = jobs.get(book_id)
@@ -600,11 +631,7 @@ def scan_books(
             else:
                 source = manifest.get("source")
                 sha = source.get("sha256") if isinstance(source, dict) else None
-                if (
-                    isinstance(sha, str)
-                    and len(sha) == 64
-                    and book_id_for_sha256 is not None
-                ):
+                if isinstance(sha, str) and len(sha) == 64 and book_id_for_sha256 is not None:
                     try:
                         candidate = book_id_for_sha256(sha)
                     except Exception:
@@ -621,9 +648,10 @@ def scan_books(
                 author = manifest.get("author")
                 entry["author"] = author if isinstance(author, str) else None
             entry = books[target]
-            ok, _errors = validate_bundle_safe(child, probe=probe)
+            status, _ = _bundle_status(child)
+            statuses.setdefault(target, []).append(status)
             entry["bundles"] = int(entry["bundles"]) + 1
-            if ok:
+            if status == "verified":
                 entry["valid"] = True
             bundle_ids.setdefault(target, [])
             if manifest_id not in bundle_ids[target]:
@@ -645,6 +673,7 @@ def scan_books(
 
     # UI8 transfer records: On tablet only with a matching bundle id.
     for book_id, entry in books.items():
+        entry["validation_status"] = _book_status(statuses.get(book_id, []))
         record = transfer_records.get(book_id)
         if not isinstance(record, dict):
             entry["on_tablet"] = False
@@ -671,6 +700,7 @@ def get_book_detail(
     *,
     draft_jobs: dict[str, dict[str, Any]] | None = None,
     probe: Any | None = None,
+    validate: bool = False,
 ) -> dict[str, Any]:
     """Stepper state for one book, from work-dir files only (never works).
 
@@ -699,11 +729,7 @@ def get_book_detail(
     known = (
         work_exists
         or book_id in jobs
-        or any(
-            (lambda p: p is not None)(_book_id_for_source(p))
-            for p in find_source_files(root)
-            if (_book_id_for_source(p) or (None,))[0] == book_id
-        )
+        or any((_book_id_for_source(p) or (None,))[0] == book_id for p in find_source_files(root))
     )
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
@@ -726,7 +752,7 @@ def get_book_detail(
             if not match:
                 continue
             known = True
-            ok, errors = validate_bundle_safe(child, probe=probe)
+            status, errors = _bundle_status(child, validate=validate, probe=probe)
             chapters_raw = manifest.get("chapters")
             chapter_count = len(chapters_raw) if isinstance(chapters_raw, list) else 0
             total_ms = 0
@@ -744,7 +770,8 @@ def get_book_detail(
                     "path": rel,
                     "chapters": chapter_count,
                     "duration_ms": total_ms,
-                    "valid": ok,
+                    "valid": status == "verified",
+                    "validation_status": status,
                     "errors": errors,
                 }
             )
@@ -755,11 +782,11 @@ def get_book_detail(
     # right after it, so status and files agree. If the job says finished
     # but the first read missed the file (draft landed between the two),
     # one re-read closes it: done implies the files are on disk.
-    script = _read_json_file(work_dir / SCRIPT_FILENAME) if work_exists else None
+    script = read_draft(work_dir) if work_exists else None
     job = jobs.get(book_id)
     job_status = job.get("status") if isinstance(job, dict) else None
     if job_status in ("done", "failed") and script is None and work_exists:
-        script = _read_json_file(work_dir / SCRIPT_FILENAME)
+        script = read_draft(work_dir)
 
     chapters: list[dict[str, Any]] = []
     total_sentences = 0
@@ -789,9 +816,7 @@ def get_book_detail(
                     source_file = source.name
                 title = source.stem
                 try:
-                    from draft import read_book_metadata
-
-                    meta_title, meta_author = read_book_metadata(source)
+                    meta_title, meta_author = _source_metadata(source, pair[1])
                     title = meta_title or title
                     author = meta_author
                 except Exception:
@@ -800,9 +825,7 @@ def get_book_detail(
                 break
 
     cast = (
-        _read_cast_summary(work_dir)
-        if work_dir.is_dir()
-        else _read_cast_summary(root / "__none__")
+        _read_cast_summary(work_dir) if work_dir.is_dir() else _read_cast_summary(root / "__none__")
     )
     rendering = is_rendering(work_dir) if work_dir.is_dir() else False
     tail = read_events_tail(work_dir) if work_dir.is_dir() else None
@@ -832,7 +855,7 @@ def get_book_detail(
     # script above may pre-date a draft that landed during this request's
     # slow scans. One re-read closes the tear for good.
     if draft_status in ("done", "failed") and not chapters and work_dir.is_dir():
-        fresh = _read_json_file(work_dir / SCRIPT_FILENAME)
+        fresh = read_draft(work_dir)
         if fresh is not None and _script_chapters(fresh):
             script = fresh
             chapters, total_sentences, total_chars = _chapter_summaries(script)
@@ -864,15 +887,11 @@ def get_book_detail(
         record = None
         _is_on_tablet_detail = None  # type: ignore[assignment]
     mapped_ids = [
-        str(b.get("id"))
-        for b in mapped_bundles
-        if isinstance(b.get("id"), str) and b.get("id")
+        str(b.get("id")) for b in mapped_bundles if isinstance(b.get("id"), str) and b.get("id")
     ]
     try:
         on_tablet = bool(
-            _is_on_tablet_detail(record, mapped_ids)
-            if _is_on_tablet_detail is not None
-            else False
+            _is_on_tablet_detail(record, mapped_ids) if _is_on_tablet_detail is not None else False
         )
     except Exception:
         on_tablet = False
@@ -896,6 +915,7 @@ def get_book_detail(
         "speech_review": findings(work_dir),
         "bundles_dir": str(bundles),
         "valid": valid,
+        "validation_status": _book_status([b["validation_status"] for b in mapped_bundles]),
         "validation": validation_errors,
         "on_tablet": on_tablet,
         "transfer": dict(record) if isinstance(record, dict) else None,
@@ -954,8 +974,14 @@ def delete_book(
             pass
 
     for source in find_source_files(root):
-        pair = _book_id_for_source(source)
-        if pair is None or pair[0] != book_id:
+        # Never use the display cache to authorize a deletion.
+        from draft import book_id_for_file
+
+        try:
+            pair = book_id_for_file(source)
+        except OSError:
+            continue
+        if pair[0] != book_id:
             continue
         try:
             confined = source.is_relative_to(root)
@@ -996,7 +1022,13 @@ def delete_book(
                     except Exception:
                         match = False
             if match and _drop_dir(child):
+                from bundle.verdict import record_path
+
                 removed.append(_rel(child))
+                try:
+                    record_path(child).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     try:
         from .transfer import delete_transfer_record
@@ -1017,7 +1049,5 @@ def delete_book(
             had_mem = False
 
     if not removed and not had_mem:
-        raise KeyError(
-            f"{book_id}: book-not-found: no source, work folder, bundle or job matches"
-        )
+        raise KeyError(f"{book_id}: book-not-found: no source, work folder, bundle or job matches")
     return {"book_id": book_id, "removed": removed}

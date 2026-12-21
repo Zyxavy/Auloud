@@ -114,7 +114,11 @@ export function formatAudioTime(seconds: number): string {
 /** One line per finished bundle plus the next step; empty when there are no bundles. */
 export function finishedLines(bundles: BundleEntry[]): string[] {
   if (bundles.length === 0) return [];
-  const lines = bundles.map((b) => `${b.id}: ${b.chapters} chapters, ${b.valid ? "valid" : "invalid"} (${b.path})`);
-  lines.push(bundles.some((b) => b.valid) ? "Next: send the audiobook to the tablet" : "Next: fix the errors and make audio again");
+  const lines = bundles.map((b) => {
+    const status = b.validation_status === "needs_revalidation" ? "unverified" : b.valid ? "valid" : "invalid";
+    return `${b.id}: ${b.chapters} chapters, ${status} (${b.path})`;
+  });
+  if (bundles.some((b) => b.validation_status === "needs_revalidation")) lines.push("Next: select Check audio to verify the audiobook");
+  else lines.push(bundles.some((b) => b.valid) ? "Next: send the audiobook to the tablet" : "Next: fix the errors and make audio again");
   return lines;
 }

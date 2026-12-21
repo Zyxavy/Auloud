@@ -91,7 +91,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.auloud.player.bundle.Block
+import app.auloud.player.bundle.Manifest
 import kotlin.math.roundToInt
+
+internal fun originalOmissionNotice(manifest: Manifest?): String? {
+    if (manifest?.source?.omitted != true) return null
+    return "Original ${manifest.type.uppercase()} unavailable. " +
+        "The source file was omitted and cannot be verified."
+}
 
 /**
  * RA4: chapter rendering on the RA0 pattern (D-027).
@@ -189,6 +196,7 @@ fun ReaderScreen(
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
     originalEpub: OriginalEpubSource? = null,
+    originalNotice: String? = null,
     onFindInBook: (() -> Unit)? = null
 ) {
     var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
@@ -255,7 +263,13 @@ fun ReaderScreen(
                 }
             }
         )
-        if (originalPdf != null || originalEpub != null) {
+        if (originalNotice != null) {
+            Text(
+                originalNotice,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else if (originalPdf != null || originalEpub != null) {
             TextButton(onClick = {
                 if (showingOriginal) returnToText() else showingOriginal = true
             }, modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -445,7 +459,7 @@ private fun ReaderMenu(
 }
 
 @Composable
-private fun ChapterContent(
+internal fun ChapterContent(
     state: ReaderState,
     fontSize: ReaderFontSize,
     lineSpacing: ReaderLineSpacing,
@@ -751,9 +765,8 @@ private fun ParagraphBlock(
     val savedRanges = remember(chapterMarks, layout) {
         chapterMarks.mapNotNull { markRangeInParagraph(it, layout) }
     }
-    // Only this block's value changes when the highlight enters or leaves it.
-    val highlightRange by remember(block) {
-        derivedStateOf { spokenHighlight(highlightRangeFor(layout.sentences, highlightSid.value), spokenRange.value) }
+    val activeSentence by remember(block) {
+        derivedStateOf { highlightRangeFor(layout.sentences, highlightSid.value) }
     }
     // IN9: dialogue ranges (empty when the setting is off or the block has
     // no dialogue sentences; 1.x blocks always yield empty).
@@ -796,27 +809,31 @@ private fun ParagraphBlock(
             // Highlight is drawn, not a text span: moving it never re-lays out
             // the paragraph, and only this draw layer invalidates.
             .drawWithCache {
-                // Rects rebuilt only when the range or the layout changes:
-                // one per line, 8 dp x 4 dp padding, 4 dp corners (DESIGN.md).
-                val range = highlightRange
-                val result = paragraph.textLayout
+                // textLayout is a plain field. A new layout invalidates saved marks even at the same size.
+                var cachedLayout: TextLayoutResult? = null
+                var savedRects = emptyList<LineRect>()
+                val savedColor = colors.dialogue.copy(alpha = 0.24f)
+                val highlightColor = colors.highlight
                 val padX = 8.dp.toPx()
                 val padY = 4.dp.toPx()
-                val rects = if (range != null && result != null) {
-                    highlightLineRects(result, range.start, range.end, padX, padY)
-                } else {
-                    emptyList()
-                }
-                val savedRects = if (result == null) emptyList() else savedRanges.flatMap {
-                    highlightLineRects(result, it.first, it.last + 1, 0f, 0f)
-                }
                 val corner = CornerRadius(4.dp.toPx())
                 onDrawBehind {
-                    savedRects.forEach {
-                        drawRoundRect(colors.dialogue.copy(alpha = 0.24f), it.topLeft, it.size, corner)
+                    val result = paragraph.textLayout
+                    if (result !== cachedLayout) {
+                        cachedLayout = result
+                        savedRects = if (result == null) emptyList() else savedMarkRects(result, savedRanges)
                     }
-                    rects.forEach {
-                        drawRoundRect(colors.highlight, it.topLeft, it.size, corner)
+                    for (index in 0 until savedRects.size) {
+                        val rect = savedRects[index]
+                        drawRoundRect(savedColor, rect.topLeft, rect.size, corner)
+                    }
+                    val sentence = activeSentence
+                    if (sentence != null && result != null) {
+                        resolveSpokenHighlight(sentence, spokenRange.value) { start, end ->
+                            forEachHighlightLine(result, start, end, padX, padY) { left, top, width, height ->
+                                drawRoundRect(highlightColor, Offset(left, top), Size(width, height), corner)
+                            }
+                        }
                     }
                 }
             }
@@ -825,8 +842,7 @@ private fun ParagraphBlock(
         paragraphText(modifier.fillMaxWidth())
         return
     }
-    // Read like highlightRange so only this block recomposes when the highlight enters or leaves it.
-    val cueActive by remember(block) { derivedStateOf { highlightRange != null } }
+    val cueActive by remember(block) { derivedStateOf { activeSentence != null } }
     val cueColor = if (cueActive) colors.cue else colors.onSurfaceVariant
     if (wideCues) {
         // Top padding centers the 16 sp cue line on the paragraph's first line.
@@ -889,26 +905,51 @@ private val ReaderFontSize.bodySp: Float
 
 private class LineRect(val topLeft: Offset, val size: Size)
 
-/** One padded rect per text line the range covers, clipped to the range ends. */
-private fun highlightLineRects(
+private fun savedMarkRects(result: TextLayoutResult, ranges: List<IntRange>): List<LineRect> {
+    if (ranges.isEmpty()) return emptyList()
+    val rects = ArrayList<LineRect>(ranges.size)
+    for (index in 0 until ranges.size) {
+        val range = ranges[index]
+        forEachHighlightLine(result, range.first, range.last + 1, 0f, 0f) { left, top, width, height ->
+            rects.add(LineRect(Offset(left, top), Size(width, height)))
+        }
+    }
+    return rects
+}
+
+/** Visits one padded rect per text line the range covers, clipped to the range ends. */
+private inline fun forEachHighlightLine(
     result: TextLayoutResult,
     start: Int,
     end: Int,
     padX: Float,
-    padY: Float
-): List<LineRect> {
-    if (end <= start) return emptyList()
-    return try {
-        val firstLine = result.getLineForOffset(start)
-        val lastLine = result.getLineForOffset(end - 1)
-        (firstLine..lastLine).map { line ->
+    padY: Float,
+    onLine: (left: Float, top: Float, width: Float, height: Float) -> Unit
+) {
+    if (end <= start) return
+    val firstLine: Int
+    val lastLine: Int
+    try {
+        firstLine = result.getLineForOffset(start)
+        lastLine = result.getLineForOffset(end - 1)
+    } catch (_: Exception) {
+        return
+    }
+    for (line in firstLine..lastLine) {
+        val left: Float
+        val top: Float
+        val width: Float
+        val height: Float
+        try {
             val a = if (line == firstLine) result.getHorizontalPosition(start, true) else result.getLineLeft(line)
             val b = if (line == lastLine) result.getHorizontalPosition(end, true) else result.getLineRight(line)
-            val left = minOf(a, b) - padX
-            val top = result.getLineTop(line) - padY
-            LineRect(Offset(left, top), Size(maxOf(a, b) + padX - left, result.getLineBottom(line) + padY - top))
+            left = minOf(a, b) - padX
+            top = result.getLineTop(line) - padY
+            width = maxOf(a, b) + padX - left
+            height = result.getLineBottom(line) + padY - top
+        } catch (_: Exception) {
+            return
         }
-    } catch (_: Exception) {
-        emptyList()
+        onLine(left, top, width, height)
     }
 }

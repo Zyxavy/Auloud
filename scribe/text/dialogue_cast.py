@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
 from bundle.models import BundleError, Sentence
+from draft_store import IndexedChapters, chapter_counts
 from text.cast import ResolvedVoice, matching_override, resolve_speaker
 from text.speakers import gender_hint_for
 
@@ -55,11 +57,37 @@ class DraftQuote:
         }
 
 
-def read_draft_quotes(script: dict[str, Any] | None) -> list[DraftQuote]:
-    grouped: dict[tuple[int, int, int], list[Sentence]] = {}
+def draft_chapters(
+    script: dict[str, Any] | None, *, number: int | None = None, dialogue_only: bool = False
+) -> Iterator[dict]:
     chapters = (script or {}).get("chapters")
-    if not isinstance(chapters, list):
-        return []
+    if isinstance(chapters, IndexedChapters):
+        for i, chapter_number in enumerate(chapters.numbers):
+            if number is not None and chapter_number != number:
+                continue
+            if not dialogue_only or chapter_counts(chapters, i)[1]:
+                yield chapters[i]
+    elif isinstance(chapters, list):
+        for chapter in chapters:
+            if number is None or (isinstance(chapter, dict) and chapter.get("chapter") == number):
+                yield chapter
+
+
+def iter_draft_quotes(script: dict[str, Any] | None) -> Iterator[DraftQuote]:
+    chapters = (script or {}).get("chapters")
+    if isinstance(chapters, IndexedChapters):
+        for chapter in draft_chapters(script, dialogue_only=True):
+            yield from chapter_quotes([chapter])
+    elif isinstance(chapters, list):
+        yield from chapter_quotes(chapters)
+
+
+def read_draft_quotes(script: dict[str, Any] | None) -> list[DraftQuote]:
+    return list(iter_draft_quotes(script))
+
+
+def chapter_quotes(chapters: list[dict]) -> list[DraftQuote]:
+    grouped: dict[tuple[int, int, int], list[Sentence]] = {}
     for chapter in chapters:
         if not isinstance(chapter, dict):
             continue

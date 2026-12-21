@@ -57,9 +57,7 @@ def call(method: str, base: str, path: str, body=None, headers=None, token=True)
         heads["Content-Type"] = "application/json"
     if token:
         heads["X-Auloud-Token"] = TOKEN
-    request = urllib.request.Request(
-        base + path, data=data, headers=heads, method=method
-    )
+    request = urllib.request.Request(base + path, data=data, headers=heads, method=method)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.status, response.read()
@@ -72,10 +70,14 @@ def upload(base: str, book: Path):
     with open(book, "rb") as handle:
         blob = handle.read()
     payload = (
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="file"; filename="{book.name}"\r\n'
-        "Content-Type: application/epub+zip\r\n\r\n"
-    ).encode() + blob + f"\r\n--{boundary}--\r\n".encode()
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{book.name}"\r\n'
+            "Content-Type: application/epub+zip\r\n\r\n"
+        ).encode()
+        + blob
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
     request = urllib.request.Request(
         base + "/api/books/upload",
         data=payload,
@@ -136,8 +138,7 @@ def main() -> None:
         # repo root while cwd stays in scribe/ so relative `models`
         # resolves to the dev models. Plain sys.executable: no uv
         # reinstall, safe beside running renders.
-        [sys.executable, "-m", "scribe", "helper",
-         "--workspace", str(work), "--port", "0"],
+        [sys.executable, "-m", "scribe", "helper", "--workspace", str(work), "--port", "0"],
         cwd=str(SCRIBE),
         env=env,
         stdout=subprocess.PIPE,
@@ -194,9 +195,7 @@ def main() -> None:
         status, raw = call("GET", base, f"/api/books/{book_id}/cast")
         assert status == 200
         save("cast.json", json.loads(raw))
-        status, raw = call(
-            "POST", base, f"/api/books/{book_id}/plan", {"chapters": "1"}
-        )
+        status, raw = call("POST", base, f"/api/books/{book_id}/plan", {"chapters": "1"})
         assert status == 200
         save("plan.json", json.loads(raw))
         status, raw = call(

@@ -1,0 +1,1024 @@
+{
+  "books": 10,
+  "script_sentences_per_book": 2000,
+  "cache_files_per_book": 128,
+  "cache_bytes_per_book": 1048576,
+  "rendered_bundle_chapters_per_book": 1,
+  "records": [
+    {
+      "pair": 1,
+      "order": [
+        "baseline",
+        "final"
+      ],
+      "baseline": {
+        "cold_seconds": 6.588437500002328,
+        "warm_seconds": 5.154861999995774,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "warm_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      },
+      "final": {
+        "cold_seconds": 1.2242517999984557,
+        "warm_seconds": 0.08160979999956908,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "warm_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      }
+    },
+    {
+      "pair": 2,
+      "order": [
+        "final",
+        "baseline"
+      ],
+      "baseline": {
+        "cold_seconds": 9.289633499996853,
+        "warm_seconds": 7.128325400000904,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "warm_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      },
+      "final": {
+        "cold_seconds": 0.9055411999943317,
+        "warm_seconds": 0.24529299999994691,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "warm_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      }
+    },
+    {
+      "pair": 3,
+      "order": [
+        "baseline",
+        "final"
+      ],
+      "baseline": {
+        "cold_seconds": 7.303096599993296,
+        "warm_seconds": 5.688190300003043,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "warm_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      },
+      "final": {
+        "cold_seconds": 0.8746065000013914,
+        "warm_seconds": 0.07446680000430206,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "warm_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      }
+    },
+    {
+      "pair": 4,
+      "order": [
+        "final",
+        "baseline"
+      ],
+      "baseline": {
+        "cold_seconds": 6.5326636000027065,
+        "warm_seconds": 5.786221199996362,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "warm_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      },
+      "final": {
+        "cold_seconds": 1.0179293999972288,
+        "warm_seconds": 0.095103100000415,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "warm_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      }
+    },
+    {
+      "pair": 5,
+      "order": [
+        "baseline",
+        "final"
+      ],
+      "baseline": {
+        "cold_seconds": 6.295320400000492,
+        "warm_seconds": 6.3078318999978364,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "warm_counts": {
+          "probes": 10,
+          "script_reads": 10
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      },
+      "final": {
+        "cold_seconds": 0.9728328999990481,
+        "warm_seconds": 0.24450179999985266,
+        "prime_probe_count": 10,
+        "cold_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "warm_counts": {
+          "probes": 0,
+          "script_reads": 0
+        },
+        "books": 10,
+        "valid_books": 10,
+        "signature": [
+          [
+            "2113514b-25bc-58d2-91a2-e7b7248167fc",
+            "P11 Library Book 01",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "348efbbc-5749-565d-b19a-8fae862d9194",
+            "P11 Library Book 09",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "6b598785-5a92-5ee6-9121-c023e4968a44",
+            "P11 Library Book 07",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "8d757747-fdd8-54d7-a246-b3b048914689",
+            "P11 Library Book 05",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "96f2fa4e-e59a-54ba-b37f-aa09652b269f",
+            "P11 Library Book 08",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "b67f4911-15b9-59eb-aa62-54dad7a47959",
+            "P11 Library Book 04",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "c4b4269f-5794-5a23-b9c8-59538f7cc174",
+            "P11 Library Book 02",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "ce4e798f-f8e7-5103-835e-651c4daa9ff4",
+            "P11 Library Book 00",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "df733104-1d7e-5746-b17a-cd78ee70866d",
+            "P11 Library Book 06",
+            1,
+            2000,
+            1,
+            true
+          ],
+          [
+            "f5a4e2c7-cc0b-5942-b6f3-6546eb225139",
+            "P11 Library Book 03",
+            1,
+            2000,
+            1,
+            true
+          ]
+        ],
+        "repeat_signature_equal": true
+      }
+    }
+  ]
+}

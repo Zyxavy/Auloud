@@ -52,10 +52,7 @@ from tts.base import SAMPLE_RATE
 SR = SAMPLE_RATE
 
 #: Minimal JPEG (SOI + JFIF header + EOI): enough for magic sniff + byte equality.
-MIN_JPEG = (
-    b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-    b"\xff\xd9"
-)
+MIN_JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
 
 
 def _needs_ffmpeg() -> None:
@@ -140,17 +137,21 @@ def _with_timings(chapter: ChapterFile, assembled: AssembledChapter) -> ChapterF
     timing_iter = iter(assembled.timings)
     blocks: list[Block] = []
     for block in chapter.blocks or []:
-        sentences = [
-            Sentence(
-                sid=s.sid,
-                speaker=s.speaker,
-                start_ms=t.start_ms,
-                end_ms=t.end_ms,
-                text=s.text,
-                spans=list(s.spans),
-            )
-            for s, t in zip(block.sentences, [next(timing_iter) for _ in block.sentences])
-        ] if block.sentences else []
+        sentences = (
+            [
+                Sentence(
+                    sid=s.sid,
+                    speaker=s.speaker,
+                    start_ms=t.start_ms,
+                    end_ms=t.end_ms,
+                    text=s.text,
+                    spans=list(s.spans),
+                )
+                for s, t in zip(block.sentences, [next(timing_iter) for _ in block.sentences])
+            ]
+            if block.sentences
+            else []
+        )
         blocks.append(
             Block(
                 id=block.id,
@@ -206,9 +207,13 @@ def test_mini_book_writes_valid_bundle_real_probe(tmp_path: Path) -> None:
     _needs_ffmpeg()
     epub_path = _make_epub(tmp_path / "mini.epub")
     timed, mp3s = _build_inputs(_mini_chapters(), tmp_path / "mp3")
-    bundle = tmp_path / "bundle"
+    bundle = tmp_path / "bundles" / "bundle"
 
     result = write_bundle(timed, mp3s, epub_path, bundle)
+
+    from bundle.verdict import last_validation
+
+    assert last_validation(bundle).ok
 
     assert result.bundle_dir == bundle
     assert result.manifest_path == bundle / "manifest.json"
@@ -453,9 +458,7 @@ def test_id_deterministic_across_runs(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_validation_failure_raises_loudly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_validation_failure_raises_loudly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Poisoned post-write validation -> BundleWriteError naming the problem."""
     epub_path = _make_epub(tmp_path / "mini.epub")
     chapter = ChapterFile(

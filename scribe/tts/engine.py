@@ -43,6 +43,4 @@ def create_engine(
 
         model_path, voices_path = resolve_model_paths(models_dir)
         return KokoroEngine(str(model_path), str(voices_path))
-    return create_engine_with_device(
-        models_dir, device=normalized, iobinding=iobinding
-    )
+    return create_engine_with_device(models_dir, device=normalized, iobinding=iobinding)

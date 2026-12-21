@@ -47,9 +47,7 @@ def _assert_no_credentials(resp) -> None:
 
 @pytest.mark.parametrize("origin", ORIGINS)
 def test_preflight_allowed_origin_no_token(tmp_path: Path, origin: str) -> None:
-    resp = _client(tmp_path).options(
-        "/api/books", headers={"Origin": origin, **PREFLIGHT}
-    )
+    resp = _client(tmp_path).options("/api/books", headers={"Origin": origin, **PREFLIGHT})
     assert resp.status_code == 204
     assert resp.headers["access-control-allow-origin"] == origin
     assert resp.headers["access-control-allow-methods"] == "GET, POST, PUT, PATCH, DELETE"
@@ -158,14 +156,10 @@ def test_options_without_request_method_is_not_a_preflight(tmp_path: Path) -> No
 
 def test_dev_origin_is_allowed(tmp_path: Path) -> None:
     client = _client(tmp_path, dev_origin="http://localhost:5173")
-    resp = client.options(
-        "/api/books", headers={"Origin": "http://localhost:5173", **PREFLIGHT}
-    )
+    resp = client.options("/api/books", headers={"Origin": "http://localhost:5173", **PREFLIGHT})
     assert resp.status_code == 204
     assert resp.headers["access-control-allow-origin"] == "http://localhost:5173"
-    other = client.options(
-        "/api/books", headers={"Origin": "http://localhost:5174", **PREFLIGHT}
-    )
+    other = client.options("/api/books", headers={"Origin": "http://localhost:5174", **PREFLIGHT})
     assert other.status_code == 403
 
 

@@ -83,6 +83,13 @@ const detail = (over: Partial<BookDetail>): BookDetail =>
 const stateOf = (steps: ReturnType<typeof stepper>, label: string) => steps.find((s) => s.label === label)?.status;
 const bundle = (valid: boolean) => ({ id: "b1", path: "bundles/b1", chapters: 1, duration_ms: 60000, valid, errors: [] });
 
+test("an unchecked bundle keeps the check pending even with another verified bundle", () => {
+  const mixed = { valid: true, validation_status: "needs_revalidation" } as const;
+  assert.equal(bookStatus(book({ ...mixed, bundles: 2 })), "Audio needs checking");
+  const steps = stepper(detail({ ...mixed, bundles: [bundle(true), bundle(false)] }), false);
+  assert.equal(stateOf(steps, "validate"), "pending");
+});
+
 test("recorded_drafted_book_steps_truthfully", () => {
   const recorded = JSON.parse(readFileSync(new URL("../../../tests/fixtures/book-detail.json", import.meta.url), "utf8")) as BookDetail;
   assert.equal(recorded.drafted, true);

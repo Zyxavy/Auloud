@@ -5,6 +5,7 @@ events and raises on failure. Results are informational only: the audio
 the workers wrote lands in the sentence cache, which is what Python reads
 back when it assembles the bundle.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -22,14 +23,16 @@ from manifest import write_manifest
 from progress import make_synth_progress
 from range_trace import event as trace_event
 
-# D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each); idle free on the 6141 MiB card is 5921 MB.
+# D-217: 2 workers x 4 threads peaked at 5282 MiB (about 2641 each).
+# Idle free on the 6141 MiB card is 5921 MB.
 PER_WORKER_MB = 2650
 VRAM_HEADROOM_MB = 500
 DEFAULT_WORKER_THREADS = 4
 MAX_RUST_WORKERS = 4
 #: Auto runs exactly this many rust workers (the D-217 layout) and needs that many to fit free VRAM.
 AUTO_WORKERS = 2
-#: How often a silent orchestrator is checked for a stop request, and how long a stopped one gets to exit.
+#: How often a silent orchestrator is checked for a stop request
+#: and how long a stopped one gets to exit.
 STOP_POLL_S = 0.5
 STOP_GRACE_S = 5.0
 
@@ -55,8 +58,10 @@ def find_orchestrator_binary(root: Path | None = None) -> str | None:
     """Use the bundled release in an installation, or prefer release builds in a checkout."""
     python = Path(sys.executable).parent
     helper = python.parent
-    if root is None and python.name.lower() == "python" and (
-        helper.name.lower() == "helper" or (helper / "helper-manifest.json").is_file()
+    if (
+        root is None
+        and python.name.lower() == "python"
+        and (helper.name.lower() == "helper" or (helper / "helper-manifest.json").is_file())
     ):
         return _installed_release(helper)
 
@@ -148,12 +153,18 @@ def run_rust_build(
     )
     cmd = [
         binary,
-        "--manifest", str(manifest_path),
-        "--workers", str(workers),
-        "--batch-size", str(batch_size),
-        "--python", sys.executable,
-        "--worker-dir", str(Path(__file__).resolve().parent),
-        "--results", str(work_dir / "build_results.json"),
+        "--manifest",
+        str(manifest_path),
+        "--workers",
+        str(workers),
+        "--batch-size",
+        str(batch_size),
+        "--python",
+        sys.executable,
+        "--worker-dir",
+        str(Path(__file__).resolve().parent),
+        "--results",
+        str(work_dir / "build_results.json"),
     ]
     if worker_threads > 1:
         # Sent only above 1, so a default build keeps the pre-RP2 command line.
@@ -228,7 +239,7 @@ def run_rust_build(
 
 
 def rendered_sentences(results_path: Path | str) -> int:
-    """Sentences the orchestrator synthesized (not cache hits) per its results file; 0 when absent."""
+    """Count synthesized sentences in the results file, excluding cache hits. Default to zero."""
     try:
         data = json.loads(Path(results_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -320,11 +331,16 @@ def resolve_engine(
         use_rust, why = False, "--engine python"
     else:
         blocker = (
-            "no orchestrator binary" if binary is None
-            else "device cpu" if device == "cpu"
-            else "render-speed slow" if render_speed == "slow"
-            else "VRAM unknown" if free_mb is None
-            else "too little free VRAM for two workers" if layout is None
+            "no orchestrator binary"
+            if binary is None
+            else "device cpu"
+            if device == "cpu"
+            else "render-speed slow"
+            if render_speed == "slow"
+            else "VRAM unknown"
+            if free_mb is None
+            else "too little free VRAM for two workers"
+            if layout is None
             else None
         )
         use_rust, why = blocker is None, blocker or "fits free VRAM"

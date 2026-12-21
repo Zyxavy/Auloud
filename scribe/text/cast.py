@@ -208,6 +208,7 @@ def _pool_index(pool: Collection[str], text: str) -> int:
     digest = hashlib.sha256((text or "").encode("utf-8")).digest()
     return int.from_bytes(digest[:8], "big") % len(pool)
 
+
 #: Top-level keys of a multi-voice cast (also the generic character keys).
 CHARACTERS_KEY = "characters"
 ALIASES_KEY = "aliases"
@@ -313,9 +314,7 @@ def canonicalize_speaker(
     if not isinstance(aliases, dict):
         aliases = {}
 
-    char_keys = {
-        normalize_name(key): key for key in characters if isinstance(key, str)
-    }
+    char_keys = {normalize_name(key): key for key in characters if isinstance(key, str)}
 
     alias_map: dict[str, str] = {}
     for key, value in aliases.items():
@@ -425,16 +424,12 @@ def _generic_voice(cast: dict[str, Any], *, male: bool, text: str = "") -> Resol
     """
     if male:
         entry = cast.get(DEFAULT_MALE_KEY)
-        voice, speed = _entry_voice(
-            entry, fallback_voice=DEFAULT_MALE_VOICE, text=text
-        )
+        voice, speed = _entry_voice(entry, fallback_voice=DEFAULT_MALE_VOICE, text=text)
         return ResolvedVoice(
             character=GENERIC_MALE, voice=voice, speed=speed, engine=_entry_engine(entry)
         )
     entry = cast.get(DEFAULT_FEMALE_KEY)
-    voice, speed = _entry_voice(
-        entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text
-    )
+    voice, speed = _entry_voice(entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text)
     return ResolvedVoice(
         character=GENERIC_FEMALE, voice=voice, speed=speed, engine=_entry_engine(entry)
     )
@@ -483,8 +478,12 @@ def _match_text_override(entry: Any, *, text: str) -> str | None:
 
 
 def matching_override(
-    cast: dict[str, Any], *, chapter: int | None, block: int | None,
-    quote: int | None, text: str,
+    cast: dict[str, Any],
+    *,
+    chapter: int | None,
+    block: int | None,
+    quote: int | None,
+    text: str,
 ) -> str | None:
     overrides = cast.get(OVERRIDES_KEY)
     if not isinstance(overrides, list):
@@ -518,18 +517,14 @@ def _voice_for_canonical(
         )
     if isinstance(canonical, str) and canonical in characters:
         entry = characters[canonical]
-        voice, speed = _entry_voice(
-            entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text
-        )
+        voice, speed = _entry_voice(entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text)
         return ResolvedVoice(
             character=canonical, voice=voice, speed=speed, engine=_entry_engine(entry)
         )
     target = canonicalize_speaker(canonical, characters, aliases)
     if target is not None:
         entry = characters[target]
-        voice, speed = _entry_voice(
-            entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text
-        )
+        voice, speed = _entry_voice(entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text)
         return ResolvedVoice(
             character=target, voice=voice, speed=speed, engine=_entry_engine(entry)
         )
@@ -542,7 +537,7 @@ def _modulate_emotion(
     if not isinstance(emotion, str) or not emotion.strip():
         return resolved
     tag = emotion.strip().upper()
-    if tag in ('OFF', 'NONE', 'FALSE', 'SPEED', 'SPEED+GAIN'):
+    if tag in ("OFF", "NONE", "FALSE", "SPEED", "SPEED+GAIN"):
         return resolved
     if not character_emotion_enabled(cast, resolved.character):
         return resolved
@@ -618,14 +613,14 @@ def resolve_speaker(
     canonical = canonicalize_speaker(effective, characters, aliases)
     if canonical is not None:
         entry = characters.get(canonical)
-        voice, speed = _entry_voice(
-            entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text
-        )
+        voice, speed = _entry_voice(entry, fallback_voice=DEFAULT_FEMALE_VOICE, text=text)
         _r = ResolvedVoice(
             character=canonical, voice=voice, speed=speed, engine=_entry_engine(entry)
         )
         return _modulate_emotion(_r, cast, emotion)
-    return _modulate_emotion(_generic_voice(cast, male=(gender == GENDER_MALE), text=text), cast, emotion)
+    return _modulate_emotion(
+        _generic_voice(cast, male=(gender == GENDER_MALE), text=text), cast, emotion
+    )
 
 
 def _pick_palette_voice(pool: Collection[str], used: set[str], index: int) -> str:
@@ -805,16 +800,13 @@ def _check_voice(
                 )
             elif known_voices is not None and item not in known_voices:
                 errors.append(
-                    f"{source}: {key}[{i}]: unknown voice {item!r} "
-                    f"(must be a real {engine} voice)"
+                    f"{source}: {key}[{i}]: unknown voice {item!r} (must be a real {engine} voice)"
                 )
         return
     if not isinstance(voice, str) or not voice.strip():
         errors.append(f"{source}: {key}: voice must be a non-empty string (got {voice!r})")
     elif known_voices is not None and voice not in known_voices:
-        errors.append(
-            f"{source}: {key}: unknown voice {voice!r} (must be a real {engine} voice)"
-        )
+        errors.append(f"{source}: {key}: unknown voice {voice!r} (must be a real {engine} voice)")
 
 
 def _check_engine(
@@ -834,14 +826,10 @@ def _check_engine(
     """
     if engine is None:
         if required:
-            errors.append(
-                f"{source}: {key}: missing (must be one of {list(SUPPORTED_ENGINES)})"
-            )
+            errors.append(f"{source}: {key}: missing (must be one of {list(SUPPORTED_ENGINES)})")
         return NARRATOR_ENGINE
     if not isinstance(engine, str) or engine.strip() not in SUPPORTED_ENGINES:
-        errors.append(
-            f"{source}: {key}: must be one of {list(SUPPORTED_ENGINES)} (got {engine!r})"
-        )
+        errors.append(f"{source}: {key}: must be one of {list(SUPPORTED_ENGINES)} (got {engine!r})")
         return NARRATOR_ENGINE
     return engine.strip()
 
@@ -938,9 +926,7 @@ def validate_cast(
             errors=errors,
             required=True,
         )
-        narrator_voices = _voices_for_engine(
-            narrator_engine, known_voices, known_voices_per_engine
-        )
+        narrator_voices = _voices_for_engine(narrator_engine, known_voices, known_voices_per_engine)
         if "voice" not in narrator:
             errors.append(
                 f"{source}: narrator.voice: missing (must name a {narrator_engine} voice)"
@@ -1004,13 +990,10 @@ def validate_cast(
             errors=errors,
             required=False,
         )
-        entry_voices = _voices_for_engine(
-            entry_engine, known_voices, known_voices_per_engine
-        )
+        entry_voices = _voices_for_engine(entry_engine, known_voices, known_voices_per_engine)
         if "voice" not in entry:
             errors.append(
-                f"{source}: characters.{name}.voice: missing "
-                f"(must name a {entry_engine} voice)"
+                f"{source}: characters.{name}.voice: missing (must name a {entry_engine} voice)"
             )
         else:
             _check_voice(
@@ -1099,13 +1082,9 @@ def validate_cast(
             errors=errors,
             required=False,
         )
-        generic_voices = _voices_for_engine(
-            generic_engine, known_voices, known_voices_per_engine
-        )
+        generic_voices = _voices_for_engine(generic_engine, known_voices, known_voices_per_engine)
         if "voice" not in entry:
-            errors.append(
-                f"{source}: {key}.voice: missing (must name a {generic_engine} voice)"
-            )
+            errors.append(f"{source}: {key}.voice: missing (must name a {generic_engine} voice)")
         else:
             _check_voice(
                 entry["voice"],
@@ -1272,6 +1251,7 @@ def validate_cast(
             )
     return errors
 
+
 def _find_entry(cast, character):
     if not isinstance(cast, dict):
         return None
@@ -1280,7 +1260,11 @@ def _find_entry(cast, character):
         if isinstance(entry, dict):
             return entry
     characters = cast.get(CHARACTERS_KEY)
-    if isinstance(characters, dict) and character in characters and isinstance(characters[character], dict):
+    if (
+        isinstance(characters, dict)
+        and character in characters
+        and isinstance(characters[character], dict)
+    ):
         return characters[character]
     if character in (DEFAULT_FEMALE_KEY, DEFAULT_MALE_KEY):
         entry = cast.get(character)

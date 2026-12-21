@@ -94,8 +94,11 @@ def _rebuild_chapter(case: dict) -> tuple[ChapterFile, dict[int, np.ndarray]]:
             )
         blocks.append(Block(id=block_raw["id"], type=block_raw["type"], sentences=sentences))
     chapter = ChapterFile(
-        spec_version="1.0", chapter=1, title=f"Vector {case['id']}",
-        duration_ms=0, blocks=blocks,
+        spec_version="1.0",
+        chapter=1,
+        title=f"Vector {case['id']}",
+        duration_ms=0,
+        blocks=blocks,
     )
     return chapter, audio_by_sid
 
@@ -225,11 +228,7 @@ def test_case_invariants_hold(case_id: str) -> None:
     assert [t["sid"] for t in timings] == list(range(1, len(timings) + 1))
     assert timings[0]["start_ms"] == 0
     prev_end = 0
-    by_sid = {
-        sent["sid"]: sent
-        for block in case["blocks"]
-        for sent in block.get("sentences", [])
-    }
+    by_sid = {sent["sid"]: sent for block in case["blocks"] for sent in block.get("sentences", [])}
     for pos, timing in enumerate(timings):
         assert timing["start_ms"] >= prev_end
         assert timing["start_ms"] < timing["end_ms"] <= expected["duration_ms"]
@@ -254,9 +253,7 @@ def test_rounding_case_pins_half_even() -> None:
 
     case = next(c for c in _read_vectors()["cases"] if c["id"] == "rounding-half-even")
     sent_lengths = [
-        sent["resampled_samples"]
-        for block in case["blocks"]
-        for sent in block.get("sentences", [])
+        sent["resampled_samples"] for block in case["blocks"] for sent in block.get("sentences", [])
     ]
     assert sent_lengths == [2412, 2400]
     start2 = 2412 + PAUSE_SENTENCE_MS * SAMPLE_RATE // 1000

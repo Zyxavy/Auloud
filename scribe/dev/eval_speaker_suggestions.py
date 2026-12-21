@@ -26,8 +26,13 @@ from text.speaker_suggestions import suggest_speakers
 
 
 def evaluate_book(
-    entries: list[GoldEntry], lookup: dict[str, str], draft: Path, output: Path, model: str,
-    *, reviewed_cast: Path | None = None,
+    entries: list[GoldEntry],
+    lookup: dict[str, str],
+    draft: Path,
+    output: Path,
+    model: str,
+    *,
+    reviewed_cast: Path | None = None,
 ) -> dict:
     book = entries[0].book
 
@@ -65,14 +70,38 @@ def evaluate_book(
         json.dumps(proposals, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     by_key = {(book, p["chapter"], p["block"], p["quote"]): p for p in proposals}
-    counts = dict.fromkeys((
-        "certain", "uncertain", "baseline_correct", "baseline_high", "baseline_high_correct",
-        "draft_correct", "draft_high", "draft_high_correct", "eligible", "eligible_in_cast",
-        "eligible_gold_excluded_by_cast", "eligible_corrected_high", "eligible_rule_disagreements",
-        "suggested", "abstained", "suggestion_correct", "changed", "fixed", "regressed",
-        "wrong_to_wrong", "draft_correct_after", "corrected_non_high_after",
-        "raw_suggested", "raw_correct", "raw_fixed", "raw_regressed", "blocked_by_evidence",
-    ), 0)
+    counts = dict.fromkeys(
+        (
+            "certain",
+            "uncertain",
+            "baseline_correct",
+            "baseline_high",
+            "baseline_high_correct",
+            "draft_correct",
+            "draft_high",
+            "draft_high_correct",
+            "eligible",
+            "eligible_in_cast",
+            "eligible_gold_excluded_by_cast",
+            "eligible_corrected_high",
+            "eligible_rule_disagreements",
+            "suggested",
+            "abstained",
+            "suggestion_correct",
+            "changed",
+            "fixed",
+            "regressed",
+            "wrong_to_wrong",
+            "draft_correct_after",
+            "corrected_non_high_after",
+            "raw_suggested",
+            "raw_correct",
+            "raw_fixed",
+            "raw_regressed",
+            "blocked_by_evidence",
+        ),
+        0,
+    )
     for entry in entries:
         if entry.uncertain:
             counts["uncertain"] += 1
@@ -132,7 +161,8 @@ def evaluate_book(
         "requests_all_chapter_quotes": len(proposals),
         "latency_ms_median": median(latencies) if latencies else None,
         "latency_ms_p95": round(quantiles(latencies, n=20, method="inclusive")[18])
-        if len(latencies) > 1 else None,
+        if len(latencies) > 1
+        else None,
         "latency_ms_first": latencies[0] if latencies else None,
         "latency_ms_total": sum(latencies),
     }
@@ -144,7 +174,8 @@ def main() -> None:
     parser.add_argument("--work-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument(
-        "--reviewed-casts", type=Path,
+        "--reviewed-casts",
+        type=Path,
         help="Use <book-id>.yaml from this directory instead of the draft casts.",
     )
     args = parser.parse_args()
@@ -164,8 +195,11 @@ def main() -> None:
     for book, lookup in lookups.items():
         (script,) = (args.work_root / book / "work").glob("*/script.json")
         report["books"][book] = evaluate_book(
-            [entry for entry in entries if entry.book == book], lookup, script.parent,
-            args.output, args.model,
+            [entry for entry in entries if entry.book == book],
+            lookup,
+            script.parent,
+            args.output,
+            args.model,
             reviewed_cast=args.reviewed_casts / f"{book}.yaml" if args.reviewed_casts else None,
         )
         (args.output / "metrics.json").write_text(

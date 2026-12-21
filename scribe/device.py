@@ -55,9 +55,7 @@ def resolve_device_providers(device: str) -> list[str]:
     """
     normalized = str(device or "").strip().lower()
     if normalized not in DEVICE_CHOICES:
-        raise ValueError(
-            f"device: bad-device: {device!r} must be one of {list(DEVICE_CHOICES)}"
-        )
+        raise ValueError(f"device: bad-device: {device!r} must be one of {list(DEVICE_CHOICES)}")
     try:
         import onnxruntime as rt  # type: ignore[import-untyped]
     except ImportError:
@@ -194,8 +192,7 @@ def create_engine_with_device(
         import onnxruntime as rt  # type: ignore[import-untyped]
     except ImportError as exc:
         raise ValueError(
-            "device: cuda-unavailable: onnxruntime not importable "
-            "(use --device auto or cpu)"
+            "device: cuda-unavailable: onnxruntime not importable (use --device auto or cpu)"
         ) from exc
     from tts.inference import IO_BINDING_ENV, enable_iobinding, env_flag
 

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
-import pytest
 
-_FFMPEG_DIR = r"C:\Users\kelps\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin"
+_FFMPEG_DIR = (
+    r"C:\Users\kelps\AppData\Local\Microsoft\WinGet\Packages"
+    r"\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin"
+)
 if os.path.isdir(_FFMPEG_DIR) and _FFMPEG_DIR not in os.environ.get("PATH", ""):
     os.environ["PATH"] = _FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
 
@@ -52,7 +53,6 @@ WORKER = textwrap.dedent(
 
 def _run_worker(text, cache_dir):
     script = WORKER.format(scribe=str(SCRIBE_DIR))
-    # write script to a temp file beside cache? Use stdin via -c not possible multi-line easily; write file.
     script_path = Path(cache_dir).parent / "worker.py"
     script_path.parent.mkdir(parents=True, exist_ok=True)
     script_path.write_text(script, encoding="utf-8")

@@ -408,6 +408,35 @@ class UnrenderedReaderViewModelTest {
     }
 
     @Test
+    fun jumpDuringImport_canRetryWhenChapterArrives() = runTest {
+        val available = files().toMutableMap()
+        val second = checkNotNull(available.remove("text/ch002.json"))
+        val dao = FakeProgressDao()
+        val vm = viewModel(
+            available, dao, StandardTestDispatcher(testScheduler),
+            isImporting = { true }
+        )
+        vm.collectTest {
+            var state = awaitItem()
+            while (state.chapter == null) state = awaitItem()
+            assertEquals("Ch 1", state.chapter?.title)
+            vm.jumpToChapter(1)
+            while (state.textError == null) state = awaitItem()
+            assertEquals(TextKind.Preparing, state.textKind)
+            assertEquals(0, dao.load("book-9")?.chapterIndex)
+
+            available["text/ch002.json"] = second
+            vm.jumpToChapter(1)
+            while (state.chapter == null) state = awaitItem()
+            assertEquals("Ch 2", state.chapter?.title)
+            assertNull(state.textError)
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, dao.load("book-9")?.chapterIndex)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun loadFailure_missingFileDuringImport_setsPreparingError() = runTest {
         val dao = FakeProgressDao()
         val vm = viewModel(

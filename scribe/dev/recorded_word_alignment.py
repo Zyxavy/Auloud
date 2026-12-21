@@ -24,7 +24,10 @@ TITLES = {"MR": "MISTER", "MRS": "MISSUS", "DR": "DOCTOR"}
 
 
 def align_sentence(
-    session: ort.InferenceSession, vocab: dict[str, int], audio: np.ndarray, text: str,
+    session: ort.InferenceSession,
+    vocab: dict[str, int],
+    audio: np.ndarray,
+    text: str,
 ) -> tuple[list[dict], str]:
     """Return timings only when the independent greedy transcript supports them."""
     words = list(WORDS.finditer(text))
@@ -57,7 +60,7 @@ def align_sentence(
     ranges = []
     offset = previous = 0
     for word, frame in zip(words, word_frames, strict=True):
-        offset += len(text[previous:word.start()].encode("utf-16-le")) // 2
+        offset += len(text[previous : word.start()].encode("utf-16-le")) // 2
         end = offset + len(word.group().encode("utf-16-le")) // 2
         ranges.append({"start": offset, "end": end, "onset_ms": int(frame) * FRAME_MS})
         offset, previous = end, word.end()
@@ -95,9 +98,22 @@ def score_references(report: dict, chapter: ChapterFile, reference: Path) -> dic
 
 def decode_audio(path: Path) -> np.ndarray:
     result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(SAMPLE_RATE),
-         "-f", "f32le", "pipe:1"],
-        check=True, stdout=subprocess.PIPE,
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-ac",
+            "1",
+            "-ar",
+            str(SAMPLE_RATE),
+            "-f",
+            "f32le",
+            "pipe:1",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
     )
     return np.frombuffer(result.stdout, dtype="<f4")
 
@@ -107,7 +123,9 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
     options.intra_op_num_threads = 4
     load_start = time.perf_counter()
     session = ort.InferenceSession(
-        str(model_dir / "model.onnx"), options, providers=["CPUExecutionProvider"],
+        str(model_dir / "model.onnx"),
+        options,
+        providers=["CPUExecutionProvider"],
     )
     load_seconds = time.perf_counter() - load_start
     vocab = json.loads((model_dir / "vocab.json").read_text(encoding="utf-8"))
@@ -125,7 +143,7 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
                 raise ValueError("A rendered chapter with sentence timings is required")
             if start < 0 or end <= start:
                 raise ValueError(f"Invalid sentence window for {sentence.sid}")
-            samples = audio[start * SAMPLES_PER_MS:end * SAMPLES_PER_MS]
+            samples = audio[start * SAMPLES_PER_MS : end * SAMPLES_PER_MS]
             ranges, status = align_sentence(session, vocab, samples, sentence.text)
             for word in ranges:
                 word["onset_ms"] += start
@@ -148,12 +166,22 @@ def align_chapter(model_dir: Path, chapter_path: Path, audio_path: Path) -> dict
 
 
 def player_file(report: dict) -> dict:
-    result = {key: report[key] for key in (
-        "schema", "offset_unit", "chapter", "chapter_sha256", "audio_sha256",
-    )}
+    result = {
+        key: report[key]
+        for key in (
+            "schema",
+            "offset_unit",
+            "chapter",
+            "chapter_sha256",
+            "audio_sha256",
+        )
+    }
     result["sentences"] = [
-        {"sid": row["sid"], "status": "aligned" if row["words"] else "fallback",
-         "words": row["words"]}
+        {
+            "sid": row["sid"],
+            "status": "aligned" if row["words"] else "fallback",
+            "words": row["words"],
+        }
         for row in report["sentences"]
     ]
     return result
@@ -168,8 +196,17 @@ def main() -> None:
     parser.add_argument("--reference", type=Path, help="Sentence-relative word onsets in CSV")
     parser.add_argument("--player-file", type=Path, help="Separate timing JSON to import in Player")
     args = parser.parse_args()
-    inputs = {p.resolve() for p in (args.chapter, args.audio, args.reference,
-              args.model_dir / "model.onnx", args.model_dir / "vocab.json") if p}
+    inputs = {
+        p.resolve()
+        for p in (
+            args.chapter,
+            args.audio,
+            args.reference,
+            args.model_dir / "model.onnx",
+            args.model_dir / "vocab.json",
+        )
+        if p
+    }
     outputs = [p.resolve() for p in (args.output, args.player_file) if p]
     if inputs.intersection(outputs) or len(set(outputs)) != len(outputs):
         parser.error("Choose separate files for each input and output")

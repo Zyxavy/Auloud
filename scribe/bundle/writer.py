@@ -14,32 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Bundle writer: manifest, MP3s, text JSON, source, cover (SW8, CP6 v1.1).
+"""Publish validated, fully rendered PC bundles.
 
-Given split chapters with SW7 timings, their encoded MP3s, and the source
-EPUB or PDF, writes the bundle layout from ``docs/03-BundleSpec.md`` section 1::
+MP3 with the original ebook uses 1.1 for full books and 1.2 for ranges.
+Opus or source omission selects 1.3. Both keep the source-derived identity,
+including the selected chapter numbers in the identity of a range.
 
-    <bundle>/
-      manifest.json
-      cover.jpg            # only when the EPUB carries a JPEG cover
-      source/book.epub     # byte-identical copy of the original (EPUB books)
-      source/book.pdf      # byte-identical copy of the original (PDF books)
-      audio/chNNN.mp3      # zero-padded (3 digits, 4 once past 999 chapters)
-      text/chNNN.json
-
-Manifest contents: ``spec_version`` ``"1.1"`` (readers accept "1.0" and
-"1.1"), deterministic ``id`` (reuses
-SW5 :func:`draft.book_id_for_file`, so the same source bytes always yield
-the same bundle id and the Player keeps its saved progress), title/author
-from the EPUB Dublin Core or the PDF metadata (reuses
-:func:`draft.read_book_metadata`), ``type`` ``"epub"`` or ``"pdf"``,
-``source`` with relative path + sha256, ``audio``
-matching the real SW7 encoding (mono / 24 kHz / 64 kbps / CBR — the rate
-and bitrate constants are reused from :mod:`tts.base` / :mod:`audio.encode`,
-not restated), ``voices`` with the narrator only (reuses :mod:`text.cast`
-constants, plus pitch 1.0), one entry per chapter
-(index/title/audio/text/duration_ms), ``created_at`` (UTC ISO-8601,
-seconds precision, ``Z`` suffix), ``generator`` (``scribe <version>``).
 MV8 multi-voice: :func:`write_bundle` accepts an explicit ``voices`` map
 (built by ``build`` from its per-sentence resolution, so the writer never
 re-resolves); when omitted it keeps the legacy narrator-only map so older
@@ -81,7 +61,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from audio.encode import BITRATE_KBPS
+from audio.encode import AUDIO_SUFFIX, BITRATE_KBPS, OPUS_KBPS
 from bundle.models import (
     AudioSpec,
     ChapterEntry,
@@ -91,7 +71,8 @@ from bundle.models import (
     SourceInfo,
     Voice,
 )
-from bundle.validate import validate_bundle
+from bundle.validate import AudioProbe, ChapterProbe, validate_bundle
+from bundle.verdict import remember, snapshot
 from draft import book_id_for_file, read_book_metadata
 from text.cast import NARRATOR, NARRATOR_ENGINE, NARRATOR_SPEED, NARRATOR_VOICE
 from tts.base import SAMPLE_RATE
@@ -102,6 +83,7 @@ from tts.base import SAMPLE_RATE
 #: byte-identical to v1.1 output; range builds write "1.2" with it.
 SPEC_VERSION = "1.1"
 SPEC_VERSION_RANGE = "1.2"
+SPEC_VERSION_COMPACT = "1.3"
 #: Book types by source suffix (CP6: PDF text-path chapters carry blocks
 #: plus computed ``pages``; pure pages-without-blocks is never written).
 BOOK_TYPE_EPUB = "epub"
@@ -251,6 +233,9 @@ def write_bundle(
     source_indices: Sequence[int] | None = None,
     bundle_id: str | None = None,
     spec_version: str | None = None,
+    codec: str = "mp3",
+    omit_source: bool = False,
+    chapter_probes: Sequence[ChapterProbe] | None = None,
 ) -> WriteResult:
     """Write a complete bundle and validate it; fail loudly on any problem.
 
@@ -259,7 +244,7 @@ def write_bundle(
         values are shipped as given: MV8 callers pass the RESOLVED
         character keys (``narrator``, a character, or a ``default_*``
         generic); legacy callers pass narrator-only chapters.
-    :param audio_paths: one already-encoded CBR MP3 per chapter, same order.
+    :param audio_paths: one already-encoded CBR MP3 or Ogg Opus file per chapter, same order.
     :param source_file: original EPUB or PDF (copied byte-identical, read
         for id/title/author/cover). PDFs are stored as ``source/book.pdf``
         with manifest ``type`` ``"pdf"``; CP6 computes ``pages`` marks from
@@ -272,8 +257,8 @@ def write_bundle(
         pitch}`` dicts, as built by ``build`` from its resolution). When
         ``None`` (default) the legacy narrator-only map is written.
     :param source_indices: UI1 range bundles (D7): original 1-based source
-        chapter per position, same length as ``chapters``. When given (and
-        not exactly 1..N), the bundle is a range: chapters are renumbered
+        chapter per position, same length as ``chapters``. When given,
+        the bundle is a range: chapters are renumbered
         consecutively 1..K for the bundle (file stems, ``chapter``,
         manifest ``index``), each carries ``source_index``, ``spec_version``
         is "1.2", and ``bundle_id`` should be the range-aware id (see
@@ -284,13 +269,17 @@ def write_bundle(
         When ``None``, derived from the source (full id, or range id when
         ``source_indices`` is a true range).
     :param spec_version: explicit manifest/chapter ``spec_version``.
-        When ``None``, "1.2" for range bundles, else "1.1".
+        Opus or source omission requires 1.3. Otherwise defaults to 1.2 for ranges or 1.1.
     :returns: :class:`WriteResult` (the bundle passed ``validate_bundle``).
     :raises BundleWriteError: bad inputs, unwritable output, or the
         written bundle failed validation (every validator error is listed;
         the partial staging dir is left next to the output for inspection
         while any previous bundle stays untouched and valid).
     """
+    if codec not in AUDIO_SUFFIX:
+        raise BundleWriteError("codec must be mp3 or opus")
+    if not isinstance(omit_source, bool):
+        raise BundleWriteError("omit_source must be a boolean")
     source = Path(source_file)
     is_pdf = source.suffix.lower() == ".pdf"
     book_type = BOOK_TYPE_PDF if is_pdf else BOOK_TYPE_EPUB
@@ -303,15 +292,17 @@ def write_bundle(
     if len(chapters) != len(audio_paths):
         raise BundleWriteError(
             f"{len(chapters)} chapters but {len(audio_paths)} audio files: "
-            "pass one MP3 per chapter, in chapter order"
+            "pass one audio file per chapter, in chapter order"
         )
-    mp3s = [Path(p) for p in audio_paths]
-    for pos, (chapter, mp3) in enumerate(zip(chapters, mp3s), start=1):
+    files = [Path(p) for p in audio_paths]
+    for pos, (chapter, audio_file) in enumerate(zip(chapters, files), start=1):
         if chapter.chapter != pos:
             raise BundleWriteError(
                 f"chapter at position {pos} is numbered {chapter.chapter}: "
                 "pass chapters in order, numbered 1..N"
             )
+        if chapter.spec_version == "2.0" and (codec == "opus" or omit_source):
+            raise BundleWriteError("Opus and source omission require rendered PC chapters")
         if chapter.blocks is None:
             raise BundleWriteError(
                 f"chapter {pos}: PDF page-sync chapters are not supported by this bundle writer"
@@ -326,8 +317,8 @@ def write_bundle(
             raise BundleWriteError(f"chapter {pos}: non-positive duration_ms {chapter.duration_ms}")
         if not chapter.title.strip():
             raise BundleWriteError(f"chapter {pos}: blank title")
-        if not mp3.is_file():
-            raise BundleWriteError(f"chapter {pos}: audio file not found: {mp3}")
+        if not audio_file.is_file():
+            raise BundleWriteError(f"chapter {pos}: audio file not found: {audio_file}")
 
     try:
         _full_id, sha = book_id_for_file(source)
@@ -335,11 +326,8 @@ def write_bundle(
         raise BundleWriteError(
             f"{source.name}: cannot read source file: {exc.strerror or exc}"
         ) from exc
-    # UI1 D7 range handling: full builds keep the existing id and spec 1.1
-    # with no source_index (byte-identical to v1.1). A true range (any
-    # source_indices not exactly 1..N) gets a range-aware id, spec 1.2,
-    # consecutive bundle indices plus source_index on every chapter.
-    is_range = False
+    # A prefix such as chapters 1-2 of 10 is still a range.
+    is_range = source_indices is not None
     range_indices: list[int] | None = None
     if source_indices is not None:
         range_indices = [int(v) for v in source_indices]
@@ -353,8 +341,6 @@ def write_bundle(
                 f"manifest.json: invalid source_index values {range_indices!r} "
                 "(need 1-based source chapters)"
             )
-        if range_indices != list(range(1, len(chapters) + 1)):
-            is_range = True
     if bundle_id is not None:
         book_id = bundle_id
     elif is_range:
@@ -365,11 +351,15 @@ def write_bundle(
     else:
         book_id = _full_id
     use_spec = spec_version
+    if codec == "opus" or omit_source:
+        if use_spec not in (None, SPEC_VERSION_COMPACT):
+            raise BundleWriteError("Opus or source omission requires spec_version 1.3")
+        use_spec = SPEC_VERSION_COMPACT
     if use_spec is None:
         use_spec = SPEC_VERSION_RANGE if is_range else SPEC_VERSION
-    if use_spec not in ("1.0", "1.1", "1.2"):
+    if use_spec not in ("1.0", "1.1", "1.2", SPEC_VERSION_COMPACT):
         raise BundleWriteError(
-            f"manifest.json: spec_version {use_spec!r} must be one of ['1.0', '1.1', '1.2']"
+            f"manifest.json: spec_version {use_spec!r} must be one of ['1.0', '1.1', '1.2', '1.3']"
         )
     title, author = read_book_metadata(source)
 
@@ -390,20 +380,23 @@ def write_bundle(
     # below, so a killed rebuild cannot leave a half-written bundle behind.
     staging = bundle.parent / f"{bundle.name}.tmp"
     try:
-        shutil.rmtree(staging, ignore_errors=True)
+        if staging.exists():
+            shutil.rmtree(staging)
         audio_dir = staging / "audio"
         text_dir = staging / "text"
         source_dir = staging / "source"
         audio_dir.mkdir(parents=True, exist_ok=True)
         text_dir.mkdir(parents=True, exist_ok=True)
-        source_dir.mkdir(parents=True, exist_ok=True)
+        if not omit_source:
+            source_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise BundleWriteError(
             f"{bundle}: cannot create bundle folders: {exc.strerror or exc}"
         ) from exc
 
     try:
-        shutil.copyfile(source, source_dir / source_rel.split("/")[-1])
+        if not omit_source:
+            shutil.copyfile(source, staging / source_rel)
     except OSError as exc:
         raise BundleWriteError(
             f"{source.name}: cannot copy source to bundle: {exc.strerror or exc}"
@@ -424,10 +417,10 @@ def write_bundle(
     entries: list[ChapterEntry] = []
     for pos, chapter in enumerate(chapters, start=1):
         stem = f"ch{pos:0{width}d}"
-        audio_rel = f"audio/{stem}.mp3"
+        audio_rel = f"audio/{stem}{AUDIO_SUFFIX[codec]}"
         text_rel = f"text/{stem}.json"
         try:
-            shutil.copyfile(mp3s[pos - 1], staging / audio_rel)
+            shutil.copyfile(files[pos - 1], staging / audio_rel)
         except OSError as exc:
             raise BundleWriteError(
                 f"{audio_rel}: cannot copy chapter audio: {exc.strerror or exc}"
@@ -485,15 +478,17 @@ def write_bundle(
         title=title,
         type=book_type,
         audio=AudioSpec(
-            format="mp3",
+            format=codec,
             channels=1,
-            sample_rate=SAMPLE_RATE,
-            bitrate_kbps=BITRATE_KBPS,
+            sample_rate=48000 if codec == "opus" else SAMPLE_RATE,
+            bitrate_kbps=OPUS_KBPS if codec == "opus" else BITRATE_KBPS,
             cbr=True,
         ),
         chapters=entries,
         author=author,
-        source=SourceInfo(file=source_rel, sha256=sha),
+        source=SourceInfo(
+            file=None if omit_source else source_rel, sha256=sha, omitted=omit_source
+        ),
         cover=cover_rel,
         voices=voices_map,
         created_at=_utc_now_iso(),
@@ -502,7 +497,19 @@ def write_bundle(
     manifest_path = staging / "manifest.json"
     _write_json(manifest_path, manifest.to_dict())
 
-    result = validate_bundle(staging)
+    before = snapshot(staging)
+    if chapter_probes is None:
+        result = validate_bundle(staging)
+    else:
+        by_name = {
+            Path(entry.audio).name: evidence
+            for entry, evidence in zip(entries, chapter_probes, strict=True)
+        }
+
+        def probe_copy(path: Path) -> AudioProbe:
+            return by_name[path.name].verified_copy(path)
+
+        result = validate_bundle(staging, probe=probe_copy)
     if not result.ok:
         details = "\n".join(f"  - {error}" for error in result.errors)
         raise BundleWriteError(
@@ -534,6 +541,7 @@ def write_bundle(
             f"{bundle}: cannot publish finished bundle: {exc.strerror or exc}"
         ) from exc
     shutil.rmtree(backup, ignore_errors=True)
+    remember(bundle, before, result)
     return WriteResult(
         bundle_dir=bundle,
         manifest_path=bundle / "manifest.json",

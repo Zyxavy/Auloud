@@ -1,0 +1,10 @@
+P15_AAC pair=1 order=1 target_bps=64000 bytes=67070 input_us=8192000 duration_us=8192000 encode_ns=5250728644
+P15_AAC pair=1 order=2 target_bps=32000 bytes=34280 input_us=8192000 duration_us=8192000 encode_ns=4265318540
+P15_AAC pair=2 order=1 target_bps=32000 bytes=34280 input_us=8192000 duration_us=8192000 encode_ns=4776956404
+P15_AAC pair=2 order=2 target_bps=64000 bytes=67070 input_us=8192000 duration_us=8192000 encode_ns=4778569217
+P15_AAC pair=3 order=1 target_bps=64000 bytes=67070 input_us=8192000 duration_us=8192000 encode_ns=4843940728
+P15_AAC pair=3 order=2 target_bps=32000 bytes=34280 input_us=8192000 duration_us=8192000 encode_ns=4779194738
+P15_AAC pair=4 order=1 target_bps=32000 bytes=34280 input_us=8192000 duration_us=8192000 encode_ns=4876101405
+P15_AAC pair=4 order=2 target_bps=64000 bytes=67070 input_us=8192000 duration_us=8192000 encode_ns=4878998019
+P15_AAC pair=5 order=1 target_bps=64000 bytes=67070 input_us=8192000 duration_us=8192000 encode_ns=4922777394
+P15_AAC pair=5 order=2 target_bps=32000 bytes=34280 input_us=8192000 duration_us=8192000 encode_ns=4841905831

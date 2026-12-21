@@ -36,31 +36,55 @@ def draft(tmp_path: Path) -> Path:
     ]
     blocks = []
     for number, (text, confidence) in enumerate(lines, 1):
-        blocks.append({
-            "id": number,
-            "type": "para",
-            "sentences": [{
-                "sid": number, "speaker": "unknown", "text": text,
-                "kind": "dialogue", "confidence": confidence,
-                "quote": {"chapter": 1, "block": number, "quote": 1},
-            }],
-        })
-    blocks[-1]["sentences"].append({
-        "sid": 5, "speaker": "narrator", "text": " Alice looked up.", "kind": "narration",
-    })
-    (tmp_path / "script.json").write_text(json.dumps({
-        "chapters": [{"spec_version": "1.0", "chapter": 1, "title": "One", "blocks": blocks}],
-    }), encoding="utf-8")
-    (tmp_path / "cast.yaml").write_text(yaml.safe_dump({
-        "narrator": {"engine": "kokoro", "voice": "am_onyx", "speed": 1.0},
-        "characters": {"Alice": {"voice": "af_bella", "speed": 1.0}},
-        "default_female": {"voice": "af_bella", "speed": 1.0},
-        "default_male": {"voice": "am_adam", "speed": 1.0},
-        "overrides": [
-            {"chapter": 1, "block": 2, "quote": 1, "speaker": "Alice"},
-            {"match": "^Keep this regex$", "speaker": "Alice"},
-        ],
-    }), encoding="utf-8")
+        blocks.append(
+            {
+                "id": number,
+                "type": "para",
+                "sentences": [
+                    {
+                        "sid": number,
+                        "speaker": "unknown",
+                        "text": text,
+                        "kind": "dialogue",
+                        "confidence": confidence,
+                        "quote": {"chapter": 1, "block": number, "quote": 1},
+                    }
+                ],
+            }
+        )
+    blocks[-1]["sentences"].append(
+        {
+            "sid": 5,
+            "speaker": "narrator",
+            "text": " Alice looked up.",
+            "kind": "narration",
+        }
+    )
+    (tmp_path / "script.json").write_text(
+        json.dumps(
+            {
+                "chapters": [
+                    {"spec_version": "1.0", "chapter": 1, "title": "One", "blocks": blocks}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "cast.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "narrator": {"engine": "kokoro", "voice": "am_onyx", "speed": 1.0},
+                "characters": {"Alice": {"voice": "af_bella", "speed": 1.0}},
+                "default_female": {"voice": "af_bella", "speed": 1.0},
+                "default_male": {"voice": "am_adam", "speed": 1.0},
+                "overrides": [
+                    {"chapter": 1, "block": 2, "quote": 1, "speaker": "Alice"},
+                    {"match": "^Keep this regex$", "speaker": "Alice"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     return tmp_path
 
 
@@ -108,11 +132,14 @@ def test_opt_in_skips_high_confidence_and_manual_overrides(draft, ollama):
     assert cast["overrides"][2] == {"chapter": 1, "block": 4, "quote": 1, "speaker": "Alice"}
 
 
-@pytest.mark.parametrize(("endpoint", "value"), [
-    ("/api/status", {"cloud": {"disabled": False}}),
-    ("/api/tags", {"models": []}),
-    ("/api/show", {"model_info": {"general.architecture": "test"}, "remote_host": "remote"}),
-])
+@pytest.mark.parametrize(
+    ("endpoint", "value"),
+    [
+        ("/api/status", {"cloud": {"disabled": False}}),
+        ("/api/tags", {"models": []}),
+        ("/api/show", {"model_info": {"general.architecture": "test"}, "remote_host": "remote"}),
+    ],
+)
 def test_model_preflight_keeps_quote_local(draft, ollama, endpoint, value):
     responses, calls = ollama
     responses[endpoint] = value
@@ -121,9 +148,14 @@ def test_model_preflight_keeps_quote_local(draft, ollama, endpoint, value):
     assert all(path != "/api/generate" for path, _ in calls)
 
 
-@pytest.mark.parametrize("response", [
-    "not json", '{"speaker":"Made up"}', '{"speaker":"Alice","extra":1}',
-])
+@pytest.mark.parametrize(
+    "response",
+    [
+        "not json",
+        '{"speaker":"Made up"}',
+        '{"speaker":"Alice","extra":1}',
+    ],
+)
 def test_malformed_response_cannot_supply_an_override(draft, ollama, response):
     responses, _ = ollama
     responses["/api/generate"]["response"] = response
@@ -156,8 +188,9 @@ def test_suggest_one_quote_rejects_stale_text_before_model_request(draft, ollama
     script = json.loads((draft / "script.json").read_text(encoding="utf-8"))
     cast, _, _ = read_cast_state(draft)
     with pytest.raises(ValueError, match="quote changed"):
-        suggestions.review_quotes(script, cast, model="test:latest", limit=1,
-                                  target=(1, 4, 1), expected_text="Old quote")
+        suggestions.review_quotes(
+            script, cast, model="test:latest", limit=1, target=(1, 4, 1), expected_text="Old quote"
+        )
     assert not calls
 
 

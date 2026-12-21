@@ -149,17 +149,14 @@ def acquire_ui_lock(
         age_s = (datetime.now(timezone.utc) - stamp).total_seconds()
     except (ValueError, TypeError):
         age_s = None
-    alive = (
-        _pid_alive(holder, started_at=started) if isinstance(holder, int) else False
-    )
+    alive = _pid_alive(holder, started_at=started) if isinstance(holder, int) else False
     stale = (not alive) or (age_s is not None and age_s > STALE_AFTER_S)
     if stale:
         try:
             path.unlink()
         except OSError as exc:
             raise UiLockError(
-                f"{path.name}: ui-lock-held: cannot clear stale lock "
-                f"(holder pid {holder!r}): {exc}"
+                f"{path.name}: ui-lock-held: cannot clear stale lock (holder pid {holder!r}): {exc}"
             ) from exc
         return acquire_ui_lock(folder)
     age_txt = f"{age_s:.0f}s" if age_s is not None else "unknown age"

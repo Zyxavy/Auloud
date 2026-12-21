@@ -108,17 +108,24 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
 - `GET /api/books` -> `200 {books: [{id, title, author (string|null: no
   readable metadata), source_file (string|null), source_type
   (epub|pdf|null), chapters, sentences, drafted, cast_edited,
-  rendering, rendering_percent: 0-100|null, draft_status, bundles, valid,
+  rendering, rendering_percent: 0-100|null, draft_status, bundles, valid, validation_status,
   on_tablet, transfer}]}`, sorted by title.
 - `GET /api/books/{book_id}` -> full detail: identity (`author`,
   `source_file`, `source_sha256` are null until mapped; `cast_edited`
   flags a `cast.yaml` newer than the script), `chapters: [{index,
   title, sentences, est_seconds}]`, `cast` summary, `bundles: [{id, path,
-  chapters, duration_ms, valid, errors}]`, `validation`, `on_tablet`,
+  chapters, duration_ms, valid, validation_status, errors}]`, `valid`,
+  `validation_status`, `validation`, `on_tablet`,
   transfer record. `400 path-traversal` on a bad id; `404 book-not-found`.
   The `speech_review` array lists pending findings for the latest selection.
   Each row includes `id`, `request`, source `chapter`, `sid`, `text`, `reasons`,
   `failure` (known synthesis failure) and `retried`.
+  Both GET routes use cached checks. A bundle's `validation_status` is
+  `verified`, `invalid`, or `needs_revalidation` when a current verdict
+  is unavailable. Only verified bundles have `valid: true`. A book has
+  `valid: true` if any bundle is verified. Its status is `none` without
+  bundles, `needs_revalidation` if any bundle needs checking, otherwise
+  `verified` if any passed or `invalid` if all failed.
 - `POST /api/books/{book_id}/speech/{identity}/{action}` requires the token.
   Use the finding's `id` as `identity`. `listen` returns a private mono WAV.
   `accept` records the current take and `retry` queues one replacement.
@@ -333,9 +340,11 @@ the overlay manifest is valid and removal is clear.
   {cached: true, ...}` when every clip is cached, else `202 {job_id, ...,
   coalesced}` (`coalesced: true` reuses an active superset job).
   `400 unknown-voice | bad-request`.
-- `POST /api/books/{book_id}/validate` (token required; inline, read-only)
+- `POST /api/books/{book_id}/validate` (token required; inline)
   -> `200 {book_id, valid, validation, bundles}` with `scribe validate`
-  wording. `404 book-not-found`.
+  wording. Runs full checks and refreshes cached verdicts. Before a Wi-Fi
+  send, the desktop calls this route and requires a passing result for the
+  selected bundle's ID and path. `404 book-not-found`.
 - `GET /api/health` -> `200 {ok: true}` (token rule follows app mode).
 - `GET /api/version` -> `200` the ready-line versions object
   `{scribe, spec, api}` (token rule follows app mode; added Slice 16 for the

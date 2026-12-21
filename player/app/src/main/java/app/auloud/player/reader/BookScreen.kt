@@ -606,6 +606,7 @@ private fun ReaderPane(
             onOpenMarkedChapter = controller::seekToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, sourceManifest),
             originalEpub = originalEpubSource(storage, book.bundleDir, sourceManifest),
+            originalNotice = originalOmissionNotice(sourceManifest),
             modifier = Modifier.weight(1f)
         )
         // RA9: debug-build-only sync section (sid, highlight lag, PSS).

@@ -232,9 +232,7 @@ def test_concurrent_miss_same_sentence_stays_intact(tmp_path: Path) -> None:
     def worker() -> None:
         try:
             started.wait(timeout=10)
-            results.append(
-                get_or_synth(engine, "Hello world.", "af_heart", 1.0, 1.0, tmp_path)
-            )
+            results.append(get_or_synth(engine, "Hello world.", "af_heart", 1.0, 1.0, tmp_path))
         except BaseException as exc:  # noqa: BLE001 - recorded for the assert
             errors.append(exc)
 
@@ -268,9 +266,7 @@ def test_concurrent_miss_same_sentence_stays_intact(tmp_path: Path) -> None:
         (1.0, float("-inf")),
     ],
 )
-def test_non_finite_speed_pitch_rejected(
-    tmp_path: Path, speed: float, pitch: float
-) -> None:
+def test_non_finite_speed_pitch_rejected(tmp_path: Path, speed: float, pitch: float) -> None:
     engine = FakeEngine()
     with pytest.raises(ValueError):
         get_or_synth(engine, "Hello world.", "af_heart", speed, pitch, tmp_path)
@@ -282,14 +278,10 @@ class _StubKokoro:
     """Stands in for ``kokoro_onnx.Kokoro``: named voices, records creates."""
 
     def __init__(self) -> None:
-        self.voices: dict[str, np.ndarray] = {
-            "af_heart": np.zeros(3, dtype=np.float32)
-        }
+        self.voices: dict[str, np.ndarray] = {"af_heart": np.zeros(3, dtype=np.float32)}
         self.seen: list[tuple[str, str, float]] = []
 
-    def create(
-        self, text: str, voice: str, speed: float, lang: str
-    ) -> tuple[np.ndarray, int]:
+    def create(self, text: str, voice: str, speed: float, lang: str) -> tuple[np.ndarray, int]:
         self.seen.append((text, voice, speed))
         return np.zeros(240, dtype=np.float32), 24_000
 

@@ -243,14 +243,10 @@ def test_post_echo_requires_token(tmp_path: Path) -> None:
     client, token = _api_client(tmp_path)
     missing = client.post("/api/echo", json={"m": 1}, headers=LOCAL)
     assert missing.status_code == 403
-    wrong = client.post(
-        "/api/echo", json={"m": 1}, headers={**LOCAL, "X-Auloud-Token": "nope"}
-    )
+    wrong = client.post("/api/echo", json={"m": 1}, headers={**LOCAL, "X-Auloud-Token": "nope"})
     assert wrong.status_code == 403
     assert "nope" not in wrong.text
-    ok = client.post(
-        "/api/echo", json={"m": 1}, headers={**LOCAL, "X-Auloud-Token": token}
-    )
+    ok = client.post("/api/echo", json={"m": 1}, headers={**LOCAL, "X-Auloud-Token": token})
     assert ok.status_code == 200
     assert ok.json() == {"echo": {"m": 1}}
 
@@ -258,9 +254,7 @@ def test_post_echo_requires_token(tmp_path: Path) -> None:
 def test_no_cors_headers_anywhere(tmp_path: Path) -> None:
     client, token = _api_client(tmp_path)
     get_resp = client.get("/api/health", headers=LOCAL)
-    post_resp = client.post(
-        "/api/echo", json={}, headers={**LOCAL, "X-Auloud-Token": token}
-    )
+    post_resp = client.post("/api/echo", json={}, headers={**LOCAL, "X-Auloud-Token": token})
     options_resp = client.options("/api/echo", headers=LOCAL)
     for resp in (get_resp, post_resp, options_resp):
         assert "access-control-allow-origin" not in resp.headers
@@ -360,9 +354,7 @@ def test_ui_command_missing_extra_prints_hint(
         return real(name, *args, **kwargs)
 
     monkeypatch.setattr(cli.importlib.util, "find_spec", _missing)
-    result = CliRunner().invoke(
-        cli.app, ["ui", "--workspace", str(tmp_path), "--no-browser"]
-    )
+    result = CliRunner().invoke(cli.app, ["ui", "--workspace", str(tmp_path), "--no-browser"])
     assert result.exit_code == 1
     assert "uv sync --extra ui" in result.output
 
@@ -393,9 +385,7 @@ def test_ui_package_and_static_ship() -> None:
 
 
 def test_pyproject_ui_extra_and_force_include() -> None:
-    text = (Path(cli.__file__).resolve().parent / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
+    text = (Path(cli.__file__).resolve().parent / "pyproject.toml").read_text(encoding="utf-8")
     assert '"ui" = "scribe/ui"' in text
     for dep in ("fastapi>=", "uvicorn>=", "python-multipart>="):
         assert dep in text

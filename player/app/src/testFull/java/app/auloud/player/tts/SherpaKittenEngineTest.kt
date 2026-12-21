@@ -197,6 +197,20 @@ class SherpaKittenEngineTest {
     }
 
     @Test
+    fun unloadingAfterPreviewFreesTheHandleAndAllowsAnotherPreview(): Unit = runBlocking {
+        val engine = engine(packDir("k"))
+        val voice = TtsVoice("kitten:0", "kitten")
+        engine.synthesize("Hello.", voice, 1f)
+        val first = opened.single()
+        engine.unload()
+        assertEquals(1, first.releases)
+        assertTrue(engine.voices().any { it.id == voice.id })
+        assertTrue(engine.synthesize("Again.", voice, 1f).samples.isNotEmpty())
+        engine.release()
+        assertEquals(1, first.releases)
+    }
+
+    @Test
     fun release_dropsInstanceAndEmptiesVoices(): Unit = runBlocking {
         val engine = engine(packDir("k"))
         engine.synthesize("Hi.", TtsVoice(id = "kitten:0", engine = "kitten"), 1.0f)

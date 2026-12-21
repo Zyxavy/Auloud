@@ -14,6 +14,7 @@ import java.io.File
  * API 24 safe: File plus Context only.
  */
 fun scanAppModelPacks(appContext: Context): List<ModelPack> {
+    if (!supportsLocalNeural(android.os.Build.SUPPORTED_ABIS.toList())) return emptyList()
     return try {
         val internal = File(BooksRootResolver.defaultBooksRoot(appContext))
         val removable = try {

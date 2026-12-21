@@ -62,12 +62,20 @@ def test_same_text_two_tags_two_cache_keys():
 
     cast = _cast()
     rv1 = resolve_sentence_voice(
-        cast, _sentence("ANGRY"), chapter_index=1, narrator_voice="am_onyx",
-        narrator_speed=1.0, emotion="speed",
+        cast,
+        _sentence("ANGRY"),
+        chapter_index=1,
+        narrator_voice="am_onyx",
+        narrator_speed=1.0,
+        emotion="speed",
     )
     rv2 = resolve_sentence_voice(
-        cast, _sentence("SAD"), chapter_index=1, narrator_voice="am_onyx",
-        narrator_speed=1.0, emotion="speed",
+        cast,
+        _sentence("SAD"),
+        chapter_index=1,
+        narrator_voice="am_onyx",
+        narrator_speed=1.0,
+        emotion="speed",
     )
     k1 = cache_key("Hello.", rv1.voice, rv1.speed, 1.0, "kokoro")
     k2 = cache_key("Hello.", rv2.voice, rv2.speed, 1.0, "kokoro")
@@ -80,12 +88,20 @@ def test_untagged_cache_key_unchanged():
     cast = _cast()
     sentence = _sentence(None)
     rv_base = resolve_sentence_voice(
-        cast, sentence, chapter_index=1, narrator_voice="am_onyx",
-        narrator_speed=1.0, emotion="off",
+        cast,
+        sentence,
+        chapter_index=1,
+        narrator_voice="am_onyx",
+        narrator_speed=1.0,
+        emotion="off",
     )
     rv_untagged = resolve_sentence_voice(
-        cast, sentence, chapter_index=1, narrator_voice="am_onyx",
-        narrator_speed=1.0, emotion="speed",
+        cast,
+        sentence,
+        chapter_index=1,
+        narrator_voice="am_onyx",
+        narrator_speed=1.0,
+        emotion="speed",
     )
     k_base = cache_key("Hello.", rv_base.voice, rv_base.speed, 1.0, "kokoro")
     k_untagged = cache_key("Hello.", rv_untagged.voice, rv_untagged.speed, 1.0, "kokoro")

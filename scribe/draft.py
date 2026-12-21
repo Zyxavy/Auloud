@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bundle.models import Block, ChapterFile, Sentence
+from draft_store import write_script
 from extract.clean import count_words, extract_epub_chapters
 from extract.pdf import (
     SHORT_LINE_CHARS,
@@ -75,6 +76,17 @@ from extract.pdf import (
 )
 from text.attribution import ATTRIBUTION_RULES_VERSION, AttributionCue, attribute_quotes
 from text.emotion import detect_emotion as _detect_emotion
+
+
+from text.cast import (
+    default_multivoice_cast,
+    draft_cast,
+    merge_cast,
+    read_cast,
+    write_cast,
+)
+from text.dialogue import DIALOGUE, NARRATION, split_chapter_dialogue
+from text.speakers import build_quote_contexts, normalize_name
 
 
 def _emotion_for_cue(cue: AttributionCue | None) -> str | None:
@@ -88,15 +100,7 @@ def _emotion_for_cue(cue: AttributionCue | None) -> str | None:
         return None
     tag = _detect_emotion(cue)[0]
     return None if tag == "NEUTRAL" else tag
-from text.cast import (
-    default_multivoice_cast,
-    draft_cast,
-    merge_cast,
-    read_cast,
-    write_cast,
-)
-from text.dialogue import DIALOGUE, NARRATION, split_chapter_dialogue
-from text.speakers import build_quote_contexts, normalize_name
+
 
 BOOK_ID_NAMESPACE = uuid.NAMESPACE_URL
 BOOK_ID_PREFIX = "auloud:book:"
@@ -276,16 +280,20 @@ class DraftResult:
     low_confidence: int = 0
 
 
-def _write_script(
-    path: Path,
-    *,
-    book_id: str,
-    title: str,
-    author: str | None,
-    source_file: str,
-    source_sha256: str,
-    chapters: list[ChapterFile],
-) -> None:
+def _publish_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(
+            json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_script(result: DraftResult, source_file: str) -> None:
     """Write script.json deterministically (sorted keys, no timestamps).
 
     Chapters use ``include_draft=True`` (per-sentence raw speaker,
@@ -294,16 +302,27 @@ def _write_script(
     """
     data = {
         "attribution_rules_version": ATTRIBUTION_RULES_VERSION,
-        "author": author,
-        "book_id": book_id,
-        "chapters": [c.to_dict(include_draft=True) for c in chapters],
+        "author": result.author,
+        "book_id": result.book_id,
         "source_file": source_file,
-        "source_sha256": source_sha256,
-        "title": title,
+        "source_sha256": result.sha256,
+        "title": result.title,
     }
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
+    write_script(
+        result.script_path,
+        data,
+        (c.to_dict(include_draft=True) for c in result.chapters),
+    )
+    stat = result.script_path.stat()
+    _publish_json(
+        result.work_dir / "draft_meta.json",
+        {
+            **data,
+            "chapter_count": len(result.chapters),
+            "total_sentences": result.total_sentences,
+            "script_mtime_ns": stat.st_mtime_ns,
+            "script_size": stat.st_size,
+        },
     )
 
 
@@ -348,9 +367,7 @@ def _apply_attribution(
 
         new_blocks: list[Block] = []
         for block in dialogue.chapter.blocks or []:
-            tagged_list = sorted(
-                tagged_by_block.get(block.id, []), key=lambda t: t.sid
-            )
+            tagged_list = sorted(tagged_by_block.get(block.id, []), key=lambda t: t.sid)
             sentences: list[Sentence] = []
             for tagged in tagged_list:
                 if tagged.kind == DIALOGUE and tagged.quote is not None:
@@ -421,9 +438,7 @@ def _apply_attribution(
                 title=dialogue.chapter.title,
                 duration_ms=dialogue.chapter.duration_ms,
                 blocks=new_blocks,
-                pages=list(dialogue.chapter.pages)
-                if dialogue.chapter.pages is not None
-                else None,
+                pages=list(dialogue.chapter.pages) if dialogue.chapter.pages is not None else None,
             )
         )
 
@@ -471,7 +486,7 @@ def _write_report(
         "",
         f"- Book id: `{result.book_id}`",
         "  (UUIDv5 with namespace `NAMESPACE_URL` over the name "
-        "`\"auloud:book:<sha256-hex>\"`, where `<sha256-hex>` is the "
+        '`"auloud:book:<sha256-hex>"`, where `<sha256-hex>` is the '
         "source file's sha256 — same bytes always give the same id.)",
         f"- Source: `{source_name}` (sha256 `{result.sha256}`)",
         f"- Author: {result.author or '(unknown)'}",
@@ -490,8 +505,7 @@ def _write_report(
     for index, title, sentences, words, seconds in per_chapter:
         safe_title = title.replace("|", "\\|")
         lines.append(
-            f"| {index} | {safe_title} | {sentences} | {words} "
-            f"| ~{format_duration(seconds)} |"
+            f"| {index} | {safe_title} | {sentences} | {words} | ~{format_duration(seconds)} |"
         )
     if result.pdf_quality is not None:
         lines += _pdf_quality_lines(result.pdf_quality)
@@ -668,9 +682,7 @@ def _write_cast_report(
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def run_draft(
-    epub_path: Path | str, *, work_root: Path | str = Path(".scribe")
-) -> DraftResult:
+def run_draft(epub_path: Path | str, *, work_root: Path | str = Path(".scribe")) -> DraftResult:
     """Parse, attribute, and write ``<work_root>/<book-id>/``; return the result.
 
     Every foreseeable failure (missing/unreadable source, unparsable EPUB/PDF,
@@ -723,6 +735,7 @@ def run_draft(
     # UI1 per-book lock (same file as build; same-PID re-entry allowed so
     # build -> ensure_script -> draft does not deadlock on itself).
     from lock import WorkLockError, acquire_work_lock
+
     try:
         lock = acquire_work_lock(work_dir, cmd="draft")
     except WorkLockError as exc:
@@ -819,15 +832,7 @@ def _run_draft_locked(
     )
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
-        _write_script(
-            script_path,
-            book_id=book_id,
-            title=title,
-            author=author,
-            source_file=source.name,
-            source_sha256=sha,
-            chapters=chapters,
-        )
+        _write_script(result, source.name)
         if cast_path.is_file():
             try:
                 existing = read_cast(cast_path)
@@ -837,9 +842,7 @@ def _run_draft_locked(
         else:
             merged = merge_cast(default_multivoice_cast(), discovered)
         write_cast(cast_path, merged)
-        _write_report(
-            report_path, result=result, source_name=source.name, per_chapter=per_chapter
-        )
+        _write_report(report_path, result=result, source_name=source.name, per_chapter=per_chapter)
         _write_cast_report(
             cast_report_path,
             result=result,

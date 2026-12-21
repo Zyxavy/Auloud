@@ -23,6 +23,31 @@ async function open(page: import("@playwright/test").Page, extra: Record<string,
   await expect(page.getByRole("region", { name: "Check audio" })).toBeVisible();
 }
 
+test("unverified audio waits for Check audio before enabling transfer", async ({ page }) => {
+  let checks = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/validate")) checks++;
+  });
+  await open(page, {
+    "GET /api/books/book-alice": { body: {
+      ...withBundle, id: "book-alice", valid: false, validation_status: "needs_revalidation",
+      bundles: [{ ...bundle, valid: false, validation_status: "needs_revalidation" }],
+    } },
+  });
+  const section = page.getByRole("region", { name: "Check audio" });
+  await expect(section).toContainText("unverified");
+  const send = page.getByRole("button", { name: "Send over Wi-Fi" });
+  await expect(send).toHaveCount(0);
+  expect(checks).toBe(0);
+  await page.route("**/api/books/book-alice", (route) => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "X-Auloud-Token" },
+    json: { ...withBundle, id: "book-alice", valid: true, validation_status: "verified" },
+  }));
+  await section.getByRole("button", { name: "Check audio" }).click();
+  await expect(send).toBeVisible();
+  expect(checks).toBe(1);
+});
+
 test("keyboard only: Validate shows a tick, then Re-validate", async ({ page }) => {
   await open(page);
   const section = page.getByRole("region", { name: "Check audio" });

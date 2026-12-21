@@ -154,7 +154,7 @@ class PdfReaderTest {
             // Highlight follows playback through the shared index.
             flow.value = flow.value.copy(positionMs = 1600L)
             state = awaitItem()
-            while (state.currentSid != 4) state = awaitItem()
+            while (state.currentSid != 4 || state.positionMs != 1600L) state = awaitItem()
             // Follow detaches on scroll; tap arms confirm without seeking.
             vm.onUserScrolled()
             assertEquals(FollowState.Detached, awaitItem().follow)

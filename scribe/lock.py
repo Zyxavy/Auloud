@@ -19,29 +19,13 @@
 A UI render and a CLI render must never touch the same book at once (plan
 risk table). ``acquire_work_lock(work_dir)`` creates ``.scribe.lock`` in
 ``<work_root>/<book-id>/`` atomically (``O_CREAT | O_EXCL``). The holder
-writes JSON ``{pid, started_at, cmd}``; the file is removed on release
-(``finally`` in callers, so crashes still clean on the next acquire path).
+writes JSON with its PID, timestamp, command and unique token. A short OS
+lock serializes inspection, replacement and release of that file. The OS
+lock is independent of the file being replaced and ends before rendering.
 
-Stale-lock detection (documented choice): PID liveness first, lock age
-second. Liveness uses ``ctypes`` ``OpenProcess`` on Windows (no new
-dependency; ``os.kill(pid, 0)`` is not reliable for liveness on Win32) and
-``os.kill(pid, 0)`` on POSIX. A lock whose PID is gone is stale and is
-replaced (old file removed, new lock taken). A lock whose PID is alive is
-honored, unless its age exceeds ``STALE_AFTER_S`` (default 24 h: a render
-never legitimately holds the lock that long, so it must be a dead holder
-whose PID got recycled). PIDs alone cannot prove identity (Windows reuses
-them, and a held handle keeps a dead object queryable), so acquirers also
-compare the holder's process start time against the lock timestamp
-(:func:`_pid_start_time`, one-sided within ``PID_IDENTITY_WINDOW_S``): a
-recycled PID is always younger than the lock that named the process it
-replaced, so it fails the match and the lock clears, while a holder that had
-already been running when it took the lock is honored however long it had
-been up. A dead PID kept queryable by a
-lingering handle reports its original start time (passing that match), so
-the exit code is checked as well (anything but ``STILL_ACTIVE`` means
-gone). No heartbeat thread: Windows file lifetimes plus a second
-concurrent run failing fast matter more than sub-minute staleness for a
-localhost UI plus CLI.
+A dead PID or a process that started after the recorded timestamp indicates
+a stale lock. A live render can run for any length of time. A new lock with
+a missing or incomplete owner is protected while its writer finishes.
 
 Second concurrent runs raise :class:`WorkLockError` naming the file and
 the rule (``{file, rule, message}`` shape, no traceback at the CLI).
@@ -49,8 +33,14 @@ the rule (``{file, rule, message}`` shape, no traceback at the CLI).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import stat
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -58,7 +48,8 @@ from typing import Any
 
 #: Lock file name inside ``<work_root>/<book-id>/``.
 LOCK_FILENAME = ".scribe.lock"
-#: Locks older than this are stale even when the PID looks alive (PID reuse).
+PRUNE_COMMAND = "cache prune"
+#: Legacy UI server singleton policy only. Book locks have no age limit.
 STALE_AFTER_S = 24 * 3600
 #: A lock holder counts as the same process unless it STARTED more than this
 #: after the lock timestamp (clock-skew slack; a recycled PID is younger than
@@ -78,6 +69,7 @@ class WorkLock:
     path: Path
     pid: int
     owned: bool = True
+    token: str = ""
 
     def release(self) -> None:
         """Remove the lock file when it is still ours (never others').
@@ -86,18 +78,17 @@ class WorkLock:
         releasing a non-owned handle is a no-op so the outer holder keeps
         exclusivity until its own release.
         """
-        if not self.owned:
+        if not self.owned or self.pid != os.getpid():
             return
         try:
-            raw = self.path.read_text(encoding="utf-8")
-            data = json.loads(raw)
-        except (OSError, ValueError):
+            with _guard(self.work_dir):
+                _regular_lock(self.path)
+                data = _read_lock(self.path)
+                if data and data.get("pid") == self.pid and data.get("token") == self.token:
+                    self.path.unlink()
+                self.owned = False
+        except (OSError, WorkLockError):
             return
-        if isinstance(data, dict) and data.get("pid") == self.pid:
-            try:
-                self.path.unlink()
-            except OSError:
-                pass
 
     def __enter__(self) -> WorkLock:
         return self
@@ -134,12 +125,13 @@ def _pid_alive(pid: int, *, started_at: str | float | None = None) -> bool:
         if os.name == "nt":
             import ctypes.wintypes
 
-            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
             PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
             STILL_ACTIVE = 259
             handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
             if not handle:
-                return False
+                # ERROR_INVALID_PARAMETER means no such PID. Access denied is unknown.
+                return ctypes.get_last_error() != 87
             try:
                 code = ctypes.wintypes.DWORD()
                 if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
@@ -147,20 +139,14 @@ def _pid_alive(pid: int, *, started_at: str | float | None = None) -> bool:
                         return False
             finally:
                 kernel32.CloseHandle(handle)
-            exists = True
         else:
             os.kill(pid, 0)
-            exists = True
     except ProcessLookupError:
         return False
-    except PermissionError:
-        exists = True
-    except OSError:
-        return False
-    except Exception:
-        return False
-    if not exists or started_at is None:
-        return exists
+    except (OSError, OverflowError):
+        return True
+    if started_at is None:
+        return True
     try:
         if isinstance(started_at, (int, float)) and not isinstance(started_at, bool):
             stamp = float(started_at)
@@ -215,9 +201,7 @@ def _pid_start_time(pid: int) -> float | None:
         start_ticks = int(after[20])
         ticks_per_sec = os.sysconf(os.sysconf_names["SC_CLK_TCK"])
         with open("/proc/stat", encoding="utf-8") as handle:
-            btime = next(
-                int(line.split()[1]) for line in handle if line.startswith("btime")
-            )
+            btime = next(int(line.split()[1]) for line in handle if line.startswith("btime"))
         return btime + start_ticks / ticks_per_sec
     except Exception:
         return None
@@ -226,76 +210,118 @@ def _pid_start_time(pid: int) -> float | None:
 def _read_lock(path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
 
-def acquire_work_lock(work_dir: Path | str, *, cmd: str = "") -> WorkLock:
-    """Take the exclusive per-book lock (or raise :class:`WorkLockError`).
+@contextmanager
+def _guard(folder: Path) -> Iterator[None]:
+    """Serialize book lock transitions across threads and processes."""
+    if os.name != "nt":
+        import fcntl
 
-    :param work_dir: ``<work_root>/<book-id>/`` (created when missing).
-    :param cmd: operator label for the lock file (``"draft"``/``"build"``).
-    :raises WorkLockError: another live run holds the lock. Message shape
-        is ``{file, rule, message}``: file is the lock path, rule is
-        ``work-lock-held``, message names the holder PID and age.
-    """
-    folder = Path(work_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / LOCK_FILENAME
-    mine = {
-        "pid": os.getpid(),
-        "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "cmd": cmd,
-    }
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+        return
+
+    import ctypes.wintypes
+
+    key = hashlib.sha256(os.fsencode(os.path.normcase(folder.resolve()))).hexdigest()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.wintypes.HANDLE
+    handle = kernel.CreateMutexW(None, False, "Global\\AuloudBook-" + key)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    mutex = ctypes.wintypes.HANDLE(handle)
     try:
-        fd = os.open(str(path), flags, 0o644)
-    except FileExistsError:
-        pass
-    else:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(mine, sort_keys=True) + "\n")
-        return WorkLock(work_dir=folder, path=path, pid=mine["pid"])
-    # Lock file exists: stale or held?
+        # WAIT_OBJECT_0 or WAIT_ABANDONED (previous owner crashed).
+        if kernel.WaitForSingleObject(mutex, 10_000) not in (0, 0x80):
+            raise WorkLockError(f"{LOCK_FILENAME}: work-lock-held: cannot enter book guard")
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(mutex)
+    finally:
+        kernel.CloseHandle(mutex)
+
+
+def _regular_lock(path: Path) -> os.stat_result:
+    info = path.lstat()
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise WorkLockError(f"{path.name}: work-lock-held: unsafe lock file")
+    return info
+
+
+def _holder(path: Path) -> dict[str, Any] | None:
+    """Return live owner, None for stale, raise for absent or uncertain locks."""
+    info = _regular_lock(path)
     data = _read_lock(path)
     if data is None:
-        # Unreadable/corrupt lock: treat as stale (a kill mid-write can
-        # leave torn bytes; the next holder replaces it).
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        return acquire_work_lock(folder, cmd=cmd)
-    holder = data.get("pid")
-    started = str(data.get("started_at") or "")
-    age_s: float | None = None
+        if info.st_size == 0 and time.time() - info.st_mtime >= 30:
+            return None
+        raise WorkLockError(f"{path.name}: work-lock-held: unreadable lock")
+    pid = data.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or not 0 < pid <= 0xFFFFFFFF:
+        raise WorkLockError(f"{path.name}: work-lock-held: unknown owner")
+    if _pid_alive(pid, started_at=data.get("started_at")):
+        return data
+    return None
+
+
+def work_lock_held(folder: Path) -> bool:
+    """Read-only snapshot. Writers repeat this check under the OS guard."""
     try:
-        stamp = datetime.fromisoformat(started.replace("Z", "+00:00"))
-        age_s = (datetime.now(timezone.utc) - stamp).total_seconds()
-    except (ValueError, TypeError):
-        age_s = None
-    # Same-process re-entry (build -> ensure_script -> draft): the holder
-    # is us, so return a non-owned handle (its release is a no-op; the
-    # outer holder keeps exclusivity until its own release).
-    if isinstance(holder, int) and holder == os.getpid():
-        return WorkLock(work_dir=folder, path=path, pid=mine["pid"], owned=False)
-    alive = (
-        _pid_alive(holder, started_at=started) if isinstance(holder, int) else False
-    )
-    stale = (not alive) or (age_s is not None and age_s > STALE_AFTER_S)
-    if stale:
-        try:
-            path.unlink()
-        except OSError as exc:
-            raise WorkLockError(
-                f"{path.name}: work-lock-held: cannot clear stale lock "
-                f"(holder pid {holder!r}): {exc}"
-            ) from exc
-        return acquire_work_lock(folder, cmd=cmd)
-    age_txt = f"{age_s:.0f}s" if age_s is not None else "unknown age"
-    raise WorkLockError(
-        f"{path.name}: work-lock-held: book is locked by pid {holder} "
-        f"({age_txt} old, cmd {str(data.get('cmd') or '?')}); "
-        "another draft/build is running"
-    )
+        return _holder(folder / LOCK_FILENAME) is not None
+    except FileNotFoundError:
+        return False
+    except (OSError, WorkLockError):
+        return True
+
+
+def acquire_work_lock(work_dir: Path | str, *, cmd: str = "") -> WorkLock:
+    """Take a book lock. Only nested non-maintenance work may re-enter."""
+    folder = Path(work_dir)
+    path = folder / LOCK_FILENAME
+    pid = os.getpid()
+    if cmd != PRUNE_COMMAND:
+        folder.mkdir(parents=True, exist_ok=True)
+    try:
+        with _guard(folder):
+            try:
+                holder = _holder(path)
+            except FileNotFoundError:
+                pass
+            else:
+                if holder is not None:
+                    if (
+                        holder["pid"] == pid
+                        and cmd != PRUNE_COMMAND
+                        and holder.get("cmd") != PRUNE_COMMAND
+                    ):
+                        return WorkLock(folder, path, pid, owned=False)
+                    raise WorkLockError(
+                        f"{path.name}: work-lock-held: book is locked by pid {holder['pid']} "
+                        f"(cmd {holder.get('cmd') or '?'})"
+                    )
+                path.unlink()
+            token = uuid.uuid4().hex
+            mine = {
+                "pid": pid,
+                "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "cmd": cmd,
+                "token": token,
+            }
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(mine, sort_keys=True) + "\n")
+            return WorkLock(folder, path, pid, token=token)
+    except OSError as exc:
+        raise WorkLockError(f"{path.name}: work-lock-held: {exc}") from exc
