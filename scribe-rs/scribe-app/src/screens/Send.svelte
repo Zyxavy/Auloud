@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get, post } from "../lib/api/client.ts";
-  import type { BookDetail, Job } from "../lib/api/types.ts";
+  import type { BookDetail, Job, ValidateResult } from "../lib/api/types.ts";
   import { sendBundle } from "../lib/tauri.ts";
 
   let { detail, jobs, address = $bindable(), sending = $bindable() }: {
@@ -26,11 +26,18 @@
     event.preventDefault();
     if (sending || !bundle || !address.trim() || !/^\d{6}$/.test(code)) return;
     sending = true;
-    wifiNote = "Preparing to send…";
-    const send = sendBundle(bundle.path, address.trim(), code, (phase) => { wifiNote = phase; });
+    wifiNote = "Checking audio before sending…";
+    const { id, path } = bundle;
+    const target = address.trim();
+    const pairingCode = code;
     code = "";
     try {
-      wifiNote = await send;
+      const checked = await post<ValidateResult>(`${bookPath}/validate`);
+      if (!checked.bundles.some((item) => item.id === id && item.path === path && item.valid)) {
+        wifiNote = "Could not send. The selected audiobook did not pass its checks.";
+        return;
+      }
+      wifiNote = await sendBundle(path, target, pairingCode, (phase) => { wifiNote = phase; });
     } catch (err) {
       wifiNote = `Could not send: ${typeof err === "string" ? err : "Wi-Fi send failed"}`;
     } finally {
@@ -75,7 +82,10 @@
 
 <section aria-labelledby="send-heading">
   <h3 id="send-heading" tabindex="-1">Send to tablet</h3>
-  {#if !bundle}
+  <p role="status">{sending && !wifiNote ? "A Wi-Fi send is in progress…" : wifiNote}</p>
+  {#if !bundle && detail.validation_status === "needs_revalidation"}
+    <p>Select Check audio to verify the audiobook before sending.</p>
+  {:else if !bundle}
     <p>{detail.bundles.length ? "No audiobook passed its checks. Open Check audio for details." : "Make an audiobook first, then send it."}</p>
   {:else}
     <label>Audiobook
@@ -92,7 +102,6 @@
       <label>Pairing code <input type="password" bind:value={code} readonly={sending} inputmode="numeric" autocomplete="off" pattern={"[0-9]{6}"} maxlength="6" required /></label>
       <button type="submit" class="primary" aria-disabled={sending}>Send over Wi-Fi</button>
     </form>
-    <p role="status">{sending && !wifiNote ? "A Wi-Fi send is in progress…" : wifiNote}</p>
     <h4>USB or folder</h4>
     <p>Copy to a drive or folder, then import the audiobook in Player or put its folder in the tablet's /Auloud watch folder.</p>
     <button type="button" onclick={findDrives}>Find removable drives</button>

@@ -2147,3 +2147,9 @@ In [P10](perf/player-p10.md), lazy discovery found chapter one earlier on the la
 Keep Player and Scribe's existing sentence splitters. Rust ran faster and matched Player on both ARM ABIs, but two Scribe fixtures still differed after closing quotes. Those differences can shift sentence IDs.
 
 Keep PDFBox. PDFium extracted text faster and matched normalized paragraphs on the trial inputs. Before switching, test more document layouts and malformed files, compare release APK sizes and verify the native binary's origin and notices.
+
+### D-266: Use saved validation results only for display
+
+[P11](perf/scribe-p11.md) lets Books show a previous pass or failure while the manifest digest and file evidence match. Show `needs_revalidation` when Scribe cannot establish a match. File metadata can miss edits. Keep full validation on explicit checks, publication, and transfer.
+
+Keep the validation record outside the bundle. Older workspaces can still supply draft summaries through `script.json` when `draft_meta.json` is absent or stale.

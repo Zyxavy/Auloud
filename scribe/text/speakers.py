@@ -72,6 +72,7 @@ Known limitations (accepted for MV3, MV4 disambiguates):
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -698,6 +699,19 @@ def _block_paragraphs(dialogue: ChapterDialogue) -> tuple[dict[int, str], list[i
     return paras, order
 
 
+def parse_unique(texts: Iterable[str], *, nlp: Any | None = None) -> dict[str, Any]:
+    """Parse distinct inputs in first-seen order for one chapter."""
+    unique = list(dict.fromkeys(texts))
+    if not unique:
+        return {}
+    if nlp is None:
+        from text.nlp import load_model
+
+        nlp = load_model()
+    docs = nlp.pipe(unique) if hasattr(nlp, "pipe") else map(nlp, unique)
+    return dict(zip(unique, docs, strict=True))
+
+
 def candidates_by_quote(
     dialogue: ChapterDialogue, book: str = "", *, nlp: Any | None = None
 ) -> dict[tuple[str, int, int, int], list[Candidate]]:
@@ -708,12 +722,11 @@ def candidates_by_quote(
     the block's list (copied per key). Never anchored on ``sid``.
     """
     paras, _order = _block_paragraphs(dialogue)
-    by_block: dict[int, list[Candidate]] = {}
+    docs = parse_unique((paras[q.block] for q in dialogue.quotes), nlp=nlp)
+    by_text = {text: extract_candidates(text, doc=doc) for text, doc in docs.items()}
     result: dict[tuple[str, int, int, int], list[Candidate]] = {}
     for quote in dialogue.quotes:
-        if quote.block not in by_block:
-            by_block[quote.block] = extract_candidates(paras.get(quote.block, ""), nlp=nlp)
-        result[(book, quote.chapter, quote.block, quote.quote)] = list(by_block[quote.block])
+        result[(book, quote.chapter, quote.block, quote.quote)] = list(by_text[paras[quote.block]])
     return result
 
 

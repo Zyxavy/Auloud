@@ -935,10 +935,10 @@ def validate(
     ),
 ) -> None:
     """Run the spec's checks over a bundle (fails loudly, no traceback)."""
-    from bundle.validate import validate_bundle
+    from bundle.verdict import validate_and_record
 
     try:
-        result = validate_bundle(bundle)
+        result = validate_and_record(bundle)
     except Exception as exc:  # noqa: BLE001 - validate must never traceback
         typer.echo(f"validate failed: {exc}", err=True)
         raise typer.Exit(code=1)

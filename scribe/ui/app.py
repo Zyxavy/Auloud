@@ -2149,12 +2149,12 @@ def create_app(
 
     @app.post("/api/books/{book_id}/validate")
     async def _validate(book_id: str) -> JSONResponse:
-        """Re-run the bundle validator for one book (inline, read-only).
+        """Re-run the bundle validator for one book and save its verdict.
 
         Returns ``{book_id, valid, validation, bundles}`` with
         validation errors shaped ``{file, rule, message}`` (wording
-        identical to ``scribe validate``; rule is ``validation``). Never
-        writes; a missing book is 404, a bad id is 400.
+        identical to ``scribe validate``; rule is ``validation``). A missing
+        book is 404, a bad id is 400.
         """
         from .books import check_book_id
 
@@ -2169,6 +2169,7 @@ def create_app(
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
+                validate=True,
                 probe=_validate_probe(),
             )
         except ValueError as exc:
@@ -2295,6 +2296,7 @@ def create_app(
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
+                validate=True,
                 probe=_validate_probe(),
             )
         except ValueError as exc:

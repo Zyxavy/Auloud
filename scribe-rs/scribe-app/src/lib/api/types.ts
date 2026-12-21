@@ -18,6 +18,7 @@ export interface Health {
 }
 
 export type DraftStatus = "drafting" | "done" | "failed" | "cancelled" | "none";
+export type ValidationStatus = "verified" | "invalid" | "needs_revalidation" | "none";
 
 export interface BookSummary {
   id: string;
@@ -33,6 +34,7 @@ export interface BookSummary {
   rendering_percent: number | null;
   draft_status: DraftStatus;
   bundles: number;
+  validation_status?: ValidationStatus;
   valid: boolean;
   on_tablet: boolean;
   transfer: unknown;
@@ -54,6 +56,7 @@ export interface BundleEntry {
   path: string;
   chapters: number;
   duration_ms: number;
+  validation_status?: ValidationStatus;
   valid: boolean;
   errors: ErrorBody[];
 }
@@ -94,6 +97,7 @@ export interface BookDetail {
   cast: CastSummary;
   bundles: BundleEntry[];
   bundles_dir: string | null;
+  validation_status?: ValidationStatus;
   valid: boolean;
   validation: ErrorBody[];
   on_tablet: boolean;

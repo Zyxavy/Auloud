@@ -276,16 +276,20 @@ class DraftResult:
     low_confidence: int = 0
 
 
-def _write_script(
-    path: Path,
-    *,
-    book_id: str,
-    title: str,
-    author: str | None,
-    source_file: str,
-    source_sha256: str,
-    chapters: list[ChapterFile],
-) -> None:
+def _publish_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(
+            json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_script(result: DraftResult, source_file: str) -> None:
     """Write script.json deterministically (sorted keys, no timestamps).
 
     Chapters use ``include_draft=True`` (per-sentence raw speaker,
@@ -294,16 +298,26 @@ def _write_script(
     """
     data = {
         "attribution_rules_version": ATTRIBUTION_RULES_VERSION,
-        "author": author,
-        "book_id": book_id,
-        "chapters": [c.to_dict(include_draft=True) for c in chapters],
+        "author": result.author,
+        "book_id": result.book_id,
         "source_file": source_file,
-        "source_sha256": source_sha256,
-        "title": title,
+        "source_sha256": result.sha256,
+        "title": result.title,
     }
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
+    _publish_json(
+        result.script_path,
+        {**data, "chapters": [c.to_dict(include_draft=True) for c in result.chapters]},
+    )
+    stat = result.script_path.stat()
+    _publish_json(
+        result.work_dir / "draft_meta.json",
+        {
+            **data,
+            "chapter_count": len(result.chapters),
+            "total_sentences": result.total_sentences,
+            "script_mtime_ns": stat.st_mtime_ns,
+            "script_size": stat.st_size,
+        },
     )
 
 
@@ -819,15 +833,7 @@ def _run_draft_locked(
     )
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
-        _write_script(
-            script_path,
-            book_id=book_id,
-            title=title,
-            author=author,
-            source_file=source.name,
-            source_sha256=sha,
-            chapters=chapters,
-        )
+        _write_script(result, source.name)
         if cast_path.is_file():
             try:
                 existing = read_cast(cast_path)

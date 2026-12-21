@@ -45,6 +45,8 @@ export function bookStatus(book: BookSummary): string {
   if (book.draft_status === "failed") return "Draft failed";
   if (book.draft_status === "cancelled") return "Draft cancelled";
   if (book.draft_status === "drafting") return "Drafting";
+  if (book.validation_status === "needs_revalidation") return "Audio needs checking";
+  if (book.validation_status === "invalid") return "Audio check failed";
   if (book.valid) return "Ready";
   if (book.bundles > 0) return "Audio needs checking";
   return book.draft_status === "done" ? "Draft ready" : "Not made yet";
@@ -84,11 +86,11 @@ export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
   }
   const hasNarrator = detail.cast?.has_narrator === true;
   const noBundles = detail.bundles.length === 0;
-  const validate: [StepStatus, string] = detail.valid
-    ? ["done", "audio checks passed"]
-    : noBundles
-      ? ["pending", "nothing to validate"]
-      : ["failed", "audio needs checking"];
+  let validate: [StepStatus, string];
+  if (noBundles) validate = ["pending", "nothing to validate"];
+  else if (detail.validation_status === "needs_revalidation") validate = ["pending", "audio needs checking"];
+  else if (detail.valid) validate = ["done", "audio checks passed"];
+  else validate = ["failed", "audio check failed"];
   return [
     { label: "extract", status: ok(detail.total_sentences > 0), note: `${detail.total_sentences} sentences` },
     { label: "draft", status: draft[0], note: draft[1] },

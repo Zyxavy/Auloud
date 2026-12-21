@@ -92,6 +92,7 @@ from bundle.models import (
     Voice,
 )
 from bundle.validate import validate_bundle
+from bundle.verdict import remember, snapshot
 from draft import book_id_for_file, read_book_metadata
 from text.cast import NARRATOR, NARRATOR_ENGINE, NARRATOR_SPEED, NARRATOR_VOICE
 from tts.base import SAMPLE_RATE
@@ -502,6 +503,7 @@ def write_bundle(
     manifest_path = staging / "manifest.json"
     _write_json(manifest_path, manifest.to_dict())
 
+    before = snapshot(staging)
     result = validate_bundle(staging)
     if not result.ok:
         details = "\n".join(f"  - {error}" for error in result.errors)
@@ -534,6 +536,7 @@ def write_bundle(
             f"{bundle}: cannot publish finished bundle: {exc.strerror or exc}"
         ) from exc
     shutil.rmtree(backup, ignore_errors=True)
+    remember(bundle, before, result)
     return WriteResult(
         bundle_dir=bundle,
         manifest_path=bundle / "manifest.json",

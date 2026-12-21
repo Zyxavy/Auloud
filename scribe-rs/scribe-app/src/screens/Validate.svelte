@@ -3,7 +3,7 @@
   import type { BookDetail, ValidateResult } from "../lib/api/types.ts";
   import { lines } from "../lib/logic/validate.ts";
 
-  let { bookId, detail }: { bookId: string; detail: BookDetail } = $props();
+  let { bookId, detail, onchecked }: { bookId: string; detail: BookDetail; onchecked: () => void } = $props();
 
   let result = $state<ValidateResult | null>(null);
   let note = $state("");
@@ -21,6 +21,7 @@
       if (mine !== seq) return;
       result = r;
       note = "";
+      onchecked();
     } catch (err) {
       if (mine !== seq) return;
       note = err instanceof Error ? `Could not check audio: ${err.message}` : "Could not check audio";
@@ -35,7 +36,9 @@
 <section aria-labelledby="validate-heading">
   <h3 id="validate-heading" tabindex="-1">Check audio</h3>
   {#if note}<p role="status">{note}</p>{/if}
-  {#if result}
+  {#if !busy && detail.validation_status === "needs_revalidation"}
+    <p>Some audio is unverified. Select Check audio to verify it before sending.</p>
+  {:else if result}
     <ul aria-label="Validation results">
       {#each lines(result) as line, i (i)}<li>{line}</li>{/each}
     </ul>
@@ -43,7 +46,7 @@
   {#if detail.bundles.length === 0}
     <p>Make an audiobook before checking the audio.</p>
   {:else}
-    <button type="button" class="primary" aria-disabled={busy} onclick={run}>{result ? "Check again" : "Check audio"}</button>
+    <button type="button" class="primary" aria-disabled={busy} onclick={run}>{result && detail.validation_status !== "needs_revalidation" ? "Check again" : "Check audio"}</button>
   {/if}
 </section>
 

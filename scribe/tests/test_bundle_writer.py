@@ -206,9 +206,13 @@ def test_mini_book_writes_valid_bundle_real_probe(tmp_path: Path) -> None:
     _needs_ffmpeg()
     epub_path = _make_epub(tmp_path / "mini.epub")
     timed, mp3s = _build_inputs(_mini_chapters(), tmp_path / "mp3")
-    bundle = tmp_path / "bundle"
+    bundle = tmp_path / "bundles" / "bundle"
 
     result = write_bundle(timed, mp3s, epub_path, bundle)
+
+    from bundle.verdict import last_validation
+
+    assert last_validation(bundle).ok
 
     assert result.bundle_dir == bundle
     assert result.manifest_path == bundle / "manifest.json"

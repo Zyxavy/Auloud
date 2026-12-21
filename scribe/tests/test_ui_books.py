@@ -245,13 +245,69 @@ def test_scan_valid_bundle_maps_by_source_sha(tmp_path: Path) -> None:
     for suffix in (".tmp", ".bak"):
         shutil.copytree(target, target.with_suffix(suffix))
     probe = _stub_probe({"ch001.mp3": 1832400, "ch002.mp3": 1640100})
-    books = scan_books(tmp_path, probe=probe)
+    book_id, _ = book_id_for_file(tmp_path / "empty.epub")
+    assert scan_books(tmp_path, probe=probe)[0]["validation_status"] == "needs_revalidation"
+    assert not get_book_detail(tmp_path, book_id, probe=probe)["valid"]
+    detail = get_book_detail(tmp_path, book_id, validate=True, probe=probe)
+    assert detail["bundles"][0]["validation_status"] == "verified"
+    books = scan_books(tmp_path)
     assert len(books) == 1
     assert books[0]["bundles"] == 1
     assert books[0]["valid"] is True
-    book_id, _ = book_id_for_file(tmp_path / "empty.epub")
-    detail = get_book_detail(tmp_path, book_id, probe=probe)
-    assert len(detail["bundles"]) == 1
+    assert get_book_detail(tmp_path, book_id)["bundles"] == detail["bundles"]
+
+    extra = target / "extra"
+    extra.write_text("unexpected")
+    assert scan_books(tmp_path)[0]["validation_status"] == "needs_revalidation"
+    extra.unlink()
+    assert scan_books(tmp_path)[0]["valid"]
+    path = target / "manifest.json"
+    stat = path.stat()
+    data = path.read_bytes()
+    changed = data.replace(b'"title"', b'"Title"', 1)
+    assert data != changed
+    path.write_bytes(changed)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert not scan_books(tmp_path)[0]["valid"]
+    path.write_bytes(data)
+    assert get_book_detail(tmp_path, book_id, validate=True, probe=probe)["valid"]
+    audio = target / "audio" / "ch001.mp3"
+    audio.write_bytes(b"damaged")
+    assert get_book_detail(tmp_path, book_id)["validation_status"] == "needs_revalidation"
+    assert get_book_detail(tmp_path, book_id, validate=True, probe=probe)["valid"]
+    audio.unlink()
+    assert not scan_books(tmp_path)[0]["valid"]
+
+
+def test_verdict_expires_after_in_place_audio_edit_or_rules_change(tmp_path: Path) -> None:
+    from bundle.verdict import record_path
+    from ui.books import scan_books, validate_bundle_safe
+
+    target = tmp_path / "bundles" / "b1"
+    shutil.copytree(FIXTURES / "valid-bundle", target)
+    (target / "source").mkdir(exist_ok=True)
+    (target / "source" / "book.epub").write_bytes(b"")
+    audio = target / "audio" / "ch001.mp3"
+    audio.write_bytes(b"a" * 8192)
+    probe = _stub_probe({"ch001.mp3": 1832400, "ch002.mp3": 1640100})
+    assert validate_bundle_safe(target, probe=probe)[0]
+    assert scan_books(tmp_path)[0]["valid"]
+
+    record = record_path(target)
+    original = record.read_bytes()
+    old = json.loads(original)
+    old["version"] -= 1
+    record.write_text(json.dumps(old), encoding="utf-8")
+    assert scan_books(tmp_path)[0]["validation_status"] == "needs_revalidation"
+    record.write_bytes(original)
+    assert scan_books(tmp_path)[0]["valid"]
+
+    before = audio.stat()
+    with audio.open("r+b") as stream:
+        stream.write(b"b" * 8192)
+    os.utime(audio, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert audio.stat().st_mtime_ns == before.st_mtime_ns
+    assert scan_books(tmp_path)[0]["validation_status"] == "needs_revalidation"
 
 
 def test_scan_invalid_bundle_is_not_valid(tmp_path: Path) -> None:
@@ -326,7 +382,8 @@ def test_detail_validation_errors_shaped(tmp_path: Path) -> None:
     manifest["id"] = book_id
     manifest["source"] = {"file": "empty.epub", "sha256": sha256_of_file(tmp_path / "empty.epub")}
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    detail = get_book_detail(tmp_path, book_id, probe=_stub_probe())
+    detail = get_book_detail(tmp_path, book_id, validate=True, probe=_stub_probe())
+    assert get_book_detail(tmp_path, book_id)["validation_status"] == "invalid"
     assert detail["valid"] is False
     assert detail["validation"], "invalid bundle must surface errors"
     for error in detail["validation"]:
@@ -613,3 +670,82 @@ def test_rendering_percent_reads_rust_progress_from_events_jsonl(tmp_path: Path)
         writer({"event": "synth_progress", "done": 1, "total": 4, "rtf": 0.2, "eta_s": 3.0})
         writer({"event": "synth_progress", "done": 3, "total": 4, "rtf": 0.4, "eta_s": 1.0})
     assert rendering_percent(10, read_events_tail(tmp_path)) == 75
+
+
+def test_workspace_prunes_before_descent_and_reuses_source_hash(tmp_path, monkeypatch):
+    import draft
+    from ui.books import scan_books
+
+    source = tmp_path / "Novel.EpUb"
+    source.write_bytes(b"first")
+    book_id, _ = draft.book_id_for_file(source)
+    cache = tmp_path / ".scribe" / book_id / "cache"
+    for directory in (cache, tmp_path / "Bundles", tmp_path / ".hidden"):
+        directory.mkdir(parents=True)
+        (directory / "copy.pdf").write_bytes(b"ignored")
+    hashed = []
+    visited = []
+    digest = draft.sha256_of_file
+    scandir = os.scandir
+
+    def count_hash(path):
+        hashed.append(path)
+        return digest(path)
+
+    def track(path):
+        visited.append(Path(path))
+        return scandir(path)
+
+    monkeypatch.setattr(draft, "sha256_of_file", count_hash)
+    monkeypatch.setattr(os, "scandir", track)
+    (first,) = scan_books(tmp_path)
+    assert first["id"] == book_id
+    assert scan_books(tmp_path) == [first]
+    assert cache not in visited
+    assert tmp_path / ".hidden" not in visited
+    assert hashed == [source]
+    source.write_bytes(b"second")
+    cards = scan_books(tmp_path)
+    assert len(cards) == 2
+    (updated,) = [card for card in cards if card["source_file"] == source.name]
+    assert updated["id"] != first["id"]
+    assert hashed == [source, source]
+
+
+def test_card_reads_current_sidecar_and_falls_back_when_stale(tmp_path, monkeypatch):
+    from draft import run_draft
+    from ui.books import scan_books
+
+    result = run_draft(_make_epub(tmp_path / "book.epub", ["One"]), work_root=tmp_path / ".scribe")
+    script = result.script_path
+    data = json.loads(script.read_bytes())
+    original = Path.open
+
+    def guard(path, *args, **kwargs):
+        assert path != script
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", guard)
+        (book,) = scan_books(tmp_path)
+        assert book["sentences"] == result.total_sentences > 0
+    data["title"] = "Edited script title"
+    script.write_text(json.dumps(data), encoding="utf-8")
+    assert scan_books(tmp_path)[0]["title"] == data["title"]
+
+
+def test_events_tail_skips_large_partial_and_bad_utf8_records(tmp_path):
+    from ui.books import read_events_tail
+
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(
+        b"x" * 500_000
+        + b'\n{"rendered":3}\r\n{"message":"'
+        + b"x" * 80_000
+        + b'"}\n\xff\n'
+        + b"[" * 2_000
+        + b'\n{"rendered":'
+    )
+    assert read_events_tail(tmp_path) == {"rendered": 3}
+    path.write_bytes(b'{"rendered":3}\n' + b"x" * 500_000)
+    assert read_events_tail(tmp_path) is None

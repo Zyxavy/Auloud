@@ -220,12 +220,17 @@ async function api(path, opts = {}) {
 function chip(label, on, extra = "") {
   return '<span class="chip' + (on ? ' on' : '') + (extra ? ' ' + extra : '') + '">' + label + '</span>';
 }
+function validationLabel(b) {
+  if (b.validation_status === "needs_revalidation") return "Needs revalidation";
+  if (b.validation_status === "none") return "No bundle";
+  return b.valid ? "Verified" : "Invalid";
+}
 function chipsFor(b) {
   const out = [];
   out.push(chip(b.drafted ? "Drafted" : "Not drafted", !!b.drafted, b.drafted ? "good" : ""));
   out.push(chip(b.cast_edited ? "Cast edited" : "Cast untouched", !!b.cast_edited));
   if (b.rendering) out.push(chip(b.rendering_percent == null ? "Rendering" : ("Rendering " + b.rendering_percent + "%"), true, "busy"));
-  out.push(chip(b.valid ? "Valid" : "Not valid", !!b.valid, b.valid ? "good" : ""));
+  out.push(chip(validationLabel(b), !!b.valid, b.validation_status === "verified" ? "good" : ""));
   out.push(chip(b.on_tablet ? "On tablet" : "Not on tablet", !!b.on_tablet));
   if (b.draft_status && b.draft_status !== "none" && b.draft_status !== "done") out.push(chip("Draft: " + b.draft_status, true, "busy"));
   return out.join("");
@@ -288,7 +293,7 @@ async function loadDetail(id) {
     (data.author ? data.author + " — " : "") + (data.source_file || "(no source file)");
   document.getElementById("d-chips").innerHTML = chipsFor({
     drafted: data.drafted, cast_edited: data.cast_edited, rendering: data.rendering,
-    rendering_percent: data.rendering_percent, valid: data.valid, on_tablet: data.on_tablet,
+    rendering_percent: data.rendering_percent, valid: data.valid, validation_status: data.validation_status, on_tablet: data.on_tablet,
     draft_status: data.draft_status
   });
   const steps = [];
@@ -335,9 +340,10 @@ async function setupValidateStep(data) {
   const rows = (data.validation || []).map((e) =>
     esc(e.file) + ": " + esc(e.rule) + ": " + esc(e.message)).join("\n");
   const bundles = (data.bundles || []).map((b) =>
-    esc(b.path) + " — " + b.chapters + " chapters" + (b.valid ? " (valid)" : " (not valid)")).join("\n");
+    esc(b.path) + " — " + b.chapters + " chapters" + " (" + validationLabel(b) + ")").join("\n");
   let html = "";
-  if (data.valid) html += "<p>At least one bundle passes validation.</p>";
+  if (data.validation_status === "needs_revalidation") html += "<p>Run Validate now to check unverified bundles.</p>";
+  else if (data.valid) html += "<p>At least one bundle passes validation.</p>";
   else if (rows) html += "<p>Nothing valid yet. Fix the errors, re-render, then validate again.</p>";
   else html += "<p>Nothing valid yet. Render first, then validate. Bundles are read from " + esc(data.bundles_dir || "") + ".</p>";
   if (bundles) html += "<pre class='errors'>" + esc(bundles) + "</pre>";
@@ -568,7 +574,7 @@ function setupRenderStep(data) {
   html += '<div id="render-live" aria-live="polite"></div>';
   html += '<div id="render-done"></div>';
   const bRows = (data.bundles || []).map((b) =>
-    esc(b.path) + " — " + b.chapters + " chapters" + (b.valid ? " (valid)" : " (not valid)")
+    esc(b.path) + " — " + b.chapters + " chapters" + " (" + validationLabel(b) + ")"
   ).join("\n");
   if (bRows) html += "<pre class='errors'>" + esc(bRows) + "</pre>";
   box.innerHTML = html;
