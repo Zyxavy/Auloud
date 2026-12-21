@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bundle.models import Block, ChapterFile, Sentence
+from draft_store import write_script
 from extract.clean import count_words, extract_epub_chapters
 from extract.pdf import (
     SHORT_LINE_CHARS,
@@ -307,9 +308,10 @@ def _write_script(result: DraftResult, source_file: str) -> None:
         "source_sha256": result.sha256,
         "title": result.title,
     }
-    _publish_json(
+    write_script(
         result.script_path,
-        {**data, "chapters": [c.to_dict(include_draft=True) for c in result.chapters]},
+        data,
+        (c.to_dict(include_draft=True) for c in result.chapters),
     )
     stat = result.script_path.stat()
     _publish_json(

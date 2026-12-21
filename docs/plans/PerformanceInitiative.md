@@ -53,7 +53,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | [Five paired reruns](../perf/scribe-p11.md) measured median refresh at 1.53 s before and 0.052 s after for ten books. Scribe and desktop verification passed. |
 | [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | [Verified 2026-12-21](../perf/scribe-p12.md#verification). Packed storage remains opt-in. |
 | [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | [Measured probe reuse and Rust speech inspection](../perf/scribe-p13.md). FFprobe stays authoritative under D-255. |
-| [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | New: chapter-indexed draft store replacing monolithic `script.json` loads |
+| [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | [Paired measurements](../perf/scribe-p14.md) showed median open time for 2,000 chapters fell from 1.5726 s to 0.0394 s. Total export times overlapped. Scribe and desktop verification passed with three Scribe skips. |
 | [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | New: governed Opus (32k/24k) and 32k AAC evaluation, optional source omission decision |
 
 ## 4. Recommended Execution Order
@@ -103,7 +103,7 @@ The native MP3 inspector matched all ten clean durations after trimming delay an
 Only investigate mixed precision if profiling warrants it. Keep LayerNorm, STFT and iSTFT in FP32. Require listening and signal-to-noise checks and at least 20% wall-time improvement.
 
 ### P14 (#80): Large-Book Scalability
-- Replace monolithic `script.json` reads with a chapter-indexed draft store (`script.sqlite` or `script_meta.json` + per-chapter files) so UI views, cast updates and chapter-range renders (`--chapters 201-220`) load only the selected chapters.
+- Use [chapter offsets in `script_meta.json`](../perf/scribe-p14.md) to read only the chapters needed for UI views, cast updates and range renders (`--chapters 201-220`). Keep the complete `script.json` readable by older Scribe versions.
 - Keep transparent read-compatibility for legacy `script.json` directories and verify peak RSS, open latency and range-build startup on 100-chapter and 2,000-chapter synthetic fixtures.
 
 ### P15 (#81): Bundle Codec and Transfer Efficiency (Governed Spec Evolution)

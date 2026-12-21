@@ -140,12 +140,14 @@ from fastapi.responses import (
 )
 from starlette.exceptions import HTTPException as _HTTPException
 
-from text.dialogue_cast import read_draft_quotes
+from draft_store import IndexedChapters, chapter_counts
+from text.dialogue_cast import draft_chapters, iter_draft_quotes
 
 from .books import (
     delete_book,
     find_source_files,
     get_book_detail,
+    read_draft,
     scan_books,
 )
 from .jobs import JobManager, check_job_id
@@ -1365,21 +1367,14 @@ def create_app(
         except (ValueError, OSError) as exc:
             return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
 
-    def _read_script(work_dir: Path) -> dict[str, Any] | None:
-        path = work_dir / "script.json"
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
     def _narration_lines(script: dict[str, Any] | None) -> int:
-        if not script or not isinstance(script.get("chapters"), list):
+        chapters = (script or {}).get("chapters")
+        if isinstance(chapters, IndexedChapters):
+            return sum(chapter_counts(chapters, i)[0] for i in range(len(chapters)))
+        if not isinstance(chapters, list):
             return 0
         total = 0
-        for chapter in script["chapters"]:
+        for chapter in chapters:
             if not isinstance(chapter, dict):
                 continue
             for block in chapter.get("blocks") or []:
@@ -1421,11 +1416,12 @@ def create_app(
     ) -> dict[str, Any]:
         from . import cast as _castmod
 
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
+        script = read_draft(work_dir)
+        quotes = iter_draft_quotes(script)
         speaker_ms, has_audio = _bundle_speaker_ms(book_id)
-        rows, minor = _castmod.build_cast_stats(cast, quotes, _narration_lines(script), speaker_ms)
-        low_total = sum(1 for q in quotes if q.sentences[0].confidence == "low")
+        rows, minor, quotes_total, low_total = _castmod.build_cast_stats(
+            cast, quotes, _narration_lines(script), speaker_ms
+        )
         validation = _castmod.shaped_validation_errors(cast)
         payload: dict[str, Any] = {
             "book_id": book_id,
@@ -1436,7 +1432,7 @@ def create_app(
             "stats": rows,
             "minor": minor,
             "impact_preview": True,
-            "quotes_total": len(quotes),
+            "quotes_total": quotes_total,
             "low_confidence_total": low_total,
             "has_audio": has_audio,
             "validation": validation,
@@ -1811,7 +1807,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(old_cast, new_cast, _read_script(work_dir))
+        response["affected"] = _castmod.cast_impact(old_cast, new_cast, read_draft(work_dir))
         response["saved_comments"] = had_comments
         return JSONResponse(response)
 
@@ -1855,7 +1851,7 @@ def create_app(
                 _castmod.cast_impact,
                 current,
                 staged,
-                _read_script(work_dir),
+                read_draft(work_dir),
                 work_dir=work_dir,
                 models=_castmod.resolve_models_dir(root),
             )
@@ -1878,7 +1874,7 @@ def create_app(
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
         response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(current, staged, _read_script(work_dir))
+        response["affected"] = _castmod.cast_impact(current, staged, read_draft(work_dir))
         response["applied"] = len(ops or [])
         response["saved_comments"] = had_comments
         return JSONResponse(response)
@@ -1914,8 +1910,8 @@ def create_app(
                 ),
                 status_code=400,
             )
-        script = _read_script(work_dir)
-        quotes = read_draft_quotes(script)
+        script = read_draft(work_dir)
+        quotes = iter_draft_quotes(script)
         low = [q.payload() for q in quotes if q.sentences[0].confidence == "low"]
         return JSONResponse(
             {
@@ -1972,7 +1968,7 @@ def create_app(
                 ),
                 status_code=400,
             )
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return JSONResponse(
                 _error_shape(
@@ -1982,27 +1978,27 @@ def create_app(
                 ),
                 status_code=404,
             )
-        quotes = read_draft_quotes(script)
-        if confidence == "low":
-            quotes = [q for q in quotes if q.sentences[0].confidence == "low"]
         search = params.get("search", "").strip().casefold()
-        if search:
-            quotes = [q for q in quotes if search in q.payload()["text"].casefold()]
         try:
             cast, _, _ = _castmod.read_cast_state(work_dir)
         except Exception:
             cast = None
         speaker = params.get("speaker", "")
-        if speaker:
-            quotes = [
-                q
-                for q in quotes
-                if cast is not None and any(v.character == speaker for v in q.voices(cast))
-            ]
-        total = len(quotes)
+        total = 0
         start = (page - 1) * per_page
         items: list[dict[str, Any]] = []
-        for entry in quotes[start : start + per_page]:
+        for entry in iter_draft_quotes(script):
+            if confidence == "low" and entry.sentences[0].confidence != "low":
+                continue
+            if search and search not in entry.payload()["text"].casefold():
+                continue
+            if speaker and (
+                cast is None or not any(v.character == speaker for v in entry.voices(cast))
+            ):
+                continue
+            total += 1
+            if not start < total <= start + per_page:
+                continue
             roles = (
                 list(dict.fromkeys(voice.character for voice in entry.voices(cast)))
                 if cast is not None
@@ -2053,7 +2049,7 @@ def create_app(
             return _cast_patch_error(exc, "cast.yaml")
         if payload.get("expected_mtime") != mtime:
             return error(409, "conflict", "The cast changed. Reload the book.")
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return error(404, "draft-missing", "Draft the book first.")
 
@@ -2109,22 +2105,10 @@ def create_app(
             return bad if bad is not None else error(404, "draft-missing", "Draft the book first.")
         if chapter < 1 or block < 0 or quote < 1:
             return error(400, "bad-request", "The chapter, block and quote must be valid numbers.")
-        script = _read_script(work_dir)
+        script = read_draft(work_dir)
         if script is None:
             return error(404, "draft-missing", "Draft the book first.")
-        chapters = script.get("chapters")
-        source = (
-            next(
-                (
-                    item
-                    for item in chapters
-                    if isinstance(item, dict) and item.get("chapter") == chapter
-                ),
-                None,
-            )
-            if isinstance(chapters, list)
-            else None
-        )
+        source = next(draft_chapters(script, number=chapter), None)
         if source is None:
             return error(404, "quote-not-found", "This quote is no longer in the draft.")
         try:

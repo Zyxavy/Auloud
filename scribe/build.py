@@ -109,7 +109,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -139,7 +139,6 @@ from bundle.validate import (
 from bundle.writer import VOICE_PITCH, write_bundle
 from draft import (
     CAST_FILENAME,
-    SCRIPT_FILENAME,
     book_id_for_file,
     book_id_for_range,
     format_duration,
@@ -147,6 +146,7 @@ from draft import (
     run_draft,
     sha256_of_file,
 )
+from draft_store import IndexedChapters, read_script
 from range_trace import event, span
 from text.cast import (
     NARRATOR,
@@ -242,16 +242,45 @@ class BuildStoppedError(BuildError):
     """
 
 
+class _IndexedChapterFiles(Sequence[ChapterFile]):
+    def __init__(self, rows: IndexedChapters):
+        self.rows = rows
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        return ChapterFile.from_dict(self.rows[index])
+
+
+def script_chapters(rows: Sequence[dict]) -> Sequence[ChapterFile]:
+    """Keep indexed drafts seekable and validate legacy drafts as before."""
+    if isinstance(rows, IndexedChapters):
+        return _IndexedChapterFiles(rows)
+    return [ChapterFile.from_dict(row) for row in rows]
+
+
 @dataclass
 class ScriptInfo:
     """Outcome of :func:`ensure_script` (fresh script or a just-run draft)."""
 
-    chapters: list[ChapterFile] = field(default_factory=list)
+    chapters: Sequence[ChapterFile] = field(default_factory=list)
     work_dir: Path = Path(".")
     book_id: str = ""
     sha256: str = ""
     title: str = ""
     redrafted: bool = False
+
+    def selected(self, numbers: list[int]) -> Iterator[ChapterFile]:
+        """Resolve source numbers in playback order without fetching other chapter bodies."""
+        if isinstance(self.chapters, _IndexedChapterFiles):
+            positions = {n: i for i, n in enumerate(self.chapters.rows.numbers)}
+        else:
+            positions = {c.chapter: i for i, c in enumerate(self.chapters)}
+        for number in numbers:
+            yield self.chapters[positions[number]]
 
 
 @dataclass
@@ -381,12 +410,14 @@ PLAN_RTF_WINDOW = 20
 BUILD_STATS_FILENAME = "build_stats.json"
 
 
-def _chapter_page_ranges(chapters: list[ChapterFile]) -> dict[int, tuple[int, int]]:
+def _chapter_page_ranges(chapters: Sequence[ChapterFile]) -> dict[int, tuple[int, int]]:
     """``{source_chapter: (min_page, max_page)}`` from sentence provenance.
 
     Chapters with no paged sentences are absent (EPUB books resolve no
     pages; ``--pages`` on them is a clean error naming the rule).
     """
+    if isinstance(chapters, _IndexedChapterFiles):
+        return chapters.rows.page_ranges
     ranges: dict[int, tuple[int, int]] = {}
     for chapter in chapters:
         pages = [
@@ -400,7 +431,7 @@ def _chapter_page_ranges(chapters: list[ChapterFile]) -> dict[int, tuple[int, in
 
 
 def _resolve_selection(
-    chapters: list[ChapterFile],
+    chapters: Sequence[ChapterFile],
     *,
     chapters_spec: str | None,
     pages_spec: str | None,
@@ -560,27 +591,23 @@ def ensure_script(source: Path | str, *, work_root: Path | str = Path(".scribe")
         raise BuildError(f"{src.name}: cannot read source file: {exc}") from exc
 
     work_dir = Path(work_root) / book_id
-    script_path = work_dir / SCRIPT_FILENAME
-    if script_path.is_file():
-        try:
-            data = _read_json(script_path)
-            if (
-                isinstance(data, dict)
-                and data.get("source_sha256") == sha
-                and data.get("attribution_rules_version") == ATTRIBUTION_RULES_VERSION
-            ):
-                chapters = [ChapterFile.from_dict(c) for c in data["chapters"]]
-                if chapters:
-                    return ScriptInfo(
-                        chapters=chapters,
-                        work_dir=work_dir,
-                        book_id=book_id,
-                        sha256=sha,
-                        title=str(data.get("title") or src.stem),
-                        redrafted=False,
-                    )
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass  # Anything off about the old script -> re-draft below.
+    try:
+        data = read_script(work_dir)
+        if (
+            data.get("source_sha256") == sha
+            and data.get("attribution_rules_version") == ATTRIBUTION_RULES_VERSION
+        ):
+            chapters = script_chapters(data["chapters"])
+            if chapters:
+                return ScriptInfo(
+                    chapters=chapters,
+                    work_dir=work_dir,
+                    book_id=book_id,
+                    sha256=sha,
+                    title=str(data.get("title") or src.stem),
+                )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # Anything off about the old script -> re-draft below.
 
     result = run_draft(src, work_root=work_root)
     return ScriptInfo(
@@ -1378,9 +1405,7 @@ def plan_build(
     cached_ch = to_render_ch = 0
     cached_sent = to_render_sent = 0
     to_render_chars = 0
-    for chapter in script.chapters:
-        if chapter.chapter not in selected:
-            continue
+    for chapter in script.selected(selected):
         stem = f"ch{chapter.chapter:0{width}d}"
         mp3_path = work_dir / RENDER_DIRNAME / "audio" / f"{stem}.mp3"
         json_path = work_dir / RENDER_DIRNAME / "text" / f"{stem}.json"
@@ -1741,8 +1766,7 @@ def _run_build_locked(
     is_range = selected != list(range(1, len(all_chapters) + 1))
     narration = Narration.load(work_dir)
     order = playback_order(selected, mode, position)
-    by_index = {chapter.chapter: chapter for chapter in all_chapters}
-    render_chapters = [by_index[index] for index in order]
+    render_chapters = list(script.selected(order))
     width = 4 if len(all_chapters) > 999 else 3
     playback = Playback(preview_dir, work_dir, order, width)
     # Force-chapters: bypass the resume-cache read for these source chapters.

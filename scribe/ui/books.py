@@ -65,6 +65,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from draft_store import IndexedChapters, chapter_counts, read_script
+
 #: Work-folder root name inside the workspace (mirrors the CLI default).
 WORK_DIRNAME = ".scribe"
 #: Bundle root name inside the workspace (mirrors the build default).
@@ -184,14 +186,24 @@ def _read_json_file(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _script_chapters(script: dict[str, Any]) -> list[dict[str, Any]]:
+def read_draft(work_dir: Path) -> dict[str, Any] | None:
+    try:
+        return read_script(work_dir)
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _script_chapters(script: dict[str, Any]) -> list[dict[str, Any]] | IndexedChapters:
     chapters = script.get("chapters")
-    return chapters if isinstance(chapters, list) else []
+    return chapters if isinstance(chapters, (list, IndexedChapters)) else []
 
 
 def _script_sentence_total(script: dict[str, Any]) -> int:
+    chapters = _script_chapters(script)
+    if isinstance(chapters, IndexedChapters):
+        return sum(sum(chapter_counts(chapters, i)) for i in range(len(chapters)))
     total = 0
-    for chapter in _script_chapters(script):
+    for chapter in chapters:
         if not isinstance(chapter, dict):
             continue
         for block in chapter.get("blocks") or []:
@@ -229,7 +241,7 @@ def _draft_summary(work_dir: Path) -> dict[str, Any] | None:
         )
     ):
         return meta
-    script = _read_json_file(path)
+    script = read_draft(work_dir)
     if script is None:
         return None
     return {
@@ -422,6 +434,28 @@ def _read_cast_summary(work_dir: Path) -> dict[str, Any]:
     }
 
 
+def _chapter_data(chapters: list[dict[str, Any]] | IndexedChapters):
+    if isinstance(chapters, IndexedChapters):
+        for i, number in enumerate(chapters.numbers):
+            yield number, chapters.titles[i], sum(chapter_counts(chapters, i)), chapters.chars[i]
+        return
+    for raw in chapters:
+        if not isinstance(raw, dict):
+            continue
+        sentences = 0
+        chars = 0
+        for block in raw.get("blocks") or []:
+            if not isinstance(block, dict):
+                continue
+            for sentence in block.get("sentences") or []:
+                if not isinstance(sentence, dict):
+                    continue
+                sentences += 1
+                text = sentence.get("text")
+                chars += len(str(text).strip()) if isinstance(text, str) else 0
+        yield raw.get("chapter"), str(raw.get("title") or ""), sentences, chars
+
+
 def _chapter_summaries(script: dict[str, Any]) -> tuple[list[dict[str, Any]], int, float]:
     """``(chapters, total_sentences, total_chars)`` for the detail stepper.
 
@@ -439,27 +473,13 @@ def _chapter_summaries(script: dict[str, Any]) -> tuple[list[dict[str, Any]], in
     chapters: list[dict[str, Any]] = []
     total_sentences = 0
     total_chars = 0
-    for raw in _script_chapters(script):
-        if not isinstance(raw, dict):
-            continue
-        sentences = 0
-        chars = 0
-        for block in raw.get("blocks") or []:
-            if not isinstance(block, dict):
-                continue
-            for sentence in block.get("sentences") or []:
-                if not isinstance(sentence, dict):
-                    continue
-                sentences += 1
-                text = sentence.get("text")
-                chars += len(str(text).strip()) if isinstance(text, str) else 0
+    for index, title, sentences, chars in _chapter_data(_script_chapters(script)):
         total_sentences += sentences
         total_chars += chars
-        index = raw.get("chapter")
         chapters.append(
             {
                 "index": index if isinstance(index, int) else 0,
-                "title": str(raw.get("title") or ""),
+                "title": title,
                 "sentences": sentences,
                 "est_seconds": round(estimate_seconds(chars), 1),
             }
@@ -762,11 +782,11 @@ def get_book_detail(
     # right after it, so status and files agree. If the job says finished
     # but the first read missed the file (draft landed between the two),
     # one re-read closes it: done implies the files are on disk.
-    script = _read_json_file(work_dir / SCRIPT_FILENAME) if work_exists else None
+    script = read_draft(work_dir) if work_exists else None
     job = jobs.get(book_id)
     job_status = job.get("status") if isinstance(job, dict) else None
     if job_status in ("done", "failed") and script is None and work_exists:
-        script = _read_json_file(work_dir / SCRIPT_FILENAME)
+        script = read_draft(work_dir)
 
     chapters: list[dict[str, Any]] = []
     total_sentences = 0
@@ -835,7 +855,7 @@ def get_book_detail(
     # script above may pre-date a draft that landed during this request's
     # slow scans. One re-read closes the tear for good.
     if draft_status in ("done", "failed") and not chapters and work_dir.is_dir():
-        fresh = _read_json_file(work_dir / SCRIPT_FILENAME)
+        fresh = read_draft(work_dir)
         if fresh is not None and _script_chapters(fresh):
             script = fresh
             chapters, total_sentences, total_chars = _chapter_summaries(script)

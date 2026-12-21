@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 from audio.narration import Narration
-from build import CACHE_DIRNAME, _resolve_selection
-from bundle.models import ChapterFile
+from build import CACHE_DIRNAME, _resolve_selection, script_chapters
+from draft_store import read_script
 from lock import acquire_work_lock
 from . import cast, scene
 
@@ -27,8 +27,8 @@ def selection(work: Path, data: dict):
     for field in ("chapters", "pages"):
         if data.get(field) is not None and not isinstance(data[field], str):
             raise ValueError("Use a chapter or page range")
-    raw = json.loads((work / "script.json").read_bytes())
-    chapters = [ChapterFile.from_dict(row) for row in raw["chapters"]]
+    raw = read_script(work)
+    chapters = script_chapters(raw["chapters"])
     selected, _ = _resolve_selection(
         chapters, chapters_spec=data.get("chapters"), pages_spec=data.get("pages")
     )

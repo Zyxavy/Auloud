@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -873,10 +874,10 @@ def _voice_speed_for(cast: dict[str, Any], character: str) -> tuple[str, float]:
 
 def build_cast_stats(
     cast: dict[str, Any],
-    quotes: list[DraftQuote],
+    quotes: Iterable[DraftQuote],
     narration_lines: int,
     speaker_ms: dict[str, int] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
     """Per-character table rows plus the minor-voices collapsible.
 
     Rows cover the narrator, every ``characters`` entry and both generics
@@ -887,11 +888,15 @@ def build_cast_stats(
     means adding a ``characters`` entry by hand).
     """
     speaker_ms = speaker_ms or {}
-    resolved = {entry.key: entry.voices(cast)[0].character for entry in quotes}
+    examples: dict[str, tuple[tuple[int, int, int], str]] = {}
+    by_surface: dict[str, int] = {}
     lines: dict[str, int] = {}
     low: dict[str, int] = {}
     for entry in quotes:
-        character = resolved[entry.key]
+        character = entry.voices(cast)[0].character
+        surface = entry.sentences[0].speaker or "unknown"
+        examples.setdefault(surface, (entry.key, character))
+        by_surface[surface] = by_surface.get(surface, 0) + 1
         lines[character] = lines.get(character, 0) + 1
         if entry.sentences[0].confidence == "low":
             low[character] = low.get(character, 0) + 1
@@ -934,23 +939,17 @@ def build_cast_stats(
             row["pool"] = [v for v in entry["voice"] if isinstance(v, str) and v.strip()]
         rows.append(row)
 
-    by_surface: dict[str, int] = {}
-    for entry in quotes:
-        surface = entry.sentences[0].speaker or "unknown"
-        by_surface[surface] = by_surface.get(surface, 0) + 1
     minor: list[dict[str, Any]] = []
     for surface in sorted(by_surface, key=lambda s: (by_surface[s], s.lower())):
         count = by_surface[surface]
         if count > MINOR_LINES:
             continue
-        chapter, block, quote = key = next(
-            e.key for e in quotes if (e.sentences[0].speaker or "unknown") == surface
-        )
+        (chapter, block, quote), resolved = examples[surface]
         minor.append(
             {
                 "speaker": surface,
                 "lines": count,
-                "resolved": resolved.get(key, DEFAULT_FEMALE_KEY),
+                "resolved": resolved,
                 "example": {
                     "chapter": chapter,
                     "block": block,
@@ -958,7 +957,7 @@ def build_cast_stats(
                 },
             }
         )
-    return rows, minor
+    return rows, minor, sum(lines.values()), sum(low.values())
 
 
 def cast_impact(
@@ -969,9 +968,10 @@ def cast_impact(
     work_dir: Path | None = None,
     models: Path | None = None,
 ) -> dict[str, Any]:
-    from build import CACHE_DIRNAME, SpeechPlan, _recent_rtf
+    from build import CACHE_DIRNAME, SpeechPlan, _recent_rtf, narrator_entry_fallback
     from bundle.models import BundleError, ChapterFile
-    from text.dialogue_cast import read_draft_quotes
+    from draft_store import IndexedChapters
+    from text.dialogue_cast import chapter_quotes, draft_chapters, iter_draft_quotes
 
     from .scene import load_preview_engine, resolve_draft_chapter
 
@@ -985,30 +985,39 @@ def cast_impact(
         else None
     )
     engines = {}
-    raw_chapters = (script or {}).get("chapters", [])
-    if isinstance(raw_chapters, list):
-        for raw in raw_chapters:
+    indexed = isinstance((script or {}).get("chapters"), IndexedChapters)
+    narrator_same = narrator_entry_fallback(old_cast) == narrator_entry_fallback(new_cast)
+    changed_quotes = 0
+    for raw in draft_chapters(script, dialogue_only=narrator_same):
+        if indexed:
+            changed_quotes += sum(
+                q.voices(old_cast) != q.voices(new_cast) for q in chapter_quotes([raw])
+            )
+        try:
+            chapter = ChapterFile.from_dict(raw)
+        except BundleError:
+            continue
+        before = resolve_draft_chapter(old_cast, chapter)
+        after = resolve_draft_chapter(new_cast, chapter)
+        if before == after:
+            continue
+        chapters.add(chapter.chapter)
+        sentences += sum(before.get(sid) != voice for sid, voice in after.items())
+        if speech is not None and models is not None:
             try:
-                chapter = ChapterFile.from_dict(raw)
-            except BundleError:
+                for name in {v.engine for v in after.values()} - engines.keys():
+                    engines[name] = load_preview_engine(name, models)
+            except (ImportError, OSError, ValueError):
+                speech = None
                 continue
-            before = resolve_draft_chapter(old_cast, chapter)
-            after = resolve_draft_chapter(new_cast, chapter)
-            if before == after:
-                continue
-            chapters.add(chapter.chapter)
-            sentences += sum(before.get(sid) != voice for sid, voice in after.items())
-            if speech is not None and models is not None:
-                try:
-                    for name in {v.engine for v in after.values()} - engines.keys():
-                        engines[name] = load_preview_engine(name, models)
-                except (ImportError, OSError, ValueError):
-                    speech = None
-                    continue
-                speech.requests(chapter, after, engines)
+            speech.requests(chapter, after, engines)
 
+    if not indexed:
+        changed_quotes = sum(
+            q.voices(old_cast) != q.voices(new_cast) for q in iter_draft_quotes(script)
+        )
     result = {
-        "quotes": sum(q.voices(old_cast) != q.voices(new_cast) for q in read_draft_quotes(script)),
+        "quotes": changed_quotes,
         "chapters": sorted(chapters),
     }
     if work_dir is not None:

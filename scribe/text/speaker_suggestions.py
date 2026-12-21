@@ -28,8 +28,9 @@ from pathlib import Path
 from typing import Any
 
 from bundle.models import ChapterFile, Sentence
+from draft_store import IndexedChapters, read_script
 from text.cast import ALIASES_KEY, CHARACTERS_KEY, read_cast, validate_cast
-from text.dialogue_cast import DraftQuote
+from text.dialogue_cast import DraftQuote, draft_chapters
 
 _MAX_REPLY = 1024 * 1024
 _SYSTEM = (
@@ -99,9 +100,9 @@ def _low_confidence_quotes(
     cast: dict[str, Any],
     target: tuple[int, int, int] | None,
 ) -> Iterator[tuple[DraftQuote, dict[str, str], str]]:
-    for chapter_data in script["chapters"]:
-        if target and chapter_data["chapter"] != target[0]:
-            continue
+    for chapter_data in draft_chapters(
+        script, number=target[0] if target else None, dialogue_only=True
+    ):
         chapter = ChapterFile.from_dict(chapter_data)
         blocks = chapter.blocks or []
         paragraphs = ["".join(sentence.text for sentence in block.sentences) for block in blocks]
@@ -146,7 +147,7 @@ def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dic
     """Return suggestions and explicit abstentions without changing the draft or cast."""
     if not 1 <= limit <= 1000:
         raise ValueError("The quote limit must be between 1 and 1000.")
-    script = json.loads((work_dir / "script.json").read_text(encoding="utf-8"))
+    script = read_script(work_dir)
     return review_quotes(script, read_cast(work_dir / "cast.yaml"), model=model, limit=limit)
 
 
@@ -160,7 +161,9 @@ def review_quotes(
     expected_text: str | None = None,
 ) -> list[dict[str, Any]]:
     """Use the same draft and cast snapshot throughout a review request."""
-    if not isinstance(script, dict) or not isinstance(script.get("chapters"), list):
+    if not isinstance(script, dict) or not isinstance(
+        script.get("chapters"), (list, IndexedChapters)
+    ):
         raise ValueError("Run Scribe draft before requesting speaker suggestions.")
     errors = validate_cast(cast)
     if errors:

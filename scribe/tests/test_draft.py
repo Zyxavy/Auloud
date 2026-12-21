@@ -225,6 +225,7 @@ def test_cli_draft_writes_work_folder(tmp_path: Path) -> None:
     assert len(folders) == 1
     assert {p.name for p in folders[0].iterdir()} == {
         "script.json",
+        "script_meta.json",
         "draft_meta.json",
         "cast.yaml",
         "draft_report.md",
