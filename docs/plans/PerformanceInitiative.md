@@ -1,7 +1,7 @@
-# Performance and Storage Initiative (P1 to P15)
+# Performance and Storage Initiative (P1 to P16)
 
 **Branch:** `perf/player-performance` (single branch, one work package per commit).
-**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 sizes PDF pages to the reader pane. P8 leaves long playback endurance open. P9 reduced APK size and bundle receipt time. P10 measured chapter discovery, sentence segmentation and PDF text extraction and kept the production importer unchanged. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency.
+**Status:** P1 through P4 have Tab A7 measurements. P5 adds device-based voice recommendations. P6 adds verified speech reuse. P7 sizes PDF pages to the reader pane. P8 leaves long playback endurance open. P9 reduced APK size and bundle receipt time. P10 measured chapter discovery, sentence segmentation and PDF text extraction and kept the production importer unchanged. P11 to P15 extend the same initiative to Scribe workspace, cache, validation, large-book scaling and bundle codec efficiency. P16 covers the remaining tablet transfer and playback checks.
 
 ## 1. Ground Rules and Prior Decisions
 
@@ -36,7 +36,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | Scribe monolithic `script.json` | 54.6 MB to 157.1 MB per large webnovel; parsed whole by UI and build | Workspace audit |
 | Scribe workspace library scan | `books.py` runs 6 unpruned `rglob()` walks, hashes sources, parses `script.json`, and runs `validate_bundle_safe()` with `ffprobe` on every bundle | `scribe/ui/books.py:134,165,624` |
 
-## 3. Unified Issue Map (P1 to P15)
+## 3. Unified Issue Map (P1 to P16)
 
 | Issue | Scope | Component | Status / Role |
 | --- | --- | --- | --- |
@@ -55,6 +55,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | [Measured probe reuse and Rust speech inspection](../perf/scribe-p13.md). FFprobe stays authoritative under D-255. |
 | [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | [Paired measurements](../perf/scribe-p14.md) showed median open time for 2,000 chapters fell from 1.5726 s to 0.0394 s. Total export times overlapped. Scribe and desktop verification passed with three Scribe skips. |
 | [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | [Host and Tab A7 results](../perf/scribe-p15.md) cover opt-in Opus and source omission. Tab E, Wi-Fi, and AAC listening checks remain open. |
+| P16 | Measure tablet transfer, import and playback compatibility | Player | [Tab A7 USB and Wi-Fi transfers](../perf/player-p16.md#tab-a7-transfer-results) passed all 40 imports. Tab E trials and imported-book listening are pending. Exact API 24 coverage remains open. |
 
 ## 4. Recommended Execution Order
 
@@ -70,7 +71,8 @@ These figures come from existing benchmark reports and local workspace inspectio
 | 8 | P10 (#75) lazy ingest, shared Rust core and PDFium benchmark | Reviews P1 to P9 first; isolate lazy algorithm before native rewrite |
 | 9 | P14 (#80) chapter-indexed draft storage | Builds on P11 metadata patterns |
 | 10 | P15 (#81) Opus bundles, 32k AAC and optional source omission | [D-268](../DECISIONS.md#d-268-opt-in-pc-exports-use-bundle-version-13) defines the PC export options |
-| 11 | Experimental: Kokoro CUDA mixed-precision spike | Optional research probe under P13 only if profiling justifies it |
+| 11 | P16 tablet transfer and compatibility | Reuse the P15 bundles on both tablets over private Wi-Fi |
+| 12 | Experimental: Kokoro CUDA mixed-precision spike | Optional research probe under P13 only if profiling justifies it |
 
 ## 5. Detailed Work Package Specs (New and Expanded Scope)
 
@@ -111,6 +113,10 @@ Only investigate mixed precision if profiling warrants it. Keep LayerNorm, STFT 
 The [bundle spec](../03-BundleSpec.md) reserves 1.3 for PC exports with 32 kbps mono Ogg Opus, explicit source omission, or both. Keep 1.1 and 1.2 MP3 defaults and the 2.0 device speaker rules.
 
 The [host comparison](../perf/scribe-p15.md#host-results) measured a 49.038% audio reduction, short of the 50% goal. After the decoder pre-roll adjustment, [all 300 Tab A7 seeks](../perf/scribe-p15.md#final-tab-a7-playback-results) met the 50 ms limit across a 30-minute chapter. Synthetic Opus taps and short screen-off progress checks passed. The tablet lacked a private Wi-Fi address for transfer and import timing. Tab E checks remain open. In a [blind comparison](../perf/scribe-p15.md#blind-listening-comparison), one listener heard no noticeable difference between 64 kbps MP3 and either Opus rate. The comparison excluded AAC. Opus at 24 kbps and AAC-LC at 32 kbps remain benchmark-only.
+
+### P16. Tablet transfer and playback compatibility
+
+Follow the [P16 measurement procedure](../perf/player-p16.md) on Tab A7 and Tab E. Report five paired MP3 and Opus trials per source policy for each tablet. Keep client, receiver and Room timings separate. Record seek accuracy, sentence taps and screen-off progress alongside listening observations. Keep exact API 24 results separate from Tab E (API 25). Hardware evidence remains open.
 
 ### Expanded Player Scope in Existing Issues (#71, #73, #74, #75)
 - **P6 (#71):** Evaluate packed per-chapter or SQLite speech reuse/spool storage with byte-bounded LRU eviction and native `SpoolPcm` in `player-audio`.

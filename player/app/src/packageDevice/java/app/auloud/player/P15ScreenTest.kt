@@ -21,6 +21,11 @@ import kotlin.math.abs
 import org.json.JSONObject
 import org.junit.Test
 
+internal fun checkP15Tablet(packageName: String) {
+    check(packageName == "app.auloud.player.packbench") { "Unexpected package $packageName" }
+    check(Build.MODEL in setOf("SM-T500", "SM-T560NU")) { "Unsupported tablet ${Build.MODEL}" }
+}
+
 @UnstableApi
 class P15ScreenTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
@@ -50,7 +55,7 @@ class P15ScreenTest {
 
     @Test
     fun playbackWhileAsleep() {
-        check(context.packageName == "app.auloud.player.packbench" && Build.MODEL == "SM-T500")
+        checkP15Tablet(context.packageName)
         val files = listOf("chapter.mp3", "chapter.ogg").map { File(context.filesDir, "p15/$it") }
         files.forEach { check(it.isFile) { "Missing $it" } }
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))

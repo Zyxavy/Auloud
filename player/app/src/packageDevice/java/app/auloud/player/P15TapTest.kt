@@ -1,7 +1,6 @@
 package app.auloud.player
 
 import android.graphics.Rect
-import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
@@ -32,7 +31,7 @@ class P15TapTest {
 
     @Test
     fun tapOpusSentences() {
-        check(context.packageName == "app.auloud.player.packbench" && Build.MODEL == "SM-T500")
+        checkP15Tablet(context.packageName)
         val directory = File(context.filesDir, "p15")
         check(File(directory, "chapter.ogg").isFile)
         val targets = listOf(
