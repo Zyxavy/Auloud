@@ -12,7 +12,7 @@ The [P15 host comparison](scribe-p15.md#host-results) measured 26.025% fewer ZIP
 
 ## Tab A7 transfer results
 
-The isolated `packbench` pair ran on Android 12 (API 31) with the tablet at 192.168.0.109 on a private /24 network. All 40 measured uploads imported, and the runner removed both test packages and confirmed the original Player was unchanged. Each cell gives the median in milliseconds [minimum, maximum] across five trials, excluding the two warmups.
+The isolated `packbench` pair ran on Android 12, API 31. The tablet had the address 192.168.0.109 on a private /24 network. All 40 measured uploads imported, and the runner removed both test packages and confirmed the original Player was unchanged. Each cell gives the median in milliseconds [minimum, maximum] across five trials, excluding the two warmups.
 
 | Transport | Source | Codec | ZIP bytes | Total | Send | Receipt | Room registration |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -25,7 +25,7 @@ The isolated `packbench` pair ran on Android 12 (API 31) with the tablet at 192.
 | Wi-Fi | omitted | MP3 | 14,486,961 | 1703 [1646, 1894] | 1293 [1168, 1445] | 168 [151, 182] | 8 [7, 8] |
 | Wi-Fi | omitted | Opus | 7,425,185 | 1037 [936, 1212] | 650 [606, 842] | 209 [195, 229] | 12 [9, 46] |
 
-Over Wi-Fi, Opus with the original included cut median total time by 20.8%. Omitting the original as well cut it by 64.6% against the default MP3 bundle. Receipt time follows bundle contents rather than ZIP size. The raw rows and hashes are in [player-p16-tab-a7-wifi.json](player-p16-tab-a7-wifi.json) and [player-p16-tab-a7-usb.json](player-p16-tab-a7-usb.json). The intervals overlap, so don't sum them.
+Over Wi-Fi, Opus with the original included cut median total time by 20.8%. Omitting the original as well cut it by 64.6% against the default MP3 bundle. Receipt time depends on what the bundle contains, not on ZIP size. Omitting the original cut median receipt by about 110 ms. The raw rows and hashes are in [player-p16-tab-a7-wifi.json](player-p16-tab-a7-wifi.json) and [player-p16-tab-a7-usb.json](player-p16-tab-a7-usb.json). The intervals overlap, so don't sum them.
 
 ## Measure transfer and import
 
