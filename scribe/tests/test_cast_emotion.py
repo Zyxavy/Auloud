@@ -1,4 +1,5 @@
 """Task 4: cast emotion overrides parse and round-trip."""
+
 from __future__ import annotations
 
 import yaml
@@ -36,7 +37,9 @@ def test_round_trip_yaml():
     cast = default_multivoice_cast()
     cast[EMOTION_MODIFIERS_KEY] = {"SAD": 0.88}
     cast["characters"] = {"Alice": {"voice": "bf_isabella", "speed": 1.0, EMOTION_KEY: "off"}}
-    import tempfile, pathlib
+    import tempfile
+    import pathlib
+
     d = pathlib.Path(tempfile.mkdtemp())
     path = write_cast(d / "cast.yaml", cast)
     loaded = read_cast(path)
@@ -46,6 +49,7 @@ def test_round_trip_yaml():
 
 def test_draft_does_not_write_defaults():
     from text.cast import draft_cast
+
     cast = draft_cast({"Ana": 4}, {"Ana": "female"})
     assert EMOTION_MODIFIERS_KEY not in cast
     for entry in cast.get("characters", {}).values():

@@ -151,7 +151,9 @@ def contexts_from_script(script_path: str | Path, book: str = "") -> list[QuoteC
         except BundleError:
             continuations = set()
         else:
-            continuations = {(quote.block, quote.quote) for quote in dialogue.quotes if quote.continued}
+            continuations = {
+                (quote.block, quote.quote) for quote in dialogue.quotes if quote.continued
+            }
         for block in blocks:
             if not isinstance(block, dict):
                 continue

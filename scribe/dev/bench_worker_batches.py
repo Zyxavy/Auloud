@@ -48,7 +48,8 @@ LINES = (
     "{name} waited by {place}.",
     "Did {name} leave a package near {place}?",
     "{name} left a note beside {place}, where a lantern shone through the fog.",
-    "When the rain stopped, {name} walked back to {place} and asked whether the evening train had already left.",
+    "When the rain stopped, {name} walked back to {place} "
+    "and asked whether the evening train had already left.",
 )
 
 
@@ -70,17 +71,21 @@ def workload() -> list[dict]:
     for sid, item in enumerate(second, 1):
         item["sid"] = sid
     return [
-        {"index": 1, "title": "Morning", "sentences": sentences + [
-            {**line, "sid": sid, "voice": "am_michael"}
-            for sid, line in enumerate(second, 49)
-        ]},
+        {
+            "index": 1,
+            "title": "Morning",
+            "sentences": sentences
+            + [{**line, "sid": sid, "voice": "am_michael"} for sid, line in enumerate(second, 49)],
+        },
         {"index": 2, "title": "Evening", "sentences": second[:11]},
     ]
 
 
 def sample_gpu(stop: threading.Event, samples: list[int]) -> None:
     command = [
-        "nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits",
+        "nvidia-smi",
+        "--query-gpu=memory.used",
+        "--format=csv,noheader,nounits",
     ]
     while not stop.is_set():
         try:
@@ -108,11 +113,13 @@ def inspect_results(path: Path, chapters: list[dict]) -> tuple[list[dict], int]:
                 raise RuntimeError("Missing, undecodable or silent sentence audio.")
             if len(audio) * 1000 // sample_rate != result["duration_ms"]:
                 raise RuntimeError("Reported timing differs from the cached sentence length.")
-            signatures.append({
-                "cache_key": result["cache_key"],
-                "duration_ms": result["duration_ms"],
-                "pcm_sha256": hashlib.sha256(audio.tobytes()).hexdigest(),
-            })
+            signatures.append(
+                {
+                    "cache_key": result["cache_key"],
+                    "duration_ms": result["duration_ms"],
+                    "pcm_sha256": hashlib.sha256(audio.tobytes()).hexdigest(),
+                }
+            )
             hits += int(result["cache_hit"])
     if len({row["cache_key"] for row in signatures}) != len(signatures):
         raise RuntimeError("The fixture has duplicate cache keys.")
@@ -120,7 +127,11 @@ def inspect_results(path: Path, chapters: list[dict]) -> tuple[list[dict], int]:
 
 
 def run_case(
-    args: argparse.Namespace, chapters: list[dict], folder: Path, size: int, phase: str,
+    args: argparse.Namespace,
+    chapters: list[dict],
+    folder: Path,
+    size: int,
+    phase: str,
 ) -> dict:
     samples: list[int] = []
     stop_gpu = threading.Event()
@@ -214,7 +225,9 @@ def main() -> None:
 
     def measure(size, phase, folder):
         rows.append(run_case(args, chapters, folder, size, phase))
-        (args.output / "measurements.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        (args.output / "measurements.json").write_text(
+            json.dumps(report, indent=2), encoding="utf-8"
+        )
 
     order = random.Random(216)
     for repeat in range(args.repeats):
@@ -229,13 +242,18 @@ def main() -> None:
             folder = args.output / f"pause-frame-{size}"
             measure(size, "pause", folder)
             measure(size, "resume", folder)
-    print("Median wall seconds", {
-        size: {
-            phase: median(row["seconds"] for row in rows if row["size"] == size and row["phase"] == phase)
-            for phase in ("cold", "warm")
-        }
-        for size in SIZES
-    })
+    print(
+        "Median wall seconds",
+        {
+            size: {
+                phase: median(
+                    row["seconds"] for row in rows if row["size"] == size and row["phase"] == phase
+                )
+                for phase in ("cold", "warm")
+            }
+            for size in SIZES
+        },
+    )
 
 
 if __name__ == "__main__":

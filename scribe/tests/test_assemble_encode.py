@@ -91,10 +91,14 @@ def test_timing_arithmetic_exact_offsets() -> None:
     """Known lengths -> exact offsets; ordered, non-overlapping, end excludes pause."""
     chapter = _chapter(
         [
-            Block(id=1, type="heading", level=1, text="Chapter One",
-                  sentences=[_sentence(1, "Chapter One")]),
-            Block(id=2, type="para",
-                  sentences=[_sentence(2, "First."), _sentence(3, "Second.")]),
+            Block(
+                id=1,
+                type="heading",
+                level=1,
+                text="Chapter One",
+                sentences=[_sentence(1, "Chapter One")],
+            ),
+            Block(id=2, type="para", sentences=[_sentence(2, "First."), _sentence(3, "Second.")]),
         ]
     )
     synth, calls = make_synth({1: 24_000, 2: 48_000, 3: 24_000})
@@ -102,9 +106,9 @@ def test_timing_arithmetic_exact_offsets() -> None:
 
     assert calls == [1, 2, 3]  # one call per sentence, in order
     assert [(t.sid, t.start_ms, t.end_ms) for t in out.timings] == [
-        (1, 0, 1000),      # 24 000 samples; 800 ms heading pause follows
-        (2, 1800, 3800),   # 48 000 samples; 250 ms sentence pause follows
-        (3, 4050, 5050),   # 24 000 samples; 500 ms para-final pause follows
+        (1, 0, 1000),  # 24 000 samples; 800 ms heading pause follows
+        (2, 1800, 3800),  # 48 000 samples; 250 ms sentence pause follows
+        (3, 4050, 5050),  # 24 000 samples; 500 ms para-final pause follows
     ]
     assert out.duration_ms == 5550  # includes the final 500 ms pause
     assert out.sample_count == 5550 * 24
@@ -177,28 +181,44 @@ def test_leading_break_chapter_passes_sw2_validator(tmp_path: Path) -> None:
     (bundle / "text").mkdir(parents=True)
     (bundle / "audio" / "ch001.mp3").write_bytes(b"")  # content stubbed below
     (bundle / "text" / "ch001.json").write_text(
-        json.dumps(_with_timings(chapter, assembled).to_dict(), ensure_ascii=False)
-        + "\n",
+        json.dumps(_with_timings(chapter, assembled).to_dict(), ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     (bundle / "manifest.json").write_text(
-        json.dumps({
-            "spec_version": "1.0",
-            "id": "8f0c6c1e-3a8f-4c6e-9d54-0b6a3f1a2b77",
-            "title": "Leading Break",
-            "type": "epub",
-            "audio": {"format": "mp3", "channels": 1, "sample_rate": 24000,
-                      "bitrate_kbps": 64, "cbr": True},
-            "voices": {"narrator": {"engine": "kokoro", "voice": "af_heart",
-                                    "speed": 1.0, "pitch": 1.0}},
-            "chapters": [{
-                "index": 1,
-                "title": "Chapter 1",
-                "audio": "audio/ch001.mp3",
-                "text": "text/ch001.json",
-                "duration_ms": assembled.duration_ms,
-            }],
-        }, ensure_ascii=False) + "\n",
+        json.dumps(
+            {
+                "spec_version": "1.0",
+                "id": "8f0c6c1e-3a8f-4c6e-9d54-0b6a3f1a2b77",
+                "title": "Leading Break",
+                "type": "epub",
+                "audio": {
+                    "format": "mp3",
+                    "channels": 1,
+                    "sample_rate": 24000,
+                    "bitrate_kbps": 64,
+                    "cbr": True,
+                },
+                "voices": {
+                    "narrator": {
+                        "engine": "kokoro",
+                        "voice": "af_heart",
+                        "speed": 1.0,
+                        "pitch": 1.0,
+                    }
+                },
+                "chapters": [
+                    {
+                        "index": 1,
+                        "title": "Chapter 1",
+                        "audio": "audio/ch001.mp3",
+                        "text": "text/ch001.json",
+                        "duration_ms": assembled.duration_ms,
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -243,8 +263,9 @@ def test_pause_after_sentence_matrix() -> None:
 
 def _single_sentence_chapter(block_type: str, audio_samples: int = 2400) -> ChapterFile:
     if block_type == "heading":
-        block = Block(id=1, type="heading", level=1, text="Title",
-                      sentences=[_sentence(1, "Title")])
+        block = Block(
+            id=1, type="heading", level=1, text="Title", sentences=[_sentence(1, "Title")]
+        )
     else:
         block = Block(id=1, type=block_type, sentences=[_sentence(1, "Hello world.")])
     return _chapter([block])
@@ -265,8 +286,7 @@ def test_block_final_pause(block_type: str, expected_pause: int) -> None:
 
 def test_para_internal_pause_is_sentence_length() -> None:
     chapter = _chapter(
-        [Block(id=1, type="para",
-               sentences=[_sentence(1, "One."), _sentence(2, "Two.")])]
+        [Block(id=1, type="para", sentences=[_sentence(1, "One."), _sentence(2, "Two.")])]
     )
     synth, _ = make_synth({1: 2400, 2: 2400})
     out = assemble_chapter(chapter, synth)
@@ -286,7 +306,7 @@ def test_break_block_contributes_silence_without_timings() -> None:
     assert len(out.timings) == 1
     # 100 ms audio + 500 ms para-final + 1000 ms break silence.
     assert out.duration_ms == 100 + PAUSE_PARA_MS + PAUSE_BREAK_MS
-    tail = out.pcm[600 * 24:]  # last 1000 ms
+    tail = out.pcm[600 * 24 :]  # last 1000 ms
     assert tail.size == samples_for_ms(PAUSE_BREAK_MS)
     assert np.all(tail == 0)
 
@@ -341,20 +361,29 @@ def _with_timings(chapter: ChapterFile, assembled: AssembledChapter) -> ChapterF
     timing_iter = iter(assembled.timings)
     blocks: list[Block] = []
     for block in chapter.blocks or []:
-        sentences = [
-            Sentence(
-                sid=s.sid,
-                speaker=s.speaker,
-                start_ms=t.start_ms,
-                end_ms=t.end_ms,
-                text=s.text,
-                spans=list(s.spans),
-            )
-            for s, t in zip(block.sentences, [next(timing_iter) for _ in block.sentences])
-        ] if block.sentences else []
+        sentences = (
+            [
+                Sentence(
+                    sid=s.sid,
+                    speaker=s.speaker,
+                    start_ms=t.start_ms,
+                    end_ms=t.end_ms,
+                    text=s.text,
+                    spans=list(s.spans),
+                )
+                for s, t in zip(block.sentences, [next(timing_iter) for _ in block.sentences])
+            ]
+            if block.sentences
+            else []
+        )
         blocks.append(
-            Block(id=block.id, type=block.type, level=block.level,
-                  text=block.text, sentences=sentences)
+            Block(
+                id=block.id,
+                type=block.type,
+                level=block.level,
+                text=block.text,
+                sentences=sentences,
+            )
         )
     return ChapterFile(
         spec_version="1.0",
@@ -369,11 +398,21 @@ def test_integration_two_chapters_encode_and_validate(tmp_path: Path) -> None:
     _needs_ffmpeg()
     ch1 = _chapter(
         [
-            Block(id=1, type="heading", level=1, text="Chapter One",
-                  sentences=[_sentence(1, "Chapter One")]),
-            Block(id=2, type="para",
-                  sentences=[_sentence(2, "The rain had not stopped."),
-                             _sentence(3, "We should leave.")]),
+            Block(
+                id=1,
+                type="heading",
+                level=1,
+                text="Chapter One",
+                sentences=[_sentence(1, "Chapter One")],
+            ),
+            Block(
+                id=2,
+                type="para",
+                sentences=[
+                    _sentence(2, "The rain had not stopped."),
+                    _sentence(3, "We should leave."),
+                ],
+            ),
         ],
         index=1,
     )
@@ -385,13 +424,15 @@ def test_integration_two_chapters_encode_and_validate(tmp_path: Path) -> None:
         ],
         index=2,
     )
-    synth = _synth_sine({
-        "Chapter One": int(1.0 * SR),
-        "The rain had not stopped.": int(1.2 * SR),
-        "We should leave.": int(0.9 * SR),
-        "Dawn broke.": int(0.8 * SR),
-        "Birds sang.": int(1.1 * SR),
-    })
+    synth = _synth_sine(
+        {
+            "Chapter One": int(1.0 * SR),
+            "The rain had not stopped.": int(1.2 * SR),
+            "We should leave.": int(0.9 * SR),
+            "Dawn broke.": int(0.8 * SR),
+            "Birds sang.": int(1.1 * SR),
+        }
+    )
     chapters = [ch1, ch2]
     assembled_list = [assemble_chapter(c, synth) for c in chapters]
 
@@ -408,16 +449,20 @@ def test_integration_two_chapters_encode_and_validate(tmp_path: Path) -> None:
         assert len(loud) == len(assembled.pcm)
         mp3 = audio_dir / f"{label}.mp3"
         probe_ms = encode_assembled_chapter(
-            AssembledChapter(pcm=loud, timings=assembled.timings,
-                             duration_ms=assembled.duration_ms,
-                             sample_count=assembled.sample_count,
-                             sample_rate=assembled.sample_rate),
+            AssembledChapter(
+                pcm=loud,
+                timings=assembled.timings,
+                duration_ms=assembled.duration_ms,
+                sample_count=assembled.sample_count,
+                sample_rate=assembled.sample_rate,
+            ),
             mp3,
             chapter_label=label,
         )
         delta = abs(probe_ms - assembled.duration_ms)
-        print(f"INTEGRATION {label}: expected={assembled.duration_ms} "
-              f"probe={probe_ms} delta={delta}")
+        print(
+            f"INTEGRATION {label}: expected={assembled.duration_ms} probe={probe_ms} delta={delta}"
+        )
         assert delta <= 50
 
         probe = probe_audio_ffprobe(mp3)
@@ -432,26 +477,44 @@ def test_integration_two_chapters_encode_and_validate(tmp_path: Path) -> None:
             json.dumps(timed.to_dict(), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        manifest_chapters.append({
-            "index": i,
-            "title": chapter.title,
-            "audio": f"audio/{label}.mp3",
-            "text": f"text/{label}.json",
-            "duration_ms": assembled.duration_ms,
-        })
+        manifest_chapters.append(
+            {
+                "index": i,
+                "title": chapter.title,
+                "audio": f"audio/{label}.mp3",
+                "text": f"text/{label}.json",
+                "duration_ms": assembled.duration_ms,
+            }
+        )
 
     (bundle / "manifest.json").write_text(
-        json.dumps({
-            "spec_version": "1.0",
-            "id": "8f0c6c1e-3a8f-4c6e-9d54-0b6a3f1a2b77",
-            "title": "SW7 Mini Book",
-            "type": "epub",
-            "audio": {"format": "mp3", "channels": 1, "sample_rate": 24000,
-                      "bitrate_kbps": 64, "cbr": True},
-            "voices": {"narrator": {"engine": "kokoro", "voice": "af_heart",
-                                    "speed": 1.0, "pitch": 1.0}},
-            "chapters": manifest_chapters,
-        }, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(
+            {
+                "spec_version": "1.0",
+                "id": "8f0c6c1e-3a8f-4c6e-9d54-0b6a3f1a2b77",
+                "title": "SW7 Mini Book",
+                "type": "epub",
+                "audio": {
+                    "format": "mp3",
+                    "channels": 1,
+                    "sample_rate": 24000,
+                    "bitrate_kbps": 64,
+                    "cbr": True,
+                },
+                "voices": {
+                    "narrator": {
+                        "engine": "kokoro",
+                        "voice": "af_heart",
+                        "speed": 1.0,
+                        "pitch": 1.0,
+                    }
+                },
+                "chapters": manifest_chapters,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     result = validate_bundle(bundle)  # real ffprobe, no stub

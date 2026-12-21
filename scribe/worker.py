@@ -5,6 +5,7 @@ stdout. All logging goes to stderr. Loads the model once at startup and
 fills the same sentence cache Python reads (`tts.cache`), so the handoff
 back to Python is the cache itself and no audio crosses the pipe.
 """
+
 import argparse
 import ctypes
 import json

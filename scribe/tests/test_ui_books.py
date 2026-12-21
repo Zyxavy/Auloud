@@ -207,9 +207,7 @@ def test_scan_rendering_lock_and_percent(tmp_path: Path) -> None:
         _json.dumps(
             {
                 "pid": os.getpid(),
-                "started_at": datetime.now(timezone.utc).isoformat().replace(
-                    "+00:00", "Z"
-                ),
+                "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                 "cmd": "build",
             }
         )
@@ -587,9 +585,7 @@ def _craft_deletable_workspace(ws: Path) -> str:
     jobdir = ws / "jobs" / "job-deadbeef01"
     jobdir.mkdir(parents=True)
     (jobdir / JOB_FILENAME).write_text(
-        json.dumps(
-            {"id": "job-deadbeef01", "kind": "draft", "state": "done", "book_id": book_id}
-        ),
+        json.dumps({"id": "job-deadbeef01", "kind": "draft", "state": "done", "book_id": book_id}),
         encoding="utf-8",
     )
     return book_id
@@ -601,9 +597,7 @@ def test_delete_book_removes_everything(tmp_path: Path) -> None:
 
     book_id = _craft_deletable_workspace(tmp_path)
     mem = {book_id: {"status": "drafting"}}
-    result = delete_book(
-        tmp_path, book_id, draft_jobs_mem=mem, manager=JobManager(tmp_path)
-    )
+    result = delete_book(tmp_path, book_id, draft_jobs_mem=mem, manager=JobManager(tmp_path))
     assert result["book_id"] == book_id
     assert result["removed"]
     assert not (tmp_path / "novel.epub").exists()

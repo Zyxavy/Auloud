@@ -210,11 +210,7 @@ def _branch_atoms(node: tuple) -> list[list[str]]:
         return [[node[1]]]
     if kind == "or":
         return _branch_atoms(node[1]) + _branch_atoms(node[2])
-    return [
-        left + right
-        for left in _branch_atoms(node[1])
-        for right in _branch_atoms(node[2])
-    ]
+    return [left + right for left in _branch_atoms(node[1]) for right in _branch_atoms(node[2])]
 
 
 def choose_atoms(expression: str, allowed: set[str]) -> list[str] | None:
@@ -344,9 +340,7 @@ def license_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
     return sorted(
-        path
-        for path in directory.iterdir()
-        if path.is_file() and LINK_FILES.match(path.name)
+        path for path in directory.iterdir() if path.is_file() and LINK_FILES.match(path.name)
     )
 
 
@@ -409,8 +403,7 @@ def rust_components(app: str = "scribe-ui") -> list[Component]:
         atoms = choose_atoms(expression, allowed)
         if atoms is None:
             raise SystemExit(
-                f"cargo: {name} {version} declares {expression!r}, "
-                "which deny.toml does not allow"
+                f"cargo: {name} {version} declares {expression!r}, which deny.toml does not allow"
             )
         source = dirs.get((name, version))
         files = (
@@ -634,9 +627,7 @@ def component_table(components: list[Component]) -> str:
     lines = []
     for component in components:
         where = (
-            f"third-party/{component.ecosystem}/{component.slug}/"
-            if component.files
-            else "texts/"
+            f"third-party/{component.ecosystem}/{component.slug}/" if component.files else "texts/"
         )
         note = f"  ({component.note})" if component.note else ""
         head = f"{component.name} {component.version}".strip()
@@ -703,7 +694,7 @@ under GPL-3.0, libsndfile under LGPL-2.1.
 {chr(10).join(rows)}
 
 Every other component is listed with its version, license and text in
-THIRD_PARTY_LICENSES.txt: {counts['cargo']} Rust crates and {counts['pypi']} Python
+THIRD_PARTY_LICENSES.txt: {counts["cargo"]} Rust crates and {counts["pypi"]} Python
 distributions. Each license text used by this build is in texts/; each
 component that ships its own license file also has that file under
 third-party/.
@@ -752,9 +743,9 @@ To rebuild this build yourself from that source:
 2. Check out the tagged source named in the release notes.
 {build_steps}
 
-The helper packager downloads pinned CPython {manifest['python']['version']}
-({manifest['python']['asset']}) and ffmpeg {manifest['ffmpeg']['version']}
-({manifest['ffmpeg']['asset']}), checks their SHA-256 hashes against the
+The helper packager downloads pinned CPython {manifest["python"]["version"]}
+({manifest["python"]["asset"]}) and ffmpeg {manifest["ffmpeg"]["version"]}
+({manifest["ffmpeg"]["asset"]}), checks their SHA-256 hashes against the
 helper manifest, and installs the hash-pinned wheels from uv.lock.
 
 The texts for the copyleft parts (AGPL-3.0 for Scribe, GPL-3.0 for ffmpeg

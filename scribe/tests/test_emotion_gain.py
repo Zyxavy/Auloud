@@ -14,7 +14,9 @@ def _chapter():
         chapter=1,
         title="t",
         duration_ms=0,
-        blocks=[Block(id=1, type="para", sentences=[Sentence(sid=1, speaker="narrator", text="hi")])],
+        blocks=[
+            Block(id=1, type="para", sentences=[Sentence(sid=1, speaker="narrator", text="hi")])
+        ],
     )
 
 

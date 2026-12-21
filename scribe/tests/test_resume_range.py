@@ -17,10 +17,22 @@ from test_build import FAIL_MARKER, FailingEngine, FakeEngine, _make_epub, _need
 def _line_and_peak(bundle: Path) -> tuple[int, float]:
     chapter = ChapterFile.from_dict(json.loads((bundle / "text/ch007.json").read_bytes()))
     line = next(s for s in chapter.sentences_in_order() if s.text == FAIL_MARKER)
-    pcm = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-i", str(bundle / "audio/ch007.mp3"),
-        "-ar", "24000", "-ac", "1", "-f", "f32le", "-",
-    ])
+    pcm = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(bundle / "audio/ch007.mp3"),
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
     samples = np.frombuffer(pcm, dtype="<f4")
     segment = samples[line.start_ms * 24 : line.end_ms * 24]
     return line.sid, float(np.max(np.abs(segment)))

@@ -60,10 +60,7 @@ def _make_dialogue_epub(path: Path) -> Path:
     )
     ch2 = epub.EpubHtml(title="Chapter Two", file_name="ch2.xhtml", lang="en")
     ch2.content = (
-        "<h1>Chapter Two</h1>"
-        f"<p>{_long_para()}</p>"
-        '<p>"Bare first."</p>'
-        '<p>"Second bare."</p>'
+        f'<h1>Chapter Two</h1><p>{_long_para()}</p><p>"Bare first."</p><p>"Second bare."</p>'
     )
     for item in (ch1, ch2):
         book.add_item(item)

@@ -71,9 +71,7 @@ from text.cast import read_cast, resolve_speaker  # noqa: E402
 HEADER_COMMENT = "# UNVERIFIED MACHINE PRE-LABELS - correct speaker fields by hand"
 
 
-def collect_labeled(
-    script_path: Path | str, book: str, cast: dict
-) -> list[dict]:
+def collect_labeled(script_path: Path | str, book: str, cast: dict) -> list[dict]:
     """Attribute every script quote and resolve it to a canonical name.
 
     Returns one record per ``(chapter, block, quote)`` key in reading
@@ -82,9 +80,7 @@ def collect_labeled(
     ``surface`` (the machine tag surface), ``rule`` and ``confidence``.
     """
     contexts = contexts_from_script(script_path, book=book)
-    excerpts = {
-        (ctx.book, ctx.chapter, ctx.block, ctx.quote): ctx.full_quote for ctx in contexts
-    }
+    excerpts = {(ctx.book, ctx.chapter, ctx.block, ctx.quote): ctx.full_quote for ctx in contexts}
     records: list[dict] = []
     for att in attribute_quotes(contexts):
         excerpt = excerpts.get(att.key, "")
@@ -133,9 +129,7 @@ def _apportion(sizes: dict, total: int) -> dict:
         remaining -= len(keys)
     if remaining > 0:
         raws = {key: sizes[key] * remaining / capacity for key in keys}
-        floors = {
-            key: min(sizes[key] - quotas[key], int(raws[key])) for key in keys
-        }
+        floors = {key: min(sizes[key] - quotas[key], int(raws[key])) for key in keys}
         for key in keys:
             quotas[key] += floors[key]
         leftover = remaining - sum(floors.values())
@@ -212,9 +206,7 @@ def render_prelabels(records: list[dict], *, book: str) -> str:
             "surface": record["surface"],
         }
         dumped = yaml.safe_dump(entry, sort_keys=True, allow_unicode=True).splitlines()
-        lines.append(
-            f"# machine: {record['surface']} ({record['rule']}, {record['confidence']})"
-        )
+        lines.append(f"# machine: {record['surface']} ({record['rule']}, {record['confidence']})")
         lines.append("- " + dumped[0])
         lines.extend("  " + line for line in dumped[1:])
     return "\n".join(lines) + "\n"

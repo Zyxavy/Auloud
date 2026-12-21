@@ -145,9 +145,7 @@ def test_unrendered_golden_pins() -> None:
         len(
             [
                 s
-                for b in json.loads((GOLDEN / e["text"]).read_text(encoding="utf-8"))[
-                    "blocks"
-                ]
+                for b in json.loads((GOLDEN / e["text"]).read_text(encoding="utf-8"))["blocks"]
                 for s in b.get("sentences", [])
             ]
         )

@@ -180,8 +180,15 @@ def test_two_builds_in_one_process_report_independent_timings(tmp_path: Path) ->
     slow_t = _parse_stage_line(slow.log_path)
     fast_t = _parse_stage_line(fast.log_path)
     assert set(slow_t) == {
-        "draft", "phonemize", "inference", "assemble", "encode",
-        "cache_read", "cache_write", "synth_total", "total",
+        "draft",
+        "phonemize",
+        "inference",
+        "assemble",
+        "encode",
+        "cache_read",
+        "cache_write",
+        "synth_total",
+        "total",
     }
     assert slow_t["synth_total"] >= 0.01 * len(slow_engine.calls)
     assert fast_t["synth_total"] < slow_t["synth_total"] / 2

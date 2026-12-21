@@ -23,11 +23,16 @@ MAX_SCENE_CHARS = 1200
 
 
 def resolve_draft_chapter(
-    cast: dict[str, Any], chapter: ChapterFile,
+    cast: dict[str, Any],
+    chapter: ChapterFile,
 ) -> dict[int, ResolvedVoice]:
     voice, speed, engine = narrator_entry_fallback(cast)
     return resolve_chapter(
-        cast, chapter, narrator_voice=voice, narrator_speed=speed, narrator_engine=engine,
+        cast,
+        chapter,
+        narrator_voice=voice,
+        narrator_speed=speed,
+        narrator_engine=engine,
     )
 
 
@@ -49,12 +54,16 @@ class Scene:
 
 
 def select_scene(
-    chapter: ChapterFile, cast: dict[str, Any], block: int, quote: int,
+    chapter: ChapterFile,
+    cast: dict[str, Any],
+    block: int,
+    quote: int,
 ) -> Scene | None:
     key = {"chapter": chapter.chapter, "block": block, "quote": quote}
     sentences = chapter.sentences_in_order()
     matching = [
-        i for i, sentence in enumerate(sentences)
+        i
+        for i, sentence in enumerate(sentences)
         if sentence.kind == "dialogue" and sentence.quote == key
     ]
     if not matching:
@@ -123,7 +132,12 @@ def render_wav(scene: Scene, models: Path, cache: Path, tuning: Narration | None
     def synth(sentence: Sentence) -> np.ndarray:
         voice = scene.voices[sentence.sid]
         pcm = get_or_synth(
-            engines[voice.engine], tuning.spoken(sentence.text), voice.voice, voice.speed, VOICE_PITCH, cache,
+            engines[voice.engine],
+            tuning.spoken(sentence.text),
+            voice.voice,
+            voice.speed,
+            VOICE_PITCH,
+            cache,
         )
         return pcm if pcm.size else np.zeros(samples_for_ms(PAUSE_SENTENCE_MS), dtype=np.float32)
 
@@ -132,7 +146,10 @@ def render_wav(scene: Scene, models: Path, cache: Path, tuning: Narration | None
         return f"{voice.engine}:{voice.voice}"
 
     assembled = assemble_chapter(
-        scene.chapter, synth, voice_of=voice_of, profile=tuning.profile,
+        scene.chapter,
+        synth,
+        voice_of=voice_of,
+        profile=tuning.profile,
         gain_of=lambda sentence: scene.voices[sentence.sid].gain,
     )
     pcm = apply_loudness_gain(assembled.pcm)

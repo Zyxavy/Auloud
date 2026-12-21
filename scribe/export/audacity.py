@@ -1,4 +1,5 @@
 """Audacity export: per-speaker WAV tracks + LOF project + labels.txt, zipped."""
+
 from __future__ import annotations
 
 import json
@@ -47,7 +48,9 @@ def _write_silence(w: sf.SoundFile, frames: int) -> None:
         frames -= n
 
 
-def export_audacity(bundle, output=None, out_path=None, out=None, output_path=None, **kwargs) -> AudacityResult:
+def export_audacity(
+    bundle, output=None, out_path=None, out=None, output_path=None, **kwargs
+) -> AudacityResult:
     bundle = Path(bundle)
     manifest = _read_manifest(bundle)
     chapters = manifest.get("chapters") or []
@@ -70,7 +73,9 @@ def export_audacity(bundle, output=None, out_path=None, out=None, output_path=No
         text_cache: dict[str, dict] = {}
         speakers = set()
         for c in rendered:
-            data = text_cache.setdefault(c["text"], json.loads((bundle / c["text"]).read_text(encoding="utf-8")))
+            data = text_cache.setdefault(
+                c["text"], json.loads((bundle / c["text"]).read_text(encoding="utf-8"))
+            )
             for b in data.get("blocks", []):
                 for s in b.get("sentences", []):
                     speakers.add(s.get("speaker", "narrator"))
@@ -88,11 +93,27 @@ def export_audacity(bundle, output=None, out_path=None, out=None, output_path=No
                 # one ffmpeg decode per chapter; segments are sliced from the decoded WAV
                 decoded = td_path / f"chapter_{n}.wav"
                 proc = subprocess.run(
-                    [ffmpeg, "-y", "-i", str(bundle / c["audio"]), "-ar", str(SAMPLE_RATE), "-ac", "1", "-c:a", "pcm_s16le", str(decoded)],
-                    capture_output=True, check=False,
+                    [
+                        ffmpeg,
+                        "-y",
+                        "-i",
+                        str(bundle / c["audio"]),
+                        "-ar",
+                        str(SAMPLE_RATE),
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(decoded),
+                    ],
+                    capture_output=True,
+                    check=False,
                 )
                 if proc.returncode != 0:
-                    raise AudacityError(f"ffmpeg decode failed (exit {proc.returncode}): {proc.stderr.decode('utf-8', 'replace').strip()[:200]}")
+                    raise AudacityError(
+                        f"ffmpeg decode failed (exit {proc.returncode}): "
+                        f"{proc.stderr.decode('utf-8', 'replace').strip()[:200]}"
+                    )
                 with sf.SoundFile(decoded) as src:
                     length = len(src)
                     for b in text_cache[c["text"]].get("blocks", []):
@@ -103,8 +124,13 @@ def export_audacity(bundle, output=None, out_path=None, out=None, output_path=No
                             start = min(round(s.get("start_ms", 0) * SAMPLE_RATE / 1000), length)
                             end = min(round(s.get("end_ms", 0) * SAMPLE_RATE / 1000), length)
                             at = offset + start
-                            label = " ".join(f"{sp}: {s.get('text', '')}".split())  # tabs and newlines would break labels.txt
-                            labels_lines.append(f"{at / SAMPLE_RATE:.3f}\t{(offset + end) / SAMPLE_RATE:.3f}\t{label}")
+                            label = " ".join(
+                                f"{sp}: {s.get('text', '')}".split()
+                            )  # tabs and newlines would break labels.txt
+                            labels_lines.append(
+                                f"{at / SAMPLE_RATE:.3f}\t"
+                                f"{(offset + end) / SAMPLE_RATE:.3f}\t{label}"
+                            )
                             if end > start:
                                 src.seek(start)
                                 _write_silence(writers[sp], at - cursor[sp])
@@ -149,14 +175,17 @@ create = export_audacity
 build = export_audacity
 main_export = export_audacity
 
+
 def main(argv=None):
     import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle")
     parser.add_argument("-o", "--output", default=None)
     args = parser.parse_args(argv)
     res = export_audacity(args.bundle, output=args.output)
     print(f"wrote {res.path}")
+
 
 if __name__ == "__main__":
     main()

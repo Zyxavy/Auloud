@@ -63,26 +63,34 @@ class _EncodeSpy:
 def test_force_chapters_rerenders_only_listed(tmp_path: Path) -> None:
     """A steady rerun skips everything; forcing 2 re-renders only chapter 2."""
     _needs_ffmpeg()
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     work_root = tmp_path / "work"
     out = tmp_path / "out"
     first = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
     assert (first.rendered, first.skipped) == (3, 0)
 
     steady = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
     assert (steady.rendered, steady.skipped) == (0, 3)
 
     forced = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
-        show_progress=False, force_chapters="2",
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
+        show_progress=False,
+        force_chapters="2",
     )
     assert (forced.rendered, forced.skipped) == (1, 2)
     assert validate_bundle(out).ok
@@ -91,13 +99,14 @@ def test_force_chapters_rerenders_only_listed(tmp_path: Path) -> None:
 def test_force_chapters_preserves_shared_sentence_cache(tmp_path: Path) -> None:
     """Forcing chapters neither deletes nor rewrites shared cache entries."""
     _needs_ffmpeg()
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     work_root = tmp_path / "work"
     out = tmp_path / "out"
     first = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
     assert (first.rendered, first.skipped) == (3, 0)
@@ -106,8 +115,12 @@ def test_force_chapters_preserves_shared_sentence_cache(tmp_path: Path) -> None:
     assert before  # the fake engine populated the sentence cache
 
     forced = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
-        show_progress=False, force_chapters="1,3",
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
+        show_progress=False,
+        force_chapters="1,3",
     )
     assert (forced.rendered, forced.skipped) == (2, 1)
     # Every shared sentence entry survives untouched (no delete, no rewrite).
@@ -120,44 +133,46 @@ def test_force_chapters_overwrites_only_listed_output(
 ) -> None:
     """Only the forced chapter reaches the encoder (its output is overwritten)."""
     _needs_ffmpeg()
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     work_root = tmp_path / "work"
     out = tmp_path / "out"
     run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
         show_progress=False,
     )
 
     spy = _EncodeSpy(build_module.encode_assembled_chapter)
     monkeypatch.setattr(build_module, "encode_assembled_chapter", spy)
     forced = run_build(
-        epub_path, work_root=work_root, out_dir=out, engine=FakeEngine(),
-        show_progress=False, force_chapters="2",
+        epub_path,
+        work_root=work_root,
+        out_dir=out,
+        engine=FakeEngine(),
+        show_progress=False,
+        force_chapters="2",
     )
     assert (forced.rendered, forced.skipped) == (1, 2)
     assert spy.labels == ["ch002"]
 
 
-def test_cli_force_chapters_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_force_chapters_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The thin CLI wires ``--force-chapters`` through to ``run_build``."""
     _needs_ffmpeg()
-    monkeypatch.setattr(
-        build_module, "create_engine", lambda _models, **_k: FakeEngine()
-    )
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    monkeypatch.setattr(build_module, "create_engine", lambda _models, **_k: FakeEngine())
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     work_root = tmp_path / "work"
     out = tmp_path / "out"
     runner = CliRunner()
     common = [
-        "build", str(epub_path),
-        "--work-dir", str(work_root),
-        "--out-dir", str(out),
+        "build",
+        str(epub_path),
+        "--work-dir",
+        str(work_root),
+        "--out-dir",
+        str(out),
         "--no-progress",
     ]
     primed = runner.invoke(cli.app, common)

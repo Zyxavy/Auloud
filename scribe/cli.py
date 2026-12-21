@@ -595,7 +595,9 @@ def draft(
 
 @app.command()
 def suggest_speakers(
-    work_dir: Path = typer.Argument(..., help="Draft directory containing script.json and cast.yaml."),
+    work_dir: Path = typer.Argument(
+        ..., help="Draft directory containing script.json and cast.yaml."
+    ),
     model: str = typer.Option(..., help="Exact name and tag of an installed local Ollama model."),
     limit: int = typer.Option(20, min=1, max=1000, help="Maximum low-confidence quotes to review."),
 ) -> None:
@@ -642,7 +644,9 @@ def build(
         help="Directory holding kokoro-v1.0.onnx + voices-v1.0.bin.",
     ),
     review_speech: bool = typer.Option(
-        False, "--review-speech", help="Hold export until flagged speech is reviewed.",
+        False,
+        "--review-speech",
+        help="Hold export until flagged speech is reviewed.",
     ),
     strict: bool = typer.Option(
         False,
@@ -675,8 +679,7 @@ def build(
     device: str = typer.Option(
         "auto",
         "--device",
-        help="TTS device: auto (CUDA when onnxruntime reports it, else CPU), "
-        "cpu, or cuda.",
+        help="TTS device: auto (CUDA when onnxruntime reports it, else CPU), cpu, or cuda.",
     ),
     render_speed: str = typer.Option(
         "balanced",
@@ -697,8 +700,12 @@ def build(
         help="Dry run: print cached vs to-render counts plus a time "
         "estimate from recent RTF; render no audio.",
     ),
-    mode: str = typer.Option("throughput", "--mode", help="Chapter priority: listen, continue or throughput."),
-    position: int | None = typer.Option(None, "--position", help="Source chapter for continue mode."),
+    mode: str = typer.Option(
+        "throughput", "--mode", help="Chapter priority: listen, continue or throughput."
+    ),
+    position: int | None = typer.Option(
+        None, "--position", help="Source chapter for continue mode."
+    ),
     preview_dir: Path | None = typer.Option(None, "--preview-dir", hidden=True),
     events_jsonl: Path | None = typer.Option(
         None,
@@ -753,14 +760,10 @@ def build(
     render_speed = render_speed.strip().lower()
 
     if engine not in ("auto", "python", "rust"):
-        typer.echo(
-            f"build failed: engine must be auto, python or rust (got {engine!r})", err=True
-        )
+        typer.echo(f"build failed: engine must be auto, python or rust (got {engine!r})", err=True)
         raise typer.Exit(code=1)
     if worker_threads is not None and not 1 <= worker_threads <= 8:
-        typer.echo(
-            f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True
-        )
+        typer.echo(f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True)
         raise typer.Exit(code=1)
     if emotion not in ("off", "speed", "speed+gain"):
         typer.echo(
@@ -1372,6 +1375,7 @@ def export_m4b_subcommand(
 
 def _run_export_audacity(bundle, output) -> None:
     from export.audacity import AudacityError, export_audacity
+
     try:
         result = export_audacity(bundle, output=output)
     except AudacityError as exc:
@@ -1382,7 +1386,9 @@ def _run_export_audacity(bundle, output) -> None:
 
 @export_app.command("audacity")
 def export_audacity_subcommand(
-    bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."),
+    bundle: Path = typer.Argument(
+        ..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."
+    ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output zip path."),
 ) -> None:
     """Export a bundle as Audacity project (zip)."""
@@ -1391,7 +1397,9 @@ def export_audacity_subcommand(
 
 @app.command("export-audacity")
 def export_audacity_top(
-    bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."),
+    bundle: Path = typer.Argument(
+        ..., exists=True, file_okay=False, readable=True, help="Bundle directory to export."
+    ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output zip path."),
 ) -> None:
     """Export a bundle as Audacity project (zip)."""

@@ -149,9 +149,7 @@ class CastPatchError(ValueError):
 class CastConflictError(Exception):
     """The file moved under us (mtime mismatch); carries the current state."""
 
-    def __init__(
-        self, current_mtime: float, current_cast: dict[str, Any], expected: float
-    ) -> None:
+    def __init__(self, current_mtime: float, current_cast: dict[str, Any], expected: float) -> None:
         super().__init__(
             f"cast.yaml: conflict: file changed on disk "
             f"(expected mtime {expected!r}, now {current_mtime!r})"
@@ -451,9 +449,7 @@ def resolve_models_dir(workspace: Path | str) -> Path:
     return candidate if candidate.is_dir() else Path("models")
 
 
-def available_voices(
-    workspace: Path | str, engine: str = "kokoro"
-) -> tuple[list[str], str]:
+def available_voices(workspace: Path | str, engine: str = "kokoro") -> tuple[list[str], str]:
     """Voice ids for dropdowns and grids plus where they came from.
 
     The full engine list (Kokoro archive keys or Piper model stems, no
@@ -754,8 +750,7 @@ def apply_ops(cast: dict[str, Any], ops: list[Any]) -> dict[str, Any]:
             raise CastPatchError(
                 "cast.yaml",
                 "bad-op",
-                f"ops[{pos}]: unknown op {raw['op']!r} "
-                f"(expected one of {sorted(_OP_HANDLERS)})",
+                f"ops[{pos}]: unknown op {raw['op']!r} (expected one of {sorted(_OP_HANDLERS)})",
             )
         _require_mapping(raw, raw["op"])
         handler(working, raw)
@@ -819,9 +814,7 @@ def write_cast_guarded(
         current_raw = path.read_text(encoding="utf-8")
         current_mtime = path.stat().st_mtime
     except OSError as exc:
-        raise CastPatchError(
-            "cast.yaml", "unreadable", f"cast.yaml: unreadable: {exc}"
-        ) from exc
+        raise CastPatchError("cast.yaml", "unreadable", f"cast.yaml: unreadable: {exc}") from exc
     if abs(current_mtime - float(expected_mtime)) > 1e-6:
         import yaml
 
@@ -835,15 +828,11 @@ def write_cast_guarded(
     had_comments = detect_comments(current_raw)
     import yaml
 
-    path.write_text(
-        yaml.safe_dump(new_cast, sort_keys=True, allow_unicode=True), encoding="utf-8"
-    )
+    path.write_text(yaml.safe_dump(new_cast, sort_keys=True, allow_unicode=True), encoding="utf-8")
     try:
         return path.stat().st_mtime, had_comments
     except OSError as exc:
-        raise CastPatchError(
-            "cast.yaml", "unreadable", f"cast.yaml: unreadable: {exc}"
-        ) from exc
+        raise CastPatchError("cast.yaml", "unreadable", f"cast.yaml: unreadable: {exc}") from exc
 
 
 # --- script.json readers: quotes, stats --------------------------------------
@@ -942,9 +931,7 @@ def build_cast_stats(
             and isinstance(entry, dict)
             and isinstance(entry.get("voice"), list)
         ):
-            row["pool"] = [
-                v for v in entry["voice"] if isinstance(v, str) and v.strip()
-            ]
+            row["pool"] = [v for v in entry["voice"] if isinstance(v, str) and v.strip()]
         rows.append(row)
 
     by_surface: dict[str, int] = {}
@@ -975,8 +962,12 @@ def build_cast_stats(
 
 
 def cast_impact(
-    old_cast: dict[str, Any], new_cast: dict[str, Any], script: dict[str, Any] | None,
-    *, work_dir: Path | None = None, models: Path | None = None,
+    old_cast: dict[str, Any],
+    new_cast: dict[str, Any],
+    script: dict[str, Any] | None,
+    *,
+    work_dir: Path | None = None,
+    models: Path | None = None,
 ) -> dict[str, Any]:
     from build import CACHE_DIRNAME, SpeechPlan, _recent_rtf
     from bundle.models import BundleError, ChapterFile
@@ -988,7 +979,11 @@ def cast_impact(
     sentences = 0
     from audio.narration import Narration
 
-    speech = SpeechPlan(work_dir / CACHE_DIRNAME, narration=Narration.load(work_dir)) if work_dir else None
+    speech = (
+        SpeechPlan(work_dir / CACHE_DIRNAME, narration=Narration.load(work_dir))
+        if work_dir
+        else None
+    )
     engines = {}
     raw_chapters = (script or {}).get("chapters", [])
     if isinstance(raw_chapters, list):

@@ -44,7 +44,6 @@ def test_depth_limit() -> None:
     characters = {"Z": {"voice": "bf_isabella", "speed": 1.0}}
     # chain longer than 10
     aliases = {}
-    cur = "A0"
     for i in range(1, 12):
         aliases[f"A{i - 1}"] = f"A{i}"
     aliases["A11"] = "Z"

@@ -39,7 +39,9 @@ def test_result_signatures_capture_order_and_pcm(tmp_path, monkeypatch):
     payload = {"chapters": [{"index": 1, "results": results}]}
     file.write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(
-        bench, "_read_cached", lambda path, rate: np.full(rate * 2 * int(path.stem) // 5, 1.0, np.float32)
+        bench,
+        "_read_cached",
+        lambda path, rate: np.full(rate * 2 * int(path.stem) // 5, 1.0, np.float32),
     )
     signatures, hits = bench.inspect_results(file, chapters)
     assert hits == 1

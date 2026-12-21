@@ -78,7 +78,9 @@ def _write_gold(path: Path, entries: list) -> Path:
     parts = [HEADER]
     for entry in entries:
         parts.append(MACHINE)
-        parts.append(yaml.safe_dump([entry], sort_keys=True, allow_unicode=True, width=10**9).rstrip("\n"))
+        parts.append(
+            yaml.safe_dump([entry], sort_keys=True, allow_unicode=True, width=10**9).rstrip("\n")
+        )
     path.write_text("\n".join(parts) + "\n", encoding="utf-8")
     return path
 
@@ -88,7 +90,16 @@ def _argv(tmp_path: Path, gold_entries: list, chapters: list, resolutions: list 
     script = _write_script(tmp_path / "script.json", chapters)
     out = tmp_path / "new.yaml"
     report = tmp_path / "report.txt"
-    argv = ["--gold", str(gold), "--script", str(script), "--out", str(out), "--report", str(report)]
+    argv = [
+        "--gold",
+        str(gold),
+        "--script",
+        str(script),
+        "--out",
+        str(out),
+        "--report",
+        str(report),
+    ]
     if resolutions is not None:
         res = tmp_path / "resolutions.yaml"
         res.write_text(yaml.safe_dump(resolutions, allow_unicode=True), encoding="utf-8")
@@ -116,15 +127,49 @@ def test_normalize_folds_quotes_dashes_and_ellipsis() -> None:
 
 
 def test_unique_match_moves_anchor_across_chapter_shift(tmp_path: Path, capsys) -> None:
-    gold = [_entry(1, 8, 1, "I want to attempt a thing like that", "default_female", surface="she", uncertain=True)]
+    gold = [
+        _entry(
+            1,
+            8,
+            1,
+            "I want to attempt a thing like that",
+            "default_female",
+            surface="she",
+            uncertain=True,
+        )
+    ]
     chapters = [
         (1, [(2, [_narr("Front matter.")])]),
-        (3, [(12, [_narr("She said:"), _dlg(LQ + "I want to attempt a thing like that, and am frightened." + RQ, 3, 12, 2)])]),
+        (
+            3,
+            [
+                (
+                    12,
+                    [
+                        _narr("She said:"),
+                        _dlg(
+                            LQ + "I want to attempt a thing like that, and am frightened." + RQ,
+                            3,
+                            12,
+                            2,
+                        ),
+                    ],
+                )
+            ],
+        ),
     ]
     code, entries, report = _run(tmp_path, gold, chapters)
     assert code == 0
     assert entries == [
-        _entry(3, 12, 2, "I want to attempt a thing like that", "default_female", surface="she", uncertain=True)
+        _entry(
+            3,
+            12,
+            2,
+            "I want to attempt a thing like that",
+            "default_female",
+            surface="she",
+            uncertain=True,
+        )
     ]
     assert "kept: 1, no match: 0, multiple: 0" in capsys.readouterr().out
 
@@ -157,7 +202,32 @@ def test_two_matches_are_reported_with_both_candidates(tmp_path: Path) -> None:
 
 def test_curly_quotes_dash_and_ellipsis_still_match(tmp_path: Path) -> None:
     gold = [_entry(1, 8, 1, '"Hm... yes, I\'m going - now"', "Raskolnikov")]
-    chapters = [(4, [(6, [_dlg(LQ + "Hm" + chr(0x2026) + " yes, I" + chr(0x2019) + "m going" + EM + "now." + RQ, 4, 6, 2)])])]
+    chapters = [
+        (
+            4,
+            [
+                (
+                    6,
+                    [
+                        _dlg(
+                            LQ
+                            + "Hm"
+                            + chr(0x2026)
+                            + " yes, I"
+                            + chr(0x2019)
+                            + "m going"
+                            + EM
+                            + "now."
+                            + RQ,
+                            4,
+                            6,
+                            2,
+                        )
+                    ],
+                )
+            ],
+        )
+    ]
     code, entries, _ = _run(tmp_path, gold, chapters)
     assert code == 0
     assert entries == [_entry(4, 6, 2, '"Hm... yes, I\'m going - now"', "Raskolnikov")]
@@ -169,7 +239,13 @@ def test_speaker_and_other_fields_are_never_changed(tmp_path: Path) -> None:
         _entry(1, 10, 1, "I knew it,", "default_male", uncertain=True),
     ]
     chapters = [
-        (2, [(9, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 9, 1)]), (10, [_dlg(LQ + "I knew it," + RQ, 2, 10, 1)])]),
+        (
+            2,
+            [
+                (9, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 9, 1)]),
+                (10, [_dlg(LQ + "I knew it," + RQ, 2, 10, 1)]),
+            ],
+        ),
     ]
     code, entries, _ = _run(tmp_path, gold, chapters)
     assert code == 0
@@ -207,7 +283,17 @@ def test_halves_of_one_quote_collide_and_are_reported(tmp_path: Path) -> None:
         (
             2,
             [
-                (52, [_dlg(LQ + "I want to attempt a thing like that, and am frightened." + RQ, 2, 52, 1)]),
+                (
+                    52,
+                    [
+                        _dlg(
+                            LQ + "I want to attempt a thing like that, and am frightened." + RQ,
+                            2,
+                            52,
+                            1,
+                        )
+                    ],
+                ),
                 (60, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 60, 1)]),
             ],
         ),
@@ -246,8 +332,13 @@ def test_resolution_anchor_moves_entry_and_keeps_speaker(tmp_path: Path) -> None
     chapters = [(2, [(4, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 4, 1)])])]
     res = [
         {
-            "old_chapter": 1, "old_block": 8, "old_quote": 1,
-            "action": "anchor", "chapter": 2, "block": 4, "quote": 1,
+            "old_chapter": 1,
+            "old_block": 8,
+            "old_quote": 1,
+            "action": "anchor",
+            "chapter": 2,
+            "block": 4,
+            "quote": 1,
             "reason": "same speech, reworded in this edition",
         }
     ]
@@ -263,7 +354,13 @@ def test_resolution_drop_leaves_entry_out_with_reason(tmp_path: Path) -> None:
         (2, [(5, [_dlg(LQ + "I knew it," + RQ, 2, 5, 1)])]),
         (3, [(9, [_dlg(LQ + "I knew it," + RQ, 3, 9, 4)])]),
     ]
-    res = [{"excerpt_prefix": "I knew it", "action": "drop", "reason": "generic line, speaker not settled by text"}]
+    res = [
+        {
+            "excerpt_prefix": "I knew it",
+            "action": "drop",
+            "reason": "generic line, speaker not settled by text",
+        }
+    ]
     code, entries, report = _run(tmp_path, gold, chapters, res)
     assert code == 0
     assert entries == []
@@ -281,8 +378,13 @@ def test_resolution_anchor_onto_taken_quote_collides(tmp_path: Path) -> None:
     chapters = [(2, [(4, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 4, 1)])])]
     res = [
         {
-            "old_chapter": 1, "old_block": 9, "old_quote": 1,
-            "action": "anchor", "chapter": 2, "block": 4, "quote": 1,
+            "old_chapter": 1,
+            "old_block": 9,
+            "old_quote": 1,
+            "action": "anchor",
+            "chapter": 2,
+            "block": 4,
+            "quote": 1,
             "reason": "test: point at the quote already taken",
         }
     ]
@@ -298,8 +400,12 @@ def test_resolution_anchor_to_missing_quote_fails(tmp_path: Path) -> None:
     chapters = [(2, [(4, [_dlg(LQ + "Hey there, German hatter." + RQ, 2, 4, 1)])])]
     res = [
         {
-            "excerpt_prefix": "Hey there", "action": "anchor",
-            "chapter": 9, "block": 9, "quote": 9, "reason": "no such quote",
+            "excerpt_prefix": "Hey there",
+            "action": "anchor",
+            "chapter": 9,
+            "block": 9,
+            "quote": 9,
+            "reason": "no such quote",
         }
     ]
     argv, out, _ = _argv(tmp_path, gold, chapters, res)

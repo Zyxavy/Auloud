@@ -375,8 +375,7 @@ def _checked_transfer_target(job: dict[str, Any], src: Path, workspace: Path) ->
     expected = Path(str(dest)) / src.name
     if os.path.normcase(str(expected)) != os.path.normcase(str(stored)):
         raise ValueError(
-            f"{stored}: bad-destination: destination moved "
-            f"(expected {expected}; not deleting)"
+            f"{stored}: bad-destination: destination moved (expected {expected}; not deleting)"
         )
     if stored == src or _is_within(stored, src) or _is_within(src, stored):
         raise ValueError(
@@ -386,7 +385,9 @@ def _checked_transfer_target(job: dict[str, Any], src: Path, workspace: Path) ->
     return stored
 
 
-def _cleanup_partial_chapter(workspace: Path, book_id: str, chapter: int, *, staged: bool = False) -> list[str]:
+def _cleanup_partial_chapter(
+    workspace: Path, book_id: str, chapter: int, *, staged: bool = False
+) -> list[str]:
     """Delete torn render files for ``chapter`` (best effort; returns removed).
 
     Cooperative stops already clean up; terminate (cancel) can leave a torn
@@ -990,9 +991,7 @@ class JobManager:
             job["error"] = None
             job["bytes_copied"] = 0
             self._save(job)
-            thread = threading.Thread(
-                target=self._run_transfer_job, args=(job_id,), daemon=True
-            )
+            thread = threading.Thread(target=self._run_transfer_job, args=(job_id,), daemon=True)
             thread.start()
             return
         if job.get("kind") == "draft":
@@ -1081,7 +1080,7 @@ class JobManager:
                 str(out_dir),
                 *models_arg,
             )
-            for voice in (job.get("voices") or []):
+            for voice in job.get("voices") or []:
                 cmd += ["--voice", str(voice)]
             return _detached_popen(cmd, log_path)
         source_rel = str(job.get("source_file") or "")
@@ -1103,8 +1102,10 @@ class JobManager:
             str(folder / STOP_FILENAME),
             "--no-progress",
             "--review-speech",
-            "--preview-dir", str(folder),
-            "--mode", job.get("mode", "throughput"),
+            "--preview-dir",
+            str(folder),
+            "--mode",
+            job.get("mode", "throughput"),
         )
         if job.get("position") is not None:
             cmd += ["--position", str(job["position"])]
@@ -1242,9 +1243,7 @@ class JobManager:
                 pass
 
         try:
-            copy_bundle_with_hashes(
-                src, staging, progress_cb=_progress, cancel_cb=_cancelled
-            )
+            copy_bundle_with_hashes(src, staging, progress_cb=_progress, cancel_cb=_cancelled)
         except InterruptedError:
             current = self._load(job_id) or job
             _discard_staging()
@@ -1462,8 +1461,16 @@ class JobManager:
 
     @staticmethod
     def _write_gpu_event(folder: Path, phase: str, **extra: Any) -> None:
-        line = {"event": phase, "chapter": 0, "sid": None, "cached": 0, "rendered": 0,
-                "audio_ms": 0, "wall_s": 0, **extra}
+        line = {
+            "event": phase,
+            "chapter": 0,
+            "sid": None,
+            "cached": 0,
+            "rendered": 0,
+            "audio_ms": 0,
+            "wall_s": 0,
+            **extra,
+        }
         try:
             with (folder / EVENTS_FILENAME).open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(line) + "\n")
@@ -1653,9 +1660,7 @@ class JobManager:
             self._finish_failed(job, folder, exit_code=code, error=err)
         self._pump_queue()
 
-    def _finish_done(
-        self, job: dict[str, Any], folder: Path, tail: dict[str, Any] | None
-    ) -> None:
+    def _finish_done(self, job: dict[str, Any], folder: Path, tail: dict[str, Any] | None) -> None:
         job["state"] = "done"
         job["pid"] = None
         job["exit"] = 0
@@ -1699,7 +1704,9 @@ class JobManager:
                 # Progress can end on an already committed chapter.
                 for row in chapters(folder, work):
                     if row["state"] == "rendering":
-                        _cleanup_partial_chapter(self.workspace, job["book_id"], row["chapter"], staged=True)
+                        _cleanup_partial_chapter(
+                            self.workspace, job["book_id"], row["chapter"], staged=True
+                        )
             elif chapter > 0:
                 _cleanup_partial_chapter(self.workspace, job["book_id"], chapter)
         if job.get("kind") == "draft":

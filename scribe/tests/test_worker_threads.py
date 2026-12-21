@@ -69,8 +69,7 @@ class SlowEngine(TTSEngine):
 def _frame(texts: list[str], voice: str = "af_test") -> dict:
     return {
         "items": [
-            {"index": i, "text": t, "voice": voice, "speed": 1.0}
-            for i, t in enumerate(texts)
+            {"index": i, "text": t, "voice": voice, "speed": 1.0} for i, t in enumerate(texts)
         ]
     }
 
@@ -82,11 +81,10 @@ def test_threads1_matches_serial(tmp_path: Path) -> None:
     serial_dir = tmp_path / "serial"
     threaded_dir = tmp_path / "threaded"
     serial, serial_err = worker._synth_batch(SlowEngine(0), serial_dir, _frame(TEXTS), 1)
-    threaded, threaded_err = worker._synth_batch(
-        SlowEngine(0), threaded_dir, _frame(TEXTS), 4
-    )
+    threaded, threaded_err = worker._synth_batch(SlowEngine(0), threaded_dir, _frame(TEXTS), 4)
     assert serial_err is None and threaded_err is None
     assert len(serial) == len(TEXTS)
+
     def without_paths(rows):
         return [{k: v for k, v in r.items() if k != "audio_path"} for r in rows]
 
@@ -109,9 +107,7 @@ def test_threads4_runs_concurrently_and_keeps_order(tmp_path: Path) -> None:
 
 def test_threads4_first_error_aborts_batch(tmp_path: Path) -> None:
     texts = ["fine one.", "boom here.", "fine two.", "fine three."]
-    results, err = worker._synth_batch(
-        SlowEngine(0.02, fail_on="boom"), tmp_path, _frame(texts), 4
-    )
+    results, err = worker._synth_batch(SlowEngine(0.02, fail_on="boom"), tmp_path, _frame(texts), 4)
     assert results == []
     assert "engine refused boom here." in err
 

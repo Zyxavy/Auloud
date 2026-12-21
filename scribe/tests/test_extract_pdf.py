@@ -455,9 +455,15 @@ def test_pdf_build_end_to_end(tmp_path: Path) -> None:
 
     text = bundle / "text/ch001.json"
     before = json.loads(text.read_bytes())
-    (result.work_dir / "narration.json").write_text(json.dumps({
-        "profile": "dramatic", "rules": [{"match": "birch", "say": "berch"}],
-    }), encoding="utf8")
+    (result.work_dir / "narration.json").write_text(
+        json.dumps(
+            {
+                "profile": "dramatic",
+                "rules": [{"match": "birch", "say": "berch"}],
+            }
+        ),
+        encoding="utf8",
+    )
     spoken = []
 
     class Recorder(FakeEngine):
@@ -465,14 +471,19 @@ def test_pdf_build_end_to_end(tmp_path: Path) -> None:
             spoken.append(text)
             return super().synth(text, voice, speed)
 
-    run_build(pdf, work_root=tmp_path / "work", out_dir=bundle, engine=Recorder(), show_progress=False)
+    run_build(
+        pdf, work_root=tmp_path / "work", out_dir=bundle, engine=Recorder(), show_progress=False
+    )
     assert spoken and all("berch" in line for line in spoken)
     after = json.loads(text.read_bytes())
     assert validate_bundle(bundle).ok
     assert after["duration_ms"] != before["duration_ms"]
 
     def readable(data):
-        return [(s["sid"], s["text"], s["page"], s.get("spans"))
-                for block in data["blocks"] for s in block.get("sentences", [])]
+        return [
+            (s["sid"], s["text"], s["page"], s.get("spans"))
+            for block in data["blocks"]
+            for s in block.get("sentences", [])
+        ]
 
     assert readable(before) == readable(after)

@@ -132,8 +132,8 @@ def run_qc(bundle, model: str = "tiny", threshold: float = 0.15, output_path=Non
             try:
                 cf = json.loads(text_path.read_text(encoding="utf-8"))
                 ordered: list[dict[str, Any]] = []
-                for block in (cf.get("blocks") or []):
-                    for s in (block.get("sentences") or []):
+                for block in cf.get("blocks") or []:
+                    for s in block.get("sentences") or []:
                         ordered.append(s)
                 hyp_sentences = _split_sentences(transcript)
                 for i, s in enumerate(ordered):

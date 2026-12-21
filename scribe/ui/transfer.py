@@ -155,9 +155,7 @@ def validate_destination(raw: Any, workspace: Path | str | None = None) -> Path:
             f"{stripped}: bad-destination: destination must be absolute (got relative)"
         )
     if ".." in candidate.parts:
-        raise ValueError(
-            f"{stripped}: bad-destination: destination must not contain '..'"
-        )
+        raise ValueError(f"{stripped}: bad-destination: destination must not contain '..'")
     # Real drive: the anchor (``C:\\`` or ``/``) must exist. The full path
     # itself is created on demand, so only the anchor is checked.
     try:
@@ -167,15 +165,11 @@ def validate_destination(raw: Any, workspace: Path | str | None = None) -> Path:
     if anchor is not None and str(anchor):
         try:
             if not Path(str(anchor)).exists():
-                raise ValueError(
-                    f"{stripped}: bad-destination: drive does not exist ({anchor})"
-                )
+                raise ValueError(f"{stripped}: bad-destination: drive does not exist ({anchor})")
         except ValueError:
             raise
         except Exception as exc:
-            raise ValueError(
-                f"{stripped}: bad-destination: cannot check drive: {exc}"
-            ) from exc
+            raise ValueError(f"{stripped}: bad-destination: cannot check drive: {exc}") from exc
     if workspace is not None and _is_within(candidate, Path(workspace)):
         raise ValueError(
             f"{stripped}: bad-destination: destination is inside the workspace "
@@ -317,8 +311,7 @@ def verify_transfer(src: Path, dst: Path) -> tuple[bool, list[dict[str, str]]]:
                     "file": rel,
                     "rule": "verify-failed",
                     "message": (
-                        f"{rel}: verify-failed: size mismatch: "
-                        f"expected {src_size}, got {dst_size}"
+                        f"{rel}: verify-failed: size mismatch: expected {src_size}, got {dst_size}"
                     ),
                 }
             )
@@ -422,9 +415,7 @@ def delete_transfer_record(workspace: Path | str, book_id: str) -> bool:
     return True
 
 
-def is_on_tablet(
-    record: dict[str, Any] | None, mapped_bundle_ids: list[str]
-) -> bool:
+def is_on_tablet(record: dict[str, Any] | None, mapped_bundle_ids: list[str]) -> bool:
     """True when ``record`` marks this book On tablet (id-match required).
 
     The recorded ``bundle_id`` must equal one of the book's current mapped
@@ -462,9 +453,7 @@ def open_folder(path_str: str, *, opener: Callable[[str], None] | None = None) -
         opener(str(target))
         return str(target)
     if os.name != "nt":
-        raise ValueError(
-            f"{text}: open-unsupported: folder opening needs Windows (path: {target})"
-        )
+        raise ValueError(f"{text}: open-unsupported: folder opening needs Windows (path: {target})")
     try:
         os.startfile(str(target))  # type: ignore[attr-defined]
     except Exception as exc:

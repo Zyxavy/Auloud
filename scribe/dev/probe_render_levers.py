@@ -42,7 +42,11 @@ MIN_CHARS = 20
 FIRST_CHAPTER = 97
 CASE_TIMEOUT_S = 600
 VRAM_CAP_MB = 5500
-GPU_QUERY = ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"]
+GPU_QUERY = [
+    "nvidia-smi",
+    "--query-gpu=utilization.gpu,memory.used",
+    "--format=csv,noheader,nounits",
+]
 
 # case -> (model, threads per session); one entry per session.
 CASES = {
@@ -89,7 +93,9 @@ def load_sentences(work: Path) -> list[str]:
 
 def read_gpu():
     try:
-        out = subprocess.run(GPU_QUERY, capture_output=True, text=True, timeout=15, check=True).stdout
+        out = subprocess.run(
+            GPU_QUERY, capture_output=True, text=True, timeout=15, check=True
+        ).stdout
         util, mem = (float(x) for x in out.strip().splitlines()[0].split(","))
         return util, mem
     except Exception:
@@ -261,7 +267,15 @@ def child(work: Path, name: str, out: Path) -> None:
 
 def run_child(name: str, work: Path, out: Path) -> dict:
     log = out / f"log_{name}.txt"
-    cmd = [sys.executable, str(Path(__file__).resolve()), str(work), "--case", name, "--out", str(out)]
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(work),
+        "--case",
+        name,
+        "--out",
+        str(out),
+    ]
     t0 = time.perf_counter()
     with open(log, "w", encoding="utf-8") as fh:
         try:
@@ -279,7 +293,12 @@ def run_child(name: str, work: Path, out: Path) -> dict:
     result_file = out / f"case_{name}.json"
     if proc.returncode != 0 or not result_file.exists():
         tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
-        return {"status": f"ERROR rc={proc.returncode}", "tail": tail, "log": str(log), "elapsed_s": elapsed}
+        return {
+            "status": f"ERROR rc={proc.returncode}",
+            "tail": tail,
+            "log": str(log),
+            "elapsed_s": elapsed,
+        }
     result = json.loads(result_file.read_text(encoding="utf-8"))
     result.update(status="OK", elapsed_s=elapsed)
     return result
@@ -291,7 +310,10 @@ def fmt(v, spec: str) -> str:
 
 def print_table(results: dict) -> None:
     print()
-    head = f"{'case':<5}{'status':<10}{'wall_s':>8}{'sent/s':>8}{'RTF':>7}{'mean_ms':>9}{'p95_ms':>9}{'VRAM_MB':>9}{'GPU%':>7}  providers"
+    head = (
+        f"{'case':<5}{'status':<10}{'wall_s':>8}{'sent/s':>8}{'RTF':>7}"
+        f"{'mean_ms':>9}{'p95_ms':>9}{'VRAM_MB':>9}{'GPU%':>7}  providers"
+    )
     print(head)
     print("-" * len(head))
     for name, r in results.items():
@@ -308,7 +330,10 @@ def print_table(results: dict) -> None:
         )
     c = results.get("C", {})
     if c.get("status") == "OK":
-        print(f"C(i)  same sentence x5: first {c['first_ms']:.0f} ms, runs 2-5 mean {c['rest_mean_ms']:.0f} ms")
+        print(
+            f"C(i)  same sentence x5: first {c['first_ms']:.0f} "
+            f"ms, runs 2-5 mean {c['rest_mean_ms']:.0f} ms"
+        )
         print(f"C(ii) 'Yes.' x10: mean {c['yes_mean_ms']:.0f} ms, min {min(c['yes_ms']):.0f} ms")
 
 
@@ -355,7 +380,9 @@ def quality(out: Path, texts: list[str], name: str, wav_dir: Path | None):
             write_wav(wav_dir / f"s{i:02d}_fp32.wav", ref[f"arr_{i}"])
             write_wav(wav_dir / f"s{i:02d}_fp16.wav", test[f"arr_{i}"])
         summary["lowest_corr"] = [(i, round(corrs[i], 4), texts[i][:80]) for i in lowest]
-    (out / f"quality_{name}.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    (out / f"quality_{name}.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return summary
 
 
@@ -363,12 +390,15 @@ def driver(work: Path) -> None:
     out = Path(tempfile.mkdtemp(prefix="auloud_render_levers_"))
     texts = load_sentences(work)
     voice = narrator_voice(work)
-    (out / "sentences.json").write_text(json.dumps(texts, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "sentences.json").write_text(
+        json.dumps(texts, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
     print(f"out: {out}")
     print(f"voice {voice}, {len(texts)} sentences, {sum(map(len, texts))} chars")
     gpu = subprocess.run(
         ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     print(f"gpu: {gpu}")
     results: dict[str, dict] = {}
@@ -378,7 +408,9 @@ def driver(work: Path) -> None:
         if name == "B3" and a1 is not None and b2 is not None:
             projected = b2 + (b2 - a1)
             if projected > VRAM_CAP_MB:
-                results[name] = {"status": f"SKIPPED: projected VRAM {projected:.0f} MB > {VRAM_CAP_MB} MB"}
+                results[name] = {
+                    "status": f"SKIPPED: projected VRAM {projected:.0f} MB > {VRAM_CAP_MB} MB"
+                }
                 print(f"B3: {results[name]['status']}")
                 continue
         t0 = time.perf_counter()
@@ -390,11 +422,22 @@ def driver(work: Path) -> None:
     wav_dir = Path(tempfile.mkdtemp(prefix="auloud_fp16_probe_"))
     quality_out = {}
     for name in ("D1", "D8"):
-        if results.get(name, {}).get("status") == "OK" and results.get("A1", {}).get("status") == "OK":
+        if (
+            results.get(name, {}).get("status") == "OK"
+            and results.get("A1", {}).get("status") == "OK"
+        ):
             quality_out[name] = quality(out, texts, name, wav_dir if name == "D1" else None)
-            print(f"\nfp16 quality {name} vs fp32 A1: {json.dumps(quality_out[name], indent=1, ensure_ascii=False)}")
+            print(
+                f"\nfp16 quality {name} vs fp32 A1: "
+                f"{json.dumps(quality_out[name], indent=1, ensure_ascii=False)}"
+            )
     print(f"\nWAV pairs (fp32 then fp16): {wav_dir}")
-    (out / "summary.json").write_text(json.dumps({"results": results, "quality": quality_out}, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    (out / "summary.json").write_text(
+        json.dumps(
+            {"results": results, "quality": quality_out}, indent=2, ensure_ascii=False, default=str
+        ),
+        encoding="utf-8",
+    )
     print(f"summary: {out / 'summary.json'}")
 
 

@@ -100,9 +100,12 @@ def test_worker_exits_non_zero_when_the_engine_cannot_load(tmp_path: Path) -> No
         [
             sys.executable,
             str(SCRIBE_DIR / "worker.py"),
-            "--models-dir", str(tmp_path / "no-models-here"),
-            "--device", "cpu",
-            "--cache-dir", str(tmp_path),
+            "--models-dir",
+            str(tmp_path / "no-models-here"),
+            "--device",
+            "cpu",
+            "--cache-dir",
+            str(tmp_path),
         ],
         input=b"",
         capture_output=True,
@@ -141,8 +144,12 @@ def test_run_rust_build_passes_worker_threads_to_the_orchestrator(
     monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
     monkeypatch.setattr(rust_engine.subprocess, "Popen", _FakePopen)
     kwargs = dict(
-        book_id="book", chapters=[], models_dir="models", device="cpu",
-        work_dir=tmp_path, cache_dir="cache",
+        book_id="book",
+        chapters=[],
+        models_dir="models",
+        device="cpu",
+        work_dir=tmp_path,
+        cache_dir="cache",
     )
 
     rust_engine.run_rust_build(**kwargs, worker_threads=4)
@@ -157,8 +164,12 @@ def test_run_rust_build_omits_worker_threads_at_the_default_of_1(
     monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
     monkeypatch.setattr(rust_engine.subprocess, "Popen", _FakePopen)
     rust_engine.run_rust_build(
-        book_id="book", chapters=[], models_dir="models", device="cpu",
-        work_dir=tmp_path, cache_dir="cache",
+        book_id="book",
+        chapters=[],
+        models_dir="models",
+        device="cpu",
+        work_dir=tmp_path,
+        cache_dir="cache",
     )
     assert "--worker-threads" not in _FakePopen.seen["cmd"]
 
@@ -232,8 +243,13 @@ def test_run_build_hands_worker_threads_to_the_rust_orchestrator(
     seen = _record_rust_run(monkeypatch)
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust", worker_threads=4,
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
+        worker_threads=4,
     )
     assert seen["worker_threads"] == 4
 
@@ -245,8 +261,12 @@ def test_run_build_defaults_worker_threads_to_1_for_the_rust_orchestrator(
     seen = _record_rust_run(monkeypatch)
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust",
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
     )
     assert seen["worker_threads"] == 1
 
@@ -282,7 +302,9 @@ def test_source_can_use_debug_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.real_orchestrator
-@pytest.mark.parametrize("damage", [None, "binary", "digest", "profile", "version", "manifest", "json"])
+@pytest.mark.parametrize(
+    "damage", [None, "binary", "digest", "profile", "version", "manifest", "json"]
+)
 def test_installed_helper_only_uses_its_verified_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str | None
 ) -> None:
@@ -323,7 +345,9 @@ def test_env_var_beats_both_built_binaries(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.real_orchestrator
-def test_falls_back_to_path_when_nothing_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_falls_back_to_path_when_nothing_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("SCRIBE_ORCHESTRATOR", raising=False)
     monkeypatch.setattr(rust_engine.shutil, "which", lambda name: f"/on/path/{name}")
     assert rust_engine.find_orchestrator_binary(tmp_path) == "/on/path/scribe-orchestrator"
@@ -453,7 +477,9 @@ class _FakeOrchestrator:
         ([201.0], "unexpected ready chapter"),
     ],
 )
-def test_ready_chapters_are_acknowledged_only_after_admission(tmp_path, monkeypatch, signals, error):
+def test_ready_chapters_are_acknowledged_only_after_admission(
+    tmp_path, monkeypatch, signals, error
+):
     fake = _FakeOrchestrator(
         json.dumps({"type": "chapter_ready", "chapter": index}).encode() for index in signals
     )
@@ -474,8 +500,12 @@ def test_ready_chapters_are_acknowledged_only_after_admission(tmp_path, monkeypa
 
     def run():
         rust_engine.run_rust_build(
-            book_id="book", chapters=[{"index": 201}, {"index": 220}],
-            models_dir="models", device="cpu", work_dir=tmp_path, cache_dir="cache",
+            book_id="book",
+            chapters=[{"index": 201}, {"index": 220}],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
             chapter_ready=accept,
         )
 
@@ -497,8 +527,13 @@ def test_silent_worker_allows_completion_and_cancellation(tmp_path, monkeypatch)
     completed = threading.Event()
     with pytest.raises(BuildStoppedError):
         rust_engine.run_rust_build(
-            book_id="book", chapters=[], models_dir="models", device="cpu",
-            work_dir=tmp_path, cache_dir="cache", on_idle=completed.set,
+            book_id="book",
+            chapters=[],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
+            on_idle=completed.set,
             stopped_fn=completed.is_set,
         )
     assert completed.is_set() and fake.terminated
@@ -521,8 +556,13 @@ def test_orchestrator_progress_reaches_events_jsonl_as_synth_progress(
     events = tmp_path / "events.jsonl"
     with JsonlProgressWriter(events) as writer:
         rust_engine.run_rust_build(
-            book_id="book", chapters=[], models_dir="models", device="cpu",
-            work_dir=tmp_path, cache_dir="cache", progress_listener=writer,
+            book_id="book",
+            chapters=[],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
+            progress_listener=writer,
         )
     records = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
     assert records == [
@@ -542,8 +582,13 @@ def test_stop_terminates_a_silent_orchestrator_and_raises_build_stopped(
     threading.Timer(0.2, stop.set).start()
     with pytest.raises(BuildStoppedError, match="stopped"):
         rust_engine.run_rust_build(
-            book_id="book", chapters=[], models_dir="models", device="cpu",
-            work_dir=tmp_path, cache_dir="cache", stopped_fn=stop.is_set,
+            book_id="book",
+            chapters=[],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
+            stopped_fn=stop.is_set,
         )
     assert fake.terminated and not fake.killed
 
@@ -552,13 +597,21 @@ def test_rendered_sentences_counts_fills_not_cache_hits(tmp_path: Path) -> None:
     results = {
         "book_id": "book",
         "chapters": [
-            {"index": 1, "title": "One", "results": [
-                {"index": 0, "cache_key": "a", "cache_hit": False},
-                {"index": 1, "cache_key": "b", "cache_hit": True},
-            ]},
-            {"index": 2, "title": "Two", "results": [
-                {"index": 0, "cache_key": "c", "cache_hit": False},
-            ]},
+            {
+                "index": 1,
+                "title": "One",
+                "results": [
+                    {"index": 0, "cache_key": "a", "cache_hit": False},
+                    {"index": 1, "cache_key": "b", "cache_hit": True},
+                ],
+            },
+            {
+                "index": 2,
+                "title": "Two",
+                "results": [
+                    {"index": 0, "cache_key": "c", "cache_hit": False},
+                ],
+            },
         ],
     }
     path = tmp_path / "build_results.json"
@@ -574,8 +627,12 @@ def test_run_build_hands_its_stop_check_to_the_rust_orchestrator(
     seen = _record_rust_run(monkeypatch)
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust",
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
     )
     assert callable(seen["stopped_fn"]) and seen["stopped_fn"]() is False
 
@@ -594,8 +651,12 @@ def test_rust_stop_ends_the_build_as_stopped_not_as_a_failure(
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     with pytest.raises(BuildStoppedError, match="stopped"):
         run_build(
-            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-            show_progress=False, orchestration="rust",
+            epub,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            show_progress=False,
+            orchestration="rust",
         )
     assert not list((tmp_path / "out").rglob("manifest.json"))
 
@@ -616,20 +677,32 @@ def test_rust_fills_count_only_in_the_build_that_rendered_them(
             items = []
             for sentence in chapter["sentences"]:
                 get_or_synth(
-                    engine, sentence["text"], sentence["voice"], sentence["speed"],
-                    VOICE_PITCH, kwargs["cache_dir"],
+                    engine,
+                    sentence["text"],
+                    sentence["voice"],
+                    sentence["speed"],
+                    VOICE_PITCH,
+                    kwargs["cache_dir"],
                 )
                 items.append({"index": sentence["sid"], "cache_key": "k", "cache_hit": False})
             sentences_total.append(len(items))
-            chapters.append({"index": chapter["index"], "title": chapter["title"], "results": items})
+            chapters.append(
+                {"index": chapter["index"], "title": chapter["title"], "results": items}
+            )
         out = Path(kwargs["work_dir"]) / "build_results.json"
-        out.write_text(json.dumps({"book_id": kwargs["book_id"], "chapters": chapters}), encoding="utf-8")
+        out.write_text(
+            json.dumps({"book_id": kwargs["book_id"], "chapters": chapters}), encoding="utf-8"
+        )
 
     monkeypatch.setattr(rust_engine, "run_rust_build", fake_orchestrator)
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     result = run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust",
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
     )
     assert sentences_total and result.cache_misses == sum(sentences_total)
     assert result.cache_hits == result.total_sentences - sum(sentences_total)
@@ -638,9 +711,16 @@ def test_rust_fills_count_only_in_the_build_that_rendered_them(
     _rust_fails(monkeypatch, RuntimeError("worker failed before writing results"))
     events = []
     retry = run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "retry", engine=FakeEngine(),
-        show_progress=False, orchestration="rust", engine_auto=True, chapters="2",
-        force_chapters="2", progress_listener=events.append,
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "retry",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
+        engine_auto=True,
+        chapters="2",
+        force_chapters="2",
+        progress_listener=events.append,
     )
     assert retry.rendered == 1
     assert (retry.cache_hits, retry.cache_misses) == (retry.total_sentences, 0)
@@ -662,8 +742,14 @@ def _resolve(
     tier_workers: int = 4,
 ) -> tuple[str, int, int, str]:
     return rust_engine.resolve_engine(
-        requested, device, binary, free_mb, workers, threads,
-        render_speed=render_speed, tier_workers=tier_workers,
+        requested,
+        device,
+        binary,
+        free_mb,
+        workers,
+        threads,
+        render_speed=render_speed,
+        tier_workers=tier_workers,
     )
 
 
@@ -799,14 +885,22 @@ def test_progress_without_fields_is_skipped_not_a_key_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _FakeOrchestrator(
-        [b'{"type":"progress"}\n', b'{"type":"progress","done":1,"total":2,"rtf":0.5,"eta_s":1.0}\n']
+        [
+            b'{"type":"progress"}\n',
+            b'{"type":"progress","done":1,"total":2,"rtf":0.5,"eta_s":1.0}\n',
+        ]
     )
     monkeypatch.setattr(rust_engine, "find_orchestrator_binary", lambda: "scribe-orchestrator")
     monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: fake)
     seen: list[dict] = []
     rust_engine.run_rust_build(
-        book_id="book", chapters=[], models_dir="models", device="cpu",
-        work_dir=tmp_path, cache_dir="cache", progress_listener=seen.append,
+        book_id="book",
+        chapters=[],
+        models_dir="models",
+        device="cpu",
+        work_dir=tmp_path,
+        cache_dir="cache",
+        progress_listener=seen.append,
     )
     assert [event["done"] for event in seen] == [1]
 
@@ -825,8 +919,13 @@ def test_a_failing_progress_listener_terminates_the_orchestrator(
 
     with pytest.raises(ValueError, match="listener broke"):
         rust_engine.run_rust_build(
-            book_id="book", chapters=[], models_dir="models", device="cpu",
-            work_dir=tmp_path, cache_dir="cache", progress_listener=broken,
+            book_id="book",
+            chapters=[],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
+            progress_listener=broken,
         )
     assert fake.terminated
 
@@ -839,8 +938,13 @@ def test_a_stopped_build_never_spawns_the_orchestrator_or_writes_the_manifest(
     monkeypatch.setattr(rust_engine.subprocess, "Popen", lambda cmd, **kwargs: spawned.append(cmd))
     with pytest.raises(BuildStoppedError):
         rust_engine.run_rust_build(
-            book_id="book", chapters=[], models_dir="models", device="cpu",
-            work_dir=tmp_path, cache_dir="cache", stopped_fn=lambda: True,
+            book_id="book",
+            chapters=[],
+            models_dir="models",
+            device="cpu",
+            work_dir=tmp_path,
+            cache_dir="cache",
+            stopped_fn=lambda: True,
         )
     assert spawned == []
     assert not (tmp_path / "build_manifest.json").exists()
@@ -901,8 +1005,14 @@ def test_run_build_sends_rust_workers_to_the_orchestrator_not_the_chapter_thread
     seen = _record_rust_run(monkeypatch)
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust", workers=3, rust_workers=2,
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
+        workers=3,
+        rust_workers=2,
     )
     assert seen["workers"] == 2
 
@@ -937,11 +1047,22 @@ def test_desktop_backend_tracks_actual_render(
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     status = tmp_path / "backend.json"
     events = tmp_path / "events.jsonl"
-    result = CliRunner().invoke(cli.app, [
-        "build", str(epub), "--work-dir", str(tmp_path / "work"),
-        "--out-dir", str(tmp_path / "out"), "--no-progress",
-        "--backend-json", str(status), "--events-jsonl", str(events),
-    ])
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "build",
+            str(epub),
+            "--work-dir",
+            str(tmp_path / "work"),
+            "--out-dir",
+            str(tmp_path / "out"),
+            "--no-progress",
+            "--backend-json",
+            str(status),
+            "--events-jsonl",
+            str(events),
+        ],
+    )
     assert result.exit_code == 0, result.output
     backend = json.loads(status.read_bytes())
     assert backend["engine"] == "python"
@@ -959,8 +1080,13 @@ def test_auto_falls_back_to_python_when_rust_fails(
     _rust_fails(monkeypatch, RuntimeError("orchestrator failed (exit 1)"))
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     result = run_build(
-        epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-        show_progress=False, orchestration="rust", engine_auto=True,
+        epub,
+        work_root=tmp_path / "work",
+        out_dir=tmp_path / "out",
+        engine=FakeEngine(),
+        show_progress=False,
+        orchestration="rust",
+        engine_auto=True,
     )
     line = "rust engine failed: orchestrator failed (exit 1); continuing with the Python engine"
     assert result.rendered == 1 and result.failed == []
@@ -977,8 +1103,12 @@ def test_explicit_rust_failure_still_raises_build_error(
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     with pytest.raises(BuildError, match="rust orchestration failed: orchestrator failed"):
         run_build(
-            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-            show_progress=False, orchestration="rust",
+            epub,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            show_progress=False,
+            orchestration="rust",
         )
 
 
@@ -990,7 +1120,12 @@ def test_auto_does_not_fall_back_when_the_build_is_stopped(
     epub = _make_epub(tmp_path / "book.epub", ["Chapter One"])
     with pytest.raises(BuildStoppedError, match="stopped"):
         run_build(
-            epub, work_root=tmp_path / "work", out_dir=tmp_path / "out", engine=FakeEngine(),
-            show_progress=False, orchestration="rust", engine_auto=True,
+            epub,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            show_progress=False,
+            orchestration="rust",
+            engine_auto=True,
         )
     assert not list((tmp_path / "out").rglob("manifest.json"))

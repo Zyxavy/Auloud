@@ -62,9 +62,7 @@ def _find_models() -> tuple[Path | None, bool]:
     candidates.append(Path("models"))
     candidates.append(Path(__file__).resolve().parent.parent / "models")
     for directory in candidates:
-        if (directory / "kokoro-v1.0.onnx").is_file() and (
-            directory / "voices-v1.0.bin"
-        ).is_file():
+        if (directory / "kokoro-v1.0.onnx").is_file() and (directory / "voices-v1.0.bin").is_file():
             piper_ok = (directory / "piper" / f"{PIPER_VOICE}.onnx").is_file() and (
                 directory / "piper" / f"{PIPER_VOICE}.onnx.json"
             ).is_file()
@@ -199,6 +197,4 @@ def test_mixed_engine_chapter_renders_and_validates(tmp_path: Path) -> None:
         window = audio[start:end]
         assert len(window) > 0, f"empty window for sid {sent['sid']}"
         peak = float(np.max(np.abs(window)))
-        assert peak > 0.005, (
-            f"silent window for sid {sent['sid']} ({sent['speaker']}): peak {peak}"
-        )
+        assert peak > 0.005, f"silent window for sid {sent['sid']} ({sent['speaker']}): peak {peak}"

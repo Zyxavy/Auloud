@@ -291,9 +291,7 @@ def test_pages_from_sentences_groups_first_starts() -> None:
                 id=1,
                 type="para",
                 sentences=[
-                    Sentence(
-                        sid=1, speaker="narrator", start_ms=0, end_ms=100, text="A.", page=1
-                    ),
+                    Sentence(sid=1, speaker="narrator", start_ms=0, end_ms=100, text="A.", page=1),
                     Sentence(
                         sid=2, speaker="narrator", start_ms=600, end_ms=700, text="B.", page=1
                     ),
@@ -324,9 +322,7 @@ def test_pages_from_sentences_none_when_no_provenance() -> None:
             Block(
                 id=1,
                 type="para",
-                sentences=[
-                    Sentence(sid=1, speaker="narrator", start_ms=0, end_ms=500, text="A.")
-                ],
+                sentences=[Sentence(sid=1, speaker="narrator", start_ms=0, end_ms=500, text="A.")],
             )
         ],
     )

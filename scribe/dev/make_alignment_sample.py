@@ -72,14 +72,20 @@ def main() -> None:
             words = list(WORDS.finditer(sentence.text))
             # Count agreement is enough to measure this fixed fixture. A renderer needs a
             # verified text-to-phoneme map before handling arbitrary expansions or compounds.
-            word_timings[sentence.sid] = [
-                {"start": word.start(), "end": word.end(), "onset_ms": round(seconds * 1000)}
-                for word, seconds in zip(words, starts)
-            ] if len(words) == len(starts) else []
+            word_timings[sentence.sid] = (
+                [
+                    {"start": word.start(), "end": word.end(), "onset_ms": round(seconds * 1000)}
+                    for word, seconds in zip(words, starts)
+                ]
+                if len(words) == len(starts)
+                else []
+            )
             return pcm
 
         audio = assemble_chapter(
-            chapter, synth, voice_of=lambda sentence: sentence.speaker,
+            chapter,
+            synth,
+            voice_of=lambda sentence: sentence.speaker,
         )
         chapter.duration_ms = audio.duration_ms
         for sentence, timing in zip(sentences, audio.timings, strict=True):
@@ -90,11 +96,24 @@ def main() -> None:
         sf.write(wav, audio.pcm, audio.sample_rate, subtype="FLOAT")
         encode_assembled_chapter(audio, args.output / f"{prefix}.mp3")
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "64k",
-             str(args.output / f"{prefix}.m4a")], check=True,
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(wav),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64k",
+                str(args.output / f"{prefix}.m4a"),
+            ],
+            check=True,
         )
         (args.output / f"{prefix}.json").write_text(
-            json.dumps(chapter.to_dict(), indent=2) + "\n", encoding="utf-8",
+            json.dumps(chapter.to_dict(), indent=2) + "\n",
+            encoding="utf-8",
         )
         native_rows = []
         for sentence, timing in zip(sentences, audio.timings, strict=True):

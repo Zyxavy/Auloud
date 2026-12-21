@@ -72,9 +72,7 @@ def test_upload_oversize_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert client.get("/api/jobs", headers=headers).json()["jobs"] == []
 
 
-def test_upload_same_name_concurrency(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_upload_same_name_concurrency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("fastapi")  # ui.app needs the ui extra (skip otherwise)
     pytest.importorskip("httpx")
     import ui.app as appmod
@@ -121,9 +119,7 @@ def test_upload_partial_never_drafted(tmp_path: Path) -> None:
 
     (tmp_path / ".upload-deadbeef.part").write_bytes(b"truncated garbage")
     assert ".upload-deadbeef.part" not in [p.name for p in find_source_files(tmp_path)]
-    assert all(
-        ".part" not in str(book.get("source_file") or "") for book in scan_books(tmp_path)
-    )
+    assert all(".part" not in str(book.get("source_file") or "") for book in scan_books(tmp_path))
     client, token = _api_client(tmp_path)
     headers = _auth(token)
     # A ".part" name can never be uploaded as a book (suffix gate first).

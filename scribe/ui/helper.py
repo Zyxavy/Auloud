@@ -107,7 +107,9 @@ def parent_gone(
 
 
 def build_helper_app(
-    workspace: Path | str, token: str, dev_origin: str | None = None,
+    workspace: Path | str,
+    token: str,
+    dev_origin: str | None = None,
     gpu_overlay_dir: Path | None = None,
 ) -> Any:
     """The UI app with token required on every request (helper mode)."""
@@ -117,7 +119,10 @@ def build_helper_app(
         raise HelperError("missing token: set AULOUD_HELPER_TOKEN (never empty)")
     origins = ALLOWED_ORIGINS | ({parse_dev_origin(dev_origin)} if dev_origin else set())
     return create_app(
-        workspace, token=token, token_methods=ALL_METHODS, allowed_origins=frozenset(origins),
+        workspace,
+        token=token,
+        token_methods=ALL_METHODS,
+        allowed_origins=frozenset(origins),
         gpu_overlay_dir=gpu_overlay_dir,
     )
 
@@ -130,9 +135,7 @@ def watchdog_once(
     parent_started_at: str | float | None = None,
 ) -> bool:
     """One watchdog check: stop the server when the parent died (tested)."""
-    if parent_gone(
-        parent_pid, pid_alive_fn=pid_alive_fn, parent_started_at=parent_started_at
-    ):
+    if parent_gone(parent_pid, pid_alive_fn=pid_alive_fn, parent_started_at=parent_started_at):
         server.should_exit = True
         return True
     return False

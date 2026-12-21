@@ -63,9 +63,21 @@ def main():
                 gc.collect()
                 if len(engines) != int(args.retain):
                     raise RuntimeError("Unexpected live engine count")
-                print(json.dumps(dict(retain=args.retain, trial=number, state=state,
-                                      seconds=elapsed, idle_mib=_rss_mb(), engines=len(engines),
-                                      synth_calls=calls, wav_bytes=len(audio))), flush=True)
+                print(
+                    json.dumps(
+                        dict(
+                            retain=args.retain,
+                            trial=number,
+                            state=state,
+                            seconds=elapsed,
+                            idle_mib=_rss_mb(),
+                            engines=len(engines),
+                            synth_calls=calls,
+                            wav_bytes=len(audio),
+                        )
+                    ),
+                    flush=True,
+                )
         retained.cache_clear()
         gc.collect()
         if engines:

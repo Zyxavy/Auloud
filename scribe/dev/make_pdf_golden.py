@@ -209,7 +209,7 @@ the tests fails loudly.
                 f"| {s['end_ms']} | {s.get('page')} | `{s['text']}` |\n"
             )
         readme += f"""
-`pages` marks: `{json.dumps(chapter.get('pages'))}` (each `start_ms` is its
+`pages` marks: `{json.dumps(chapter.get("pages"))}` (each `start_ms` is its
 page's first sentence start).
 
 ## Sizes / durations

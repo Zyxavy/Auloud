@@ -85,13 +85,19 @@ def _check_model(model: str) -> None:
     info = _request("/api/show", {"model": model})
     metadata = info.get("model_info")
     architecture = metadata.get("general.architecture") if isinstance(metadata, dict) else None
-    if (not architecture or architecture == "remote"
-            or info.get("remote_host") or info.get("remote_model")):
+    if (
+        not architecture
+        or architecture == "remote"
+        or info.get("remote_host")
+        or info.get("remote_model")
+    ):
         raise ValueError("Choose a local model with installed weights.")
 
 
 def _low_confidence_quotes(
-    script: dict[str, Any], cast: dict[str, Any], target: tuple[int, int, int] | None,
+    script: dict[str, Any],
+    cast: dict[str, Any],
+    target: tuple[int, int, int] | None,
 ) -> Iterator[tuple[DraftQuote, dict[str, str], str]]:
     for chapter_data in script["chapters"]:
         if target and chapter_data["chapter"] != target[0]:
@@ -122,7 +128,8 @@ def _low_confidence_quotes(
                     "target_paragraph": paragraphs[index][:1200],
                     "target_quote": excerpt,
                     "next_paragraph": paragraphs[index + 1][:650]
-                    if index + 1 < len(blocks) else "",
+                    if index + 1 < len(blocks)
+                    else "",
                 }
                 nearby = []
                 for pos in range(max(0, index - 1), min(len(blocks), index + 2)):
@@ -144,8 +151,13 @@ def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dic
 
 
 def review_quotes(
-    script: dict[str, Any], cast: dict[str, Any], *, model: str, limit: int,
-    target: tuple[int, int, int] | None = None, expected_text: str | None = None,
+    script: dict[str, Any],
+    cast: dict[str, Any],
+    *,
+    model: str,
+    limit: int,
+    target: tuple[int, int, int] | None = None,
+    expected_text: str | None = None,
 ) -> list[dict[str, Any]]:
     """Use the same draft and cast snapshot throughout a review request."""
     if not isinstance(script, dict) or not isinstance(script.get("chapters"), list):
@@ -166,27 +178,31 @@ def review_quotes(
         if not proposals:
             _check_model(model)
         start = time.perf_counter()
-        response = _request("/api/generate", {
-            "model": model,
-            "system": _SYSTEM,
-            "prompt": json.dumps({"cast_ids": characters, **context}, ensure_ascii=False),
-            "stream": False,
-            "think": False,
-            "options": {"temperature": 0, "num_predict": 96},
-            "format": {
-                "type": "object",
-                "properties": {"speaker": {"enum": [*characters, None]}},
-                "required": ["speaker"],
-                "additionalProperties": False,
+        response = _request(
+            "/api/generate",
+            {
+                "model": model,
+                "system": _SYSTEM,
+                "prompt": json.dumps({"cast_ids": characters, **context}, ensure_ascii=False),
+                "stream": False,
+                "think": False,
+                "options": {"temperature": 0, "num_predict": 96},
+                "format": {
+                    "type": "object",
+                    "properties": {"speaker": {"enum": [*characters, None]}},
+                    "required": ["speaker"],
+                    "additionalProperties": False,
+                },
             },
-        })
+        )
         raw = response.get("response")
         try:
             answer = json.loads(raw) if isinstance(raw, str) else None
         except (ValueError, RecursionError):
             answer = None
         if (
-            response.get("done") is not True or not isinstance(answer, dict)
+            response.get("done") is not True
+            or not isinstance(answer, dict)
             or answer.keys() != {"speaker"}
             or (answer["speaker"] is not None and answer["speaker"] not in characters)
         ):
@@ -195,23 +211,30 @@ def review_quotes(
         evidence = None
         if speaker is not None:
             names = [speaker, *cast.get(ALIASES_KEY, {}).get(speaker, [])]
-            evidence = next((
-                name for name in names
-                if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", narration, re.IGNORECASE)
-            ), None)
+            evidence = next(
+                (
+                    name
+                    for name in names
+                    if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", narration, re.IGNORECASE)
+                ),
+                None,
+            )
             if evidence is None:
                 speaker = None
-        proposals.append({
-            **key,
-            "text": context["target_quote"],
-            "rule_speaker": current,
-            "model_speaker": answer["speaker"],
-            "suggested_speaker": speaker,
-            "evidence": evidence,
-            "elapsed_ms": round((time.perf_counter() - start) * 1000),
-            "override": (
-                {"op": "add_override", **key, "speaker": speaker}
-                if speaker is not None and speaker != current else None
-            ),
-        })
+        proposals.append(
+            {
+                **key,
+                "text": context["target_quote"],
+                "rule_speaker": current,
+                "model_speaker": answer["speaker"],
+                "suggested_speaker": speaker,
+                "evidence": evidence,
+                "elapsed_ms": round((time.perf_counter() - start) * 1000),
+                "override": (
+                    {"op": "add_override", **key, "speaker": speaker}
+                    if speaker is not None and speaker != current
+                    else None
+                ),
+            }
+        )
     return proposals

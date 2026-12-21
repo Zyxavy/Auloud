@@ -170,7 +170,8 @@ def test_helper_stages_matching_release_artifact(tmp_path: Path, monkeypatch) ->
     data = json.loads(manifest.read_bytes())
     assert (helper / binary.name).read_bytes() == binary.read_bytes()
     assert data["orchestrator"] == {
-        "version": data["scribe"]["version"], "profile": "release",
+        "version": data["scribe"]["version"],
+        "profile": "release",
         "sha256": package_helper.sha256_of(binary),
     }
     assert data["files"][0]["path"] == binary.name

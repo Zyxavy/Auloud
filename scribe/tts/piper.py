@@ -148,10 +148,7 @@ class PiperEngine(TTSEngine):
 
         config = SynthesisConfig(length_scale=1.0 / float(speed))
         chunks = list(backend.synthesize(text, config))
-        parts = [
-            np.asarray(chunk.audio_float_array, dtype=np.float32).ravel()
-            for chunk in chunks
-        ]
+        parts = [np.asarray(chunk.audio_float_array, dtype=np.float32).ravel() for chunk in chunks]
         mono = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
         # Native rate comes from the chunks (16 or 22.05 kHz on real
         # voices); fakes in tests may omit it, and then the audio is

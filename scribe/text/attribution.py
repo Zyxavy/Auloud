@@ -293,13 +293,13 @@ class _Tag:
     introductory: bool = False
 
 
-def _tags(
-    context: QuoteContext, parsed: ParagraphDialogue, span: tuple[int, int]
-) -> list[_Tag]:
+def _tags(context: QuoteContext, parsed: ParagraphDialogue, span: tuple[int, int]) -> list[_Tag]:
     """Adjacent narration in priority order, or a standalone quote's introduction."""
     first, last = span
     if (
-        first == 0 and last == len(parsed.sentences) - 1 and not context.continued
+        first == 0
+        and last == len(parsed.sentences) - 1
+        and not context.continued
         and context.prev_text.rstrip().endswith((":", "\u2014", "\u2013"))
     ):
         previous = split_paragraph_dialogue(context.prev_text).sentences
@@ -325,7 +325,8 @@ def _tag_candidates(
     for tag in tags:
         doc = docs[tag.text.strip()]
         if tag.introductory and not any(
-            token.dep_ == "ROOT" and token.lemma_.lower() in SPEECH_VERBS
+            token.dep_ == "ROOT"
+            and token.lemma_.lower() in SPEECH_VERBS
             and any(c.dep_ == "nsubj" and c.pos_ == "PROPN" for c in token.children)
             for token in doc
         ):
@@ -457,9 +458,7 @@ def _attribute_chapter(contexts: Iterable[QuoteContext], nlp: Any | None) -> lis
         span = _quote_span(parsed, context.quote)
         tags = _tags(context, parsed, span) if span is not None else []
         prepared.append((context, parsed, span, tags))
-    docs = parse_unique(
-        (tag.text.strip() for _, _, _, tags in prepared for tag in tags), nlp=nlp
-    )
+    docs = parse_unique((tag.text.strip() for _, _, _, tags in prepared for tag in tags), nlp=nlp)
     attributions: list[Attribution] = []
     history: list[_HistoryEntry] = []
     prev_context: QuoteContext | None = None

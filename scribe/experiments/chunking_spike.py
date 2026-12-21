@@ -356,9 +356,7 @@ def measure(
                 if error is not None:
                     result.boundary_error_ms.append(error)
             if len(texts) >= 2:
-                ab_groups.append(
-                    (audio, rate, np.concatenate(standalone_audio), rate)
-                )
+                ab_groups.append((audio, rate, np.concatenate(standalone_audio), rate))
 
         results.append(result)
 

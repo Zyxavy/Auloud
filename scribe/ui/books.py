@@ -253,9 +253,7 @@ def has_cast_edits(work_dir: Path) -> bool:
     if not (script.is_file() and cast.is_file()):
         return False
     try:
-        return (
-            cast.stat().st_mtime > script.stat().st_mtime + CAST_EDIT_TOLERANCE_S
-        )
+        return cast.stat().st_mtime > script.stat().st_mtime + CAST_EDIT_TOLERANCE_S
     except OSError:
         return False
 
@@ -613,11 +611,7 @@ def scan_books(
             else:
                 source = manifest.get("source")
                 sha = source.get("sha256") if isinstance(source, dict) else None
-                if (
-                    isinstance(sha, str)
-                    and len(sha) == 64
-                    and book_id_for_sha256 is not None
-                ):
+                if isinstance(sha, str) and len(sha) == 64 and book_id_for_sha256 is not None:
                     try:
                         candidate = book_id_for_sha256(sha)
                     except Exception:
@@ -715,10 +709,7 @@ def get_book_detail(
     known = (
         work_exists
         or book_id in jobs
-        or any(
-            (_book_id_for_source(p) or (None,))[0] == book_id
-            for p in find_source_files(root)
-        )
+        or any((_book_id_for_source(p) or (None,))[0] == book_id for p in find_source_files(root))
     )
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
@@ -814,9 +805,7 @@ def get_book_detail(
                 break
 
     cast = (
-        _read_cast_summary(work_dir)
-        if work_dir.is_dir()
-        else _read_cast_summary(root / "__none__")
+        _read_cast_summary(work_dir) if work_dir.is_dir() else _read_cast_summary(root / "__none__")
     )
     rendering = is_rendering(work_dir) if work_dir.is_dir() else False
     tail = read_events_tail(work_dir) if work_dir.is_dir() else None
@@ -878,15 +867,11 @@ def get_book_detail(
         record = None
         _is_on_tablet_detail = None  # type: ignore[assignment]
     mapped_ids = [
-        str(b.get("id"))
-        for b in mapped_bundles
-        if isinstance(b.get("id"), str) and b.get("id")
+        str(b.get("id")) for b in mapped_bundles if isinstance(b.get("id"), str) and b.get("id")
     ]
     try:
         on_tablet = bool(
-            _is_on_tablet_detail(record, mapped_ids)
-            if _is_on_tablet_detail is not None
-            else False
+            _is_on_tablet_detail(record, mapped_ids) if _is_on_tablet_detail is not None else False
         )
     except Exception:
         on_tablet = False
@@ -1044,7 +1029,5 @@ def delete_book(
             had_mem = False
 
     if not removed and not had_mem:
-        raise KeyError(
-            f"{book_id}: book-not-found: no source, work folder, bundle or job matches"
-        )
+        raise KeyError(f"{book_id}: book-not-found: no source, work folder, bundle or job matches")
     return {"book_id": book_id, "removed": removed}

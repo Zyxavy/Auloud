@@ -152,9 +152,7 @@ def test_events_jsonl_matches_result_counts(tmp_path: Path) -> None:
 
 def test_range_build_renumbers_validates_and_keeps_full_id(tmp_path: Path) -> None:
     _needs_ffmpeg()
-    epub_path = _make_epub(
-        tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"]
-    )
+    epub_path = _make_epub(tmp_path / "book.epub", ["Chapter One", "Chapter Two", "Chapter Three"])
     book_id, sha = book_id_for_file(epub_path)
     # Full build first (existing behavior: consecutive 1..N, id unchanged).
     full = run_build(
@@ -186,9 +184,7 @@ def test_range_build_renumbers_validates_and_keeps_full_id(tmp_path: Path) -> No
     assert partial.selected_chapters == [2]
     expected_id = book_id_for_range(sha, [2])
     assert partial.book_id == expected_id != book_id
-    pmanifest = json.loads(
-        (tmp_path / "out-part" / "manifest.json").read_text(encoding="utf-8")
-    )
+    pmanifest = json.loads((tmp_path / "out-part" / "manifest.json").read_text(encoding="utf-8"))
     assert pmanifest["id"] == expected_id
     assert pmanifest["spec_version"] == "1.2"
     assert [c["index"] for c in pmanifest["chapters"]] == [1]
@@ -348,8 +344,7 @@ def test_second_concurrent_build_fails_cleanly(tmp_path: Path) -> None:
 
     _now = datetime.now(_tz.utc).isoformat().replace("+00:00", "Z")
     (work_book / LOCK_FILENAME).write_text(
-        _json.dumps({"pid": holder_pid, "started_at": _now, "cmd": "other-build"})
-        + "\n",
+        _json.dumps({"pid": holder_pid, "started_at": _now, "cmd": "other-build"}) + "\n",
         encoding="utf-8",
     )
     try:
@@ -382,8 +377,7 @@ def test_stale_lock_with_dead_pid_is_replaced(tmp_path: Path) -> None:
     folder = tmp_path / "book-work"
     folder.mkdir()
     (folder / LOCK_FILENAME).write_text(
-        _json.dumps({"pid": 999999, "started_at": "2000-01-01T00:00:00Z", "cmd": "dead"})
-        + "\n",
+        _json.dumps({"pid": 999999, "started_at": "2000-01-01T00:00:00Z", "cmd": "dead"}) + "\n",
         encoding="utf-8",
     )
     lock = acquire_work_lock(folder, cmd="fresh")
@@ -511,9 +505,7 @@ def test_nvidia_dll_dirs_empty_without_wheels(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows wheel layout")
-def test_nvidia_dll_dirs_finds_wheel_bins(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_nvidia_dll_dirs_finds_wheel_bins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
     import device as _device

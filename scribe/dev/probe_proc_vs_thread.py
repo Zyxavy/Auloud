@@ -46,8 +46,18 @@ def worker(name: str, texts: list[str], voice: str, threads: int, barrier, q) ->
         t0 = time.time()
         wall, _, ms = base.run_timed([engine], [threads], texts, voice)
         t1 = time.time()
-        q.put({"name": name, "n": len(texts), "t0": t0, "t1": t1, "wall_s": wall,
-               "ms_mean": base.mean(ms), "ms_p95": float(np.percentile(ms, 95)), "providers": active})
+        q.put(
+            {
+                "name": name,
+                "n": len(texts),
+                "t0": t0,
+                "t1": t1,
+                "wall_s": wall,
+                "ms_mean": base.mean(ms),
+                "ms_p95": float(np.percentile(ms, 95)),
+                "providers": active,
+            }
+        )
     except Exception as exc:
         try:
             barrier.abort()
@@ -66,8 +76,10 @@ def run_config(texts: list[str], voice: str, procs: int, threads: int) -> dict:
     base_mem = base.read_gpu()
     sampler = base.GpuSampler()
     sampler.start()
-    ps = [ctx.Process(target=worker, args=(f"w{i}", chunk, voice, threads, barrier, q))
-          for i, chunk in enumerate(chunks)]
+    ps = [
+        ctx.Process(target=worker, args=(f"w{i}", chunk, voice, threads, barrier, q))
+        for i, chunk in enumerate(chunks)
+    ]
     for p in ps:
         p.start()
     status, results = "OK", []
@@ -90,8 +102,13 @@ def run_config(texts: list[str], voice: str, procs: int, threads: int) -> dict:
     errors = [r["error"] for r in results if "error" in r]
     if errors:
         status = "ERROR " + "; ".join(errors[:2])
-    out = {"config": label, "procs": procs, "threads": threads, "status": status,
-           "vram_base_mb": base_mem[1] if base_mem else None}
+    out = {
+        "config": label,
+        "procs": procs,
+        "threads": threads,
+        "status": status,
+        "vram_base_mb": base_mem[1] if base_mem else None,
+    }
     if status != "OK":
         return out
     start = min(r["t0"] for r in results)
@@ -104,10 +121,19 @@ def run_config(texts: list[str], voice: str, procs: int, threads: int) -> dict:
         gpu_util_mean=util,
         vram_peak_mb=peak,
         providers=results[0]["providers"],
-        per_proc=[{"name": r["name"], "n": r["n"], "start_rel_s": r["t0"] - start,
-                   "end_rel_s": r["t1"] - start, "wall_s": r["wall_s"],
-                   "sent_per_s": r["n"] / r["wall_s"], "ms_mean": r["ms_mean"], "ms_p95": r["ms_p95"]}
-                  for r in sorted(results, key=lambda r: r["name"])],
+        per_proc=[
+            {
+                "name": r["name"],
+                "n": r["n"],
+                "start_rel_s": r["t0"] - start,
+                "end_rel_s": r["t1"] - start,
+                "wall_s": r["wall_s"],
+                "sent_per_s": r["n"] / r["wall_s"],
+                "ms_mean": r["ms_mean"],
+                "ms_p95": r["ms_p95"],
+            }
+            for r in sorted(results, key=lambda r: r["name"])
+        ],
     )
     return out
 
@@ -117,7 +143,10 @@ def verdict(ratio: float) -> str:
         return "rule: P2T4 > 1.3x P1T8, so in-process contention (GIL/host) is the limiter"
     if abs(ratio - 1.0) <= 0.10:
         return "rule: P2T4 within 10% of P1T8, so the device/driver is the limiter"
-    return "rule: neither branch applies (ratio between 0.9 and 1.3 outside the 10% band, or below 0.9)"
+    return (
+        "rule: neither branch applies (ratio between "
+        "0.9 and 1.3 outside the 10% band, or below 0.9)"
+    )
 
 
 def main() -> None:
@@ -138,19 +167,31 @@ def main() -> None:
         r = results["P4T2"]
         print(f"P4T2: {r['status']} {r.get('sent_per_s', 0):.3f} sent/s", flush=True)
     else:
-        results["P4T2"] = {"config": "P4T2", "status": f"SKIPPED: P2T4 peak {p2.get('vram_peak_mb')} MB not under {VRAM_GATE_MB} MB"}
+        results["P4T2"] = {
+            "config": "P4T2",
+            "status": f"SKIPPED: P2T4 peak {p2.get('vram_peak_mb')} MB not under {VRAM_GATE_MB} MB",
+        }
         print(f"P4T2: {results['P4T2']['status']}", flush=True)
     print()
-    head = f"{'config':<8}{'status':<10}{'sent/s':>8}{'window_s':>10}{'GPU%':>7}{'VRAM_peak':>11}{'VRAM_base':>11}  per-process (start..end s, sent/s)"
+    head = (
+        f"{'config':<8}{'status':<10}{'sent/s':>8}{'window_s':>10}{'GPU%':>7}"
+        f"{'VRAM_peak':>11}{'VRAM_base':>11}  per-process (start..end s, sent/s)"
+    )
     print(head)
     print("-" * len(head))
     for label, r in results.items():
         if r["status"] != "OK":
             print(f"{label:<8}{r['status']}")
             continue
-        procs = " | ".join(f"{p['start_rel_s']:.1f}..{p['end_rel_s']:.1f} {p['sent_per_s']:.2f}" for p in r["per_proc"])
-        print(f"{label:<8}{'OK':<10}{r['sent_per_s']:>8.3f}{r['window_s']:>10.1f}{(r['gpu_util_mean'] or 0):>7.1f}"
-              f"{r['vram_peak_mb']:>11.0f}{(r['vram_base_mb'] or 0):>11.0f}  {procs}")
+        procs = " | ".join(
+            f"{p['start_rel_s']:.1f}..{p['end_rel_s']:.1f} {p['sent_per_s']:.2f}"
+            for p in r["per_proc"]
+        )
+        print(
+            f"{label:<8}{'OK':<10}{r['sent_per_s']:>8.3f}"
+            f"{r['window_s']:>10.1f}{(r['gpu_util_mean'] or 0):>7.1f}"
+            f"{r['vram_peak_mb']:>11.0f}{(r['vram_base_mb'] or 0):>11.0f}  {procs}"
+        )
     p1 = results["P1T8"]
     if p1["status"] == "OK" and p2["status"] == "OK":
         ratio = p2["sent_per_s"] / p1["sent_per_s"]

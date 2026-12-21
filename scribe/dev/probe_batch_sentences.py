@@ -100,11 +100,15 @@ def group_synth(kok, texts: list[str], voice: str) -> list[np.ndarray]:
             continue
         known = kok.tokenizer.known(p)
         trimmed, (head, _) = trim_audio(raw)
-        local = np.clip(edges[starts[i] : starts[i] + len(known) + 1] - bounds[i] - head, 0, len(trimmed))
+        local = np.clip(
+            edges[starts[i] : starts[i] + len(known) + 1] - bounds[i] - head, 0, len(trimmed)
+        )
         if len(trimmed) == 0:
             out.append(trimmed)
             continue
-        piece, _ = insert_pauses(trimmed, timings(known, local, SR), SR, SENTENCE_PAUSE, CLAUSE_PAUSE)
+        piece, _ = insert_pauses(
+            trimmed, timings(known, local, SR), SR, SENTENCE_PAUSE, CLAUSE_PAUSE
+        )
         out.append(piece.astype(np.float32, copy=False))
     return out
 
@@ -198,7 +202,9 @@ def child(work: Path, key: str, out: Path) -> None:
         "sentences": len(texts),
         "jobs": len(groups),
         "group_sizes": [len(g) for g in groups],
-        "group_tokens": [len(kok.tokenizer.tokenize(" ".join(phon[i] for i in g), limit=None)) for g in groups],
+        "group_tokens": [
+            len(kok.tokenizer.tokenize(" ".join(phon[i] for i in g), limit=None)) for g in groups
+        ],
         "wall_s": wall,
         "sent_per_s": len(texts) / wall,
         "infer_calls": calls[0],
@@ -218,13 +224,25 @@ def child(work: Path, key: str, out: Path) -> None:
 
 def run_child(key: str, work: Path, out: Path) -> dict:
     log = out / f"log_{key}.txt"
-    cmd = [sys.executable, str(Path(__file__).resolve()), str(work), "--case", key, "--out", str(out)]
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(work),
+        "--case",
+        key,
+        "--out",
+        str(out),
+    ]
     t0 = time.perf_counter()
     try:
         with open(log, "w", encoding="utf-8") as fh:
             proc = subprocess.run(
-                cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=CASE_TIMEOUT_S,
-                env={**os.environ, "PYTHONUTF8": "1"}, cwd=str(base.ROOT),
+                cmd,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                timeout=CASE_TIMEOUT_S,
+                env={**os.environ, "PYTHONUTF8": "1"},
+                cwd=str(base.ROOT),
             )
     except subprocess.TimeoutExpired:
         return {"status": f"TIMEOUT after {CASE_TIMEOUT_S} s"}
@@ -262,16 +280,20 @@ def compare(ref, test, n: int) -> list[dict]:
     for i in range(n):
         a = ref[f"arr_{i}"].astype(np.float64)
         b = test[f"arr_{i}"].astype(np.float64)
-        rows.append({
-            "i": i,
-            "ref_len": len(a),
-            "test_len": len(b),
-            "ratio": len(b) / len(a) if len(a) else float("nan"),
-            "ref_first": rms(a[:480]), "ref_last": rms(a[-480:]),
-            "test_first": rms(b[:480]), "test_last": rms(b[-480:]),
-            "corr": pearson(envelope(a), envelope(b)),
-            "flag": "EMPTY" if len(b) == 0 else ("UNDER50" if len(b) < 0.5 * len(a) else ""),
-        })
+        rows.append(
+            {
+                "i": i,
+                "ref_len": len(a),
+                "test_len": len(b),
+                "ratio": len(b) / len(a) if len(a) else float("nan"),
+                "ref_first": rms(a[:480]),
+                "ref_last": rms(a[-480:]),
+                "test_first": rms(b[:480]),
+                "test_last": rms(b[-480:]),
+                "corr": pearson(envelope(a), envelope(b)),
+                "flag": "EMPTY" if len(b) == 0 else ("UNDER50" if len(b) < 0.5 * len(a) else ""),
+            }
+        )
     return rows
 
 
@@ -280,18 +302,25 @@ def summarize(rows: list[dict], ref_len_total: int, test_len_total: int) -> dict
     corrs = np.array([r["corr"] for r in rows if r["corr"] == r["corr"]])
     worst = sorted(rows, key=lambda r: r["corr"] if r["corr"] == r["corr"] else -2.0)[:3]
     return {
-        "ratio_mean": float(ratios.mean()), "ratio_min": float(ratios.min()), "ratio_max": float(ratios.max()),
+        "ratio_mean": float(ratios.mean()),
+        "ratio_min": float(ratios.min()),
+        "ratio_max": float(ratios.max()),
         "ratio_outside_0.85_1.15": int(((ratios < 0.85) | (ratios > 1.15)).sum()),
-        "corr_mean": float(corrs.mean()), "corr_median": float(np.median(corrs)), "corr_min": float(corrs.min()),
+        "corr_mean": float(corrs.mean()),
+        "corr_median": float(np.median(corrs)),
+        "corr_min": float(corrs.min()),
         "corr_nan": len(rows) - len(corrs),
         "worst_corr": [(r["i"], round(r["corr"], 4)) for r in worst],
         "flags": [(r["i"], r["flag"]) for r in rows if r["flag"]],
         "edge_rms_test_max": float(max(max(r["test_first"], r["test_last"]) for r in rows)),
         "edge_rms_ref_max": float(max(max(r["ref_first"], r["ref_last"]) for r in rows)),
-        "edge_rms_test_mean": float(np.mean([(r["test_first"] + r["test_last"]) / 2 for r in rows])),
+        "edge_rms_test_mean": float(
+            np.mean([(r["test_first"] + r["test_last"]) / 2 for r in rows])
+        ),
         "edge_rms_ref_mean": float(np.mean([(r["ref_first"] + r["ref_last"]) / 2 for r in rows])),
         "total_len_ratio": test_len_total / ref_len_total,
-        "total_s_test": test_len_total / SR, "total_s_ref": ref_len_total / SR,
+        "total_s_test": test_len_total / SR,
+        "total_s_ref": ref_len_total / SR,
     }
 
 
@@ -304,9 +333,15 @@ def driver(work: Path) -> None:
     results: dict[str, dict] = {}
     for key in CASES:
         results[key] = run_child(key, work, out)
-        print(f"{key}: {results[key]['status']} ({results[key].get('elapsed_s', 0):.0f} s)", flush=True)
+        print(
+            f"{key}: {results[key]['status']} ({results[key].get('elapsed_s', 0):.0f} s)",
+            flush=True,
+        )
     print()
-    head = f"{'case':<7}{'status':<9}{'jobs':>5}{'infer':>6}{'wall_s':>8}{'sent/s':>8}{'call_ms':>9}{'call_p95':>9}{'GPU%':>7}{'VRAM_MB':>9}  groups"
+    head = (
+        f"{'case':<7}{'status':<9}{'jobs':>5}{'infer':>6}{'wall_s':>8}{'sent/s':>8}"
+        f"{'call_ms':>9}{'call_p95':>9}{'GPU%':>7}{'VRAM_MB':>9}  groups"
+    )
     print(head)
     print("-" * len(head))
     for key, r in results.items():
@@ -314,9 +349,12 @@ def driver(work: Path) -> None:
             print(f"{key:<7}{r['status']}")
             continue
         sizes = r["group_sizes"]
-        print(f"{key:<7}{'OK':<9}{r['jobs']:>5}{r['infer_calls']:>6}{r['wall_s']:>8.1f}{r['sent_per_s']:>8.3f}"
-              f"{r['call_ms_mean']:>9.0f}{r['call_ms_p95']:>9.0f}{(r['util_mean'] or 0):>7.1f}{r['vram_peak_mb']:>9.0f}"
-              f"  {min(sizes)}-{max(sizes)} sent/call, {sum(sizes)} sent")
+        print(
+            f"{key:<7}{'OK':<9}{r['jobs']:>5}{r['infer_calls']:>6}{r['wall_s']:>8.1f}{r['sent_per_s']:>8.3f}"
+            f"{r['call_ms_mean']:>9.0f}{r['call_ms_p95']:>9.0f}"
+            f"{(r['util_mean'] or 0):>7.1f}{r['vram_peak_mb']:>9.0f}"
+            f"  {min(sizes)}-{max(sizes)} sent/call, {sum(sizes)} sent"
+        )
     quality = {}
     if results["R_t1"]["status"] == "OK":
         ref = np.load(out / "R_t1.npz")
@@ -334,16 +372,26 @@ def driver(work: Path) -> None:
                 base_key = key.replace("_t8", "_t1")
                 a = np.load(out / f"{base_key}.npz")
                 b = np.load(out / f"{key}.npz")
-                same = all(len(a[f"arr_{i}"]) == len(b[f"arr_{i}"]) and np.array_equal(a[f"arr_{i}"], b[f"arr_{i}"]) for i in range(len(texts)))
+                same = all(
+                    len(a[f"arr_{i}"]) == len(b[f"arr_{i}"])
+                    and np.array_equal(a[f"arr_{i}"], b[f"arr_{i}"])
+                    for i in range(len(texts))
+                )
                 print(f"determinism {key} vs {base_key}: identical audio = {same}")
     print()
     for key, q in quality.items():
         s = q["summary"]
-        print(f"{key} vs R_t1: ratio mean {s['ratio_mean']:.3f} min {s['ratio_min']:.3f} max {s['ratio_max']:.3f}, "
-              f"outside 0.85-1.15: {s['ratio_outside_0.85_1.15']}, corr mean {s['corr_mean']:.3f} median {s['corr_median']:.3f} "
-              f"min {s['corr_min']:.3f} nan {s['corr_nan']}, edge RMS max test {s['edge_rms_test_max']:.4f} ref {s['edge_rms_ref_max']:.4f}, "
-              f"total len ratio {s['total_len_ratio']:.4f} ({s['total_s_test']:.1f} s vs {s['total_s_ref']:.1f} s), "
-              f"worst {s['worst_corr']}, flags {s['flags']}")
+        print(
+            f"{key} vs R_t1: ratio mean {s['ratio_mean']:.3f} "
+            f"min {s['ratio_min']:.3f} max {s['ratio_max']:.3f}, "
+            f"outside 0.85-1.15: {s['ratio_outside_0.85_1.15']}, corr "
+            f"mean {s['corr_mean']:.3f} median {s['corr_median']:.3f} "
+            f"min {s['corr_min']:.3f} nan {s['corr_nan']}, edge RMS max test "
+            f"{s['edge_rms_test_max']:.4f} ref {s['edge_rms_ref_max']:.4f}, "
+            f"total len ratio {s['total_len_ratio']:.4f} ("
+            f"{s['total_s_test']:.1f} s vs {s['total_s_ref']:.1f} s), "
+            f"worst {s['worst_corr']}, flags {s['flags']}"
+        )
     wav_dir = Path(tempfile.mkdtemp(prefix="auloud_batch_wav_"))
     if "G8_t1" in quality:
         rows = quality["G8_t1"]["rows"]
@@ -355,12 +403,21 @@ def driver(work: Path) -> None:
             base.write_wav(wav_dir / f"s{i:02d}_R.wav", ref[f"arr_{i}"])
             base.write_wav(wav_dir / f"s{i:02d}_G8.wav", test[f"arr_{i}"])
         print(f"WAV pairs (R then G8), worst 3 first then 3 random: {wav_dir}  sentences {picks}")
-    (out / "summary.json").write_text(json.dumps({"results": results, "quality": {k: v["summary"] for k, v in quality.items()}}, indent=2, default=str), encoding="utf-8")
+    (out / "summary.json").write_text(
+        json.dumps(
+            {"results": results, "quality": {k: v["summary"] for k, v in quality.items()}},
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
     print(f"summary: {out / 'summary.json'}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="RT5 spike 1: multi-sentence Kokoro calls (throwaway).")
+    ap = argparse.ArgumentParser(
+        description="RT5 spike 1: multi-sentence Kokoro calls (throwaway)."
+    )
     ap.add_argument("work_dir", type=Path)
     ap.add_argument("--case", choices=sorted(CASES))
     ap.add_argument("--out", type=Path)

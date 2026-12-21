@@ -373,9 +373,7 @@ def test_sample_post_with_engine_piper_creates_piper_job(tmp_path: Path) -> None
 def test_sample_post_with_bad_engine_is_400(tmp_path: Path) -> None:
     client, token = _api_client(tmp_path, voices_version=VERSION_A)
     headers = _auth(token)
-    bad = client.post(
-        "/api/voices/sample", json={"engine": "espeak"}, headers=headers
-    )
+    bad = client.post("/api/voices/sample", json={"engine": "espeak"}, headers=headers)
     assert bad.status_code == 400, bad.text
     assert bad.json()["rule"] == "bad-request"
 

@@ -43,7 +43,7 @@ _spec.loader.exec_module(gen_licenses)
 MIT_TEXT = (
     "MIT License\n\nCopyright (c) 2026 Test\n\n"
     "Permission is hereby granted, free of charge, to any person obtaining a copy "
-    "of this software and associated documentation files (the \"Software\"), to deal "
+    'of this software and associated documentation files (the "Software"), to deal '
     "in the Software without restriction.\n"
 )
 

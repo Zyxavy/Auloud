@@ -113,9 +113,7 @@ def _write_voice_archive(path: Path, names: list[str]) -> None:
 def test_engine_voice_names_reads_archive_keys(tmp_path: Path) -> None:
     from tts.voices import VOICES_ARCHIVE_FILENAME, engine_voice_names
 
-    _write_voice_archive(
-        tmp_path / VOICES_ARCHIVE_FILENAME, ["zm_yunxi", "af_heart", "am_adam"]
-    )
+    _write_voice_archive(tmp_path / VOICES_ARCHIVE_FILENAME, ["zm_yunxi", "af_heart", "am_adam"])
     assert engine_voice_names(tmp_path) == ["af_heart", "am_adam", "zm_yunxi"]
 
 
@@ -146,9 +144,7 @@ def test_engine_voice_names_piper_scans_pairs(tmp_path: Path) -> None:
     from tts.voices import VOICES_ARCHIVE_FILENAME
 
     assert engine_voice_names(tmp_path) is None
-    _write_voice_archive(
-        tmp_path / VOICES_ARCHIVE_FILENAME, ["af_heart", "am_adam"]
-    )
+    _write_voice_archive(tmp_path / VOICES_ARCHIVE_FILENAME, ["af_heart", "am_adam"])
     assert engine_voice_names(tmp_path) == ["af_heart", "am_adam"]
 
 

@@ -72,9 +72,7 @@ def export_m4b(
     bundle = Path(bundle)
     manifest = _read_manifest(bundle)
     chapters = manifest.get("chapters") or []
-    rendered = [
-        c for c in chapters if c.get("audio") and c.get("duration_ms") is not None
-    ]
+    rendered = [c for c in chapters if c.get("audio") and c.get("duration_ms") is not None]
     if not rendered:
         raise M4BError("bundle has no rendered chapters with audio")
 
@@ -146,18 +144,30 @@ def export_m4b(
         cmd = [
             ffmpeg,
             "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(concat_file),
-            "-i", str(meta_file),
-            "-map", "0:a",
-            "-map_metadata", "1",
-            "-c:a", "aac",
-            "-b:a", f"{bitrate_kbps}k",
-            "-ar", str(sample_rate),
-            "-ac", "1",
-            "-af", "loudnorm=I=-18:TP=-1.5:LRA=11",
-            "-movflags", "+faststart",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_file),
+            "-i",
+            str(meta_file),
+            "-map",
+            "0:a",
+            "-map_metadata",
+            "1",
+            "-c:a",
+            "aac",
+            "-b:a",
+            f"{bitrate_kbps}k",
+            "-ar",
+            str(sample_rate),
+            "-ac",
+            "1",
+            "-af",
+            "loudnorm=I=-18:TP=-1.5:LRA=11",
+            "-movflags",
+            "+faststart",
             str(resolved_output),
         ]
         try:
@@ -207,7 +217,13 @@ def main(argv=None):
     parser.add_argument("--author", default=None)
     parser.add_argument("--narrator", default=None)
     args = parser.parse_args(argv)
-    res = export_m4b(args.bundle, output=args.output, title=args.title, author=args.author, narrator=args.narrator)
+    res = export_m4b(
+        args.bundle,
+        output=args.output,
+        title=args.title,
+        author=args.author,
+        narrator=args.narrator,
+    )
     print(f"wrote {res.path} ({res.chapter_count} chapters)")
 
 

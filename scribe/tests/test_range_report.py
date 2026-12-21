@@ -63,8 +63,10 @@ def test_export_compares_source_order_and_keeps_millisecond_boundaries(tmp_path)
 
 
 def test_dialogue_alternates_long_and_short_frames_without_changing_ids(tmp_path):
-    chapters = [{"blocks": [{"sentences": [{"sid": 1, "text": "Heading"},
-                                           {"sid": 2, "text": "Original"}]}]} for _ in range(207)]
+    chapters = [
+        {"blocks": [{"sentences": [{"sid": 1, "text": "Heading"}, {"sid": 2, "text": "Original"}]}]}
+        for _ in range(207)
+    ]
     script = tmp_path / "script.json"
     script.write_text(json.dumps({"chapters": chapters}))
     uneven_dialogue(script)
@@ -79,8 +81,14 @@ def test_dialogue_alternates_long_and_short_frames_without_changing_ids(tmp_path
 
 def test_idle_includes_worker_that_exits_early_and_rejects_extra_work():
     result = dict(
-        case="cold", device="auto", selected=[201, 202], dispatched=[201, 202], valid=True,
-        audio_ms=24000, script_sha256="abc", backend=dict(engine="rust", workers=2, threads=4),
+        case="cold",
+        device="auto",
+        selected=[201, 202],
+        dispatched=[201, 202],
+        valid=True,
+        audio_ms=24000,
+        script_sha256="abc",
+        backend=dict(engine="rust", workers=2, threads=4),
         times=dict(start=10, export=15, end=16),
     )
     rows = [
@@ -125,9 +133,15 @@ def test_overlapping_assembly_excludes_only_its_own_callbacks():
 
 def test_pipeline_distinguishes_first_selected_from_first_completed():
     result = dict(
-        case="cold", device="auto", selected=[201, 202], valid=True,
-        audio_ms=24000, script_sha256="abc", backend=dict(engine="rust", workers=2, threads=4),
-        times=dict(start=10, export=15, end=16), peak_rms_dbfs=[[-1, -12], [-2, -13]],
+        case="cold",
+        device="auto",
+        selected=[201, 202],
+        valid=True,
+        audio_ms=24000,
+        script_sha256="abc",
+        backend=dict(engine="rust", workers=2, threads=4),
+        times=dict(start=10, export=15, end=16),
+        peak_rms_dbfs=[[-1, -12], [-2, -13]],
     )
     rows = [
         dict(name="frame", pid=1, start=10, end=11),

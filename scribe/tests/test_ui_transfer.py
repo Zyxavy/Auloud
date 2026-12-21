@@ -169,9 +169,7 @@ def test_validate_unknown_and_bad_id(tmp_path: Path) -> None:
     assert bad.status_code == 400
     assert bad.json()["rule"] == "path-traversal"
     # Token guard (POST needs it; GET detail does not).
-    denied = client.post(
-        f"/api/books/{_book_id}/validate", json={}, headers=LOCAL
-    )
+    denied = client.post(f"/api/books/{_book_id}/validate", json={}, headers=LOCAL)
     assert denied.status_code == 403
 
 
@@ -381,9 +379,7 @@ def test_forced_transfer_failure_keeps_old_destination(
     assert final["error"]["rule"] == "unwritable"
     assert (dest / "b1" / "manifest.json").read_bytes() == before
     leftovers = [
-        p.name
-        for p in dest.iterdir()
-        if p.name.endswith(".auloud-bak") or ".tmp-" in p.name
+        p.name for p in dest.iterdir() if p.name.endswith(".auloud-bak") or ".tmp-" in p.name
     ]
     assert leftovers == []
 
@@ -451,9 +447,7 @@ def test_open_folder_mocked_and_missing_record(tmp_path: Path) -> None:
     client, token = _api_client(ws, open_fn=lambda p: seen.append(p))
     headers = _auth(token)
     # No transfer yet and no explicit destination: 400.
-    missing = client.post(
-        f"/api/books/{book_id}/open-folder", json={}, headers=headers
-    )
+    missing = client.post(f"/api/books/{book_id}/open-folder", json={}, headers=headers)
     assert missing.status_code == 400
     target = tmp_path / "somewhere"
     target.mkdir()

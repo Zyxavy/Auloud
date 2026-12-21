@@ -75,10 +75,7 @@ def _negated(clause: str, adverb: str) -> bool:
     for i, w in enumerate(words):
         if w.strip(".,!?;:\"'()") == adverb:
             window = words[max(0, i - 3) : i]
-            if any(
-                x in ("not", "never", "no") or x.endswith("n't") or x == "n't"
-                for x in window
-            ):
+            if any(x in ("not", "never", "no") or x.endswith("n't") or x == "n't" for x in window):
                 return True
     return False
 
@@ -122,9 +119,7 @@ SPEED_CLAMP_MIN = 0.85
 SPEED_CLAMP_MAX = 1.15
 
 
-def apply_speed(
-    base_speed: float, tag: str, modifiers: dict[str, Modifier] | None = None
-) -> float:
+def apply_speed(base_speed: float, tag: str, modifiers: dict[str, Modifier] | None = None) -> float:
     """``base_speed`` times the tag's multiplier, clamped to the safety band.
 
     ``modifiers`` defaults to :data:`EMOTION_MODIFIERS`; the cast can pass
