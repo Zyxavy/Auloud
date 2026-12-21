@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -51,7 +53,8 @@ from build import (
 )
 from bundle.inspect import InspectError, format_inspect, inspect_bundle
 from bundle.models import ChapterFile
-from bundle.validate import validate_bundle
+from bundle.validate import AudioProbe, AudioProbeError, ChapterProbe, validate_bundle
+from bundle.writer import BundleWriteError
 from draft import SCRIPT_FILENAME, book_id_for_file, run_draft
 from text.cast import read_cast, write_cast
 from tts.base import TTSEngine
@@ -111,10 +114,10 @@ class FlakyEncode:
         self.real = real
         self.marker = marker
 
-    def __call__(self, to_encode, mp3_path, chapter_label: str = "") -> None:
+    def __call__(self, to_encode, mp3_path, chapter_label: str = "", **kwargs) -> None:
         if self.marker in str(mp3_path):
             raise RuntimeError(f"encode boom on purpose: {mp3_path.name}")
-        return self.real(to_encode, mp3_path, chapter_label=chapter_label)
+        return self.real(to_encode, mp3_path, chapter_label=chapter_label, **kwargs)
 
 
 def _make_epub(
@@ -161,6 +164,88 @@ def _script_sentences(work_dir: Path, book_id: str) -> list[list[str]]:
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_build_probes_each_chapter_once_and_explicit_validation_probes_again(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["One", "Two"])
+    calls = []
+    run = subprocess.run
+
+    def record(command, *args, **kwargs):
+        if Path(command[0]).stem.lower() == "ffprobe":
+            calls.append(Path(command[-1]))
+        return run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    for skipped in (0, 2):
+        calls.clear()
+        result = run_build(
+            source,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            workers=2,
+            show_progress=False,
+        )
+        assert result.skipped == skipped
+        assert len(calls) == 2
+        calls.clear()
+        assert validate_bundle(result.bundle_dir).ok
+        assert sorted(path.name for path in calls) == ["ch001.mp3", "ch002.mp3"]
+
+
+def test_build_rejects_changed_staged_audio_with_same_size_and_mtime(tmp_path, monkeypatch):
+    _needs_ffmpeg()
+    source = _make_epub(tmp_path / "book.epub", ["One"])
+    copy = shutil.copyfile
+
+    def corrupt(src, dst, **kwargs):
+        result = copy(src, dst, **kwargs)
+        path = Path(dst)
+        if path.suffix == ".mp3":
+            stat = Path(src).stat()
+            data = bytearray(path.read_bytes())
+            data[-1] ^= 1
+            path.write_bytes(data)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(shutil, "copyfile", corrupt)
+    with pytest.raises(BundleWriteError, match="does not match the validated chapter"):
+        run_build(
+            source,
+            work_root=tmp_path / "work",
+            out_dir=tmp_path / "out",
+            engine=FakeEngine(),
+            show_progress=False,
+        )
+    assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_failed_or_mutating_probe_never_certifies_a_copy(tmp_path, monkeypatch):
+    path = tmp_path / "chapter.mp3"
+    path.write_bytes(b"first")
+    evidence = ChapterProbe()
+    good = AudioProbe("mp3", 1, 24000, 64000, True, 1000, True)
+
+    def fail(_path):
+        raise AudioProbeError("ffprobe failed")
+
+    def mutate(path):
+        path.write_bytes(b"other")
+        return good
+
+    for probe in (fail, mutate):
+        monkeypatch.setattr("bundle.validate.probe_audio_ffprobe", probe)
+        with pytest.raises(AudioProbeError):
+            evidence.measure(path)
+        with pytest.raises(AudioProbeError):
+            evidence.verified_copy(path)
+        path.write_bytes(b"first")
+    monkeypatch.setattr("bundle.validate.probe_audio_ffprobe", lambda _: good)
+    assert evidence.measure(path) == good
+    assert evidence.verified_copy(path) == good
 
 
 # ---------------------------------------------------------------------------

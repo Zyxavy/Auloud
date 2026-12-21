@@ -55,9 +55,9 @@ class _EncodeSpy:
         self.real = real
         self.labels: list[str] = []
 
-    def __call__(self, to_encode, mp3_path, chapter_label: str = "") -> None:
+    def __call__(self, to_encode, mp3_path, chapter_label: str = "", **kwargs) -> None:
         self.labels.append(chapter_label)
-        return self.real(to_encode, mp3_path, chapter_label=chapter_label)
+        return self.real(to_encode, mp3_path, chapter_label=chapter_label, **kwargs)
 
 
 def test_force_chapters_rerenders_only_listed(tmp_path: Path) -> None:

@@ -130,6 +130,7 @@ import audio.encode as encode_mod
 from bundle.models import Block, ChapterFile, Sentence, Voice
 from bundle.validate import (
     AudioProbeError,
+    ChapterProbe,
     DURATION_TOLERANCE_MS,
     ValidationResult,
     probe_audio_ffprobe,
@@ -1046,6 +1047,7 @@ def chapter_up_to_date(
     fingerprint: dict[str, Any],
     *,
     expected_silence: dict[str, int] | None = None,
+    evidence: ChapterProbe | None = None,
 ) -> ChapterFile | None:
     """Return the stored timed chapter when the render artifacts are fresh.
 
@@ -1098,9 +1100,10 @@ def chapter_up_to_date(
     if not validation.ok:
         return None
     try:
-        if raw.get("audio_sha256") != sha256_of_file(mp3_path):
+        digest = sha256_of_file(mp3_path)
+        if raw.get("audio_sha256") != digest:
             return None
-        probe = probe_audio_ffprobe(mp3_path)
+        probe = evidence.measure(mp3_path, digest) if evidence else probe_audio_ffprobe(mp3_path)
     except (AudioProbeError, OSError):
         return None
     if probe.duration_ms is None:
@@ -1970,6 +1973,7 @@ def _run_build_locked(
     encoders = 2
     encode_pool = ThreadPoolExecutor(max_workers=encoders)
     encode_slots = threading.BoundedSemaphore(encoders)
+    probes = {index: ChapterProbe() for index in selected}
 
     def _up_to_date(chapter: ChapterFile) -> ChapterFile | None:
         """The finished chapter on disk when resume can skip it, else ``None``.
@@ -1987,6 +1991,7 @@ def _run_build_locked(
                 render_text / f"{stem}.json",
                 render_audio / f"{stem}.mp3",
                 _fingerprint(cast, engines, chapter, emotion=emotion, narration=narration),
+                evidence=probes[index],
             )
         if hit is not None:
             metadata = _read_json(render_text / f"{stem}.json")
@@ -2136,14 +2141,19 @@ def _run_build_locked(
                 staged_text = json_path.with_suffix(".pending.json")
                 try:
                     with stage_times.timed("encode"), span("encode", chapter=index):
-                        encode_assembled_chapter(assembled, staged_audio, chapter_label=stem)
+                        encode_assembled_chapter(
+                            assembled,
+                            staged_audio,
+                            chapter_label=stem,
+                            probe_fn=probes[index].measure,
+                        )
                     payload = timed_chapter.to_dict()
                     payload[RENDER_FINGERPRINT_KEY] = fingerprint
                     payload["speech_issues"] = issues[index]
                     payload["fallback_silence_ms"] = {
                         str(sid): assemble_mod.PAUSE_SENTENCE_MS for sid in omitted_sids
                     }
-                    payload["audio_sha256"] = sha256_of_file(staged_audio)
+                    payload["audio_sha256"] = probes[index].digest
                     _write_json(staged_text, payload)
                     with span("validation", chapter=index):
                         verified = chapter_up_to_date(
@@ -2152,6 +2162,7 @@ def _run_build_locked(
                             staged_audio,
                             fingerprint,
                             expected_silence=payload["fallback_silence_ms"],
+                            evidence=probes[index],
                         )
                     if verified is None:
                         raise BuildError(f"chapter {index} failed validation after encode")
@@ -2560,6 +2571,7 @@ def _run_build_locked(
         voices=voices_map,
         source_indices=selected if is_range else None,
         bundle_id=bundle_id,
+        chapter_probes=[probes[index] for index in selected],
     )
 
     stale_bundle = remove_stale_chapter_files(bundle_dir / "audio", len(selected), ".mp3")

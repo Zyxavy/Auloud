@@ -47,7 +47,7 @@ import numpy as np
 
 from audio.assemble import AssembledChapter, ms_for_samples
 from audio.stream import CHUNK_SAMPLES, StreamChapter
-from bundle.validate import AudioProbeError, probe_audio_ffprobe
+from bundle.validate import AudioProbeError, ProbeFn, probe_audio_ffprobe
 from proc import no_window_kwargs
 from tts.base import SAMPLE_RATE
 
@@ -90,6 +90,7 @@ def encode_chapter_pcm(
     expected_duration_ms: int,
     sample_rate: int = SAMPLE_RATE,
     chapter_label: str = "chapter",
+    probe_fn: ProbeFn = probe_audio_ffprobe,
 ) -> int:
     """Stream ``pcm`` into ONE ffmpeg process and check the MP3 duration.
 
@@ -122,11 +123,15 @@ def encode_chapter_pcm(
         _float_to_int16_bytes(audio[start : start + CHUNK_SAMPLES])
         for start in range(0, audio.size, CHUNK_SAMPLES)
     )
-    return _encode_chunks(chunks, out_path, expected_duration_ms, chapter_label)
+    return _encode_chunks(chunks, out_path, expected_duration_ms, chapter_label, probe_fn)
 
 
 def _encode_chunks(
-    chunks: Iterable[bytes], out_path: Path | str, expected_duration_ms: int, chapter_label: str
+    chunks: Iterable[bytes],
+    out_path: Path | str,
+    expected_duration_ms: int,
+    chapter_label: str,
+    probe_fn: ProbeFn,
 ) -> int:
     ffmpeg = _ffmpeg_path()
     out = Path(out_path)
@@ -218,8 +223,8 @@ def _encode_chunks(
         )
 
     try:
-        probe = probe_audio_ffprobe(out)
-    except AudioProbeError as exc:
+        probe = probe_fn(out)
+    except (AudioProbeError, OSError) as exc:
         raise EncodeError(f"{chapter_label}: {exc}") from exc
     if probe.duration_ms is None:
         raise EncodeError(f"{chapter_label}: could not determine MP3 duration.")
@@ -254,6 +259,7 @@ def encode_assembled_chapter(
     out_path: Path | str,
     *,
     chapter_label: str = "chapter",
+    probe_fn: ProbeFn = probe_audio_ffprobe,
 ) -> int:
     """Encode an :class:`AssembledChapter` buffer; check its own duration.
 
@@ -269,7 +275,7 @@ def encode_assembled_chapter(
         )
     if isinstance(assembled, StreamChapter):
         return _encode_chunks(
-            assembled.pcm16_chunks(), out_path, assembled.duration_ms, chapter_label
+            assembled.pcm16_chunks(), out_path, assembled.duration_ms, chapter_label, probe_fn
         )
     return encode_chapter_pcm(
         assembled.pcm,
@@ -277,4 +283,5 @@ def encode_assembled_chapter(
         expected_duration_ms=assembled.duration_ms,
         sample_rate=assembled.sample_rate,
         chapter_label=chapter_label,
+        probe_fn=probe_fn,
     )

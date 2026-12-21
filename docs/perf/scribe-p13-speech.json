@@ -1,0 +1,33 @@
+{
+  "library": "scribe_core.dll",
+  "sentences_per_run": 544,
+  "samples_per_run": 28464000,
+  "reasons_per_run": {
+    "silence": 8,
+    "clipping": 16,
+    "too_short": 8,
+    "too_long": 8,
+    "gap": 8,
+    "level_jump": 8
+  },
+  "ms": {
+    "numpy": [
+      878.9782,
+      871.5158,
+      915.5235,
+      894.4197,
+      893.8759
+    ],
+    "rust": [
+      203.3295,
+      222.0992,
+      281.6154,
+      214.227,
+      107.1027
+    ]
+  },
+  "median_ms": {
+    "numpy": 893.8759,
+    "rust": 214.227
+  }
+}

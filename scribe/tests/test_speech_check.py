@@ -21,8 +21,91 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from audio.speech_check import REASON_CODES, inspect_speech
+from audio import native, speech_check
+from audio.speech_check import FRAME_SAMPLES, REASON_CODES
 from tts.base import SAMPLE_RATE
+
+
+@pytest.fixture(autouse=True, params=["numpy", "native"])
+def backend(request, monkeypatch):
+    if request.param == "numpy":
+        monkeypatch.setattr(native, "_library", lambda: None)
+    elif not hasattr(native._library(), "scribe_inspect_speech"):
+        pytest.skip("Build scribe-core in release mode for speech parity")
+
+
+def inspect_speech(pcm, text, speed=1.0):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(native, "_library", lambda: None)
+        expected = speech_check.inspect_speech(pcm, text, speed)
+    if native.available():
+        with pytest.MonkeyPatch.context() as patch:
+
+            def unexpected_fallback(*args):
+                pytest.fail("Expected native inspection")
+
+            patch.setattr(speech_check, "_frame_rms", unexpected_fallback)
+            assert speech_check.inspect_speech(pcm, text, speed) == expected
+    return expected
+
+
+@pytest.mark.parametrize("length", [23, 24])
+def test_clip_run_at_frame_boundary(length):
+    pcm = np.full(2400, 0.1, dtype="f4")
+    pcm[470 : 470 + length] = -0.995
+    assert inspect_speech(pcm, "Ah") == (["clipping"] if length == 24 else [])
+
+
+@pytest.mark.parametrize("count", [47, 48])
+def test_clip_total_and_active_ratio(count):
+    pcm = np.full(SAMPLE_RATE, 0.1, dtype="f4")
+    pcm[: 2 * count : 2] = 1
+    assert inspect_speech(pcm, "Ah") == (["clipping"] if count == 48 else [])
+    assert inspect_speech(np.pad(pcm, (0, FRAME_SAMPLES), constant_values=0.1), "Ah") == []
+
+
+@pytest.mark.parametrize("frames", [59, 60, 89, 90])
+def test_gap_boundary(frames):
+    pcm = np.repeat(np.array([0.1] * 10 + [0.0] * frames + [0.1] * 10, "f4"), FRAME_SAMPLES)
+    assert inspect_speech(pcm, "Café ² again") == (["gap"] if frames >= 60 else [])
+    assert inspect_speech(pcm, "Café ²… again") == (["gap"] if frames >= 90 else [])
+
+
+@pytest.mark.parametrize("speed", [0, -1, np.inf, np.nan])
+def test_nonfinite_and_duration_boundary(speed):
+    pcm = np.full(1920, np.nan, dtype="f4")
+    pcm[:24] = -np.inf
+    assert inspect_speech(pcm, "A", speed) == ["clipping"]
+    assert inspect_speech(pcm[:-1], "A", speed) == ["clipping", "too_short"]
+
+
+@pytest.mark.parametrize("frames", [25, 26])
+def test_active_fraction_boundary(frames):
+    pcm = np.zeros(frames * FRAME_SAMPLES, "f4")
+    pcm[:FRAME_SAMPLES] = 0.1
+    pcm[FRAME_SAMPLES : 2 * FRAME_SAMPLES] = 0.004
+    assert inspect_speech(pcm, "Ah") == (["silence"] if frames == 26 else [])
+
+
+@pytest.mark.parametrize("db", [14.999, 15.001])
+def test_level_boundary(db):
+    pcm = np.full(2 * SAMPLE_RATE, 0.01, "f4")
+    pcm[:SAMPLE_RATE] *= 10 ** (db / 20)
+    assert inspect_speech(pcm, "Ah") == (["level_jump"] if db > 15 else [])
+
+
+def test_unicode_duration_boundary():
+    pcm = np.full(4 * SAMPLE_RATE, 0.1, "f4")
+    # Four letters and one expanded digit permit exactly four seconds.
+    assert inspect_speech(pcm, "Café²") == []
+    assert inspect_speech(np.append(pcm, np.float32(0.1)), "Café²") == ["too_long"]
+
+
+def test_unavailable_symbol_and_unaligned_buffer(monkeypatch):
+    pcm = np.ndarray(1920, dtype="f4", buffer=bytearray(1920 * 4 + 1), offset=1)
+    assert speech_check.inspect_speech(pcm, "A") == ["silence"]
+    monkeypatch.setattr(native, "_library", object)
+    assert speech_check.inspect_speech(pcm.copy(), "A") == ["silence"]
 
 
 def _synth_speech(

@@ -91,7 +91,7 @@ from bundle.models import (
     SourceInfo,
     Voice,
 )
-from bundle.validate import validate_bundle
+from bundle.validate import AudioProbe, ChapterProbe, validate_bundle
 from bundle.verdict import remember, snapshot
 from draft import book_id_for_file, read_book_metadata
 from text.cast import NARRATOR, NARRATOR_ENGINE, NARRATOR_SPEED, NARRATOR_VOICE
@@ -252,6 +252,7 @@ def write_bundle(
     source_indices: Sequence[int] | None = None,
     bundle_id: str | None = None,
     spec_version: str | None = None,
+    chapter_probes: Sequence[ChapterProbe] | None = None,
 ) -> WriteResult:
     """Write a complete bundle and validate it; fail loudly on any problem.
 
@@ -504,7 +505,18 @@ def write_bundle(
     _write_json(manifest_path, manifest.to_dict())
 
     before = snapshot(staging)
-    result = validate_bundle(staging)
+    if chapter_probes is None:
+        result = validate_bundle(staging)
+    else:
+        by_name = {
+            Path(entry.audio).name: evidence
+            for entry, evidence in zip(entries, chapter_probes, strict=True)
+        }
+
+        def probe_copy(path: Path) -> AudioProbe:
+            return by_name[path.name].verified_copy(path)
+
+        result = validate_bundle(staging, probe=probe_copy)
     if not result.ok:
         details = "\n".join(f"  - {error}" for error in result.errors)
         raise BundleWriteError(

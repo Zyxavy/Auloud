@@ -16,7 +16,7 @@
 
 """Conservative pre-assembly speech sanity checks (WP7).
 
-Pure numpy inspection of a single synthesized mono float32 24 kHz sentence
+Rust or NumPy inspection of a single synthesized mono float32 24 kHz sentence
 before chapter assembly. Returns stable reason codes for clear synthesis
 defects while avoiding false alarms on quiet dialogue, brief interjections,
 ordinary narration, punctuation, and natural low-level tails.
@@ -29,6 +29,7 @@ import re
 
 import numpy as np
 
+from audio import native
 from tts.base import SAMPLE_RATE
 
 #: Canonical reason codes returned by :func:`inspect_speech`.
@@ -255,15 +256,15 @@ def inspect_speech(pcm: np.ndarray, text: str, speed: float = 1.0) -> list[str]:
     :returns: list of stable reason codes from :data:`REASON_CODES` in
         canonical order; empty list when no defect is detected.
     """
-    samples = np.nan_to_num(
-        np.asarray(pcm, dtype=np.float32).ravel(),
-        nan=0.0,
-        posinf=1.0,
-        neginf=-1.0,
-    )
+    samples = np.asarray(pcm, dtype=np.float32).ravel()
     eff_speed = float(speed) if (math.isfinite(speed) and speed > 0.0) else 1.0
-    spoken_chars, max_spoken_chars, punct_slack_s, has_heavy_punct = _text_metrics(text or "")
+    metrics = _text_metrics(text or "")
+    mask = native.speech_mask(samples, eff_speed, metrics)
+    if mask is not None and mask < 1 << len(REASON_CODES):
+        return [reason for i, reason in enumerate(REASON_CODES) if mask & (1 << i)]
 
+    spoken_chars, max_spoken_chars, punct_slack_s, has_heavy_punct = metrics
+    samples = np.nan_to_num(samples, nan=0.0, posinf=1.0, neginf=-1.0)
     duration_s = samples.size / SAMPLE_RATE
     frame_rms = _frame_rms(samples)
 

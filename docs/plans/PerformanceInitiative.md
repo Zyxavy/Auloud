@@ -52,7 +52,7 @@ These figures come from existing benchmark reports and local workspace inspectio
 | [#75 P10](https://github.com/Zyxavy/Auloud/issues/75) | Evaluate remaining Rust and native candidates | Player + Shared | [Trials complete](../perf/player-p10.md). Keep full discovery before publication, existing segmenters and PDFBox. |
 | [#77 P11](https://github.com/Zyxavy/Auloud/issues/77) | Scribe workspace and draft performance | Scribe | [Five paired reruns](../perf/scribe-p11.md) measured median refresh at 1.53 s before and 0.052 s after for ten books. Scribe and desktop verification passed. |
 | [#78 P12](https://github.com/Zyxavy/Auloud/issues/78) | Scribe speech cache and storage | Scribe | [Verified 2026-12-21](../perf/scribe-p12.md#verification). Packed storage remains opt-in. |
-| [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | New: remove redundant FFprobe calls, native MP3 LAME delay/padding gate (D-255), Rust `speech_check` |
+| [#79 P13](https://github.com/Zyxavy/Auloud/issues/79) | Scribe validation and audio processing | Scribe + Rust | [Measured probe reuse and Rust speech inspection](../perf/scribe-p13.md). FFprobe stays authoritative under D-255. |
 | [#80 P14](https://github.com/Zyxavy/Auloud/issues/80) | Large-book scalability | Scribe | New: chapter-indexed draft store replacing monolithic `script.json` loads |
 | [#81 P15](https://github.com/Zyxavy/Auloud/issues/81) | Bundle codec and transfer efficiency | Spec + Both | New: governed Opus (32k/24k) and 32k AAC evaluation, optional source omission decision |
 
@@ -95,10 +95,12 @@ These figures come from existing benchmark reports and local workspace inspectio
 - **Publication storage (`scribe/bundle/writer.py`):** Do not use unprotected plain hardlinks that allow external bundle edits to mutate private `render/audio/` files. Evaluate safe alternatives (such as optional post-publish `render/audio/` cleanup or read-only opt-in linking) separately.
 
 ### P13 (#79): Scribe Validation and Audio Processing
-- **Eliminate redundant probes first:** Audit and remove duplicate `ffprobe.exe` invocations across `scribe/audio/encode.py`, `scribe/build.py` (`chapter_up_to_date`) and `scribe/bundle/validate.py` for unchanged files while preserving integrity checks and explicit validation.
-- **Native MP3 inspection gate (D-255):** Extend `scribe-rs/scribe-spec/src/mp3.rs` to read LAME/Info encoder delay and padding fields. Prove duration agreement with `ffprobe` within the 50 ms spec tolerance and prove truncated/corrupt stream detection across all fixtures and real LAME encodes before promoting native probing (with `ffprobe` fallback on any `None` result). Evaluate native M4A parsing separately only if remaining M4A probe time warrants the parser maintenance cost.
-- **Rust speech inspection (`scribe-rs/scribe-core`):** Port `scribe/audio/speech_check.py` into single-pass Rust alongside `scribe_peak`, keeping Python fallback and 100% reason-code parity.
-- **Optional experimental follow-up:** Selective mixed-precision Kokoro CUDA conversion probe (keeping LayerNorm/STFT/iSTFT in FP32) only if profiling justifies it, gated by listening/SNR checks and >=20% wall-time improvement.
+
+[Five paired runs](../perf/scribe-p13.md) reduced median synthetic 50-chapter export time from 28.154 to 19.082 s cold and 18.272 to 10.257 s warm. SHA-256 checks allow one FFprobe call per chapter per build. Explicit validation still probes every rendered chapter. Rust speech inspection matched NumPy's ordered reason lists in all measured rounds.
+
+The native MP3 inspector matched all ten clean durations after trimming delay and padding but accepted ten damaged payloads. Keep FFprobe authoritative under D-255. Defer native M4A parsing until device bundle usage justifies the maintenance cost. Kokoro CUDA precision stays unchanged.
+
+Only investigate mixed precision if profiling warrants it. Keep LayerNorm, STFT and iSTFT in FP32. Require listening and signal-to-noise checks and at least 20% wall-time improvement.
 
 ### P14 (#80): Large-Book Scalability
 - Replace monolithic `script.json` reads with a chapter-indexed draft store (`script.sqlite` or `script_meta.json` + per-chapter files) so UI views, cast updates and chapter-range renders (`--chapters 201-220`) load only the selected chapters.

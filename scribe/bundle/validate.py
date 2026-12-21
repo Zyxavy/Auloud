@@ -229,6 +229,37 @@ def _check_cbr_frames(packets: list[dict[str, str]]) -> bool:
 ProbeFn = Callable[[Path], AudioProbe]
 
 
+class ChapterProbe:
+    """One chapter's measurements, owned by its worker until export."""
+
+    def __init__(self) -> None:
+        self._result: tuple[str, AudioProbe] | None = None
+
+    @property
+    def digest(self) -> str:
+        if self._result is None:
+            raise AudioProbeError("ffprobe has no successful measurement for this chapter")
+        return self._result[0]
+
+    def measure(self, path: Path, digest: str | None = None) -> AudioProbe:
+        """Accept the SHA-256 just computed by the resume check, if available."""
+        if digest is None:
+            digest = sha256_of_file(path)
+        if self._result is not None and self._result[0] == digest:
+            return self._result[1]
+        probe = probe_audio_ffprobe(path)
+        if sha256_of_file(path) != digest:
+            raise AudioProbeError("ffprobe input changed during inspection")
+        if probe.duration_ms is not None and probe.cbr_frames:
+            self._result = digest, probe
+        return probe
+
+    def verified_copy(self, path: Path) -> AudioProbe:
+        if self._result is None or sha256_of_file(path) != self._result[0]:
+            raise AudioProbeError("ffprobe input does not match the validated chapter")
+        return self._result[1]
+
+
 def validate_bundle(
     bundle_dir: str | Path,
     *,
