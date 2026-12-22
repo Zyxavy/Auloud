@@ -191,7 +191,42 @@ internal object BaselineBooks {
         return html.toByteArray(Charsets.UTF_8)
     }
 
-    private fun writePdf(target: File, count: Int) {
+    fun readerPdf(dir: File, count: Int, damaged: Boolean = false): File {
+        require(count in listOf(20, 100, 1000))
+        val suffix = if (damaged) "-damaged" else ""
+        return File(dir, "reader-$count$suffix.pdf").also {
+            writePdf(it, count, reader = true, damaged = damaged)
+        }
+    }
+
+    private fun readerStream(page: Int): String {
+        if (page == 7) return "q 400 0 0 300 80 300 cm\n" +
+            "BI /W 8 /H 8 /BPC 1 /CS /G /F /AHx ID\nFF8181BD8585BDFF>\nEI\nQ"
+        return buildString {
+            append("BT\n/F1 14 Tf\n")
+            fun line(x: Int, y: Int, text: String) {
+                append("1 0 0 1 $x $y Tm ($text) Tj\n")
+            }
+            line(72, 700, "Page $page sentence one begins at the harbor.")
+            when (page) {
+                4 -> for (x in listOf(72, 320)) {
+                    line(x, 640, "Column ${if (x == 72) 1 else 2} begins here.")
+                    line(x, 616, "The ferry arrives at noon.")
+                }
+                5 -> {
+                    line(72, 640, "The keeper checks the light-")
+                    line(72, 616, "house before dark.")
+                }
+                6 -> repeat(2) { line(72, 640 - it * 24, "The same bell rings.") }
+                else -> for (n in 2..24) {
+                    line(72, 724 - n * 24, "Page $page sentence $n follows the river to the sea.")
+                }
+            }
+            append("ET")
+        }
+    }
+
+    private fun writePdf(target: File, count: Int, reader: Boolean = false, damaged: Boolean = false) {
         val totalObjects = 4 + count * 2
         val offsets = LongArray(totalObjects + 1)
         BufferedOutputStream(FileOutputStream(target)).use { raw ->
@@ -224,17 +259,24 @@ internal object BaselineBooks {
             for (page in 1..count) {
                 val pageObj = 5 + (page - 1) * 2
                 val streamObj = pageObj + 1
+                val box = when {
+                    reader && page == 2 -> "[0 0 540 840] /Rotate 90"
+                    reader && page == 3 -> "[0 0 612 792] /CropBox [36 48 552 744]"
+                    else -> "[0 0 612 792]"
+                }
                 offsets[pageObj] = out.bytesWritten
                 out.writeAscii(
                     "$pageObj 0 obj\n" +
-                        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
+                        "<< /Type /Page /Parent 2 0 R /MediaBox $box " +
                         "/Resources << /Font << /F1 3 0 R >> >> /Contents $streamObj 0 R >>\n" +
                         "endobj\n"
                 )
 
-                val streamBytes = buildPdfPageStream(page).toByteArray(Charsets.US_ASCII)
+                val stream = if (reader) readerStream(page) else buildPdfPageStream(page)
+                val streamBytes = stream.toByteArray(Charsets.US_ASCII)
+                val filter = if (damaged && page == count - 1) "/Filter /FlateDecode " else ""
                 offsets[streamObj] = out.bytesWritten
-                out.writeAscii("$streamObj 0 obj\n<< /Length ${streamBytes.size} >>\nstream\n")
+                out.writeAscii("$streamObj 0 obj\n<< ${filter}/Length ${streamBytes.size} >>\nstream\n")
                 out.writeBytes(streamBytes)
                 out.writeAscii("\nendstream\nendobj\n")
             }

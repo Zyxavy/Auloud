@@ -36,13 +36,13 @@ Use one package per implementation change. PDF3 and PDF4 share a page transform 
 
 ### [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement
 
-Start here.
+The [initial baseline](../perf/player-pdf1.md) records bitmap readiness, speech callbacks and placement on API 31. First paint, audible onset, API 24 and the latest placement assertions remain open.
 
 Build reproducible, self-made PDFs of 20, 100 and 1,000 pages with numbered sentences. Include a late target, mixed page sizes, rotation, crop offsets, columns, hyphenation, repeated lines, scans and a damaged later page. Reuse P7 and P10 fixtures where possible.
 
 - [ ] Trace picker return to first legible page, Listen to first audible speech, peak memory and pages touched. Separate cold opens, reopens and cold versus warm voices.
 - [ ] Prove that the existing renderer and PDFBox can map text to visible lines on API 24 and 31, or record failing cases and evaluate alternatives before adoption.
-- [ ] Publish baseline, fixture recipe and overlay examples. Reproduce today's full-import wait separately from reopening an imported book.
+- [~] Publish baseline, fixture recipe and overlay examples. Reproduce today's full-import wait separately from reopening an imported book.
 
 ### [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import
 

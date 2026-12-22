@@ -254,7 +254,7 @@ Android platform work (D-133), next up after v3:
 
 Open a local PDF before full import, select text on the original page and listen with the screen locked. [Detailed plan](plans/PlayerPdfReader.md) and [GitHub tracker #83](https://github.com/Zyxavy/Auloud/issues/83).
 
-- [ ] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement
+- [~] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement ([initial baseline](perf/player-pdf1.md))
 - [ ] [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import
 - [ ] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
 - [ ] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
