@@ -176,6 +176,20 @@ setup, device requirements, and how to add a journey.
     playback continues. Reopen the result and choose **Play from here**.
     Check the selected sentence in both a recorded chapter and a live chapter.
 
+## Picked PDF preview (PDF2)
+
+On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.
+
+```powershell
+adb -s $serial shell am instrument -w -r -e class app.auloud.player.ingest.PdfPreviewDeviceTest app.auloud.player.performance.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+1. Put a fresh, numbered 1,000-page PDF from PDF1 in Downloads. In the benchmark app, choose **Add book > Import EPUB or PDF**. Pick the local file. Check that page 1 is legible before import finishes.
+2. Enter **900** in **Page** and tap **Go**. Verify the printed number. Try **Previous page** and **Next page** to return to 900. Record picker return, first legible page, jump time and peak memory alongside PDF1.
+3. During chapter preparation, force-stop the benchmark app in Android Settings. Relaunch and check that no partial book appears. Tap **Resume PDF** and verify page 900. Repeat during a slow direct copy after a page appears. Expect a fresh copy and the last displayed page if the source is unchanged and accessible.
+4. After copying finishes, cancel preparation and tap **Close**. Overwrite the test PDF at the same URI with a visibly different PDF. Tap **Resume PDF** and check for page 1 of the replacement. Repeat with the same length and first 8 KiB. The cached page may appear briefly before page 1 replaces it. Check that only the new content reaches import. Remove the source after copying and verify that **Resume PDF** still opens the replacement offline. A fresh picker selection always starts on page 1 and cannot test replacement detection.
+5. Pick a PDF through a stream-only provider. Check KB progress, tap **Cancel** mid-copy, then **Retry**. Check that copying restarts and the page appears after copying. Cancel during import and check that the page remains readable. Try **Reselect** with a protected or damaged PDF, then recover with a readable file. Check that cancelled imports leave no partial Library entry.
+
 ## Favorite Player voices
 
 Open **Settings > Choose voices**, then open either voice menu. Tap the star beside a voice to save it. The selected voice also has a star beside its preview button, so you can save it right after previewing it. Starred voices appear first in Settings, book voice settings, and the comparison picker. Tap the filled star to remove a favorite. Check that favorites survive reopening Player and that tapping a star leaves the current voice selected.

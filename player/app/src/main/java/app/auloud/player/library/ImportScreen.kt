@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.auloud.player.reader.OriginalPdfView
+import app.auloud.player.ui.TextButton
 import app.auloud.player.R
 import app.auloud.player.ingest.ImportPhase
 import app.auloud.player.ingest.ImportReport
@@ -45,6 +48,57 @@ import app.auloud.player.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
+
+@Composable
+internal fun DocumentImportScreen(
+    state: ImportUiState,
+    preview: PdfPreview?,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onReselect: () -> Unit
+) {
+    val recoverable = state is ImportUiState.Failed || state == ImportUiState.Cancelled
+    if (preview == null && !recoverable) {
+        ImportScreen(state, onCancel, onDismiss)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (state) {
+                    is ImportUiState.Copying -> if (state.bytes == 0L) "Opening PDF" else "Copying ${state.bytes / 1024} KB"
+                    is ImportUiState.Importing -> state.phase?.label() ?: "Preparing chapter ${state.chaptersDone}"
+                    is ImportUiState.Succeeded -> "Added to library"
+                    is ImportUiState.AlreadyInLibrary -> "Already in library"
+                    is ImportUiState.Failed -> state.details.firstOrNull() ?: state.headline
+                    ImportUiState.Cancelled -> "Adding stopped"
+                    ImportUiState.Idle -> ""
+                },
+                Modifier.weight(1f),
+                maxLines = 3
+            )
+            if (recoverable) {
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onReselect) { Text("Reselect") }
+            }
+            if (state.isActive) TextButton(onClick = onCancel) { Text("Cancel") }
+            else TextButton(onClick = onDismiss) { Text("Close") }
+        }
+        if (preview != null) key(preview) {
+            OriginalPdfView(
+                source = preview.source,
+                audioPage = null,
+                onManualPage = {},
+                initialPage = preview.page,
+                onFrame = { page, _ -> preview.shown(page) },
+                onOpenFailure = { preview.ifValid { if (state.isActive) onCancel() } }
+            )
+        } else {
+            ImportScreen(state, onCancel, onDismiss, Modifier.weight(1f))
+        }
+    }
+}
 
 /**
  * IN8: EPUB import progress + result screen (Slice 9).
@@ -67,7 +121,7 @@ fun ImportScreen(
     }
     when (state) {
         ImportUiState.Idle, is ImportUiState.Succeeded -> Unit
-        is ImportUiState.Copying -> CopyingContent(state.displayName, onCancel, modifier)
+        is ImportUiState.Copying -> CopyingContent(state.displayName, state.bytes, onCancel, modifier)
         is ImportUiState.Importing -> ImportingContent(state, onCancel, modifier)
         is ImportUiState.AlreadyInLibrary -> EmptyState(
             headline = "Already in your library",
@@ -110,12 +164,12 @@ private fun ProgressFrame(
 }
 
 @Composable
-private fun CopyingContent(displayName: String, onCancel: () -> Unit, modifier: Modifier) = ProgressFrame(modifier) {
+private fun CopyingContent(displayName: String, bytes: Long, onCancel: () -> Unit, modifier: Modifier) = ProgressFrame(modifier) {
     Text(text = displayName, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
-    Text(text = "Copying…", style = MaterialTheme.typography.bodyMedium)
+    Text(text = if (bytes > 0) "Copying ${bytes / 1024} KB" else "Copying...", style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(16.dp))
     OutlinedButton(onClick = onCancel) { Text("Cancel") }
 }

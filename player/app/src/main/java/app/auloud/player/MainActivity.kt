@@ -36,7 +36,7 @@ import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.data.RoomProgressRepository
-import app.auloud.player.library.ImportScreen
+import app.auloud.player.library.DocumentImportScreen
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.NavChrome
 import app.auloud.player.library.NowPlayingBar
@@ -308,6 +308,13 @@ class MainActivity : ComponentActivity() {
                                                 val playback = barState?.collectAsState(NowPlayingState())?.value
                                                 val loadedBook = state.books.firstOrNull { it.id == loadedBookId }
                                                 Column(Modifier.fillMaxSize()) {
+                                                    if (importState == ImportUiState.Idle) {
+                                                        importLauncher.recentName?.let { name ->
+                                                            app.auloud.player.ui.TextButton(onClick = importLauncher::resumePdf) {
+                                                                androidx.compose.material3.Text("Resume PDF · $name", maxLines = 1)
+                                                            }
+                                                        }
+                                                    }
                                                     LibraryScreen(
                                                         state = state,
                                                         onRescan = libraryViewModel::rescan,
@@ -432,7 +439,10 @@ class MainActivity : ComponentActivity() {
                             BackHandler { if (!importState.isActive) importLauncher.dismiss() }
                             // The pointerInput keeps touches from reaching the shell below.
                             Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
-                                ImportScreen(
+                                DocumentImportScreen(
+                                    preview = importLauncher.pdf.collectAsState().value,
+                                    onRetry = importLauncher::retry,
+                                    onReselect = importLauncher::launchPicker,
                                     state = importState,
                                     onCancel = importLauncher::cancel,
                                     onDismiss = importLauncher::dismiss

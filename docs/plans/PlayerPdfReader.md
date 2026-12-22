@@ -2,7 +2,7 @@
 
 [GitHub tracker #83](https://github.com/Zyxavy/Auloud/issues/83) | [Roadmap](../04-Roadmap.md#android-player-pdf-reader-and-screen-off-speech-l) | [Player design](../06-PlayerDesign.md)
 
-Planned 2026-12-22. All implementation and device checks are open. Start with PDF1. The first usable reading milestone is PDF3, the listening milestone is PDF6 and release acceptance is PDF9.
+As of 2026-12-22, PDF1 and PDF2 have partial results on the Galaxy Tab A7. The first usable reading milestone is PDF3, the listening milestone is PDF6 and release acceptance is PDF9.
 
 ## The reading experience
 
@@ -34,25 +34,27 @@ Use Player's existing cover grid, reader controls, themes and Now playing bar. A
 
 Use one package per implementation change. PDF3 and PDF4 share a page transform and can proceed after PDF2. PDF6 and PDF7 share the audible position defined in PDF5. Keep each box open until its evidence is recorded.
 
-### [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement
+### [~] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement
 
-The [initial baseline](../perf/player-pdf1.md) records bitmap readiness, speech callbacks and placement on API 31. First paint, audible onset, API 24 and the latest placement assertions remain open.
+The [initial baseline](../perf/player-pdf1.md) records bitmap readiness, speech callbacks and placement on API 31. Placement assertions passed on all three fixtures, excluding damaged pages. Rotated text still split words. API 24, first legible page timing and audible onset remain open.
 
 Build reproducible, self-made PDFs of 20, 100 and 1,000 pages with numbered sentences. Include a late target, mixed page sizes, rotation, crop offsets, columns, hyphenation, repeated lines, scans and a damaged later page. Reuse P7 and P10 fixtures where possible.
 
-- [ ] Trace picker return to first legible page, Listen to first audible speech, peak memory and pages touched. Separate cold opens, reopens and cold versus warm voices.
-- [ ] Prove that the existing renderer and PDFBox can map text to visible lines on API 24 and 31, or record failing cases and evaluate alternatives before adoption.
-- [~] Publish baseline, fixture recipe and overlay examples. Reproduce today's full-import wait separately from reopening an imported book.
+- [~] Trace picker return to first legible page, Listen to first audible speech, peak memory and pages touched. Separate cold opens, reopens and cold versus warm voices.
+- [~] Prove that the existing renderer and PDFBox can map text to visible lines on API 24 and 31, or record failing cases and evaluate alternatives before adoption.
+- [x] Publish baseline, fixture recipe and overlay examples. Reproduce today's full-import wait separately from reopening an imported book.
 
-### [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import
+### [~] [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import
 
 Depends on PDF1.
 
+The [tablet report](../perf/player-pdf2.md) records ten passing preview runs on the final build. An earlier build resumed page 900 after a cold restart. PdfPreviewTest covers blocked extraction, cancellation, lost access and low space with test doubles. First legible page timing and recovery with real providers remain open.
+
 Give a selected PDF a private, resumable reading session through BundleStorage. Prioritize the requested page over hashing, thumbnails, indexing and chapter assembly. Keep progress visible and cancellable when a provider needs a local copy.
 
-- [ ] Open directly on page 1 or the saved page while a test double blocks later extraction. Jump to page 900 without processing pages 1 through 899.
-- [ ] Exercise cancellation, revoked access, low space, damaged and protected PDFs, and restart during preparation. Preserve the last good position and offer retry or reselect.
-- [ ] Show no incomplete bundle in the library. Record first-page times and memory against PDF1.
+- [x] Open directly on page 1 or the saved page while a test double blocks later extraction. Jump to page 900 without processing pages 1 through 899.
+- [~] Exercise cancellation, revoked access, low space, damaged and protected PDFs, and restart during preparation. Preserve the last good position and offer retry or reselect.
+- [~] Show no incomplete bundle in the library. Record first-page times and memory against PDF1.
 
 ### [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
 

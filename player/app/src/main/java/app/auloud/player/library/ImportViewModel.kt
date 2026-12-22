@@ -6,7 +6,11 @@ import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ingest.IngestOutcome
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.auloud.player.reader.OriginalPdfSource
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +61,7 @@ val ImportUiState.isActive: Boolean
 /** IN8: import screen states (thin Compose renders these, owns nothing). */
 sealed interface ImportUiState {
     data object Idle : ImportUiState
-    data class Copying(val displayName: String) : ImportUiState
+    data class Copying(val displayName: String, val bytes: Long = 0) : ImportUiState
     data class Importing(
         val displayName: String,
         val chaptersDone: Int,
@@ -84,6 +88,43 @@ sealed interface ImportUiState {
 /** Lines the import screen lists before "... and N more" (keep equal to ImportScreen's cap). */
 internal const val MAX_LISTED_ON_SCREEN = 50
 
+internal class PdfPreview(
+    val source: OriginalPdfSource,
+    initialPage: Int,
+    private val savePage: (Int) -> Unit
+) {
+    var page = initialPage
+        private set
+    private val firstFrame = CompletableDeferred<Unit>()
+
+    private var valid = true
+    var onInvalidated: () -> Unit = {}
+
+    @Synchronized
+    fun invalidate() {
+        valid = false
+        onInvalidated()
+    }
+
+    @Synchronized
+    fun ifValid(action: () -> Unit) {
+        if (valid) action()
+    }
+
+    fun shown(number: Int) = ifValid {
+        page = number
+        savePage(number)
+        firstFrame.complete(Unit)
+    }
+
+    suspend fun awaitFrame() = firstFrame.await()
+}
+
+internal typealias PickDocument = suspend (
+    progress: (Long) -> Unit,
+    preview: suspend (PdfPreview) -> Unit
+) -> File
+
 class ImportViewModel(
     private val runImport: RunImport,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -102,23 +143,41 @@ class ImportViewModel(
     private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
     private var job: Job? = null
+    private val _pdf = MutableStateFlow<PdfPreview?>(null)
+    internal val pdf: StateFlow<PdfPreview?> = _pdf
+    private var retryPick: (() -> Boolean)? = null
+
+    internal fun retry() = retryPick?.invoke() ?: false
 
     /**
      * Starts copying [copySource] then importing it. Returns false without
      * doing anything when an import is already running. [displayName] is
      * the picker label shown on the progress screen.
      */
-    fun startImport(displayName: String, copySource: suspend () -> File): Boolean {
-        if (job?.isActive == true) return false
+    fun startImport(displayName: String, copySource: suspend () -> File): Boolean =
+        startPicked(displayName) { _, _ -> copySource() }
+
+    internal fun startPicked(displayName: String, pick: PickDocument): Boolean {
+        if (job?.isCompleted == false) return false
+        retryPick = { startPicked(displayName, pick) }
+        _pdf.value?.invalidate()
         _state.value = ImportUiState.Copying(displayName)
         job = scope.launch(ioDispatcher) {
             var scratch: File? = null
             try {
                 val copied = try {
-                    copySource()
+                    pick({ bytes ->
+                        _state.value = ImportUiState.Copying(displayName, bytes)
+                    }) { preview ->
+                        currentCoroutineContext().ensureActive()
+                        preview.onInvalidated = { _pdf.compareAndSet(preview, null) }
+                        _pdf.value = preview
+                        preview.awaitFrame()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
                     // Copy errors already name the file; do not prefix it twice.
                     val detail = e.message?.takeIf { it.startsWith(displayName) }
                         ?: "$displayName: cannot read picked file (${e.message})"
@@ -129,7 +188,9 @@ class ImportViewModel(
                     )
                     return@launch
                 }
-                scratch = copied
+                // The preview owns its copy across rotation, cancellation and process death.
+                if (_pdf.value == null) scratch = copied
+                currentCoroutineContext().ensureActive()
                 _state.value = ImportUiState.Importing(displayName, 0, 0, "", clock())
                 val outcome = runImport(copied, displayName) { progress ->
                     _state.value = ImportUiState.Importing(
@@ -171,6 +232,13 @@ class ImportViewModel(
             } finally {
                 deleteScratch(scratch)
             }
+        }.also { running ->
+            running.invokeOnCompletion { cause ->
+                // Cancellation can win before the dispatcher enters the job body.
+                if (cause is CancellationException && job === running && _state.value.isActive) {
+                    _state.value = ImportUiState.Cancelled
+                }
+            }
         }
         return true
     }
@@ -190,6 +258,8 @@ class ImportViewModel(
      */
     fun reset() {
         if (job?.isActive == true) return
+        _pdf.value?.invalidate()
+        retryPick = null
         _state.value = ImportUiState.Idle
     }
 

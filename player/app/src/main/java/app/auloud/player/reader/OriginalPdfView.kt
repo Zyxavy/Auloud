@@ -16,6 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,14 +103,18 @@ internal fun OriginalPdfView(
     onManualPage: (Int?) -> Unit,
     modifier: Modifier = Modifier,
     onFrame: ((Int, Bitmap) -> Unit)? = null,
+    initialPage: Int = 1,
+    onOpenFailure: (() -> Unit)? = null,
     readPage: (suspend (Int) -> Boolean)? = null
 ) {
     val context = LocalContext.current.applicationContext
-    var requested by remember(source) { mutableIntStateOf(audioPage ?: 1) }
+    var requested by remember(source) { mutableIntStateOf(audioPage ?: initialPage) }
     var following by remember(source) { mutableStateOf(true) }
     var zoomed by remember(source) { mutableStateOf(false) }
     var frame by remember(source) { mutableStateOf<PdfFrame?>(null) }
-    var failed by remember(source) { mutableStateOf(false) }
+    var failure by remember(source) { mutableStateOf<String?>(null) }
+    var attempt by remember(source) { mutableIntStateOf(0) }
+    val reportFailure by rememberUpdatedState(onOpenFailure)
     val scope = rememberCoroutineScope()
     var locating by remember(source) { mutableStateOf(false) }
     var unavailablePage by remember(source) { mutableStateOf<Int?>(null) }
@@ -115,7 +124,7 @@ internal fun OriginalPdfView(
     LaunchedEffect(audioPage, following) {
         if (following && audioPage != null) requested = audioPage
     }
-    LaunchedEffect(source) {
+    LaunchedEffect(source, attempt) {
         try {
             withContext(Dispatchers.IO) {
                 openPdfPages(context, source.storage, source.path).use { renderer ->
@@ -133,6 +142,7 @@ internal fun OriginalPdfView(
                         try {
                             withContext(Dispatchers.Main) {
                                 if (target == request()) {
+                                    failure = null
                                     frame = PdfFrame(target.page, count, bitmap)
                                     published = true
                                     reportFrame?.invoke(target.page, bitmap)
@@ -146,27 +156,42 @@ internal fun OriginalPdfView(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            frame = null
-            failed = true
+        } catch (error: Exception) {
+            failure = when {
+                error is SecurityException -> "This PDF is protected or access was lost."
+                frame != null -> "Could not display page $requested."
+                else -> "Cannot open this PDF. It may be damaged or unavailable."
+            }
         } catch (_: OutOfMemoryError) {
-            frame = null
-            failed = true
+            failure = "Not enough memory to display this page."
         }
+        if (failure != null && frame == null) reportFailure?.invoke()
     }
     val current = frame
     when {
-        failed -> Box(viewport, contentAlignment = Alignment.Center) {
-            Text("This PDF could not be opened. Switch to Text view to keep reading.")
+        failure != null && current == null -> Box(viewport, contentAlignment = Alignment.Center) {
+            Text(failure.orEmpty() + if (onOpenFailure == null) " Switch to Text view to keep reading." else "")
         }
         current == null -> Box(viewport, contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         else -> Column(viewport) {
             val targetPage = requested.coerceIn(1, current.count)
+            failure?.let { message ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(message)
+                    TextButton(onClick = { failure = null; attempt++ }) { Text("Retry page") }
+                    TextButton(onClick = {
+                        requested = current.page
+                        failure = null
+                        attempt++
+                    }) { Text("Stay here") }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton(enabled = !locating && targetPage > 1, onClick = {
                     following = false
+                    if (failure != null) attempt++
                     requested = targetPage - 1
                     onManualPage(requested)
                 }) { Text("Previous page") }
@@ -190,6 +215,7 @@ internal fun OriginalPdfView(
                 }
                 TextButton(enabled = !locating && targetPage < current.count, onClick = {
                     following = false
+                    if (failure != null) attempt++
                     requested = targetPage + 1
                     onManualPage(requested)
                 }) { Text("Next page") }
@@ -198,7 +224,23 @@ internal fun OriginalPdfView(
                 Text("Cannot read this page aloud. Try a page with selectable text.")
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                Text("Page ${current.page} of ${current.count}")
+                if (onOpenFailure != null) {
+                    var number by remember(current.page) { mutableStateOf(current.page.toString()) }
+                    OutlinedTextField(
+                        value = number,
+                        onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) number = it },
+                        modifier = Modifier.width(104.dp),
+                        label = { Text("Page") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    val destination = number.toIntOrNull() ?: 0
+                    TextButton(enabled = destination in 1..current.count, onClick = {
+                        if (failure != null) attempt++
+                        requested = destination
+                    }) { Text("Go") }
+                    Text("of ${current.count}")
+                } else Text("Page ${current.page} of ${current.count}")
                 TextButton(onClick = { zoomed = !zoomed }) { Text(if (zoomed) "Zoom out" else "Zoom in") }
                 if (!following && audioPage != null) {
                     TextButton(onClick = {

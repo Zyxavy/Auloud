@@ -97,6 +97,22 @@ app/
 
 **PDF books** open the original file with Android PdfRenderer, one page at a time. Text view remains available for highlights, marks and adjustable type. Live speech follows sentence page numbers. Read from here looks up the first sentence on the visible page, loading one chapter at a time when the reader crosses a chapter boundary. Recorded audio follows timed page marks. Pages without text remain visible but cannot supply speech. Bundles without an original PDF open in Text view.
 
+### Picked PDF preview (PDF2)
+
+**Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.
+
+**Zoom in** enlarges the page for scrolling in both directions. **Zoom out** restores the original width.
+
+**Cancel** stops preparation. After cancellation or failure, **Retry** repeats preparation, **Reselect** opens the picker and **Close** returns to Library. Retry can copy first if direct opening failed. Player requests lasting read access where available and never resumes a partial copy.
+
+When import is idle, Library offers **Resume PDF** for one session. A fresh pick starts on page 1 and replaces the recent session once a page appears. Until then, a pending pick is available only if there is no previous session. Player saves the last displayed page separately from listening progress.
+
+With a complete copy, Player checks the reported size and up to the first 8 KiB. An obvious replacement starts on page 1. Otherwise Player renders the saved page from the copy, then compares the remaining bytes before import. A late difference can briefly show the previous page. Player discards that preview, opens a new session on page 1 and imports only the replacement. If the provider reports the source missing, Player reopens the complete copy and keeps its source stamp.
+
+After interruption before the copy finishes, Player checks available size and modification metadata and a hash of up to the first 8 KiB for a seekable source. A replacement with the same metadata and prefix can inherit the saved page.
+
+Preview offers no speech or **Read from here**. Only complete imports appear as Library books. Open the imported book for speech and audio following. Scans without extractable text can still display pages.
+
 ## 6. Screens
 
 The look follows `DESIGN.md` (On Air, D-229): Source Serif 4 for titles and reading, light, dark and sepia reader colors, first launch follows the system theme.
