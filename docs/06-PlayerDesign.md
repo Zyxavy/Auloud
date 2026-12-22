@@ -95,7 +95,7 @@ app/
 - Tap a sentence: a small "Play from here?" bar at the bottom (Jump or Cancel; Back dismisses it) replaces the old dialog. It stacks above "Back to now".
 - Speaker cues: in multi-voice books, each dialogue block shows the speaker name (uppercase) beside it on wide screens and above it under 600 dp. Narrator and plain dialogue get no cue, and the setting can turn cues off.
 
-**PDF books (v1):** blocks-form PDF chapters read through the same text path as EPUB (Text view; `page`/`pages` ignored for layout). Pure page-sync chapters without `blocks` show "Page-only chapter - listening still works". The rendered Page view (`PdfRenderer`, one page at a time, Text/Page toggle) is a v1.1 option (D-046), not built. Chapter rows can show an optional page range once populated; list loading stays one-chapter-at-a-time.
+**PDF books** open the original file with Android PdfRenderer, one page at a time. Text view remains available for highlights, marks and adjustable type. Live speech follows sentence page numbers. Read from here looks up the first sentence on the visible page, loading one chapter at a time when the reader crosses a chapter boundary. Recorded audio follows timed page marks. Pages without text remain visible but cannot supply speech. Bundles without an original PDF open in Text view.
 
 ## 6. Screens
 

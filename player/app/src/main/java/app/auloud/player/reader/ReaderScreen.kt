@@ -195,11 +195,12 @@ fun ReaderScreen(
     pageBookId: String? = null,
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
+    onReadPdfPage: (suspend (Int) -> Boolean)? = null,
     originalEpub: OriginalEpubSource? = null,
     originalNotice: String? = null,
     onFindInBook: (() -> Unit)? = null
 ) {
-    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
+    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(originalPdf != null) }
     var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
     val marks = pageBookId?.let { rememberReaderMarks(it) }
     val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
@@ -223,7 +224,8 @@ fun ReaderScreen(
         manualPdfPage = null
         showingOriginal = false
     }
-    BackHandler(enabled = showingOriginal, onBack = ::returnToText)
+    val backToText = showingOriginal && originalEpub != null
+    BackHandler(enabled = backToText, onBack = ::returnToText)
     val pendingMark = marks?.pendingOpen
     LaunchedEffect(pendingMark, chapter) {
         if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
@@ -239,9 +241,9 @@ fun ReaderScreen(
         val showMenu = onOpenRender != null || onSpeak != null || onFindInBook != null
         if (showTopBar) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
-            onBack = { if (showingOriginal) returnToText() else onBack() },
+            onBack = { if (backToText) returnToText() else onBack() },
             actions = {
-                if (onOpenTextOptions != null) {
+                if (onOpenTextOptions != null && !showingOriginal) {
                     AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
                 }
                 if (!showMenu) {
@@ -305,7 +307,8 @@ fun ReaderScreen(
                 OriginalPdfView(
                     originalPdf,
                     audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
-                    onManualPage = { manualPdfPage = it }
+                    onManualPage = { manualPdfPage = it },
+                    readPage = onReadPdfPage
                 )
             }
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
