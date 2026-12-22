@@ -1,6 +1,5 @@
 package app.auloud.player
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -18,7 +17,7 @@ import app.auloud.player.library.RunImport
 import app.auloud.player.library.isActive
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
-import java.io.File
+import app.auloud.player.storage.PickedDocument
 
 /**
  * Import picker, display-name lookup, picked-file copy and stale scratch sweep,
@@ -48,6 +47,17 @@ class ImportLauncher(
         })[ImportViewModel::class.java]
     }
 
+    private val documents by lazy { PickedDocument(activity.applicationContext) }
+    internal val pdf get() = viewModel.pdf
+    internal val recentName get() = documents.recentName
+    internal fun resumePdf() {
+        documents.recentUri?.let { uri ->
+            val name = recentName ?: "PDF"
+            viewModel.startPicked(name, documents.pick(uri, name, resume = true))
+        }
+    }
+    internal fun retry() { viewModel.retry() }
+
     val state get() = viewModel.state
 
     fun cancel() = viewModel.cancel()
@@ -67,17 +77,13 @@ class ImportLauncher(
     /** Leftover scratch copies from a killed process go; a rotation's running import keeps its own. */
     fun clearStaleScratch() {
         try {
+            if (viewModel.state.value == ImportUiState.Idle) documents.clearStale()
             PickedFile.clearStale(activity.cacheDir, viewModel.state.value.isActive)
         } catch (e: Exception) {
             Log.w(TAG, "scratch cleanup failed: ${e.message}")
         }
     }
 
-    /**
-     * IN8: launches the system document picker (no permission needed; the
-     * picked bytes are copied to cache by [copyUriToCache] and imported
-     * from there). PDF1 adds the PDF type (on-device text extraction).
-     */
     fun launchPicker() {
         try {
             picker.launch(arrayOf("application/epub+zip", "application/pdf"))
@@ -87,20 +93,9 @@ class ImportLauncher(
         }
     }
 
-    /**
-     * IN8: hands the picked document to the import driver. The display
-     * name is best-effort (the picker label on the progress screen); the
-     * copy lambda streams the document into a cache file the importer
-     * owns. A second pick while an import runs is refused with a notice
-     * instead of mixing two books into one progress screen.
-     */
     private fun onPicked(uri: Uri) {
         val displayName = displayNameFor(uri)
-        val resolver = activity.applicationContext.contentResolver
-        val cache = activity.applicationContext.cacheDir
-        val started = viewModel.startImport(displayName) {
-            copyUriToCache(resolver, cache, uri, displayName)
-        }
+        val started = viewModel.startPicked(displayName, documents.pick(uri, displayName, resume = false))
         if (!started) {
             Log.i(TAG, "import already running, picker result ignored")
             notice("Import", "An import is already running - please wait for it to finish.")
@@ -172,30 +167,4 @@ private fun importRunner(
             onPrepareProgress = onProgress
         )
     }
-}
-
-/**
- * IN8: streams the picked document into a cache scratch file through
- * [PickedFile.copy]. Top level so the import job never captures the activity.
- */
-private suspend fun copyUriToCache(resolver: ContentResolver, cacheDir: File, uri: Uri, displayName: String): File {
-    val input = resolver.openInputStream(uri)
-        ?: throw java.io.IOException("$displayName: picked document cannot be opened")
-    return input.use {
-        PickedFile.copy(
-            input = it,
-            mimeType = resolver.getType(uri),
-            displayName = displayName,
-            declaredSize = sizeFor(resolver, uri)
-        ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
-    }
-}
-
-private fun sizeFor(resolver: ContentResolver, uri: Uri): Long? = try {
-    resolver.query(uri, null, null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
-    }
-} catch (e: Exception) {
-    null
 }

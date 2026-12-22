@@ -117,6 +117,19 @@ class PdfReaderTest {
     }
 
     @Test
+    fun livePdfSpeechStartsAtFirstSentenceOnPageAndFollowsTheVoice() = runBlocking {
+        val chapter = ChapterTextLoader.load(
+            FakeStorage(mapOf("chapter.json" to pdfGoldenRaw())), "chapter.json"
+        ).getOrThrow().copy(pages = null)
+        assertEquals(PdfSpeechTarget(0, 1, 0L), pdfSpeechTarget(1, 0, chapter, 2) { error("already loaded") })
+        assertEquals(PdfSpeechTarget(1, 4, 1550L), pdfSpeechTarget(2, 0, null, 2) { if (it == 1) chapter else null })
+        assertNull(pdfSpeechTarget(3, 0, chapter, 1) { error("already loaded") })
+        assertNull(pdfSpeechTarget(1, 0, null, 0) { null })
+        assertEquals(1, audioPdfPage(chapter, 0L, 3))
+        assertEquals(2, audioPdfPage(chapter, 0L, 4))
+    }
+
+    @Test
     fun pdfBlocks_tapMappingThroughSharedParagraphLayout() = runBlocking {
         val storage = FakeStorage(mapOf("text/ch001.json" to pdfGoldenRaw()))
         val chapter = ChapterTextLoader.load(storage, "text/ch001.json").getOrThrow()

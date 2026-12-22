@@ -143,6 +143,18 @@ What it does:
 
 Player has two build flavors. `core` uses Android voices and is Apache-2.0. `full` adds Piper and Kitten voice packs and is GPL-3.0.
 
+### Add offline voices
+
+In Full, open **Settings > Choose voices**. Tap **Download Balanced** for Piper Lessac Medium (67 MB) or **Download High** for Kitten Nano FP32 (64 MB). Your browser downloads the pack from the upstream project. Return to Voices, tap **Install downloaded pack** and choose the original `.tar.bz2` file in Downloads. Leave it compressed. Player checks the file before installation. Select the voice tier to try it or use **Check device speed** for a recommendation.
+
+You can also download [Balanced](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2) or [High](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-fp32.tar.bz2) on a computer and copy the file to Downloads. Each model has its own [terms](docs/perf/player-p3.md#model-provenance).
+
+### Read a PDF
+
+Open the book and choose **Read** to see the original pages, including pictures and columns. **Read from here** starts live speech at the first available sentence on the displayed page. **Follow audio** returns to the spoken page after browsing. Switch to **Text view** for sentence highlights or adjustable type. Speech depends on extractable text. Image-only scans need OCR first.
+
+### Build Player
+
 Build, test and install from `player/` on Windows:
 
 ```powershell

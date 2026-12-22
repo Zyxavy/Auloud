@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import app.auloud.player.bundle.Manifest
+import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.ingest.IngestPipeline
 import app.auloud.player.library.BookUiModel
@@ -420,6 +421,15 @@ private fun UnrenderedContent(
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
+            onReadPdfPage = { page ->
+                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size) { index ->
+                    ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
+                }
+                target != null && PlaybackIntents.startFromReader(
+                    appContext,
+                    PlaybackIntents.playSentence(appContext, book.id, target.chapterIndex, target.sid, target.startMs)
+                )
+            },
             originalEpub = originalEpubSource(storage, book.bundleDir, manifest),
             onFindInBook = { showFindInBook = true },
             modifier = Modifier.weight(1f).fillMaxWidth()

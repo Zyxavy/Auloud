@@ -1,5 +1,7 @@
 # Slice plans
 
+[Android Player PDF reader and screen-off speech](PlayerPdfReader.md) tracks PDF1 through PDF9 and [GitHub tracker #83](https://github.com/Zyxavy/Auloud/issues/83).
+
 [Rust migration](RustMigration.md) tracks the five phases on `perf/rust-migration` and their verification checks.
 
 [Performance and storage initiative](PerformanceInitiative.md) tracks P1 to P16 on `perf/player-performance` across Player (#66 to #75 and P16) and Scribe (#77 to #81), including baselines, prior decision gates, and verification rules.

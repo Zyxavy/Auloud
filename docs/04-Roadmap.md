@@ -250,6 +250,22 @@ Android platform work (D-133), next up after v3:
 - [x] Recorded word-level highlighting with a [separate timing import](ui-runbook.md#recorded-word-highlighting) and sentence fallback
 - [ ] Scribe on Android (placeholder; Tauri mobile targets are unproven)
 
+### Android Player PDF reader and screen-off speech (L)
+
+Open a local PDF before full import, select text on the original page and listen with the screen locked. [Detailed plan](plans/PlayerPdfReader.md) and [GitHub tracker #83](https://github.com/Zyxavy/Auloud/issues/83).
+
+- [~] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement ([initial baseline](perf/player-pdf1.md))
+- [~] [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import ([tablet evidence](perf/player-pdf2.md))
+- [ ] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
+- [ ] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
+- [ ] [PDF5](https://github.com/Zyxavy/Auloud/issues/88) Stream from a selected sentence and follow speech on the PDF
+- [ ] [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked
+- [ ] [PDF7](https://github.com/Zyxavy/Auloud/issues/90) Unify PDF reading, listening and generation in the library
+- [ ] [PDF8](https://github.com/Zyxavy/Auloud/issues/91) Save PDF highlights, notes and bookmarks and search offline
+- [ ] [PDF9](https://github.com/Zyxavy/Auloud/issues/92) Verify PDF performance, compatibility and screen-off endurance
+
+Acceptance on the Tab A7 includes a 1,000-page document, a two-hour screen-off listening run and correct resume on unlock. Proposed median targets are under one second to show a local page and under two seconds to hear a warm voice. On API 31, placement assertions passed with damaged pages excluded, and the preview rendered page 900 before extraction finished. API 24, first legible page timing, audible onset, provider recovery and the two-hour run remain open.
+
 ## Risks to watch per slice
 
 | Slice | Watch for |

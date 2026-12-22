@@ -42,6 +42,15 @@ object PickedFile {
         displayName: String,
         declaredSize: Long?,
         newTarget: (suffix: String) -> File
+    ): File = copyWithProgress(input, mimeType, displayName, declaredSize, {}, newTarget)
+
+    internal suspend fun copyWithProgress(
+        input: InputStream,
+        mimeType: String?,
+        displayName: String,
+        declaredSize: Long?,
+        onBytes: (Long) -> Unit,
+        newTarget: (String) -> File
     ): File {
         val buf = ByteArray(8192)
         // A stream may return fewer than 4 bytes per read; fill the sniff header first.
@@ -66,7 +75,10 @@ object PickedFile {
                     total += read
                     if (isPdf) checkPdfSize(total)?.let { throw IOException("$displayName: PDF $it") }
                     output.write(buf, 0, read)
+                    onBytes(total)
+                    currentCoroutineContext().ensureActive()
                     read = input.read(buf)
+                    currentCoroutineContext().ensureActive()
                 }
             }
         } catch (e: Exception) {

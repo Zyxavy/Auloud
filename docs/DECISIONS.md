@@ -2171,3 +2171,9 @@ Scribe can reduce transfer size with 32 kbps mono Ogg Opus. The separate FFmpeg 
 Omitting the original is a separate explicit choice for MP3 or Opus. Keep the source hash for identity. Without the original, source verification and Original views are unavailable.
 
 Device checks remain open on Tab A7 and Tab E. Check sentence seeks within 50 ms across 30-minute chapters, tap-to-seek, and screen-off playback.
+
+### D-269: Open PDFs in their original layout and install voice packs locally
+
+Accepted 2026-12-22. Player renders the retained PDF and uses the existing sentence page numbers for live speech. Text view remains available.
+
+In Full, the user can open a pinned Sherpa model download in an external browser and select the resulting archive through Android's document picker. Player's own network access stays LAN-only. Verify archive length and SHA-256 before decompressing with Apache Commons Compress, then apply the same file checks as Wi-Fi installation. Keep models out of the APK and repository.
