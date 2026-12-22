@@ -416,6 +416,7 @@ dependencies {
     // String form (not the type-safe accessor) so the script compiles
     // without a prior sync generating the flavor configuration.
     "fullImplementation"(libs.sherpa.onnx)
+    "fullImplementation"("org.apache.commons:commons-compress:1.28.0")
     if (pdfiumBenchmark) {
         // Goal #75 P10: approved benchmark dependency isolated to the debug host
         // APK under -PauloudPdfiumBenchmark; never ships in standard or release.

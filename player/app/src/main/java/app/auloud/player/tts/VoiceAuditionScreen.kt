@@ -52,7 +52,8 @@ fun VoiceAuditionScreen(
     beepCheckAvailable: Boolean = false,
     beepStatus: String? = null,
     onRunBeepCheck: (() -> Unit)? = null,
-    onCalibrateLevels: () -> Unit = {}
+    onCalibrateLevels: () -> Unit = {},
+    packControls: @Composable () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Voices", onBack = onBack)
@@ -100,6 +101,7 @@ fun VoiceAuditionScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
+            packControls()
             val other = if (state.checkingPacks) emptyList() else visibleEngines(state.renderEngines, BuildConfig.DEBUG)
             if (other.isNotEmpty()) {
                 SectionHeader("More voices for rendering")

@@ -318,6 +318,15 @@ object VoicePackPipeline {
             )
         }
 
+        return installArchive(modelsRoot, storage, catalog) { unzipGuarded(zipFile, it) }
+    }
+
+    internal suspend fun installArchive(
+        modelsRoot: String,
+        storage: BundleStorage,
+        catalog: List<VerifiedVoicePackSpec>,
+        unpack: (File) -> ExtractedArchive
+    ): VoicePackOutcome {
         val modelsDir = File(modelsRoot)
         if (File(modelsDir, "manifest.json").isFile) {
             return VoicePackOutcome.Failed(
@@ -342,7 +351,7 @@ object VoicePackPipeline {
         }
         try {
             val extracted = try {
-                unzipGuarded(zipFile, tempDir)
+                unpack(tempDir)
             } catch (e: IOException) {
                 return VoicePackOutcome.Failed(
                     listOf(e.message ?: "voice-pack.zip: bad-zip: cannot unpack the voice pack")
@@ -527,6 +536,18 @@ object VoicePackPipeline {
         destDir: File,
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxTotalBytes: Long = MAX_TOTAL_BYTES
+    ): ExtractedArchive = ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+        extractGuarded(zip, destDir, maxEntries, maxTotalBytes) {
+            zip.nextEntry?.let { it.name to it.isDirectory }
+        }
+    }
+
+    internal fun extractGuarded(
+        input: java.io.InputStream,
+        destDir: File,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxTotalBytes: Long = MAX_TOTAL_BYTES,
+        nextEntry: () -> Pair<String, Boolean>?
     ): ExtractedArchive {
         if (!destDir.mkdirs() && !destDir.isDirectory) {
             throw IOException("voice-pack.zip: storage-error: cannot create unpack directory")
@@ -541,83 +562,77 @@ object VoicePackPipeline {
         val explicitDirsLower = hashSetOf<String>()
 
         try {
-            ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    entries++
-                    if (entries > maxEntries) {
+            while (true) {
+                val (name, isDirectory) = nextEntry() ?: break
+                entries++
+                if (entries > maxEntries) {
+                    throw IOException(
+                        "voice-pack.zip: too-many-files: more than $maxEntries entries"
+                    )
+                }
+                val normalized = normalizeZipPath(name, isDirectory)
+                val lower = normalized.lowercase(Locale.US)
+                val target = File(base, normalized).canonicalFile
+                if (!target.path.startsWith(base.path + File.separatorChar)) {
+                    throw IOException(
+                        "voice-pack.zip: path-escape: entry escapes the voice pack: ${name}"
+                    )
+                }
+                // Check ancestor prefixes for file/directory collisions.
+                var slash = lower.indexOf('/')
+                while (slash > 0) {
+                    val parentLower = lower.substring(0, slash)
+                    if (parentLower in seenFilesLower) {
                         throw IOException(
-                            "voice-pack.zip: too-many-files: more than $maxEntries entries"
+                            "voice-pack.zip: duplicate-path: path collides with file: $normalized"
                         )
                     }
-                    val normalized = normalizeZipPath(entry.name, entry.isDirectory)
-                    val lower = normalized.lowercase(Locale.US)
-                    val target = File(base, normalized).canonicalFile
-                    if (!target.path.startsWith(base.path + File.separatorChar)) {
+                    seenDirsLower.add(parentLower)
+                    slash = lower.indexOf('/', slash + 1)
+                }
+                if (isDirectory) {
+                    if (input.read() != -1) throw IOException("voice-pack.zip: directory contains file data")
+                    if (lower in seenFilesLower || !explicitDirsLower.add(lower)) {
                         throw IOException(
-                            "voice-pack.zip: path-escape: entry escapes the voice pack: ${entry.name}"
+                            "voice-pack.zip: duplicate-path: duplicate entry in archive: $normalized"
                         )
                     }
-
-                    // Check ancestor prefixes for file/directory collisions.
-                    var slash = lower.indexOf('/')
-                    while (slash > 0) {
-                        val parentLower = lower.substring(0, slash)
-                        if (parentLower in seenFilesLower) {
-                            throw IOException(
-                                "voice-pack.zip: duplicate-path: path collides with file: $normalized"
-                            )
-                        }
-                        seenDirsLower.add(parentLower)
-                        slash = lower.indexOf('/', slash + 1)
+                    seenDirsLower.add(lower)
+                    explicitDirs.add(normalized)
+                    target.mkdirs()
+                } else {
+                    if (lower in seenDirsLower || !seenFilesLower.add(lower)) {
+                        throw IOException(
+                            "voice-pack.zip: duplicate-path: duplicate entry in archive: $normalized"
+                        )
                     }
-
-                    if (entry.isDirectory) {
-                        if (zip.read() != -1) throw IOException("voice-pack.zip: directory contains file data")
-                        if (lower in seenFilesLower || !explicitDirsLower.add(lower)) {
-                            throw IOException(
-                                "voice-pack.zip: duplicate-path: duplicate entry in archive: $normalized"
-                            )
-                        }
-                        seenDirsLower.add(lower)
-                        explicitDirs.add(normalized)
-                        target.mkdirs()
-                    } else {
-                        if (lower in seenDirsLower || !seenFilesLower.add(lower)) {
-                            throw IOException(
-                                "voice-pack.zip: duplicate-path: duplicate entry in archive: $normalized"
-                            )
-                        }
-                        target.parentFile?.mkdirs()
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var fileBytes = 0L
-                        target.outputStream().buffered().use { out ->
-                            val buf = ByteArray(BUFFER_SIZE)
-                            while (true) {
-                                val read = zip.read(buf)
-                                if (read <= 0) break
-                                total += read
-                                if (total > maxTotalBytes) {
-                                    throw IOException(
-                                        "voice-pack.zip: too-large: over $maxTotalBytes bytes unpacked"
-                                    )
-                                }
-                                digest.update(buf, 0, read)
-                                out.write(buf, 0, read)
-                                fileBytes += read
+                    target.parentFile?.mkdirs()
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var fileBytes = 0L
+                    target.outputStream().buffered().use { out ->
+                        val buf = ByteArray(BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxTotalBytes) {
+                                throw IOException(
+                                    "voice-pack.zip: too-large: over $maxTotalBytes bytes unpacked"
+                                )
                             }
+                            digest.update(buf, 0, read)
+                            out.write(buf, 0, read)
+                            fileBytes += read
                         }
-                        val sha = digest.digest().joinToString("") {
-                            String.format(Locale.US, "%02x", it)
-                        }
-                        files[normalized] = VerifiedVoicePacks.ExtractedFile(
-                            relPath = normalized,
-                            sizeBytes = fileBytes,
-                            sha256 = sha
-                        )
                     }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
+                    val sha = digest.digest().joinToString("") {
+                        String.format(Locale.US, "%02x", it)
+                    }
+                    files[normalized] = VerifiedVoicePacks.ExtractedFile(
+                        relPath = normalized,
+                        sizeBytes = fileBytes,
+                        sha256 = sha
+                    )
                 }
             }
         } catch (e: IOException) {

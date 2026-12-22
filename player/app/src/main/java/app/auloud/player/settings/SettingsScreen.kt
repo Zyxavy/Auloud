@@ -446,9 +446,9 @@ private fun ModelPacksSection(
         }
         if (packs.isEmpty() && problems.isEmpty()) {
             Text(
-                text = "No extra voices installed. To add one, copy a voice pack " +
-                    "folder into Auloud/models (on this tablet or on the SD card) " +
-                    "with a file manager, or use Receive over Wi-Fi in the full app.",
+                text = if (BuildConfig.FLAVOR == "full") {
+                    "Open Choose voices to download and install Balanced or High. You can also receive packs over Wi-Fi."
+                } else "Install the Full app to use Piper and Kitten voices.",
                 style = MaterialTheme.typography.bodyMedium
             )
         } else {
@@ -660,7 +660,7 @@ private fun VoiceAuditionHost(
             debug = BuildConfig.DEBUG
         )
     }
-    val viewModel = remember(appContext) {
+    val viewModel = remember(engines) {
         val store = PrefsTtsStore.fromContext(appContext)
         VoiceAuditionViewModel(
             engines.registry, store, AudioTrackAudioPlayer(),
@@ -696,6 +696,14 @@ private fun VoiceAuditionHost(
     }
     VoiceAuditionScreen(
         state = state,
+        packControls = {
+            VoiceDownloads(
+                state.options.liveIds,
+                enabled = !checkingSpeed && !state.checkingPacks && state.previewingRole == null && !state.calibrating
+            ) {
+                discovered = withContext(Dispatchers.IO) { scanAppModelPacks(appContext) }
+            }
+        },
         onBack = onBack,
         onSelectTier = viewModel::selectTier,
         checkingSpeed = checkingSpeed,
