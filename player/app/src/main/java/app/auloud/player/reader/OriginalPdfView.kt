@@ -1,62 +1,47 @@
-package app.auloud.player.reader
+﻿package app.auloud.player.reader
 
+import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.bundle.PageMark
 import app.auloud.player.storage.BundleStorage
-import app.auloud.player.storage.openPdfPages
-import app.auloud.player.storage.renderPage
 import app.auloud.player.ui.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-data class OriginalPdfSource(val storage: BundleStorage, val path: String)
+data class OriginalPdfSource(val storage: BundleStorage, val path: String, val viewportId: String? = null)
 
 internal fun originalPdfSource(storage: BundleStorage, bundleDir: String, manifest: Manifest?): OriginalPdfSource? {
     if (manifest?.type != "pdf") return null
     val relative = manifest.source?.file ?: return null
-    return BundleValidator.safeJoin(bundleDir, relative)?.let { OriginalPdfSource(storage, it) }
+    return BundleValidator.safeJoin(bundleDir, relative)?.let { OriginalPdfSource(storage, it, "book:${manifest.id}:${manifest.source?.sha256}") }
 }
 
 internal fun audioPdfPage(chapter: ChapterText?, positionMs: Long, sid: Int?, legacyPages: List<PageMark> = emptyList()): Int? {
@@ -92,9 +77,6 @@ internal suspend fun pdfSpeechTarget(
     return null
 }
 
-private const val PDF_ZOOM = 1.75f
-private data class PdfRequest(val page: Int, val width: Int)
-private data class PdfFrame(val page: Int, val count: Int, val bitmap: Bitmap)
 
 @Composable
 internal fun OriginalPdfView(
@@ -108,160 +90,234 @@ internal fun OriginalPdfView(
     readPage: (suspend (Int) -> Boolean)? = null
 ) {
     val context = LocalContext.current.applicationContext
-    var requested by remember(source) { mutableIntStateOf(audioPage ?: initialPage) }
-    var following by remember(source) { mutableStateOf(true) }
-    var zoomed by remember(source) { mutableStateOf(false) }
-    var frame by remember(source) { mutableStateOf<PdfFrame?>(null) }
-    var failure by remember(source) { mutableStateOf<String?>(null) }
-    var attempt by remember(source) { mutableIntStateOf(0) }
-    val reportFailure by rememberUpdatedState(onOpenFailure)
-    val scope = rememberCoroutineScope()
-    var locating by remember(source) { mutableStateOf(false) }
-    var unavailablePage by remember(source) { mutableStateOf<Int?>(null) }
-    val reportFrame by rememberUpdatedState(onFrame)
-    var viewportWidth by remember { mutableIntStateOf(0) }
-    val viewport = modifier.fillMaxSize().onSizeChanged { viewportWidth = it.width }
-    LaunchedEffect(audioPage, following) {
-        if (following && audioPage != null) requested = audioPage
-    }
-    LaunchedEffect(source, attempt) {
-        try {
-            withContext(Dispatchers.IO) {
-                openPdfPages(context, source.storage, source.path).use { renderer ->
-                    val count = renderer.pageCount
-                    require(count > 0)
-                    fun request() = PdfRequest(
-                        requested.coerceIn(1, count),
-                        if (zoomed) (viewportWidth * PDF_ZOOM).roundToInt() else viewportWidth
-                    )
-                    // PdfRenderer is synchronous. Coalesce changes while it runs and discard stale output.
-                    snapshotFlow { request() }.collect { target ->
-                        if (target.width == 0) return@collect
-                        val bitmap = renderer.renderPage(target.page - 1, target.width)
-                        var published = false
-                        try {
-                            withContext(Dispatchers.Main) {
-                                if (target == request()) {
-                                    failure = null
-                                    frame = PdfFrame(target.page, count, bitmap)
-                                    published = true
-                                    reportFrame?.invoke(target.page, bitmap)
-                                }
+    key(source) {
+        val prefs = remember { context.getSharedPreferences("pdf-viewports", Context.MODE_PRIVATE) }
+        val pages = remember {
+            PdfPages(PdfViewport.restore(
+                source.viewportId?.let { prefs.getString(it, null) },
+                initialPage.takeIf { onOpenFailure != null || it != 1 }, audioPage
+            ))
+        }
+        val reportFrame by rememberUpdatedState(onFrame)
+        val reportFailure by rememberUpdatedState(onOpenFailure)
+        val manual by rememberUpdatedState(onManualPage)
+        fun save() {
+            val id = source.viewportId ?: return
+            val shown = pages.lastGood?.first ?: return
+            prefs.edit().putString(id, shown.encode()).apply()
+        }
+        DisposableEffect(Unit) { onDispose { save() } }
+        LaunchedEffect(Unit) {
+            snapshotFlow { pages.lastGood?.first }.collectLatest {
+                delay(250)
+                save()
+            }
+        }
+        LaunchedEffect(Unit) {
+            try {
+                pages.render(context, source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pages.error = if (error is SecurityException) "This PDF is protected or access was lost."
+                    else "Cannot open this PDF. It may be damaged or unavailable."
+            } catch (_: OutOfMemoryError) {
+                pages.error = "Not enough memory to display this page."
+            }
+        }
+        LaunchedEffect(pages.error) {
+            if (pages.error != null && pages.lastGood == null) reportFailure?.invoke()
+        }
+        LaunchedEffect(Unit) {
+            for ((shown, sheet) in pages.drawn) {
+                if (shown.page != pages.view.page || pages.requests().firstOrNull()?.let(pages::sheet) !== sheet) continue
+                val prior = pages.lastGood
+                pages.lastGood = shown to sheet
+                if (prior == null || prior.second !== sheet || prior.first.page != shown.page) {
+                    reportFrame?.invoke(shown.page, sheet.bitmap)
+                }
+                if (prior == null || prior.first.page != shown.page || prior.first.following != shown.following) {
+                    manual(if (shown.following) null else shown.page)
+                }
+            }
+        }
+        fun move(view: PdfViewport) {
+            pages.error = null
+            pages.navigation++
+            pages.view = view
+        }
+        LaunchedEffect(audioPage, pages.view.following, pages.count) {
+            if (pages.view.following && audioPage != null && pages.count > 0) {
+                val target = audioPage.coerceIn(1, pages.count)
+                if (target != pages.view.page) move(pages.view.at(target))
+            }
+        }
+        var controls by remember { mutableStateOf(true) }
+        var back by remember { mutableStateOf<PdfViewport?>(null) }
+        val scope = rememberCoroutineScope()
+        var locating by remember { mutableStateOf(false) }
+        var unavailable by remember { mutableStateOf<Int?>(null) }
+        fun browse(view: PdfViewport) = move(view.copy(following = false))
+        fun jump(number: Int) {
+            back = pages.lastGood?.first
+            browse(pages.view.at(number))
+        }
+        Column(modifier.fillMaxSize()) {
+            val view = pages.view
+            val last = pages.lastGood
+            if (pages.error != null) {
+                Text(pages.error.orEmpty() + if (last == null && onOpenFailure == null)
+                    " Switch to Text view to keep reading." else "")
+                if (last != null) Row {
+                    TextButton(onClick = { move(view); pages.retry++ }) { Text("Retry page") }
+                    TextButton(onClick = { browse(last.first) }) { Text("Stay here") }
+                }
+            }
+            if (controls && pages.count > 0) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = view.page > 1 && !locating, onClick = {
+                        browse(view.at(view.page - 1))
+                    }) { Text("Previous page") }
+                    TextButton(enabled = view.page < pages.count && !locating, onClick = {
+                        browse(view.at(view.page + 1))
+                    }) { Text("Next page") }
+                    TextButton(enabled = view.zoom < 5, onClick = {
+                        move(view.copy(zoom = (view.zoom + .5f).coerceAtMost(5f)))
+                    }) { Text("Zoom in") }
+                    TextButton(enabled = view.zoom > 1, onClick = {
+                        move(view.copy(zoom = (view.zoom - .5f).coerceAtLeast(1f)))
+                    }) { Text("Zoom out") }
+                    TextButton(onClick = { move(view.copy(zoom = 1f, x = .5f)) }) { Text("Fit width") }
+                    TextButton(onClick = { controls = false }) { Text("Hide controls") }
+                }
+                PdfNavigation(source, view, pages.count, ::jump, ::move)
+                if (back != null || readPage != null || (!view.following && audioPage != null)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        back?.let { previous ->
+                            TextButton(onClick = { browse(previous.copy(night = view.night)); back = null }) {
+                                Text("Back to page ${previous.page}")
                             }
-                        } finally {
-                            if (!published) bitmap.recycle()
+                        }
+                        if (!view.following && audioPage != null) {
+                            TextButton(onClick = { move(view.copy(following = true)) }) { Text("Follow audio") }
+                        }
+                        if (readPage != null) {
+                            TextButton(enabled = !locating && last?.first?.page == view.page && pages.error == null,
+                                onClick = {
+                                    locating = true
+                                    scope.launch {
+                                        try {
+                                            if (readPage(view.page)) {
+                                                unavailable = null
+                                                if (pages.view.page == view.page) move(pages.view.copy(following = true))
+                                            } else unavailable = view.page
+                                        } finally {
+                                            locating = false
+                                        }
+                                    }
+                                }) { Text(if (locating) "Finding text..." else "Read from here") }
+                        }
+                    }
+                }
+                if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PdfCanvas(pages, Modifier.fillMaxSize(), { controls = !controls }) {
+                    pages.view = it.copy(following = false)
+                }
+                if (pages.error == null && pages.requests().firstOrNull()?.let(pages::sheet) == null) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfNavigation(
+    source: OriginalPdfSource,
+    view: PdfViewport,
+    count: Int,
+    jump: (Int) -> Unit,
+    move: (PdfViewport) -> Unit
+) {
+    var number by remember(view.page) { mutableStateOf(view.page.toString()) }
+    var scrub by remember(view.page) { mutableStateOf<Float?>(null) }
+    var outline by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = number,
+            onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) number = it },
+            modifier = Modifier.width(100.dp),
+            label = { Text("Page") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+        val destination = number.toIntOrNull() ?: 0
+        TextButton(enabled = destination in 1..count, onClick = {
+            focus.clearFocus()
+            jump(destination)
+        }) { Text("Go") }
+        Text("of $count")
+        if (count > 1) {
+            Slider(
+                value = scrub ?: view.page.toFloat(),
+                onValueChange = { scrub = it },
+                onValueChangeFinished = {
+                    scrub?.let { jump(it.roundToInt()) }
+                    scrub = null
+                },
+                valueRange = 1f..count.toFloat(),
+                modifier = Modifier.width(160.dp).semantics { contentDescription = "Page scrubber" }
+            )
+            scrub?.let { Text(it.roundToInt().toString()) }
+        }
+        TextButton(onClick = { move(view.copy(paged = !view.paged)) }) {
+            Text(if (view.paged) "Continuous scroll" else "Horizontal pages")
+        }
+        TextButton(onClick = { move(view.copy(night = !view.night)) }) {
+            Text(if (view.night) "Day colors" else "Night colors")
+        }
+        TextButton(onClick = { move(view.copy(crop = (view.crop + 5) % 25)) }) {
+            Text("Crop margins ${view.crop}%")
+        }
+        TextButton(onClick = { outline = true }) { Text("Outline") }
+    }
+    if (outline) {
+        val context = LocalContext.current.applicationContext
+        var sections by remember { mutableStateOf<List<PdfSection>?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(source) {
+            try {
+                sections = withContext(Dispatchers.IO) { pdfOutline(context, source) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } catch (_: OutOfMemoryError) {
+                failed = true
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { outline = false },
+            title = { Text("Outline") },
+            confirmButton = { TextButton(onClick = { outline = false }) { Text("Close") } },
+            text = {
+                when {
+                    failed -> Text("Cannot open the outline.")
+                    sections == null -> CircularProgressIndicator()
+                    sections.isNullOrEmpty() -> Text("No page links in this PDF outline.")
+                    else -> LazyColumn {
+                        items(sections.orEmpty()) { section ->
+                            TextButton(onClick = {
+                                outline = false
+                                jump(section.page.coerceIn(1, count))
+                            }) { Text("${section.title} · ${section.page}") }
                         }
                     }
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = when {
-                error is SecurityException -> "This PDF is protected or access was lost."
-                frame != null -> "Could not display page $requested."
-                else -> "Cannot open this PDF. It may be damaged or unavailable."
-            }
-        } catch (_: OutOfMemoryError) {
-            failure = "Not enough memory to display this page."
-        }
-        if (failure != null && frame == null) reportFailure?.invoke()
-    }
-    val current = frame
-    when {
-        failure != null && current == null -> Box(viewport, contentAlignment = Alignment.Center) {
-            Text(failure.orEmpty() + if (onOpenFailure == null) " Switch to Text view to keep reading." else "")
-        }
-        current == null -> Box(viewport, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        else -> Column(viewport) {
-            val targetPage = requested.coerceIn(1, current.count)
-            failure?.let { message ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(message)
-                    TextButton(onClick = { failure = null; attempt++ }) { Text("Retry page") }
-                    TextButton(onClick = {
-                        requested = current.page
-                        failure = null
-                        attempt++
-                    }) { Text("Stay here") }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(enabled = !locating && targetPage > 1, onClick = {
-                    following = false
-                    if (failure != null) attempt++
-                    requested = targetPage - 1
-                    onManualPage(requested)
-                }) { Text("Previous page") }
-                if (readPage != null) {
-                    TextButton(enabled = !locating && current.page == targetPage, onClick = {
-                        locating = true
-                        scope.launch {
-                            try {
-                                if (readPage(current.page)) {
-                                    unavailablePage = null
-                                    following = true
-                                    onManualPage(null)
-                                } else {
-                                    unavailablePage = current.page
-                                }
-                            } finally {
-                                locating = false
-                            }
-                        }
-                    }) { Text(if (locating) "Finding text..." else "Read from here") }
-                }
-                TextButton(enabled = !locating && targetPage < current.count, onClick = {
-                    following = false
-                    if (failure != null) attempt++
-                    requested = targetPage + 1
-                    onManualPage(requested)
-                }) { Text("Next page") }
-            }
-            if (unavailablePage == current.page) {
-                Text("Cannot read this page aloud. Try a page with selectable text.")
-            }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                if (onOpenFailure != null) {
-                    var number by remember(current.page) { mutableStateOf(current.page.toString()) }
-                    OutlinedTextField(
-                        value = number,
-                        onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) number = it },
-                        modifier = Modifier.width(104.dp),
-                        label = { Text("Page") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                    val destination = number.toIntOrNull() ?: 0
-                    TextButton(enabled = destination in 1..current.count, onClick = {
-                        if (failure != null) attempt++
-                        requested = destination
-                    }) { Text("Go") }
-                    Text("of ${current.count}")
-                } else Text("Page ${current.page} of ${current.count}")
-                TextButton(onClick = { zoomed = !zoomed }) { Text(if (zoomed) "Zoom out" else "Zoom in") }
-                if (!following && audioPage != null) {
-                    TextButton(onClick = {
-                        following = true
-                        onManualPage(null)
-                    }) { Text("Follow audio") }
-                }
-            }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val imageWidth = maxWidth * if (zoomed) PDF_ZOOM else 1f
-                key(current.page) {
-                    Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
-                        val image = remember(current.bitmap) { current.bitmap.asImageBitmap() }
-                        Image(
-                            bitmap = image,
-                            contentDescription = "PDF page ${current.page}",
-                            modifier = Modifier.requiredWidth(imageWidth).aspectRatio(image.width.toFloat() / image.height)
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 }

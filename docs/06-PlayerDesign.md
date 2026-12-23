@@ -95,13 +95,25 @@ app/
 - Tap a sentence: a small "Play from here?" bar at the bottom (Jump or Cancel; Back dismisses it) replaces the old dialog. It stacks above "Back to now".
 - Speaker cues: in multi-voice books, each dialogue block shows the speaker name (uppercase) beside it on wide screens and above it under 600 dp. Narrator and plain dialogue get no cue, and the setting can turn cues off.
 
-**PDF books** open the original file with Android PdfRenderer, one page at a time. Text view remains available for highlights, marks and adjustable type. Live speech follows sentence page numbers. Read from here looks up the first sentence on the visible page, loading one chapter at a time when the reader crosses a chapter boundary. Recorded audio follows timed page marks. Pages without text remain visible but cannot supply speech. Bundles without an original PDF open in Text view.
+### Original PDF (PDF3)
+
+Preview and **Original PDF** share controls. Scroll the rows sideways for more options. Tap the page to hide or restore them, or choose **Hide controls**. **Text view** offers highlights, marks and adjustable type. Books without a retained PDF open in Text view.
+
+- Scroll vertically across pages by default. Choose **Horizontal pages** to swipe between pages. When zoomed, drag past the horizontal edge to turn. **Continuous scroll** switches back. Use **Previous page** and **Next page** for single steps. Accessibility actions scroll up or down and pan left or right.
+- Pinch and pan, or use **Zoom in** and **Zoom out** in 0.5 steps from 1× to 5×. **Fit width** resets zoom and centers horizontally. **Crop margins** cycles from 0% to 20% per edge in 5% steps. **Night colors** inverts the whole page, including pictures. **Day colors** restores it.
+- Enter a **Page** within the displayed count and tap **Go**, release the scrubber or choose an **Outline** entry. **Back to page** returns once to the previous drawn view and keeps the current colors. Outline lookup makes a temporary copy up to 100 MiB and visits up to 4,096 distinct entries. It skips unresolved destinations and distinguishes an empty list from an open failure.
+
+Player saves the last drawn page, relative offsets, zoom, crop, mode, colors and audio follow after 250 ms of inactivity and on closing. Each preview session has its own settings and resumes at its requested page. Library books use the manifest ID and source hash. A following book opens at the known audio page. Controls reopen visible and jump history expires.
+
+Browsing by gesture, page turn or jump suspends follow without seeking. **Follow audio** returns to the timed page or live sentence’s page. In an unrendered book, **Read from here** becomes available after the requested page draws. It finds the first sentence on that page, checking the current chapter first and loading other chapters one at a time. A successful start restores follow if still on that page. Pages without readable text stay visible. Preview has no speech action.
+
+Android PdfRenderer renders serially, starting with the requested page, then the next page and any further visible pages. A native render may finish after a jump. Player discards obsolete results and reports a frame only after drawing the current matching bitmap. This callback gates preview import. First legible paint needs separate observation.
+
+The bitmap cache uses one eighth of maximum heap, clamped to 12–24 MiB. Each bitmap’s long edge is at most 1,200 pixels. Player can skip lower-priority pages to retain the current one. The last good frame, work in progress and Android display references can consume memory outside the cache.
 
 ### Picked PDF preview (PDF2)
 
 **Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.
-
-**Zoom in** enlarges the page for scrolling in both directions. **Zoom out** restores the original width.
 
 **Cancel** stops preparation. After cancellation or failure, **Retry** repeats preparation, **Reselect** opens the picker and **Close** returns to Library. Retry can copy first if direct opening failed. Player requests lasting read access where available and never resumes a partial copy.
 

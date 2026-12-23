@@ -48,13 +48,18 @@ internal fun pdfRenderSize(width: Int, height: Int, targetWidth: Int): Pair<Int,
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
 
-internal fun PdfRenderer.renderPage(index: Int, targetWidth: Int): Bitmap = openPage(index).use { page ->
+internal fun PdfRenderer.renderPage(index: Int, targetWidth: Int): Bitmap =
+    renderSheet(index, targetWidth).bitmap
+
+internal data class PdfSheet(val bitmap: Bitmap, val aspect: Float)
+
+internal fun PdfRenderer.renderSheet(index: Int, targetWidth: Int): PdfSheet = openPage(index).use { page ->
     val (width, height) = pdfRenderSize(page.width, page.height, targetWidth)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
         bitmap.eraseColor(Color.WHITE)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        bitmap
+        PdfSheet(bitmap, page.height.toFloat() / page.width)
     } catch (error: Throwable) {
         bitmap.recycle()
         throw error

@@ -72,7 +72,7 @@ class ReaderTrialActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val pdf = File(cacheDir, "reader-trial.pdf")
-        createPdf(pdf)
+        createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
         val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath)
         setContent {
             AuloudTheme(ThemeMode.Light) {
@@ -134,20 +134,27 @@ class ReaderTrialActivity : ComponentActivity() {
         lastPage = number
     }
 
-    private fun pageColor(page: Int) = Color.rgb(page * 9, 80, 150)
+    private fun pageColor(page: Int) = Color.rgb(page * 9 % 256, 80 + page / 256, 150)
 
-    private fun createPdf(file: File) {
+    private fun createPdf(file: File, count: Int) {
         val paint = Paint().apply { textSize = 14f }
         val document = PdfDocument()
         try {
-            for (number in 1..24) {
-                val sheet = document.startPage(PdfDocument.PageInfo.Builder(612, 792, number).create())
+            for (number in 1..count) {
+                val (width, height) = when {
+                    number == 900 -> 6120 to 7920
+                    count > 24 && number % 2 == 1 -> 792 to 612
+                    else -> 612 to 792
+                }
+                val sheet = document.startPage(PdfDocument.PageInfo.Builder(width, height, number).create())
                 paint.color = Color.BLACK
-                repeat(34) {
+                repeat(if (count > 24) 1 else 34) {
                     sheet.canvas.drawText("Harbor log $number. The ferry left the lighthouse at dawn.", 40f, 40f + it * 20, paint)
                 }
                 paint.color = pageColor(number)
-                sheet.canvas.drawRect(260f, 350f, 352f, 442f, paint)
+                val x = width / 2f
+                val y = height / 2f
+                sheet.canvas.drawRect(x - width * .075f, y - height * .06f, x + width * .075f, y + height * .06f, paint)
                 document.finishPage(sheet)
             }
             file.outputStream().use { document.writeTo(it) }

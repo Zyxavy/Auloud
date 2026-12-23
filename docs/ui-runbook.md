@@ -153,11 +153,7 @@ setup, device requirements, and how to add a journey.
    Reopen the book, open a mark from another chapter, then remove a mark.
    Repeat in Scroll and Pages and check that saved highlights are visually
    distinct from spoken text.
-10. Open **Original PDF**, turn pages, zoom and scroll within a page. Play
-    an imported text PDF or a Scribe PDF with page timing and check that
-    the original page follows the audio. Turn away manually, then use
-    **Follow audio**. Check **Text view** and try a PDF on a picked storage
-    folder as well as one in Player's local library.
+10. Run the [Original PDF checks](#original-pdf-pdf3) for a local book and a picked storage folder. Switch back to **Text view** during playback.
 11. With Wi-Fi off, open **Original EPUB** on an illustrated book with
     publisher fonts and styles. Navigate between sections and switch back
     to **Text view** while audio plays. Try a range bundle and a fixed-layout
@@ -175,6 +171,24 @@ setup, device requirements, and how to add a journey.
     words in another chapter and open a result while listening. Confirm that
     playback continues. Reopen the result and choose **Play from here**.
     Check the selected sentence in both a recorded chapter and a live chapter.
+
+## Original PDF (PDF3)
+
+Use a self-made, numbered 1,000-page PDF with mixed sizes, outline links, a landscape page 899 and a giant portrait page 900. Include selectable text and a blank page. Try preview and the imported book separately.
+
+1. Record time to the first legible page. Enter **900** in **Page**, tap **Go** and verify the printed number. Try **Back to page**, the scrubber and **Outline**. During a fling, jump rapidly through 899, 903, 8, 901 and 900. Check that no stale image appears as page 900. Step back and forward to compare orientation.
+2. Scroll across the boundary, then switch to **Horizontal pages**. Pinch over a detail, pan to both edges and swipe past an edge. Repeat **Zoom in** and **Zoom out** twice, then try 5× and **Fit width**. Cycle **Crop margins** through 20% and back to zero. Toggle **Night colors** and **Day colors** and check pictures as well as text.
+3. Leave a nonzero crop and zoom, pan, change the app theme, rotate and reopen. Compare page, relative position, mode and colors within each session. Tap **Hide controls**, browse, then tap the page to restore the rows. Try the accessibility scroll and pan actions.
+4. In an unrendered book, try **Read from here** across a chapter boundary and on a blank page. Check the first spoken sentence and the no-text message. During live speech and again with a timed Scribe PDF, browse away without moving playback. Tap **Follow audio** and check the current spoken page.
+5. On a low-memory device, repeat 100 forward and backward jumps three times. Record peak and settled PSS, handles, frame times and cache allocations separately. Compare cache bytes with one eighth of maximum heap clamped to 12–24 MiB. Check the 1,200-pixel bitmap long edge and look for accumulating memory or stale frames.
+
+For the isolated benchmark, use the [P7 build and install commands](perf/player-p7.md) on the current checkout with `-PauloudReaderBenchmark` and an approved device. Use only the `app.auloud.player.readerbench` APK pair. Set `$serial` to the device serial and run the interaction suite.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderInteractionTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The mixed-size case requests the rapid sequence above, repeats button zoom twice and checks pages 899 and 900, bitmap fidelity and height. The rapid navigation byte total measures rendered output. It cannot establish cache occupancy or first legible paint.
 
 ## Picked PDF preview (PDF2)
 

@@ -56,11 +56,15 @@ Give a selected PDF a private, resumable reading session through BundleStorage. 
 - [~] Exercise cancellation, revoked access, low space, damaged and protected PDFs, and restart during preparation. Preserve the last good position and offer retry or reselect.
 - [~] Show no incomplete bundle in the library. Record first-page times and memory against PDF1.
 
-### [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
+### [~] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
 
 Depends on PDF2.
 
-Extend OriginalPdfView and PdfPageDocument. Offer vertical continuous scrolling and horizontal paging, pinch zoom, pan, fit width, adjustable margin crop and reversible night colors. Keep the artwork and controls consistent with Player.
+Extend OriginalPdfView and PdfPageDocument. Offer vertical continuous scrolling and horizontal paging, pinch zoom, pan, fit width, adjustable margin crop and reversible night colors. Keep the artwork and controls consistent with Player. The [reader design](../06-PlayerDesign.md#original-pdf-pdf3) covers the shared preview and book controls.
+
+`.\scripts\verify.ps1 player` exited 0. All 45 Python tests passed. Core passed 1,953 tests and skipped 3. Full passed 1,995 and skipped 3. Both variants passed all six `PdfViewportTest` cases. Lint, release builds, license checks and manifest checks passed. The isolated `-PauloudReaderBenchmark` build produced both Core debug and AndroidTest APKs.
+
+Workflow D Android readiness (receipt `20261223T053446430Z-c151028e`) exited 2 with 0 passed, 0 failed and 4 skipped because no device was connected. Gesture, rotation, memory and all other [device acceptance checks](../ui-runbook.md#original-pdf-pdf3) remain open.
 
 - [ ] Provide page count, scrubber, numeric jump, outline when present and a way back after a jump. Hide controls for reading and expose accessible alternatives to gestures.
 - [ ] Restore page, viewport and preferences after rotation and reopening. Cancel obsolete renders on a fling and bound cached bytes by device budget.

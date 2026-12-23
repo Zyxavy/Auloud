@@ -170,7 +170,7 @@ All user-verified on the Tab E 2026-10-05, logged in `docs/archive/v1/soak-log.m
 
 - LLM speaker attribution via Ollama for ambiguous lines
 - Real EPUB rendering with original layout
-- PDF Page view (`PdfRenderer`, one page at a time) as a Text/Page reader option
+- Original PDF and Text views (see PDF3 below)
 - Wi-Fi transfer from PC to tablet
 - Bookmarks and highlights
 - Themes, font size and line spacing options
@@ -256,7 +256,7 @@ Open a local PDF before full import, select text on the original page and listen
 
 - [~] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement ([initial baseline](perf/player-pdf1.md))
 - [~] [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import ([tablet evidence](perf/player-pdf2.md))
-- [ ] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
+- [~] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
 - [ ] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
 - [ ] [PDF5](https://github.com/Zyxavy/Auloud/issues/88) Stream from a selected sentence and follow speech on the PDF
 - [ ] [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked

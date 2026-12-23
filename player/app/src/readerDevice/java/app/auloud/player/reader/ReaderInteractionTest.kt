@@ -1,6 +1,7 @@
 package app.auloud.player.reader
 
 import android.app.Instrumentation
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -63,6 +64,33 @@ class ReaderInteractionTest {
             await { activity.lastPage == 7 }
             check(activity.fidelity)
             report("portrait=$portrait zoom=$zoom landscape=$landscape highlight=$first,$next")
+        }
+    }
+
+    @Test
+    fun jumpToGiantPageAfterMixedSizes() {
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("mixedPages", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(1) }
+            await { activity.lastPage == 1 }
+            for (number in listOf(899, 903, 8, 901, 900)) {
+                scenario.onActivity { it.manualPage(number) }
+                SystemClock.sleep(20)
+            }
+            await { activity.lastPage == 900 }
+            repeat(2) {
+                click("Zoom in")
+                instrumentation.waitForIdleSync()
+                click("Zoom out")
+                instrumentation.waitForIdleSync()
+            }
+            click("Previous page")
+            await { activity.lastPage == 899 && activity.pixelWidth > activity.pixelHeight }
+            click("Next page")
+            await { activity.lastPage == 900 && activity.pixelHeight > activity.pixelWidth }
+            check(activity.fidelity && activity.pixelHeight <= 1200)
         }
     }
 
