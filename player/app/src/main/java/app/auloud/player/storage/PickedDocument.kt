@@ -23,6 +23,7 @@ import kotlinx.coroutines.ensureActive
 
 internal class PickedDocument(
     private val context: Context,
+    private val previewInUse: () -> Boolean = { false },
     private val beforeFullComparison: suspend () -> Unit = {}
 ) {
     private val resolver = context.contentResolver
@@ -192,6 +193,8 @@ internal class PickedDocument(
     }
 
     fun clearStale() {
+        // A new picker result can arrive while the service still needs an earlier copy or grant.
+        if (previewInUse()) return
         val owned = recent.getStringSet("ownedGrants", emptySet()).orEmpty()
         val retained = owned.filterTo(mutableSetOf()) { key ->
             key == recentUri?.toString() || runCatching {

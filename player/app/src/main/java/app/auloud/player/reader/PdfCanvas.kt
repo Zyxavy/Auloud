@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.onClick
@@ -70,6 +71,7 @@ internal fun PdfCanvas(
     toggle: () -> Unit,
     pick: PdfPick?,
     speech: PdfSpeechHighlight?,
+    marks: Map<Int, List<PdfMarkPaint>>,
     select: (PdfPress) -> Unit,
     browse: (PdfViewport) -> Unit
 ) {
@@ -173,7 +175,21 @@ internal fun PdfCanvas(
             if (view.paged) break
             top += h
         }
-        val frames = if (speech != null || pick != null) pages.visibleFrames() else emptyMap()
+        val frames = if (speech != null || pick != null || marks.isNotEmpty()) pages.visibleFrames() else emptyMap()
+        for ((number, highlights) in marks) {
+            val frame = frames[number] ?: continue
+            clipRect(
+                frame.origin.x.toFloat(), frame.origin.y.toFloat(),
+                (frame.origin.x + frame.size.width).toFloat(), (frame.origin.y + frame.size.height).toFloat()
+            ) {
+                for (highlight in highlights) for (box in highlight.boxes) {
+                    val start = frame.screen(box.left, box.top)
+                    val end = frame.screen(box.right, box.bottom)
+                    drawRect(highlight.color.copy(alpha = .28f), start, Size(end.x - start.x, end.y - start.y))
+                    drawLine(highlight.color.copy(alpha = .95f), Offset(start.x, end.y), end, 2.dp.toPx())
+                }
+            }
+        }
         if (speech != null && speech.boxes.isNotEmpty()) frames[speech.page]?.let { frame ->
             val color = if (view.night) nightSpeechHighlight else daySpeechHighlight
             val corner = CornerRadius(3.dp.toPx())

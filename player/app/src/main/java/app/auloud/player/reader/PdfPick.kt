@@ -55,13 +55,15 @@ internal fun PdfPages.visibleFrames(): Map<Int, PdfFrame> {
 @Composable
 internal fun PdfPickBar(
     source: OriginalPdfSource, pick: PdfPick,
-    read: (suspend (Int, PdfPassage?) -> Boolean)?, playing: Boolean, close: (Boolean) -> Unit
+    read: (suspend (Int, PdfPassage?) -> Boolean)?, playing: Boolean,
+    onHighlight: (Int, PdfSelection, IntRange) -> Unit, close: (Boolean) -> Unit
 ) = key(pick) {
     val scope = rememberCoroutineScope()
     var finding by remember { mutableStateOf(false) }
     val context = LocalContext.current.applicationContext
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(pick) {
+        if (pick.selection != null) return@LaunchedEffect
         val (page, point) = pick.press
         try {
             val map = pick.cached ?: withContext(Dispatchers.IO) {
@@ -114,6 +116,7 @@ internal fun PdfPickBar(
                 }) { Text(if (finding) "Finding text..." else "Read from here") }
             }
             TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
+            TextButton(onClick = { onHighlight(pick.press.page, map, pick.range) }) { Text("Highlight or note") }
             TextButton(onClick = { pick.range = map.sentence(pick.range.first) }) { Text("Select sentence") }
         }
         Text(pick.message)

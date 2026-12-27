@@ -128,9 +128,11 @@ Extend the cover grid with recent books, favorites, progress and explicit Read, 
 - [ ] Publish a complete manifest atomically. Test duplicate picks, changed bytes at the same URI, interrupted generation and retry. Keep live speech uninterrupted during preparation.
 - [ ] Exercise switching Original and Text views, partially generated books and recorded playback. Confirm omitted originals, EPUB and previous library entries still work.
 
-### [PDF8](https://github.com/Zyxavy/Auloud/issues/91) Save PDF highlights, notes and bookmarks and search offline
+### [~] [PDF8](https://github.com/Zyxavy/Auloud/issues/91) Save PDF highlights, notes and bookmarks and search offline
 
 Depends on PDF4, PDF7.
+
+WP27 adds [original PDF marks and search](../06-PlayerDesign.md#original-pdf-marks-and-search-pdf8). On 2026-12-27 Core and Full passed the 10 handoff, 10 mark and 11 search JVM tests per flavor. The isolated Core reader suite passed 11/11 on the SM-T500 with Android 12 after changing the narrow-toolbar test to scroll by less than a viewport. It saved a green highlight with a note on page 7, recreated the activity, edited and removed it, and searched from page 7 to 9 and back. The [remaining manual checks](../ui-runbook.md#original-page-marks-and-search-pdf8) include TalkBack and real generation.
 
 Extend existing marks with page and text anchors, multiple colors and editable notes. Keep annotations local and distinct from the moving speech highlight. Index text incrementally with visible search progress.
 

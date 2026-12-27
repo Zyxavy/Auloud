@@ -139,6 +139,14 @@ The library filters the same book list by saved progress time or favorite ID. A 
 
 After import and again on dismissal, compare the preview with the retained source and validated device manifest. A source hash alone cannot identify a book. Scribe and range editions keep their own IDs. Transfer the viewport separately from audio. Only a verified page and passage may supply a bundle sentence ID or recorded start time. A Room transaction rejects the update if another save arrived during alignment. Preview speech remains owned by PlaybackService.
 
+The session retains the last drawn viewport in memory so closing during a pending preferences write still transfers the displayed zoom and position. If preview speech advances after dismissal, the import ViewModel attempts a final alignment when speech stops. This work runs independently of the next pick and requires the original session, its source and the ViewModel to remain available.
+
+### Original PDF marks and search (PDF8)
+
+Bookmarks point to a page. Highlights store the page, offsets, text digests, a short quote, a color and an optional note in app-private preferences. They do not modify the PDF. A page or quote mismatch leaves the mark in the list without drawing a guessed rectangle. Visible pages share the same drawing transform as selection and speech. Saved marks have a colored underline that remains visible under the moving speech overlay. The editor limits new marks to 500 per book. A verified preview merge preserves existing notes even if the total exceeds that limit.
+
+Search starts on the current page and reports partial results as pages arrive. Cancel pauses the scan. Resume continues it. Search keeps bounded in-memory indexes for two sources and uses a temporary private PDF copy during extraction. Results are capped at 100 with up to 25 per page. Opening a result selects the match and detaches the viewport from speech. Use the return action to restore the previous page or explicitly play a verified match.
+
 ### Picked PDF preview (PDF2)
 
 **Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.

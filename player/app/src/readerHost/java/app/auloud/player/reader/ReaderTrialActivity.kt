@@ -65,6 +65,8 @@ class ReaderTrialActivity : ComponentActivity() {
         private set
     @Volatile var renderedBytes = 0L
         private set
+    @Volatile var cacheBytes = 0L
+        private set
     @Volatile var fidelity = true
         private set
     @Volatile var libraryAction: String? = null
@@ -87,7 +89,7 @@ class ReaderTrialActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val pdf = File(cacheDir, "reader-trial.pdf")
         createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
-        val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath)
+        val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath, intent.getStringExtra("markSession"))
         val preview = if (intent.getBooleanExtra("speechPreview", false)) {
             val id = "preview:" + requireNotNull(intent.getStringExtra("previewSession"))
             PdfPreview(source.copy(viewportId = id), 24, pdf) { lastPage = it }
@@ -119,7 +121,8 @@ class ReaderTrialActivity : ComponentActivity() {
                     } else if (phase == Phase.Pdf || phase == Phase.Manual) {
                         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                         val width = if (phase != Phase.Manual) 420.dp else if (landscape) 520.dp else 360.dp
-                        OriginalPdfView(source, page, {}, Modifier.width(width), ::observeFrame)
+                        OriginalPdfView(source, page, {}, Modifier.width(width), ::observeFrame,
+                            onCacheSample = { cacheBytes = it })
                     } else {
                         val sid = word / 5 + 1
                         val start = (word % 5) * 6

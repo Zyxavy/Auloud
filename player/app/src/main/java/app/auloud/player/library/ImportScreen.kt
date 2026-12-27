@@ -251,6 +251,7 @@ internal fun DocumentImportScreen(
                 },
                 onManualPage = {},
                 initialPage = preview.page,
+                onViewportDrawn = { preview.handoffState.lastDrawn = it },
                 onFrame = { page, _ -> preview.shown(page) },
                 onOpenFailure = { preview.ifValid { if (state.isActive) onCancel() } }
             )

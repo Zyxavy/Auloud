@@ -122,6 +122,70 @@ class ReaderInteractionTest {
     }
 
     @Test
+    fun highlightAndNoteSurviveRecreationAndCanBeRemoved() {
+        val context = instrumentation.targetContext
+        val id = "preview:" + java.util.UUID.randomUUID()
+        val store = PdfMarksStore(context.getSharedPreferences(PDF_MARKS_PREFS, 0))
+        val intent = Intent(context, ReaderTrialActivity::class.java).putExtra("markSession", id)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            instrumentation.waitForIdleSync()
+            pressThirdLine(7)
+            click("Highlight or note")
+            click("Green")
+            setDialogText("Save highlight", "Check this passage")
+            click("Save")
+            await { store.load(id).singleOrNull()?.let {
+                it.page == 7 && it.color == PdfMarkColor.GREEN && it.note == "Check this passage"
+            } == true }
+            scenario.recreate()
+            scenario.onActivity { activity = it; it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            click("Saved marks")
+            click("Edit")
+            setDialogText("Edit highlight", "Checked")
+            click("Save")
+            await { store.load(id).singleOrNull()?.note == "Checked" }
+            click("Saved marks")
+            click("Remove")
+            await { store.load(id).isEmpty() }
+        }
+    }
+
+    @Test
+    fun searchJumpsToMatchAndReturnsToOriginalPage() {
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            click("Search PDF")
+            setDialogText("Word or phrase", "Harbor log 9.")
+            click("Go to page 9")
+            await { activity.lastPage == 9 }
+            click("Back to page 7")
+            await { activity.lastPage == 7 }
+        }
+    }
+
+    private fun setDialogText(label: String, value: String) {
+        fun containsLabel(node: AccessibilityNodeInfo): Boolean =
+            node.text?.contains(label) == true || node.contentDescription?.contains(label) == true ||
+                (0 until node.childCount).any { node.getChild(it)?.let(::containsLabel) == true }
+        fun edit(node: AccessibilityNodeInfo): Boolean {
+            if (node.isEditable) return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            })
+            return (0 until node.childCount).any { node.getChild(it)?.let(::edit) == true }
+        }
+        await {
+            val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+            root.packageName == "app.auloud.player.readerbench" && containsLabel(root) && edit(root)
+        }
+    }
+
+    @Test
     fun longPressRepeatedLineSelectsTextWithoutNavigating() {
         ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
             lateinit var activity: ReaderTrialActivity
@@ -249,14 +313,35 @@ class ReaderInteractionTest {
         }
         // Compose omits fully clipped controls from the accessibility tree.
         // The 360 dp test window only exposes part of the horizontal toolbar.
+        val selection = label == "Select sentence" || label == "Close selection"
+        val forward = label in listOf("Zoom out", "Saved marks", "Search PDF", "Select sentence")
         fun scrollToolbar(node: AccessibilityNodeInfo): Boolean {
             if (node.isScrollable && node.actionList.any {
                     it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id ||
                         it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
                 }) {
-                val action = if (label == "Zoom out") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                return node.performAction(action)
+                fun isSelectionRow(item: AccessibilityNodeInfo): Boolean =
+                    item.text?.toString() in listOf("Close selection", "Copy", "Highlight or note", "Select sentence") ||
+                        (0 until item.childCount).any { item.getChild(it)?.let(::isSelectionRow) == true }
+                if (selection && !isSelectionRow(node)) return false
+                // A whole viewport scroll can skip a button straddling the edge.
+                val rect = android.graphics.Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.isEmpty) return false
+                val down = SystemClock.uptimeMillis()
+                for (step in 0..10) {
+                    val action = when (step) {
+                        0 -> android.view.MotionEvent.ACTION_DOWN
+                        10 -> android.view.MotionEvent.ACTION_UP
+                        else -> android.view.MotionEvent.ACTION_MOVE
+                    }
+                    val dx = (5 - step.coerceAtMost(9)) * rect.width() * .045f
+                    val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        rect.exactCenterX() + (if (forward) dx else -dx), rect.exactCenterY(), 0)
+                    try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+                    SystemClock.sleep(if (step == 9) 140 else 20)
+                }
+                return true
             }
             return (0 until node.childCount).any { node.getChild(it)?.let(::scrollToolbar) == true }
         }
@@ -265,7 +350,7 @@ class ReaderInteractionTest {
             if (root.packageName != "app.auloud.player.readerbench") return@await false
             val button = find(root, null)
             if (button != null) return@await button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            if (label in listOf("Zoom in", "Zoom out", "Previous page", "Next page") && scrollToolbar(root)) {
+            if ((forward || selection || label in listOf("Zoom in", "Previous page", "Next page")) && scrollToolbar(root)) {
                 instrumentation.waitForIdleSync()
             }
             false

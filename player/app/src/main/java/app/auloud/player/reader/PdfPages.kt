@@ -30,6 +30,7 @@ internal class PdfPages(initial: PdfViewport) {
         it.bitmap.allocationByteCount
     }
     private var revision by mutableIntStateOf(0)
+    val cacheBytes: Long get() = cache.bytes
 
     fun height(page: Int) = (pane.width * view.zoom * (aspects[page] ?: 1.3f)).coerceAtLeast(16f)
     fun requests() = view.requests(pane.width, pane.height, count, ::height)

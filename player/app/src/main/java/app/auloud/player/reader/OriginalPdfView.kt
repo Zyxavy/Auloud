@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +118,9 @@ internal fun OriginalPdfView(
     playing: Boolean = false,
     readPage: (suspend (Int, PdfPassage?) -> Boolean)? = null,
     speaking: PdfSpeaking? = null,
-    onPreviewRead: (suspend (page: Int, count: Int, passage: PdfPassage) -> Boolean)? = null
+    onPreviewRead: (suspend (page: Int, count: Int, passage: PdfPassage) -> Boolean)? = null,
+    onCacheSample: ((Long) -> Unit)? = null,
+    onViewportDrawn: ((PdfViewport) -> Unit)? = null
 ) {
     val context = LocalContext.current.applicationContext
     key(source) {
@@ -131,6 +134,8 @@ internal fun OriginalPdfView(
         }
         val speechCache = remember { PdfSpeechCache() }
         val reportFrame by rememberUpdatedState(onFrame)
+        val reportCache by rememberUpdatedState(onCacheSample)
+        val reportViewport by rememberUpdatedState(onViewportDrawn)
         val reportFailure by rememberUpdatedState(onOpenFailure)
         val manual by rememberUpdatedState(onManualPage)
         fun save() {
@@ -175,7 +180,9 @@ internal fun OriginalPdfView(
                 if (shown.page != pages.view.page || pages.requests().firstOrNull()?.let(pages::sheet) !== sheet) continue
                 val prior = pages.lastGood
                 pages.lastGood = shown to sheet
+                if (prior?.first != shown) reportViewport?.invoke(shown)
                 if (prior == null || prior.second !== sheet || prior.first.page != shown.page) {
+                    reportCache?.invoke(pages.cacheBytes)
                     reportFrame?.invoke(shown.page, sheet.bitmap)
                 }
                 if (prior == null || prior.first.page != shown.page || prior.first.following != shown.following) {
@@ -262,6 +269,9 @@ internal fun OriginalPdfView(
             move(next ?: resumed)
         }
         var controls by remember { mutableStateOf(true) }
+        val marks = rememberPdfMarks(source)
+        var searching by remember { mutableStateOf(false) }
+        var found by remember { mutableStateOf<PdfPick?>(null) }
         var back by remember { mutableStateOf<PdfViewport?>(null) }
         val scope = rememberCoroutineScope()
         var locating by remember { mutableStateOf(false) }
@@ -270,6 +280,17 @@ internal fun OriginalPdfView(
         fun jump(number: Int) {
             back = pages.lastGood?.first
             browse(pages.view.at(number))
+        }
+        marks.Dialogs { page ->
+            if (page in 1..pages.count) {
+                pick = null
+                jump(page)
+            }
+        }
+        LaunchedEffect(found, pages.view.page) {
+            val hit = found ?: return@LaunchedEffect
+            if (hit.press.page == pages.view.page) pick = hit
+            found = null
         }
         val pickRead: (suspend (Int, PdfPassage?) -> Boolean)? = when {
             onPreviewRead != null -> { page, passage ->
@@ -285,6 +306,37 @@ internal fun OriginalPdfView(
                 readPage(page, passage)
             }
             else -> null
+        }
+        if (searching) {
+            PdfPageSearchDialog(
+                source, pages.count, pages.view.page,
+                onJump = { page, selection, range ->
+                    val boxes = selection.boxes(range)
+                    back = pages.lastGood?.first
+                    val prior = pages.view
+                    val inset = prior.crop / 100f
+                    val clipped = boxes.any { it.left < inset || it.right > 1f - inset ||
+                        it.top < inset || it.bottom > 1f - inset }
+                    val target = prior.at(page).copy(following = true, crop = if (clipped) 0 else prior.crop)
+                    browse(followPdfSpeechViewport(
+                        target, page, boxes, pages.pane.width, pages.pane.height, pages.count, pages::height
+                    ) ?: target)
+                    found = PdfPick(PdfPress(page, Offset.Zero), selection).also {
+                        it.selection = selection
+                        it.range = range
+                        it.message = ""
+                    }
+                },
+                onPlay = if (pickRead == null) null else { page, passage ->
+                    val started = pickRead(page, passage)
+                    if (started) {
+                        pick = null
+                        resumeFollow()
+                    }
+                    started
+                },
+                onDismiss = { searching = false }
+            )
         }
         Column(modifier.fillMaxSize()) {
             val view = pages.view
@@ -312,6 +364,9 @@ internal fun OriginalPdfView(
                         move(view.copy(zoom = (view.zoom - .5f).coerceAtLeast(1f)))
                     }) { Text("Zoom out") }
                     TextButton(onClick = { move(view.copy(zoom = 1f, x = .5f)) }) { Text("Fit width") }
+                    TextButton(onClick = { searching = true }) { Text("Search PDF") }
+                    TextButton(onClick = { marks.bookmark(view.page) }) { Text("Bookmark page") }
+                    TextButton(onClick = { marks.show() }) { Text("Saved marks") }
                     TextButton(onClick = { controls = false }) { Text("Hide controls") }
                 }
                 PdfNavigation(source, view, pages.count, ::jump, ::move)
@@ -319,7 +374,7 @@ internal fun OriginalPdfView(
                 if (back != null || pageRead != null) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         back?.let { previous ->
-                            TextButton(onClick = { browse(previous.copy(night = view.night)); back = null }) {
+                            TextButton(onClick = { pick = null; browse(previous.copy(night = view.night)); back = null }) {
                                 Text("Back to page ${previous.page}")
                             }
                         }
@@ -344,15 +399,16 @@ internal fun OriginalPdfView(
                 if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
             }
             pick?.let { selected ->
-                PdfPickBar(source, selected, pickRead, playing) { started ->
+                PdfPickBar(source, selected, pickRead, playing, marks::addSelection) { started ->
                     pick = null
                     if (started) resumeFollow()
                 }
             }
+            val visibleMarks = marks.visible(pages.visibleFrames().keys.toList())
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 PdfCanvas(pages, Modifier.fillMaxSize(), {
                     if (pick != null) pick = null else controls = !controls
-                }, pick, speechHighlight, { press ->
+                }, pick, speechHighlight, visibleMarks, { press ->
                     pages.view = pages.view.copy(following = false)
                     val previous = pick?.takeIf { it.press.page == press.page }?.selection
                         ?: speechCache.get(press.page)

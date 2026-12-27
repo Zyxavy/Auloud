@@ -37,6 +37,10 @@ internal const val PREVIEW_VIEWPORT_PREFIX = "preview:"
  * without ever overwriting a pre-existing book viewport from an earlier session.
  */
 internal class PdfHandoffSessionState {
+    // The result can close before the reader's debounced preferences write.
+    @Volatile
+    var lastDrawn: PdfViewport? = null
+
     @Volatile
     var lastWrittenBookViewport: String? = null
 
@@ -88,6 +92,7 @@ internal sealed interface SpeechHandoffResult {
 internal sealed interface PdfBookHandoffResult {
     data class Applied(
         val bookId: String,
+        val viewportId: String,
         val viewport: ViewportHandoffResult,
         val speech: SpeechHandoffResult,
         val clearedRecent: Boolean
@@ -277,6 +282,7 @@ internal class PdfBookHandoff(
         sessionState.verifiedApplied = true
         return PdfBookHandoffResult.Applied(
             bookId = manifest.id,
+            viewportId = requireNotNull(bookViewportKey(manifest)),
             viewport = viewportResult,
             speech = speechResult,
             clearedRecent = clearedRecent
@@ -398,13 +404,14 @@ internal class PdfBookHandoff(
         sessionState: PdfHandoffSessionState
     ): ViewportHandoffResult {
         val bookKey = bookViewportKey(manifest) ?: return ViewportHandoffResult.NoPreviewViewport
-        val savedPreview = parseSavedPdfViewport(viewportPrefs.getString(previewSessionId, null))
+        val drawn = sessionState.lastDrawn
+        val savedPreview = drawn ?: parseSavedPdfViewport(viewportPrefs.getString(previewSessionId, null))
         val durableRecentPage = if (recentPrefs.getString("id", null) == rawSessionId) {
             recentPrefs.getInt("page", -1).takeIf { it >= 1 }
         } else {
             null
         }
-        val observedPage = previewPage?.takeIf { it >= 1 } ?: durableRecentPage
+        val observedPage = drawn?.page ?: previewPage?.takeIf { it >= 1 } ?: durableRecentPage
 
         val validSaved = savedPreview?.takeIf { actualPageCount == null || it.page in 1..actualPageCount }
         val validObserved = observedPage?.takeIf { actualPageCount == null || it in 1..actualPageCount }

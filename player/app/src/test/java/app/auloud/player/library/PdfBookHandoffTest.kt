@@ -832,7 +832,8 @@ class PdfBookHandoffTest {
         request.load(2)
         PdfSpeechBridge.publish(request, 2, 2, speechPage2.text)
         preview.shown(2)
-        viewportPrefs.edit().putString(previewSession, PdfViewport(page = 2, zoom = 2f, following = false).encode()).apply()
+        // Close immediately, while the debounced preferences still contain page 1.
+        preview.handoffState.lastDrawn = PdfViewport(page = 2, zoom = 2f, following = false)
 
         // Dismiss runs final handoff updating both viewport (same session wrote it) and newer speech progress.
         vm.reset()
@@ -847,6 +848,13 @@ class PdfBookHandoffTest {
         assertEquals(previewSession, PdfSpeechBridge.state.value?.id)
         assertEquals(2, PdfSpeechBridge.state.value?.speaking?.page)
 
+        // A later audible seek after closing the preview is transferred when speech stops.
+        nowMs = 20_000L
+        PdfSpeechBridge.publish(request, 2, 1, speechPage2.text)
+        PdfSpeechBridge.clear(request)
+        withTimeout(10_000) { handoffJobs.receive().join() }
+        assertEquals(3, progress.load(bookId).getOrNull()?.sentenceSid)
+        assertEquals(finalViewport, parseSavedPdfViewport(viewportPrefs.getString(bookKey, null)))
         vm.onCleared()
     }
 

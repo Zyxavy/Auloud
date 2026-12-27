@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -101,6 +102,7 @@ internal class PdfPreview(
     var page = initialPage
         private set
     private val firstFrame = CompletableDeferred<Unit>()
+    val handoffState = PdfHandoffSessionState()
 
     private var valid = true
     var onInvalidated: () -> Unit = {}
@@ -142,7 +144,8 @@ internal data class PdfImportHandoffEvent(
     val sourceFile: File,
     val speechUpdatedAtMs: Long?,
     val isDismiss: Boolean,
-    val sessionState: PdfHandoffSessionState
+    val sessionState: PdfHandoffSessionState,
+    val afterSpeech: Boolean = false
 )
 
 internal typealias PdfImportHandoff = suspend (PdfImportHandoffEvent) -> Unit
@@ -178,6 +181,7 @@ class ImportViewModel internal constructor(
 
     private var job: Job? = null
     private var handoffJob: Job? = null
+    private var trailingSpeechJob: Job? = null
     private var speechWatchJob: Job? = null
     private var pendingHandoff: PendingPdfHandoff? = null
     @Volatile
@@ -364,7 +368,7 @@ class ImportViewModel internal constructor(
         val preview = _pdf.value?.takeIf { it.isValid() } ?: return
         val sessionId = preview.source.viewportId ?: return
         val sourceFile = preview.privateCopy ?: copied
-        val sessionState = PdfHandoffSessionState()
+        val sessionState = preview.handoffState
         val event = PdfImportHandoffEvent(
             bookId = bookId,
             bundleDir = bundleDir,
@@ -418,29 +422,56 @@ class ImportViewModel internal constructor(
         retryPick = null
         _state.value = ImportUiState.Idle
         if (pending != null && finalPage != null) {
+            val event = PdfImportHandoffEvent(
+                bookId = pending.bookId,
+                bundleDir = pending.bundleDir,
+                isDuplicate = pending.isDuplicate,
+                previewSessionId = pending.previewSessionId,
+                previewPage = finalPage,
+                sourceFile = pending.sourceFile,
+                speechUpdatedAtMs = speechAtMs,
+                isDismiss = true,
+                sessionState = pending.sessionState
+            )
+            val active = speechStatusFlow.value?.takeIf { it.id == event.previewSessionId && it.error == null }
             val previous = handoffJob
             handoffJob = scope.launch(ioDispatcher) {
                 previous?.join()
-                try {
-                    onPdfHandoff(
-                        PdfImportHandoffEvent(
-                            bookId = pending.bookId,
-                            bundleDir = pending.bundleDir,
-                            isDuplicate = pending.isDuplicate,
-                            previewSessionId = pending.previewSessionId,
-                            previewPage = finalPage,
-                            sourceFile = pending.sourceFile,
-                            speechUpdatedAtMs = speechAtMs,
-                            isDismiss = true,
-                            sessionState = pending.sessionState
-                        )
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Best-effort dismiss handoff must never crash result dismissal.
+                finishHandoff(event)
+            }
+            if (active != null) {
+                // Wait independently so listening never blocks the next pick. Align once at
+                // stop, not on every sentence. A newer library save still wins.
+                val dismissal = handoffJob
+                trailingSpeechJob?.cancel()
+                trailingSpeechJob = scope.launch(ioDispatcher) {
+                    var last = active.speaking
+                    var audibleAt: Long? = null
+                    speechStatusFlow.first { status ->
+                        if (status == null || status.id != event.previewSessionId || status.error != null) {
+                            true
+                        } else {
+                            if (status.speaking != null && status.speaking != last) {
+                                last = status.speaking
+                                audibleAt = clock()
+                            }
+                            false
+                        }
+                    }
+                    dismissal?.join()
+                    audibleAt?.let { finishHandoff(event.copy(speechUpdatedAtMs = it, afterSpeech = true)) }
                 }
             }
+        }
+    }
+
+    private suspend fun finishHandoff(event: PdfImportHandoffEvent) {
+        try {
+            onPdfHandoff(event)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A validated import stays available if its preview can no longer be opened.
         }
     }
 
@@ -449,6 +480,7 @@ class ImportViewModel internal constructor(
         job?.cancel()
         stopSpeechWatch()
         handoffJob?.cancel()
+        trailingSpeechJob?.cancel()
     }
 
 

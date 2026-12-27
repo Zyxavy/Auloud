@@ -29,6 +29,7 @@ import app.auloud.player.playback.PrefsPdfSpeechResumeStore
 import app.auloud.player.reader.OriginalPdfSource
 import app.auloud.player.reader.PdfSelection
 import app.auloud.player.reader.extractPdfGlyphs
+import app.auloud.player.reader.migratePdfMarks
 import app.auloud.player.reader.stagedPdfGlyphs
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
@@ -70,7 +71,9 @@ class ImportLauncher(
         })[ImportViewModel::class.java]
     }
 
-    private val documents by lazy { PickedDocument(activity.applicationContext) }
+    private val documents by lazy {
+        PickedDocument(activity.applicationContext, previewInUse = ::isAnyPreviewSpeechActive)
+    }
     internal val pdf get() = viewModel.pdf
     internal val recentName get() = documents.recentName
     internal fun resumePdf() {
@@ -235,9 +238,12 @@ private fun pdfHandoffRunner(
             ),
             sessionState = event.sessionState
         )
+        if (event.isDismiss && !event.afterSpeech && result is PdfBookHandoffResult.Applied) {
+            migratePdfMarks(appContext, event.previewSessionId, result.viewportId)
+        }
         if (event.isDismiss && result is PdfBookHandoffResult.Applied && !isPreviewSpeechActive(event.previewSessionId)) {
             PdfSpeechBridge.clearResume(event.previewSessionId)
-            if (!isAnyPreviewSpeechActive()) {
+            if (!event.afterSpeech && !isAnyPreviewSpeechActive()) {
                 try {
                     PickedDocument(appContext).clearStale()
                 } catch (e: Exception) {
