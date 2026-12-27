@@ -1,0 +1,66 @@
+package app.auloud.player.playback
+
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal data class PdfSpeechStatus(
+    val id: String,
+    val speaking: PdfSpeaking? = null,
+    val error: String? = null
+)
+
+/** The intent contains only a one-use token. Neither the PDF nor its text crosses Binder. */
+internal object PdfSpeechBridge {
+    private var pending: Pair<String, PdfSpeechRequest>? = null
+    private var active: PdfSpeechRequest? = null
+    private val status = MutableStateFlow<PdfSpeechStatus?>(null)
+    val state = status.asStateFlow()
+
+    @Synchronized
+    fun offer(request: PdfSpeechRequest): String {
+        pending?.second?.close()
+        val token = UUID.randomUUID().toString()
+        pending = token to request
+        return token
+    }
+
+    @Synchronized
+    fun discard(token: String) {
+        val entry = pending?.takeIf { it.first == token } ?: return
+        pending = null
+        entry.second.close()
+    }
+
+    @Synchronized
+    fun take(token: String): PdfSpeechRequest? {
+        val request = pending?.takeIf { it.first == token }?.second ?: return null
+        pending = null
+        active?.close()
+        active = request
+        status.value = PdfSpeechStatus(request.id)
+        return request
+    }
+
+    @Synchronized
+    fun publish(request: PdfSpeechRequest, page: Int, sid: Int, text: String) {
+        if (active !== request) return
+        val audible = request.audible(page, sid, text) ?: return
+        status.value = PdfSpeechStatus(request.id, audible)
+    }
+
+    @Synchronized
+    fun clear(request: PdfSpeechRequest) {
+        request.close()
+        if (active !== request) return
+        active = null
+        status.value = null
+    }
+
+    @Synchronized
+    fun failed(request: PdfSpeechRequest, message: String) {
+        if (active !== request) return
+        clear(request)
+        status.value = PdfSpeechStatus(request.id, error = message)
+    }
+}

@@ -76,6 +76,7 @@ internal class PdfSelection(glyphs: List<PdfGlyph>) {
 
     val text: String
     val uncertain: Boolean
+    internal val sentenceRanges: List<IntRange> get() = sentences.map { it.trimmed }
 
     init {
         val orientation = detectOrientation(glyphs, hasBox)

@@ -179,7 +179,7 @@ Use a self-made, numbered 1,000-page PDF with mixed sizes, outline links, a land
 1. Record time to the first legible page. Enter **900** in **Page**, tap **Go** and verify the printed number. Try **Back to page**, the scrubber and **Outline**. During a fling, jump rapidly through 899, 903, 8, 901 and 900. Check that no stale image appears as page 900. Step back and forward to compare orientation.
 2. Scroll across the boundary, then switch to **Horizontal pages**. Pinch over a detail, pan to both edges and swipe past an edge. Repeat **Zoom in** and **Zoom out** twice, then try 5× and **Fit width**. Cycle **Crop margins** through 20% and back to zero. Toggle **Night colors** and **Day colors** and check pictures as well as text.
 3. Leave a nonzero crop and zoom, pan, change the app theme, rotate and reopen. Compare page, relative position, mode and colors within each session. Tap **Hide controls**, browse, then tap the page to restore the rows. Try the accessibility scroll and pan actions.
-4. In an unrendered book, try **Read from here** across a chapter boundary and on a blank page. Check the first spoken sentence and the no-text message. During live speech and again with a timed Scribe PDF, browse away without moving playback. Tap **Follow audio** and check the current spoken page.
+4. In an unrendered book, try **Read from here** across a chapter boundary and on a blank page. Check the first spoken sentence and the no-text message. During live speech and again with a timed Scribe PDF, browse away without moving playback. Tap **Back to now** and check the current spoken page.
 5. On a low-memory device, repeat 100 forward and backward jumps three times. Record peak and settled PSS, handles, frame times and cache allocations separately. Compare cache bytes with one eighth of maximum heap clamped to 12–24 MiB. Check the 1,200-pixel bitmap long edge and look for accumulating memory or stale frames.
 
 For the isolated benchmark, use the [P7 build and install commands](perf/player-p7.md) on the current checkout with `-PauloudReaderBenchmark` and an approved device. Use only the `app.auloud.player.readerbench` APK pair. Set `$serial` to the device serial and run the interaction suite.
@@ -201,6 +201,18 @@ adb -s $serial shell am instrument -w -e class app.auloud.player.ingest.PdfSelec
 ```
 
 Check the restricted-copy and missing-source states separately. Neither should expose copied text. On an imported unrendered PDF, select the second of two repeated sentences. Check **Read from here**, cancel a jump during playback, then confirm it and listen for the sentence after the second occurrence. A mismatch should leave playback alone.
+
+## PDF preview speech (PDF5)
+
+Use the isolated Core reader benchmark APKs from PDF3. Choose a working offline English System TTS voice and expect short spoken test sentences. The preview test uses the last of 24 self-made pages and the service test uses numbered sentences with a blank page.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderInteractionTest,app.auloud.player.reader.PdfSpeechDeviceTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The preview test long-presses the third repeated line before any import and checks the first reported sentence. The service test starts on the second sentence of page 20, checks page 21, skips image-only page 22 and ends on 23. These tests observe service callbacks. Capture audio separately to measure onset and confirm what was heard.
+
+For the manual journey, start a fresh 1,000-page import and jump to page 900. Select a late sentence and choose **Read from here**. Check that browsing leaves speech alone, **Back to now** returns to the highlighted sentence and a cancelled jump preserves the current voice position. Repeat after adjusting zoom, speed and voice. Stop during preparation and open a second book. Check for stale sound or highlights. Try a revoked source and an unavailable voice. Record failures separately from silent scans.
 
 ## Picked PDF preview (PDF2)
 

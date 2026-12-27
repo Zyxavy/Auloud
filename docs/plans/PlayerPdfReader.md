@@ -86,11 +86,15 @@ On 2026-12-27 the SM-T500 Android 12 reported 4/4 Chariot readiness checks (exit
 - [ ] Check reading order on columns and recurring headers. Flag uncertain order and offer Text view where available. Never draw a guessed match.
 - [ ] Keep image-only pages readable with an explicit no-text state. Respect document permissions. Verify round-trip hit tests and overlay alignment with PDF1 fixtures.
 
-### [PDF5](https://github.com/Zyxavy/Auloud/issues/88) Stream from a selected sentence and follow speech on the PDF
+### [~] [PDF5](https://github.com/Zyxavy/Auloud/issues/88) Stream from a selected sentence and follow speech on the PDF
 
 Depends on PDF3, PDF4.
 
 Feed the existing on-device speech path from the selected passage before full import. Prepare a bounded queue ahead of playback. Advance the overlay from actual playback events. Keep recorded playback on its existing timing path.
+
+WP24 implements [preview speech](../06-PlayerDesign.md#pdf-preview-speech-pdf5). The [Core reader benchmark](../ui-runbook.md#pdf-preview-speech-pdf5) on SM-T500 Android 12 passed 6/6 on 2026-12-27. The preview selected the third occurrence on page 24 without a library entry. The service reported page 20 sentence 2, page 21 sentence 1 and page 23 sentence 1, skipping empty page 22, then stopped. The callback checks did not measure audible onset. The service limits a single advance to 51 consecutive blank sheets. Check long runs of scans, voice changes, recorded fallback and actual audio on device before closing.
+
+`.\scripts\verify.ps1 player` exited 0. All 45 automation tests, lint, both release builds, license scans and manifest checks passed. The emulator journey was skipped. Both JVM suites passed 89 PDF tests per flavor. Core passed 2,006 tests and Full passed 2,048 with three skipped in each.
 
 - [ ] Start at a late sentence without scanning the book. Cross page 20 to 21 and blank pages without missing or repeating text. Invalidate pending output on seek, stop, voice change and book switch.
 - [ ] Show a temporary sentence highlight, refining to words only with trustworthy ranges. Follow page turns, suspend follow during browsing and offer Back to now without changing audio.

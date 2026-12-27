@@ -42,7 +42,7 @@ internal class PickedDocument(
             suspend fun preview(source: OriginalPdfSource, stamp: String?): PdfPreview {
                 val sessionId = local.nameWithoutExtension
                 val page = if (recent.getString("id", null) == sessionId) recent.getInt("page", 1) else 1
-                return PdfPreview(source.copy(viewportId = "preview:$sessionId"), page) { shown ->
+                return PdfPreview(source.copy(viewportId = "preview:$sessionId"), page, local) { shown ->
                     recent.edit().remove("pendingName").remove("pendingUri").putString("uri", key).putString("name", name)
                         .putString("id", sessionId).putInt("page", shown).putString("stamp", stamp).apply()
                 }.also { show(it) }

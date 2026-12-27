@@ -3,6 +3,8 @@ package app.auloud.player.playback
 import android.util.Log
 import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.Manifest
+import app.auloud.player.reader.PdfGlyph
+import app.auloud.player.reader.PdfSelection
 import app.auloud.player.storage.BundleStorage
 import app.auloud.player.storage.FakeSharedPreferences
 import app.auloud.player.tts.FakeStreamTtsDriver
@@ -184,5 +186,84 @@ class StreamChapterBuilderTest {
         assertEquals("plain", experimental.voiceNames[TtsRole.Dialogue])
         assertEquals(defaultMode.sentences, experimental.sentences)
         assertEquals(3, experimental.startSid)
+    }
+
+    private fun samplePdfPage(text: String): PdfSpeechPage {
+        val glyphs = buildList {
+            var x = 0.08f
+            for (ch in text) {
+                add(PdfGlyph(ch.toString(), x, 0.10f, x + 0.012f, 0.12f))
+                x += 0.012f
+            }
+        }
+        return checkNotNull(PdfSpeechPage.from(PdfSelection(glyphs)))
+    }
+
+    @Test
+    fun buildPdfUsesGlobalSystemVoicesWithoutTouchingStorage() = runTest {
+        val page = samplePdfPage("First line. Second line.")
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        store.setVoiceId(TtsRole.Narrator, "system:voice-a")
+        store.setSpeed(TtsRole.Narrator, 1.25f)
+        val driver = FakeStreamTtsDriver().apply {
+            voices = setOf("voice-a")
+            defaultVoice = "voice-a"
+        }
+        val pdfBuilder = StreamChapterBuilder(
+            storage = mockk<BundleStorage>(),
+            voiceStore = { store },
+            driverFactory = { driver },
+        )
+        val result = pdfBuilder.buildPdf(page, pageNumber = 20, pageCount = 100, startSid = 2)
+        val built = (result as PdfStreamBuildResult.Ready).built
+        assertEquals(driver, built.driver)
+        assertEquals(2, built.input.startSid)
+        assertEquals("Page 20 of 100", built.input.title)
+        assertEquals("PDF preview", built.input.bookTitle)
+        assertEquals(mapOf(TtsRole.Narrator to "voice-a", TtsRole.Dialogue to "voice-a"), built.input.voiceNames)
+        assertEquals(1.25f, built.input.speeds[TtsRole.Narrator])
+        assertEquals(emptyMap<Int, String>(), built.input.voiceOverrides)
+        assertEquals(StreamSelection.readGlobal(store), built.selection)
+        assertEquals(false, driver.shutDown)
+    }
+
+    @Test
+    fun buildPdfPassesNullBookIdToNeuralFactoryAndFallsBackWhenTierPackMissing() = runTest {
+        val page = samplePdfPage("Neural preview line.")
+        val store = PrefsTtsStore(FakeSharedPreferences())
+        store.saveVoicePair(VoiceTier.High, "kitten:0", "kitten:1")
+        val neuralDriver = FakeStreamTtsDriver().apply { voices = setOf("kitten:0", "kitten:1") }
+        var seenBookId: String? = "unset"
+        val neuralBuilder = StreamChapterBuilder(
+            storage = mockk<BundleStorage>(),
+            voiceStore = { store },
+            driverFactory = { error("Unexpected Android binding") },
+            neuralFactory = { bookId, narrator, dialogue ->
+                seenBookId = bookId
+                if (narrator == "kitten:0" && dialogue == "kitten:1") neuralDriver else null
+            },
+        )
+        val ready = neuralBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
+        assertEquals(null, seenBookId)
+        assertEquals(neuralDriver, (ready as PdfStreamBuildResult.Ready).built.driver)
+
+        val fallbackDriver = FakeStreamTtsDriver().apply {
+            voices = setOf("offline")
+            defaultVoice = "offline"
+        }
+        val fallbackBuilder = StreamChapterBuilder(
+            storage = mockk<BundleStorage>(),
+            voiceStore = { store },
+            driverFactory = { fallbackDriver },
+            neuralFactory = { _, _, _ -> null },
+        )
+        val fallback = fallbackBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
+        assertEquals(setOf("offline"), (fallback as PdfStreamBuildResult.Ready).built.input.voiceNames.values.toSet())
+        assertEquals(false, fallbackDriver.shutDown)
+
+        fallbackDriver.voices = emptySet()
+        val refused = fallbackBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
+        assertEquals(true, refused is PdfStreamBuildResult.Refused)
+        assertEquals(true, fallbackDriver.shutDown)
     }
 }

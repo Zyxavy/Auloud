@@ -91,6 +91,7 @@ internal const val MAX_LISTED_ON_SCREEN = 50
 internal class PdfPreview(
     val source: OriginalPdfSource,
     initialPage: Int,
+    val privateCopy: File? = null,
     private val savePage: (Int) -> Unit
 ) {
     var page = initialPage

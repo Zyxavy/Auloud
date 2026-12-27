@@ -25,6 +25,11 @@ internal data class BuiltStream(
     val selection: StreamSelection? = null,
 )
 
+internal sealed interface PdfStreamBuildResult {
+    data class Ready(val built: BuiltStream) : PdfStreamBuildResult
+    data class Refused(val message: String) : PdfStreamBuildResult
+}
+
 /** A refusal publishes its message to the notice channel and yields null. */
 internal fun refuseStream(message: String): Nothing? {
     Log.w("AuloudPlayback", "stream refused: $message")
@@ -39,11 +44,20 @@ internal data class StreamSelection(
     companion object {
         fun read(manifest: Manifest, store: TtsVoiceStore): StreamSelection {
             val voices = RerenderFirstRender.readBookVoices(manifest, store)
-            val system = listOf(voices.narratorVoiceId, voices.resolvedDialogueVoiceId()).all {
-                it.isBlank() || StreamRoute.systemVoiceNameOrNull(it) != null
-            }
+            val system = usesSystemVoices(voices)
             return StreamSelection(voices, if (system) store.liveDialogueVoices() else null)
         }
+
+        fun readGlobal(store: TtsVoiceStore): StreamSelection {
+            val voices = BookVoices.firstRenderCopy(store)
+            val system = usesSystemVoices(voices)
+            return StreamSelection(voices, if (system) LiveDialogueVoices() else null)
+        }
+
+        private fun usesSystemVoices(voices: BookVoices): Boolean =
+            listOf(voices.narratorVoiceId, voices.resolvedDialogueVoiceId()).all {
+                it.isBlank() || StreamRoute.systemVoiceNameOrNull(it) != null
+            }
     }
 }
 
@@ -52,7 +66,7 @@ internal class StreamChapterBuilder(
     private val voiceStore: () -> TtsVoiceStore,
     private val driverFactory: () -> StreamTtsDriver,
     private val readyWaitMs: Int = 5_000,
-    private val neuralFactory: (String, String, String) -> StreamTtsDriver? = { _, _, _ -> null },
+    private val neuralFactory: (String?, String, String) -> StreamTtsDriver? = { _, _, _ -> null },
 ) {
     suspend fun build(
         bundlePath: String,
@@ -94,19 +108,92 @@ internal class StreamChapterBuilder(
         } catch (_: Exception) {
             return refuseStream("stream unavailable (voice settings unreadable)")
         }
+        val result = buildWithSelection(
+            store = store,
+            selection = selection,
+            sentences = sentences,
+            pauses = pauses,
+            startSid = startSid,
+            title = text.title.ifBlank { chapter.title },
+            bookTitle = manifest.title,
+            speechCacheBookId = manifest.id,
+            canFallback = store.voiceTier() != null && BookVoices.usesGlobalPair(manifest),
+            refusalMessage =
+                "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
+                    "Choose voices or render this chapter.",
+            voiceOverrides = { installed, dialogue ->
+                selection.overrides?.let {
+                    liveDialogueOverrides(text.blocks, it, installed, dialogue)
+                }.orEmpty()
+            },
+        )
+        return when (result) {
+            is PdfStreamBuildResult.Ready -> result.built
+            is PdfStreamBuildResult.Refused -> refuseStream(result.message)
+        }
+    }
+
+    suspend fun buildPdf(
+        page: PdfSpeechPage,
+        pageNumber: Int,
+        pageCount: Int,
+        startSid: Int?,
+    ): PdfStreamBuildResult {
+        val sentences = page.sentences.filter { it.text.isNotBlank() }
+        if (sentences.isEmpty()) {
+            return PdfStreamBuildResult.Refused("No readable text on page $pageNumber.")
+        }
+        val store = voiceStore()
+        val selection = try {
+            StreamSelection.readGlobal(store)
+        } catch (_: Exception) {
+            return PdfStreamBuildResult.Refused("stream unavailable (voice settings unreadable)")
+        }
+        val pauses = sentences.associate { it.sid to AssemblyMath.PAUSE_SENTENCE_MS.toLong() }
+        val title = if (pageCount > 0) "Page $pageNumber of $pageCount" else "Page $pageNumber"
+        return buildWithSelection(
+            store = store,
+            selection = selection,
+            sentences = sentences,
+            pauses = pauses,
+            startSid = startSid,
+            title = title,
+            bookTitle = PDF_PREVIEW_TITLE,
+            speechCacheBookId = null,
+            canFallback = store.voiceTier() != null,
+            refusalMessage =
+                "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
+                    "Choose voices in Settings.",
+            voiceOverrides = { _, _ -> emptyMap() },
+        )
+    }
+
+    private suspend fun buildWithSelection(
+        store: TtsVoiceStore,
+        selection: StreamSelection,
+        sentences: List<StreamSentence>,
+        pauses: Map<Int, Long>,
+        startSid: Int?,
+        title: String,
+        bookTitle: String,
+        speechCacheBookId: String?,
+        canFallback: Boolean,
+        refusalMessage: String,
+        voiceOverrides: (installed: Set<String>, dialogue: String) -> Map<Int, String>,
+    ): PdfStreamBuildResult {
         val voices = selection.voices
         val narratorId = voices.narratorVoiceId
         val dialogueId = voices.resolvedDialogueVoiceId()
-        val canFallback = store.voiceTier() != null && BookVoices.usesGlobalPair(manifest)
         val slow = store.measuredSpeeds().any { (tier, speed) ->
             narratorId.startsWith("${tier.engine}:") && speed < VoiceOptions.MIN_SPEED
         }
-        val neural = if (selection.overrides == null && !slow) neuralFactory(manifest.id, narratorId, dialogueId) else null
+        val neural = if (selection.overrides == null && !slow) {
+            neuralFactory(speechCacheBookId, narratorId, dialogueId)
+        } else {
+            null
+        }
         if (selection.overrides == null && neural == null && !canFallback) {
-            return refuseStream(
-                "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
-                    "Choose voices or render this chapter."
-            )
+            return PdfStreamBuildResult.Refused(refusalMessage)
         }
         val driver = neural ?: driverFactory()
         var transferred = false
@@ -125,52 +212,58 @@ internal class StreamChapterBuilder(
             var dialogue = resolve(dialogueId)
             if (narrator !in installed || dialogue !in installed) {
                 if (!canFallback || neural != null || default == null || default !in installed) {
-                    return refuseStream("stream unavailable (no offline system voice)")
+                    return PdfStreamBuildResult.Refused("stream unavailable (no offline system voice)")
                 }
                 narrator = default
                 dialogue = default
                 SkipNoticeMonitor.publish("Saved voice unavailable. Using the offline Android voice.")
             }
-            if (narrator == null || dialogue == null) return refuseStream("No offline voice available")
+            if (narrator == null || dialogue == null) {
+                return PdfStreamBuildResult.Refused("No offline voice available")
+            }
             val firstSid = sentences.firstOrNull { it.sid == startSid }?.sid
                 ?: sentences.first().sid
-            return BuiltStream(
-                driver,
-                StreamChapterInput(
-                    sentences = sentences,
-                    startSid = firstSid,
-                    voiceNames = mapOf(TtsRole.Narrator to narrator, TtsRole.Dialogue to dialogue),
-                    speeds = mapOf(
-                        TtsRole.Narrator to voices.narratorSpeed,
-                        TtsRole.Dialogue to voices.dialogueSpeed
-                    ),
-                    // ST6: stored level match when the pair still uses the
-                    // measured voices, else full (recalibrate after changes).
-                    volumes = StreamLeveling.volumesFor(
-                        currentVoices = mapOf(
-                            TtsRole.Narrator to if (neural == null) "system:$narrator" else narrator,
-                            TtsRole.Dialogue to if (neural == null) "system:$dialogue" else dialogue
+            return PdfStreamBuildResult.Ready(
+                BuiltStream(
+                    driver,
+                    StreamChapterInput(
+                        sentences = sentences,
+                        startSid = firstSid,
+                        voiceNames = mapOf(TtsRole.Narrator to narrator, TtsRole.Dialogue to dialogue),
+                        speeds = mapOf(
+                            TtsRole.Narrator to voices.narratorSpeed,
+                            TtsRole.Dialogue to voices.dialogueSpeed
                         ),
-                        calibratedVoices = mapOf(
-                            TtsRole.Narrator to store.streamVolumeVoice(TtsRole.Narrator),
-                            TtsRole.Dialogue to store.streamVolumeVoice(TtsRole.Dialogue)
+                        // ST6: stored level match when the pair still uses the
+                        // measured voices, else full (recalibrate after changes).
+                        volumes = StreamLeveling.volumesFor(
+                            currentVoices = mapOf(
+                                TtsRole.Narrator to if (neural == null) "system:$narrator" else narrator,
+                                TtsRole.Dialogue to if (neural == null) "system:$dialogue" else dialogue
+                            ),
+                            calibratedVoices = mapOf(
+                                TtsRole.Narrator to store.streamVolumeVoice(TtsRole.Narrator),
+                                TtsRole.Dialogue to store.streamVolumeVoice(TtsRole.Dialogue)
+                            ),
+                            calibratedVolumes = mapOf(
+                                TtsRole.Narrator to store.streamVolume(TtsRole.Narrator),
+                                TtsRole.Dialogue to store.streamVolume(TtsRole.Dialogue)
+                            )
                         ),
-                        calibratedVolumes = mapOf(
-                            TtsRole.Narrator to store.streamVolume(TtsRole.Narrator),
-                            TtsRole.Dialogue to store.streamVolume(TtsRole.Dialogue)
-                        )
+                        pausesAfterSid = pauses,
+                        title = title,
+                        bookTitle = bookTitle,
+                        voiceOverrides = voiceOverrides(installed, dialogue),
                     ),
-                    pausesAfterSid = pauses,
-                    title = text.title.ifBlank { chapter.title },
-                    bookTitle = manifest.title,
-                    voiceOverrides = selection.overrides?.let {
-                        liveDialogueOverrides(text.blocks, it, installed, dialogue)
-                    }.orEmpty(),
-                ),
-                selection,
+                    selection,
+                )
             ).also { transferred = true }
         } finally {
             if (!transferred) runCatching { driver.shutdown() }
         }
+    }
+
+    private companion object {
+        private const val PDF_PREVIEW_TITLE = "PDF preview"
     }
 }

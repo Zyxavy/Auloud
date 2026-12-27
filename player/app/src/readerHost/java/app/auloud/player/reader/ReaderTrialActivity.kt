@@ -24,6 +24,9 @@ import app.auloud.player.bundle.Block
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Sentence
 import app.auloud.player.data.ReaderMark
+import app.auloud.player.library.DocumentImportScreen
+import app.auloud.player.library.ImportUiState
+import app.auloud.player.library.PdfPreview
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.ui.theme.AuloudTheme
@@ -74,10 +77,18 @@ class ReaderTrialActivity : ComponentActivity() {
         val pdf = File(cacheDir, "reader-trial.pdf")
         createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
         val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath)
+        val preview = if (intent.getBooleanExtra("speechPreview", false)) {
+            val id = "preview:" + java.util.UUID.randomUUID()
+            PdfPreview(source.copy(viewportId = id), 24, pdf) { lastPage = it }
+        } else null
         setContent {
             AuloudTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize()) {
-                    if (phase == Phase.Pdf || phase == Phase.Manual) {
+                    if (preview != null) {
+                        DocumentImportScreen(
+                            ImportUiState.Copying("Numbered pages"), preview, {}, {}, {}, {}
+                        )
+                    } else if (phase == Phase.Pdf || phase == Phase.Manual) {
                         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                         val width = if (phase != Phase.Manual) 420.dp else if (landscape) 520.dp else 360.dp
                         OriginalPdfView(source, page, {}, Modifier.width(width), ::observeFrame)
@@ -148,7 +159,7 @@ class ReaderTrialActivity : ComponentActivity() {
                 }
                 val sheet = document.startPage(PdfDocument.PageInfo.Builder(width, height, number).create())
                 paint.color = Color.BLACK
-                repeat(if (count > 24) 1 else 34) {
+                repeat(if (intent.getBooleanExtra("speechPreview", false)) 3 else if (count > 24) 1 else 34) {
                     sheet.canvas.drawText("Harbor log $number. The ferry left the lighthouse at dawn.", 40f, 40f + it * 20, paint)
                 }
                 paint.color = pageColor(number)

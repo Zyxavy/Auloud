@@ -93,7 +93,7 @@ internal fun PdfPickBar(
         if (read == null || map == null || finding) return
         finding = true
         confirming = false
-        val selected = PdfPassage(map.text, pick.range.first)
+        val selected = PdfPassage(map, pick.range.first)
         scope.launch {
             try {
                 if (read(pick.press.page, selected)) close(true)

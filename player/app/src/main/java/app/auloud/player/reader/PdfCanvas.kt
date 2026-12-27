@@ -5,8 +5,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -58,12 +60,16 @@ private fun DrawScope.drawSheet(sheet: PdfSheet, view: PdfViewport, top: Float, 
     )
 }
 
+private val daySpeechHighlight = Color(0x5CE6A832)
+private val nightSpeechHighlight = Color(0x59F0B35A)
+
 @Composable
 internal fun PdfCanvas(
     pages: PdfPages,
     modifier: Modifier,
     toggle: () -> Unit,
     pick: PdfPick?,
+    speech: PdfSpeechHighlight?,
     select: (PdfPress) -> Unit,
     browse: (PdfViewport) -> Unit
 ) {
@@ -167,7 +173,26 @@ internal fun PdfCanvas(
             if (view.paged) break
             top += h
         }
-        if (pick != null) pages.visibleFrames()[pick.press.page]?.let { frame ->
+        val frames = if (speech != null || pick != null) pages.visibleFrames() else emptyMap()
+        if (speech != null && speech.boxes.isNotEmpty()) frames[speech.page]?.let { frame ->
+            val color = if (view.night) nightSpeechHighlight else daySpeechHighlight
+            val corner = CornerRadius(3.dp.toPx())
+            clipRect(
+                frame.origin.x.toFloat(), frame.origin.y.toFloat(),
+                (frame.origin.x + frame.size.width).toFloat(), (frame.origin.y + frame.size.height).toFloat()
+            ) {
+                for (box in speech.boxes) {
+                    val start = frame.screen(box.left, box.top)
+                    val end = frame.screen(box.right, box.bottom)
+                    val width = end.x - start.x
+                    val height = end.y - start.y
+                    if (width > 0f && height > 0f) {
+                        drawRoundRect(color, start, Size(width, height), corner)
+                    }
+                }
+            }
+        }
+        if (pick != null) frames[pick.press.page]?.let { frame ->
             clipRect(
                 frame.origin.x.toFloat(), frame.origin.y.toFloat(),
                 (frame.origin.x + frame.size.width).toFloat(), (frame.origin.y + frame.size.height).toFloat()

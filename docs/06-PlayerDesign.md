@@ -105,7 +105,7 @@ Preview and **Original PDF** share controls. Scroll the rows sideways for more o
 
 Player saves the last drawn page, relative offsets, zoom, crop, mode, colors and audio follow after 250 ms of inactivity and on closing. Each preview session has its own settings and resumes at its requested page. Library books use the manifest ID and source hash. A following book opens at the known audio page. Controls reopen visible and jump history expires.
 
-Browsing by gesture, page turn or jump suspends follow without seeking. **Follow audio** returns to the timed page or live sentence’s page. In an unrendered book, **Read from here** becomes available after the requested page draws. It finds the first sentence on that page, checking the current chapter first and loading other chapters one at a time. A successful start restores follow if still on that page. Pages without readable text stay visible. Preview has no speech action.
+Browsing by gesture, page turn or jump suspends follow without seeking. **Back to now** returns to the timed page or live sentence’s page. In an unrendered book, **Read from here** becomes available after the requested page draws. It finds the first sentence on that page, checking the current chapter first and loading other chapters one at a time. A successful start restores follow if still on that page. Pages without readable text stay visible. Preview starts speech from a selection.
 
 Android PdfRenderer renders serially, starting with the requested page, then the next page and any further visible pages. A native render may finish after a jump. Player discards obsolete results and reports a frame only after drawing the current matching bitmap. This callback gates preview import. First legible paint needs separate observation.
 
@@ -116,6 +116,14 @@ The bitmap cache uses one eighth of maximum heap, clamped to 12–24 MiB. Each b
 Long-press a visible word to request text for that sheet. Selection uses the same integer crop and destination rectangles as the bitmap. Drag either endpoint or choose **Select sentence**. Selection is transient and suspends follow. The document stays visible if extraction fails, copying is restricted or the page has no text.
 
 For an unrendered book, **Read from here** resolves the selection against the full page of imported sentences, ignoring whitespace. Character position disambiguates repeated text. An uncertain reading order or a mismatch prevents a selected jump. During playback, **Play from here?** asks for confirmation. Closing the selection restores the page-level action.
+
+### PDF preview speech (PDF5)
+
+Choose **Read from here** on a selection in the preview. Player starts at the containing sentence and keeps the source visible while preparing speech. The service receives a one-use token and uses the selected text already in memory. It can read the next sheet from the private copy once staging completes. Loading a page does not move the highlight.
+
+The active sentence is drawn only when the selected or imported text matches the visible sheet. Player keeps geometry for up to two sheets. A manual scroll or selection suspends follow. **Back to now** returns to the voice without seeking. Missing geometry falls back to page-level follow. A changed page or uncertain reading order never supplies a guessed sentence position.
+
+The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start before import and speech across an empty page. Preview speech is process-local. It does not publish a partial book or write page-local sentence IDs to library progress.
 
 ### Picked PDF preview (PDF2)
 

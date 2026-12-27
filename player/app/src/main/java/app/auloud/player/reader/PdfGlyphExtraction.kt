@@ -75,6 +75,14 @@ internal suspend fun extractPdfGlyphsWith(
     }
 }
 
+/** Only for the immutable, atomically staged preview copy owned by PickedDocument. */
+internal suspend fun stagedPdfGlyphs(context: Context, file: File, page: Int): List<PdfGlyph> {
+    val job = currentCoroutineContext()
+    job.ensureActive()
+    PDFBoxResourceLoader.init(context)
+    return extractPdfGlyphsFromFile(file, page) { job.ensureActive() }
+}
+
 private fun extractPdfGlyphsFromFile(
     file: File,
     page: Int,

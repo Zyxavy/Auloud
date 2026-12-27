@@ -22,6 +22,16 @@ import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import app.auloud.player.playback.LoadedBookMonitor
+import app.auloud.player.playback.PdfSpeechBridge
+import app.auloud.player.playback.PdfSpeechPage
+import app.auloud.player.playback.PdfSpeechRequest
+import app.auloud.player.playback.PlaybackIntents
+import app.auloud.player.reader.PdfSelection
+import app.auloud.player.reader.extractPdfGlyphs
+import app.auloud.player.reader.stagedPdfGlyphs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -86,9 +96,55 @@ internal fun DocumentImportScreen(
             else TextButton(onClick = onDismiss) { Text("Close") }
         }
         if (preview != null) key(preview) {
+            val context = LocalContext.current.applicationContext
+            val source = preview.source
+            val copy = preview.privateCopy
+            val id = source.viewportId
+            val status by PdfSpeechBridge.state.collectAsState()
+            val current = status?.takeIf { it.id == id }
+            val loaded by LoadedBookMonitor.bookId.collectAsState()
+            val controller = rememberBarController(status?.takeIf { it.error == null }?.id ?: loaded)
+            val playback = controller?.state?.collectAsState()?.value
+            if (current?.error != null) {
+                Text(current.error)
+            } else if (current != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(current.speaking?.let { "Reading page ${it.page}" } ?: "Preparing speech",
+                        Modifier.weight(1f))
+                    if (controller != null && current.speaking != null) {
+                        TextButton(onClick = controller::togglePlayPause) {
+                            Text(if (playback?.isPlaying == true) "Pause" else "Resume")
+                        }
+                    }
+                }
+            }
             OriginalPdfView(
-                source = preview.source,
-                audioPage = null,
+                source = source,
+                audioPage = current?.speaking?.page,
+                playing = playback?.isPlaying == true,
+                speaking = current?.speaking,
+                onPreviewRead = read@{ page, count, passage ->
+                    val map = passage.selection ?: return@read false
+                    if (id == null || map.uncertain || page !in 1..count) return@read false
+                    val first = PdfSpeechPage.from(map) ?: return@read false
+                    val sid = first.sidAt(passage.offset) ?: return@read false
+                    val request = PdfSpeechRequest(id, page, sid, count, first) { number ->
+                        val glyphs = if (copy != null && copy.isFile) {
+                            stagedPdfGlyphs(context, copy, number)
+                        } else {
+                            extractPdfGlyphs(context, source, number)
+                        }
+                        PdfSpeechPage.from(PdfSelection(glyphs))
+                    }
+                    var started = false
+                    preview.ifValid {
+                        val token = PdfSpeechBridge.offer(request)
+                        started = PlaybackIntents.startFromReader(context, PlaybackIntents.playPdf(context, token))
+                        if (!started) PdfSpeechBridge.discard(token)
+                    }
+                    if (!started) request.close()
+                    started
+                },
                 onManualPage = {},
                 initialPage = preview.page,
                 onFrame = { page, _ -> preview.shown(page) },

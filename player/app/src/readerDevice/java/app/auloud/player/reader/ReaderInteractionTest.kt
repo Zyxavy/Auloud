@@ -101,36 +101,62 @@ class ReaderInteractionTest {
             scenario.onActivity { activity = it; it.manualPage(7) }
             await { activity.lastPage == 7 }
             instrumentation.waitForIdleSync()
-            val bounds = android.graphics.Rect()
-            fun find(node: AccessibilityNodeInfo): Boolean {
-                if (node.contentDescription?.toString() == "PDF page 7") {
-                    node.getBoundsInScreen(bounds)
-                    return true
-                }
-                return (0 until node.childCount).any { node.getChild(it)?.let(::find) == true }
-            }
-            await { instrumentation.uiAutomation.rootInActiveWindow?.let(::find) == true }
-            // The third Harbor starts at (40,80) on a 612 point wide sheet.
-            val scale = bounds.width() / 612f
-            val down = SystemClock.uptimeMillis()
-            fun send(action: Int) {
-                val event = android.view.MotionEvent.obtain(
-                    down, SystemClock.uptimeMillis(), action,
-                    bounds.left + 54 * scale, bounds.top + 76 * scale, 0
-                )
-                try {
-                    instrumentation.sendPointerSync(event)
-                } finally {
-                    event.recycle()
-                }
-            }
-            send(android.view.MotionEvent.ACTION_DOWN)
-            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
-            send(android.view.MotionEvent.ACTION_UP)
+            pressThirdLine(7)
             click("Select sentence")
             click("Close selection")
             check(activity.lastPage == 7)
         }
+    }
+
+    @Test
+    fun selectedPreviewStartsOnThirdOccurrenceWithoutImport() {
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("speechPreview", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            await { activity.lastPage == 24 }
+            instrumentation.waitForIdleSync()
+            pressThirdLine(24)
+            click("Read from here")
+            val monitor = app.auloud.player.playback.PdfSpeechBridge.state
+            await { monitor.value?.speaking != null || monitor.value?.error != null }
+            val first = checkNotNull(monitor.value?.speaking) { "Preview failed: ${monitor.value?.error}" }
+            val starts = Regex("Harbor").findAll(first.text).map { it.range.first }.toList()
+            check(first.page == 24 && starts.size == 3 && first.range.first == starts.last()) {
+                "Expected the third occurrence, got $first"
+            }
+            await { monitor.value == null }
+        }
+    }
+
+    private fun pressThirdLine(page: Int) {
+        val bounds = android.graphics.Rect()
+        fun find(node: AccessibilityNodeInfo): Boolean {
+            if (node.contentDescription?.toString() == "PDF page $page") {
+                node.getBoundsInScreen(bounds)
+                return true
+            }
+            return (0 until node.childCount).any { node.getChild(it)?.let(::find) == true }
+        }
+        await { instrumentation.uiAutomation.rootInActiveWindow?.let(::find) == true }
+        // The third Harbor starts at (40,80) on a 612 point wide sheet.
+        val scale = bounds.width() / 612f
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = android.view.MotionEvent.obtain(
+                down, SystemClock.uptimeMillis(), action,
+                bounds.left + 54 * scale, bounds.top + 76 * scale, 0
+            )
+            try {
+                instrumentation.sendPointerSync(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        send(android.view.MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
+        send(android.view.MotionEvent.ACTION_UP)
     }
 
     @Test

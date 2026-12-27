@@ -217,7 +217,7 @@ class PlaybackService : MediaSessionService() {
             neuralFactory = { bookId, narrator, dialogue ->
                 neuralStreamDriver(
                     scanAppModelPacks(this), narrator, dialogue,
-                    speech = BookSpeech(bookId, SpeechSessions.inDirectory(cacheDir))
+                    speech = bookId?.let { BookSpeech(it, SpeechSessions.inDirectory(cacheDir)) }
                 )
             },
         )
@@ -251,14 +251,7 @@ class PlaybackService : MediaSessionService() {
         }
         override fun loadBook(bookId: String) = this@PlaybackService.loadBook(bookId)
         override fun abandonLoadedBook() {
-            this@PlaybackService.currentBookId = null
-            this@PlaybackService.loadedBookId = null
-            pendingStreamChapter = null
-            currentMap = null
-            currentManifest = null
-            currentBundlePath = null
-            pendingRenderedItems = emptyList()
-            exoPlayer?.clearMediaItems()
+            clearLoadedBook()
             stopSelf()
         }
         override fun stopService() = stopSelf()
@@ -286,6 +279,7 @@ class PlaybackService : MediaSessionService() {
             },
             sendRenderPause = { sendRenderAction(RenderService.ACTION_PAUSE, it) },
             sendRenderResume = { sendRenderAction(RenderService.ACTION_RESUME, it) },
+            buildPdfPage = streamBuilder::buildPdf,
         )
     }
     private val recorder by lazy {
@@ -347,7 +341,9 @@ class PlaybackService : MediaSessionService() {
     private val voicePreferences by lazy { getSharedPreferences(PrefsTtsStore.PREFS_NAME, MODE_PRIVATE) }
     private val voiceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (PrefsTtsStore.affectsLiveVoice(key) && stream.streamBookId != null) {
-            val updated = currentManifest?.let { StreamSelection.read(it, PrefsTtsStore.fromContext(this)) }
+            val store = PrefsTtsStore.fromContext(this)
+            val updated = currentManifest?.let { StreamSelection.read(it, store) }
+                ?: if (stream.isPdfActive) StreamSelection.readGlobal(store) else null
             stream.invalidateVoices(updated)
         }
     }
@@ -422,6 +418,12 @@ class PlaybackService : MediaSessionService() {
         // Opening another book must not leave its predecessor talking.
         if (intent?.getBooleanExtra(PlaybackIntents.EXTRA_STOP_STREAM_IF_OTHER, false) == true) {
             stream.stopStreamIfOtherBook(bookId)
+            return super.onStartCommand(rawIntent, flags, startId)
+        }
+        // WP24 (PDF5): isolated on-demand preview speech via one-shot in-process token.
+        val pdfToken = intent?.getStringExtra(PlaybackIntents.EXTRA_PDF_TOKEN)?.takeIf { it.isNotBlank() }
+        if (pdfToken != null) {
+            startPdfPreview(pdfToken)
             return super.onStartCommand(rawIntent, flags, startId)
         }
         if (bookId != null) {
@@ -639,6 +641,30 @@ class PlaybackService : MediaSessionService() {
                     "start=${start.chapterIndex}@${start.positionMs}"
             )
         }
+    }
+
+    private fun startPdfPreview(token: String) {
+        val request = PdfSpeechBridge.take(token) ?: return
+        if (loadedBookId != null) {
+            recorder.saveNow("book-switch")
+        }
+        clearLoadedBook()
+        stream.resetFailureGate()
+        stream.startPdfSpeech(request, loadGeneration)
+    }
+
+    private fun clearLoadedBook() {
+        ++loadGeneration
+        currentBookId = null
+        loadedBookId = null
+        pendingStreamChapter = null
+        currentMap = null
+        currentManifest = null
+        currentBundlePath = null
+        chapterDurations = emptyList()
+        pendingRenderedItems = emptyList()
+        exoPlayer?.pause()
+        exoPlayer?.clearMediaItems()
     }
 
     /**

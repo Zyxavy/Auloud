@@ -267,7 +267,10 @@ class StreamPlayer(
     }
 
     override fun handleStop(): ListenableFuture<*> {
-        if (!released) pauseSpeaking()
+        if (!released) {
+            pauseSpeaking()
+            callbacks.onStopped()
+        }
         return Futures.immediateFuture(null)
     }
 
@@ -582,6 +585,7 @@ interface StreamPlayerCallbacks {
     /** Every started sentence (service publishes [StreamSidMonitor]). */
     fun onSidChanged(sid: Int)
     fun onWordRange(range: StreamTextRange?) {}
+    fun onStopped() {}
 }
 
 /**

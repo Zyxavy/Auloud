@@ -26,7 +26,9 @@ import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.bundle.PageMark
+import app.auloud.player.playback.PdfSpeaking
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.ui.Button
 import app.auloud.player.ui.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +54,14 @@ internal fun audioPdfPage(chapter: ChapterText?, positionMs: Long, sid: Int?, le
         } }
 }
 
-data class PdfPassage(val text: String, val offset: Int)
+data class PdfPassage(val text: String, val offset: Int) {
+    internal var selection: PdfSelection? = null
+        private set
+
+    internal constructor(map: PdfSelection, offset: Int) : this(map.text, offset) {
+        selection = map
+    }
+}
 
 internal data class PdfSpeechTarget(val chapterIndex: Int, val sid: Int, val startMs: Long?)
 
@@ -103,17 +112,21 @@ internal fun OriginalPdfView(
     initialPage: Int = 1,
     onOpenFailure: (() -> Unit)? = null,
     playing: Boolean = false,
-    readPage: (suspend (Int, PdfPassage?) -> Boolean)? = null
+    readPage: (suspend (Int, PdfPassage?) -> Boolean)? = null,
+    speaking: PdfSpeaking? = null,
+    onPreviewRead: (suspend (page: Int, count: Int, passage: PdfPassage) -> Boolean)? = null
 ) {
     val context = LocalContext.current.applicationContext
     key(source) {
+        val targetAudioPage = speaking?.page ?: audioPage
         val prefs = remember { context.getSharedPreferences("pdf-viewports", Context.MODE_PRIVATE) }
         val pages = remember {
             PdfPages(PdfViewport.restore(
                 source.viewportId?.let { prefs.getString(it, null) },
-                initialPage.takeIf { onOpenFailure != null || it != 1 }, audioPage
+                initialPage.takeIf { onOpenFailure != null || it != 1 }, targetAudioPage
             ))
         }
+        val speechCache = remember { PdfSpeechCache() }
         val reportFrame by rememberUpdatedState(onFrame)
         val reportFailure by rememberUpdatedState(onOpenFailure)
         val manual by rememberUpdatedState(onManualPage)
@@ -122,7 +135,12 @@ internal fun OriginalPdfView(
             val shown = pages.lastGood?.first ?: return
             prefs.edit().putString(id, shown.encode()).apply()
         }
-        DisposableEffect(Unit) { onDispose { save() } }
+        DisposableEffect(Unit) {
+            onDispose {
+                save()
+                speechCache.clear()
+            }
+        }
         LaunchedEffect(Unit) {
             snapshotFlow { pages.lastGood?.first }.collectLatest {
                 delay(250)
@@ -162,13 +180,77 @@ internal fun OriginalPdfView(
             pages.navigation++
             pages.view = view
         }
-        LaunchedEffect(audioPage, pages.view.following, pages.count) {
-            if (pages.view.following && audioPage != null && pages.count > 0) {
-                val target = audioPage.coerceIn(1, pages.count)
-                if (target != pages.view.page) move(pages.view.at(target))
+        var pick by remember(pages.view.page, pages.error) { mutableStateOf<PdfPick?>(null) }
+        val pickedSelection = pick?.selection
+        LaunchedEffect(pick?.press?.page, pickedSelection) {
+            val page = pick?.press?.page
+            if (page != null && pickedSelection != null) {
+                speechCache.put(page, pickedSelection)
             }
         }
-        var pick by remember(pages.view.page, pages.error) { mutableStateOf<PdfPick?>(null) }
+        val extractPage = pdfSpeechExtractionPage(
+            speaking = speaking,
+            count = pages.count,
+            following = pages.view.following,
+            visiblePages = pages.requests().map { it.page }
+        )
+        LaunchedEffect(extractPage) {
+            val page = extractPage ?: return@LaunchedEffect
+            speechCache.load(page) { target ->
+                withContext(Dispatchers.IO) {
+                    PdfSelection(extractPdfGlyphs(context, source, target))
+                }
+            }
+        }
+        val speechHighlight = speaking?.let { active ->
+            pdfSpeechHighlight(active, active.page, speechCache.get(active.page))
+        }
+        val canFollow = pages.view.following && pick == null
+        val currentPageHeight = pages.height(pages.view.page)
+        val targetPageHeight = targetAudioPage?.let { pages.height(it) } ?: 0f
+        LaunchedEffect(
+            canFollow,
+            targetAudioPage,
+            speechHighlight,
+            pages.count,
+            pages.pane,
+            pages.view.zoom,
+            pages.view.crop,
+            pages.view.paged,
+            currentPageHeight,
+            targetPageHeight
+        ) {
+            if (!canFollow || targetAudioPage == null || pages.count <= 0) return@LaunchedEffect
+            val target = targetAudioPage.coerceIn(1, pages.count)
+            val boxes = speechHighlight?.takeIf { it.page == target }?.boxes.orEmpty()
+            val next = followPdfSpeechViewport(
+                view = pages.view,
+                targetPage = target,
+                boxes = boxes,
+                paneWidth = pages.pane.width,
+                paneHeight = pages.pane.height,
+                count = pages.count,
+                pageHeight = pages::height
+            )
+            if (next != null) move(next)
+        }
+        fun resumeFollow() {
+            val resumed = pages.view.copy(following = true)
+            val target = targetAudioPage?.takeIf { pages.count > 0 }?.coerceIn(1, pages.count)
+            val boxes = speechHighlight?.takeIf { it.page == target }?.boxes.orEmpty()
+            val next = if (target != null) {
+                followPdfSpeechViewport(
+                    view = resumed,
+                    targetPage = target,
+                    boxes = boxes,
+                    paneWidth = pages.pane.width,
+                    paneHeight = pages.pane.height,
+                    count = pages.count,
+                    pageHeight = pages::height
+                )
+            } else null
+            move(next ?: resumed)
+        }
         var controls by remember { mutableStateOf(true) }
         var back by remember { mutableStateOf<PdfViewport?>(null) }
         val scope = rememberCoroutineScope()
@@ -178,6 +260,21 @@ internal fun OriginalPdfView(
         fun jump(number: Int) {
             back = pages.lastGood?.first
             browse(pages.view.at(number))
+        }
+        val pickRead: (suspend (Int, PdfPassage?) -> Boolean)? = when {
+            onPreviewRead != null -> { page, passage ->
+                val count = pages.count
+                if (passage == null || count <= 0) false
+                else {
+                    passage.selection?.let { speechCache.put(page, it) }
+                    onPreviewRead(page, count, passage)
+                }
+            }
+            readPage != null -> { page, passage ->
+                passage?.selection?.let { speechCache.put(page, it) }
+                readPage(page, passage)
+            }
+            else -> null
         }
         Column(modifier.fillMaxSize()) {
             val view = pages.view
@@ -208,25 +305,23 @@ internal fun OriginalPdfView(
                     TextButton(onClick = { controls = false }) { Text("Hide controls") }
                 }
                 PdfNavigation(source, view, pages.count, ::jump, ::move)
-                if (back != null || readPage != null || (!view.following && audioPage != null)) {
+                val pageRead = if (onPreviewRead == null && pick == null) readPage else null
+                if (back != null || pageRead != null) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         back?.let { previous ->
                             TextButton(onClick = { browse(previous.copy(night = view.night)); back = null }) {
                                 Text("Back to page ${previous.page}")
                             }
                         }
-                        if (!view.following && audioPage != null) {
-                            TextButton(onClick = { move(view.copy(following = true)) }) { Text("Follow audio") }
-                        }
-                        if (readPage != null && pick == null) {
+                        if (pageRead != null) {
                             TextButton(enabled = !locating && last?.first?.page == view.page && pages.error == null,
                                 onClick = {
                                     locating = true
                                     scope.launch {
                                         try {
-                                            if (readPage(view.page, null)) {
+                                            if (pageRead(view.page, null)) {
                                                 unavailable = null
-                                                if (pages.view.page == view.page) move(pages.view.copy(following = true))
+                                                if (pages.view.page == view.page) resumeFollow()
                                             } else unavailable = view.page
                                         } finally {
                                             locating = false
@@ -239,22 +334,31 @@ internal fun OriginalPdfView(
                 if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
             }
             pick?.let { selected ->
-                PdfPickBar(source, selected, readPage, playing) { started ->
+                PdfPickBar(source, selected, pickRead, playing) { started ->
                     pick = null
-                    if (started) move(pages.view.copy(following = true))
+                    if (started) resumeFollow()
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 PdfCanvas(pages, Modifier.fillMaxSize(), {
                     if (pick != null) pick = null else controls = !controls
-                }, pick, { press ->
+                }, pick, speechHighlight, { press ->
                     pages.view = pages.view.copy(following = false)
-                    val previous = pick?.takeIf { it.press.page == press.page }
-                    pick = PdfPick(press, previous?.selection)
+                    val previous = pick?.takeIf { it.press.page == press.page }?.selection
+                        ?: speechCache.get(press.page)
+                    pick = PdfPick(press, previous)
                 }) {
                     pages.view = it.copy(following = false)
                 }
                 pick?.let { PdfHandles(pages, it) }
+                if (shouldShowPdfBackToNow(view.following, targetAudioPage, pick != null)) {
+                    Button(
+                        onClick = ::resumeFollow,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                    ) {
+                        Text("Back to now")
+                    }
+                }
                 if (pages.error == null && pages.requests().firstOrNull()?.let(pages::sheet) == null) {
                     CircularProgressIndicator()
                 }

@@ -304,12 +304,18 @@ fun ReaderScreen(
         when {
             showingOriginal && originalEpub != null -> OriginalEpubView(originalEpub, chapter)
             showingOriginal && originalPdf != null -> {
+                val audioPage = audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages)
+                val speaking = remember(chapter, state.currentSid, state.isPlaying, audioPage) {
+                    chapterPdfSpeaking(chapter, state.currentSid, state.isPlaying)
+                        ?.takeIf { audioPage == null || it.page == audioPage }
+                }
                 OriginalPdfView(
                     originalPdf,
-                    audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
+                    audioPage,
                     onManualPage = { manualPdfPage = it },
                     playing = state.isPlaying,
-                    readPage = onReadPdfPage
+                    readPage = onReadPdfPage,
+                    speaking = speaking
                 )
             }
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {

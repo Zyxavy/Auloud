@@ -2177,3 +2177,7 @@ Device checks remain open on Tab A7 and Tab E. Check sentence seeks within 50 ms
 Accepted 2026-12-22. Player renders the retained PDF and uses the existing sentence page numbers for live speech. Text view remains available.
 
 In Full, the user can open a pinned Sherpa model download in an external browser and select the resulting archive through Android's document picker. Player's own network access stays LAN-only. Verify archive length and SHA-256 before decompressing with Apache Commons Compress, then apply the same file checks as Wi-Fi installation. Keep models out of the APK and repository.
+
+### D-270: Keep preview speech separate from published books
+
+A selected PDF passage can be spoken before import publishes a validated book. Pass a one-use token to the playback service. Keep the source and text in the app process. Page-local sentence numbers belong to the preview session and have no meaning as bundle sentence IDs. Reuse the selected page and prepare at most one page ahead. Only a playback callback moves the spoken highlight. See [PDF5](plans/PlayerPdfReader.md) for device evidence and limitations.
