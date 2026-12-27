@@ -153,7 +153,7 @@ setup, device requirements, and how to add a journey.
    Reopen the book, open a mark from another chapter, then remove a mark.
    Repeat in Scroll and Pages and check that saved highlights are visually
    distinct from spoken text.
-10. Run the [Original PDF checks](#original-pdf-pdf3) for a local book and a picked storage folder. Switch back to **Text view** during playback.
+10. Run the [Original PDF checks](#original-pdf-pdf3) for a local book and a picked storage folder. Keep the original PDF open during playback. Verify that the highlight follows each word when the voice supplies timing and each sentence otherwise.
 11. With Wi-Fi off, open **Original EPUB** on an illustrated book with
     publisher fonts and styles. Navigate between sections and switch back
     to **Text view** while audio plays. Try a range bundle and a fixed-layout
@@ -206,7 +206,7 @@ With the isolated performance APK pair, run the production extractor on the self
 adb -s $serial shell am instrument -w -e class app.auloud.player.ingest.PdfSelectionDeviceTest app.auloud.player.performance.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Check the restricted-copy and missing-source states separately. Neither should expose copied text. On an imported unrendered PDF, select the second of two repeated sentences. Check **Read from here**, cancel a jump during playback, then confirm it and listen for the sentence after the second occurrence. A mismatch should leave playback alone.
+Check the restricted-copy and missing-source states separately. Neither should expose copied text. On an imported unrendered PDF, select the second of two repeated sentences. Check that the selection menu appears beside the text without moving the page. Tap **Start TTS here** and listen for the sentence after the second occurrence. A mismatch should leave playback alone.
 
 ## PDF preview speech (PDF5)
 
@@ -218,7 +218,9 @@ adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderIn
 
 The preview test long-presses the third repeated line before any import and checks the first reported sentence. The service test starts on the second sentence of page 20, checks page 21, skips image-only page 22 and ends on 23. These tests observe service callbacks. Capture audio separately to measure onset and confirm what was heard.
 
-For the manual journey, start a fresh 1,000-page import and jump to page 900. Select a late sentence and choose **Read from here**. Check that browsing leaves speech alone, **Back to now** returns to the highlighted sentence and a cancelled jump preserves the current voice position. Repeat after adjusting zoom, speed and voice. Stop during preparation and open a second book. Check for stale sound or highlights. Try a revoked source and an unavailable voice. Record failures separately from silent scans.
+On API 26 and later, `originalEpubHighlightsAcrossSectionsAndClearsWhenStopped` checks actual WebView pixels for three simulated sentence IDs across two local sections, then clears the highlight. For a live check, open a retained EPUB and choose **Original EPUB** during playback. Check that the sentence follows speech, manual section changes stay put and **Go to current chapter** restores following. In PDF preview and EPUB, try pause, resume, both sentence buttons and speed. Compare first start and warm resume separately using the same offline voice and rate.
+
+For the manual journey, start a fresh 1,000-page import and jump to page 900. Select a late sentence and choose **Start TTS here**. Check that browsing leaves speech alone, **Back to now** returns to the highlighted sentence and closing a selection preserves the current voice position. Repeat after adjusting zoom, speed and voice. Stop during preparation and open a second book. Check for stale sound or highlights. Try a revoked source and an unavailable voice. Record failures separately from silent scans.
 
 ## Background PDF speech (PDF6)
 

@@ -89,14 +89,17 @@ internal suspend fun pdfSpeechTarget(
         val sentences = chapter?.blocks?.flatMap { block -> block.sentences.filter { it.page == page } }
             ?.takeIf { it.isNotEmpty() } ?: return null
         val target = if (selected == null) sentences.first() else {
-            // Verify the whole page before resolving an occurrence, even for repeated quotes.
             val (text, offset) = selected
-            if (offset !in text.indices || text[offset].isWhitespace()) return null
-            val compact = sentences.map { it.text.filterNot(Char::isWhitespace) }
-            if (compact.joinToString("") != text.filterNot(Char::isWhitespace)) return null
-            var at = text.take(offset).count { !it.isWhitespace() }
-            val position = compact.indexOfFirst { at -= it.length; at < 0 }
-            sentences.getOrNull(position) ?: return null
+            if (offset !in text.indices || text[offset].isWhitespace() || selected.selection?.uncertain == true) return null
+            val pageText = sentences.joinToString(" ") { it.text }
+            val passage = selected.selection?.sentence(offset) ?: text.indices
+            val aligned = pdfTextMatch(text, passage, pageText) ?: return null
+            val chars = text.substring(passage.first, offset).count { !it.isWhitespace() && it != '\u00ad' }
+            var at = pageText.take(aligned.first).count { !it.isWhitespace() && it != '\u00ad' } + chars
+            sentences.firstOrNull { sentence ->
+                at -= sentence.text.count { !it.isWhitespace() && it != '\u00ad' }
+                at < 0
+            } ?: return null
         }
         return PdfSpeechTarget(index, target.sid, target.startMs)
     }
@@ -130,10 +133,10 @@ internal fun OriginalPdfView(
     onCacheSample: ((Long) -> Unit)? = null,
     onViewportDrawn: ((PdfViewport) -> Unit)? = null,
     onExit: (() -> Unit)? = null,
-    onText: (() -> Unit)? = null,
+    word: app.auloud.player.tts.StreamTextRange? = null,
     onChapters: (() -> Unit)? = null,
     onGenerate: (() -> Unit)? = null,
-    playback: PdfPlayback? = null
+    playback: ReaderPlayback? = null
 ) {
     val context = LocalContext.current.applicationContext
     key(source) {
@@ -232,8 +235,14 @@ internal fun OriginalPdfView(
                 }
             }
         }
-        val speechHighlight = speaking?.let { active ->
-            pdfSpeechHighlight(active, active.page, speechCache.get(active.page))
+        val selection = speaking?.let { speechCache.get(it.page) }
+        val sentence = remember(speaking, selection) {
+            if (speaking != null && selection != null) resolvePdfSpeakingRange(speaking, selection) else null
+        }
+        val speechHighlight = remember(speaking, selection, sentence, word) {
+            if (speaking != null && selection != null && sentence != null) {
+                PdfSpeechHighlight(speaking.page, selection.boxes(pdfWordRange(speaking, selection, sentence, word)))
+            } else null
         }
         val canFollow = pages.view.following && pick == null
         val currentPageHeight = pages.height(pages.view.page)
@@ -355,8 +364,7 @@ internal fun OriginalPdfView(
             val view = pages.view
             val last = pages.lastGood
             if (pages.error != null) {
-                Text(pages.error.orEmpty() + if (last == null && onOpenFailure == null)
-                    " Switch to Text view to keep reading." else "")
+                Text(pages.error.orEmpty())
                 if (last != null) Row {
                     TextButton(onClick = { move(view); pages.retry++ }) { Text("Retry page") }
                     TextButton(onClick = { browse(last.first) }) { Text("Stay here") }
@@ -431,7 +439,6 @@ internal fun OriginalPdfView(
                                     PdfItem("Bookmark page") { menu = null; marks.bookmark(view.page) }
                                     if (onChapters != null) PdfItem("Chapters") { menu = null; onChapters() }
                                     PdfItem("Go to page") { menu = null; goTo = true }
-                                    if (onText != null) PdfItem("Text view") { menu = null; onText() }
                                     if (onGenerate != null) PdfItem("Generate audiobook") { menu = null; onGenerate() }
                                     PdfItem("Hide controls") { menu = null; controls = false }
                                 }
@@ -442,12 +449,6 @@ internal fun OriginalPdfView(
                     }
                 }
                 if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
-            }
-            pick?.let { selected ->
-                PdfPickBar(source, selected, pickRead, playing, marks::addSelection) { started ->
-                    pick = null
-                    if (started) resumeFollow()
-                }
             }
             val visibleMarks = marks.visible(pages.visibleFrames().keys.toList())
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -473,23 +474,15 @@ internal fun OriginalPdfView(
                 if (pages.error == null && pages.requests().firstOrNull()?.let(pages::sheet) == null) {
                     CircularProgressIndicator()
                 }
-                if (playback != null) {
-                    Surface(Modifier.align(Alignment.BottomEnd).padding(12.dp), color = MaterialTheme.colorScheme.background,
-                        contentColor = MaterialTheme.colorScheme.onSurface, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (playback.changeSpeed != null) {
-                                androidx.compose.material3.TextButton(onClick = playback.changeSpeed) {
-                                    Text("${playback.speed}x", color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            playback.previous?.let { PdfIcon(R.drawable.ic_skip_previous, "Previous passage", it) }
-                            PdfIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow,
-                                if (playing) "Pause" else "Resume", playback.toggle)
-                            playback.next?.let { PdfIcon(R.drawable.ic_skip_next, "Next passage", it) }
-                        }
+                pick?.let { selected ->
+                    PdfPickBar(pages, source, selected, pickRead, marks::addSelection) { started ->
+                        pick = null
+                        if (started) resumeFollow()
                     }
                 }
             }
+            // Reserve space outside the measured page so speech follow and handles use the visible bounds.
+            if (playback != null) ReaderTransport(playback, Modifier.align(Alignment.CenterHorizontally))
             if (controls && pages.count > 0) {
                 back?.let { previous ->
                     TextButton(onClick = { pick = null; browse(previous.copy(night = view.night, paper = view.paper)); back = null }) {
@@ -503,14 +496,6 @@ internal fun OriginalPdfView(
 }
 
 private enum class PdfMenu { View, Colors, Direction, More }
-
-class PdfPlayback(
-    val toggle: () -> Unit,
-    val previous: (() -> Unit)? = null,
-    val next: (() -> Unit)? = null,
-    val speed: Float? = null,
-    val changeSpeed: (() -> Unit)? = null
-)
 
 @Composable
 private fun PdfIcon(icon: Int, label: String, action: () -> Unit, enabled: Boolean = true) {

@@ -554,6 +554,7 @@ private fun ReaderPane(
         )
     }
     val readerState by viewModel.state.collectAsState()
+    val pdfContext = LocalContext.current.applicationContext
     // RA10/IN9/RD6b: font size and dialogue marking (1.x books have no dialogue
     // speakers, so the default-on setting changes nothing there) are persisted
     // settings that the text options sheet changes at once.
@@ -609,6 +610,15 @@ private fun ReaderPane(
             pageBookId = book.id,
             onOpenMarkedChapter = controller::seekToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, sourceManifest),
+            onReadPdfPage = { page, selected ->
+                val paths = textPaths.orEmpty()
+                val target = pdfSpeechTarget(page, readerState.chapterIndex, readerState.chapter, paths.size, selected) { index ->
+                    app.auloud.player.bundle.ChapterTextLoader.load(storage, paths[index]).getOrNull()
+                }
+                target != null && PlaybackIntents.startFromReader(
+                    pdfContext, PlaybackIntents.playSentence(pdfContext, book.id, target.chapterIndex, target.sid, target.startMs)
+                )
+            },
             originalEpub = originalEpubSource(storage, book.bundleDir, sourceManifest),
             originalNotice = originalOmissionNotice(sourceManifest),
             modifier = Modifier.weight(1f)

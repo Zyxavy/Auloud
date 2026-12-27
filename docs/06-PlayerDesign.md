@@ -95,6 +95,14 @@ app/
 - Tap a sentence: a small "Play from here?" bar at the bottom (Jump or Cancel; Back dismisses it) replaces the old dialog. It stacks above "Back to now".
 - Speaker cues: in multi-voice books, each dialogue block shows the speaker name (uppercase) beside it on wide screens and above it under 600 dp. Narrator and plain dialogue get no cue, and the setting can turn cues off.
 
+### Original EPUB and live playback
+
+In a retained EPUB, choose **Original EPUB** to keep the publisher's layout. The WebView serves the sanitized current section and local assets from the archive. JavaScript and network loads stay disabled. A unique opening identifies the chapter, then sentence IDs map to text nodes in reading order. An ambiguous opening leaves the book readable without a guessed highlight. Use **Text view** for the extracted chapter.
+
+The active sentence follows playback across sections. **Previous section** and **Next section** allow browsing independently. **Go to current chapter** restores following. The shared live controls below the document offer previous sentence, play or pause, next sentence and speed. The step buttons operate within the active page or chapter.
+
+PlaybackService keeps at most one idle Android speech engine. Each new owner prefixes its utterance IDs so late events from a prior page cannot advance the new page. Service teardown releases the idle engine. PDF preview can silently warm the offline narrator with a fixed word while idle. The preview text stays out of warm-up requests.
+
 ### Original PDF (PDF3)
 
 Preview and **Original PDF** share controls. Scroll the rows sideways for more options. Tap the page to hide or restore them, or choose **Hide controls**. **Text view** offers highlights, marks and adjustable type. Books without a retained PDF open in Text view.

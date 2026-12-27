@@ -6,6 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +57,9 @@ internal fun PdfPages.visibleFrames(): Map<Int, PdfFrame> {
 }
 
 @Composable
-internal fun PdfPickBar(
-    source: OriginalPdfSource, pick: PdfPick,
-    read: (suspend (Int, PdfPassage?) -> Boolean)?, playing: Boolean,
+internal fun BoxScope.PdfPickBar(
+    pages: PdfPages, source: OriginalPdfSource, pick: PdfPick,
+    read: (suspend (Int, PdfPassage?) -> Boolean)?,
     onHighlight: (Int, PdfSelection, IntRange) -> Unit, close: (Boolean) -> Unit
 ) = key(pick) {
     val scope = rememberCoroutineScope()
@@ -76,7 +80,7 @@ internal fun PdfPickBar(
                 else -> {
                     pick.range = map.word(offset)
                     pick.selection = map
-                    if (map.uncertain) "Check reading order. Try Text view if available." else ""
+                    if (map.uncertain) "Reading order is unclear. Select another passage." else ""
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -90,36 +94,63 @@ internal fun PdfPickBar(
         }
     }
     val map = pick.selection
-    var confirming by remember(pick.range) { mutableStateOf(false) }
     fun play() {
         if (read == null || map == null || finding) return
         finding = true
-        confirming = false
         val selected = PdfPassage(map, pick.range.first)
         scope.launch {
             try {
                 if (read(pick.press.page, selected)) close(true)
-                else pick.message = "Cannot match this selection. Try Text view."
+                else pick.message = "Cannot match this selection to the audio."
             } finally {
                 finding = false
             }
         }
     }
-    if (confirming) {
-        PlayFromHereBar(onJump = ::play, onCancel = { confirming = false })
-    } else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { close(false) }) { Text("Close selection") }
-        if (map != null) {
-            if (read != null && !map.uncertain) {
-                TextButton(enabled = !finding, onClick = {
-                    if (playing) confirming = true else play()
-                }) { Text(if (finding) "Finding text..." else "Read from here") }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val frame = pages.visibleFrames()[pick.press.page]
+    val first = pick.boxes.firstOrNull()
+    val last = pick.boxes.lastOrNull()
+    val top = frame?.screen(first?.left ?: pick.press.point.x, first?.top ?: pick.press.point.y)
+    val bottom = frame?.screen(last?.right ?: pick.press.point.x, last?.bottom ?: pick.press.point.y)
+    Surface(
+        modifier = Modifier.align(Alignment.TopStart).offset {
+            val pane = pages.pane
+            val gap = 28.dp.roundToPx()
+            val x = ((top?.x ?: pane.width / 2f) - size.width / 2f).roundToInt()
+            val above = (top?.y ?: 0f).roundToInt() - gap - size.height
+            val below = (bottom?.y ?: 0f).roundToInt() + gap
+            val y = when {
+                above >= 0 -> above
+                below + size.height <= pane.height -> below
+                else -> pane.height - size.height
             }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
-            TextButton(onClick = { onHighlight(pick.press.page, map, pick.range) }) { Text("Highlight or note") }
-            TextButton(onClick = { pick.range = map.sentence(pick.range.first) }) { Text("Select sentence") }
+            IntOffset(x.coerceIn(0, (pane.width - size.width).coerceAtLeast(0)),
+                y.coerceIn(0, (pane.height - size.height).coerceAtLeast(0)))
+        }.onSizeChanged { size = it }.widthIn(max = 400.dp),
+        shape = MaterialTheme.shapes.medium, shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(Modifier.padding(horizontal = 6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                if (map != null && read != null && !map.uncertain) {
+                    TextButton(enabled = !finding, onClick = ::play) {
+                        Text(if (finding) "Finding text..." else "Start TTS here")
+                    }
+                }
+                if (map != null) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
+                }
+                TextButton(onClick = { close(false) }) { Text("Close selection") }
+            }
+            if (map != null) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = { onHighlight(pick.press.page, map, pick.range) }) { Text("Highlight or note") }
+                    TextButton(onClick = { pick.range = map.sentence(pick.range.first) }) { Text("Select sentence") }
+                }
+            }
+            if (pick.message.isNotBlank()) Text(pick.message, Modifier.padding(8.dp))
         }
-        Text(pick.message)
     }
 }
 

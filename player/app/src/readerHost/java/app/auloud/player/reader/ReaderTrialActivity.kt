@@ -42,6 +42,8 @@ import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.ui.theme.AuloudTheme
 import app.auloud.player.ui.theme.ThemeMode
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.delay
 
 class ReaderTrialActivity : ComponentActivity() {
@@ -81,6 +83,35 @@ class ReaderTrialActivity : ComponentActivity() {
     private var favoriteIds by mutableStateOf(emptySet<String>())
 
     fun showWord(index: Int) { word = index }
+    private val epubLines = listOf(
+        "The lighthouse keeper opened the gate.",
+        "A small boat slipped away from the pier.",
+        "The next signal came from the island."
+    )
+
+    private fun trialEpub(): OriginalEpubSource {
+        val file = File(cacheDir, "reader-trial.epub")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun entry(path: String, text: String) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+            entry("mimetype", "application/epub+zip")
+            entry("META-INF/container.xml", """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+            entry("book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Harbor</dc:title></metadata>
+                <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+                <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+                <spine><itemref idref="a"/><itemref idref="b"/></spine></package>""")
+            entry("a.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+                <p>${epubLines[0]}</p><p style="margin-top:80px">${epubLines[1]}</p></body></html>""")
+            entry("b.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+                <p style="margin-top:160px">${epubLines[2]}</p></body></html>""")
+        }
+        return OriginalEpubSource(FileBundleStorage(), file.absolutePath)
+    }
     fun startReading() { phase = Phase.Reading }
     fun startPdf() { phase = Phase.Pdf }
     fun manualPage(number: Int) {
@@ -92,6 +123,18 @@ class ReaderTrialActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra("libraryTrial", false)) favoriteIds = favorites.favoriteIds()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (intent.getBooleanExtra("epubTrial", false)) {
+            val epub = trialEpub()
+            val text = ChapterText("2.0", 1, "Harbor", blocks = epubLines.mapIndexed { i, line ->
+                Block(i + 1, "para", sentences = listOf(Sentence(i + 1, "narrator", text = line)))
+            })
+            setContent {
+                AuloudTheme(ThemeMode.Light) {
+                    OriginalEpubView(epub, text, currentSid = word.takeIf { it > 0 })
+                }
+            }
+            return
+        }
         val pdf = File(cacheDir, "reader-trial.pdf")
         createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
         val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath, intent.getStringExtra("markSession"), title = "Harbor")

@@ -5,6 +5,7 @@ import app.auloud.player.bundle.Block
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Sentence
 import app.auloud.player.playback.PdfSpeaking
+import app.auloud.player.tts.StreamTextRange
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -43,6 +44,38 @@ class PdfSpeechOverlayTest {
         durationMs = 4000L,
         blocks = blocks.toList()
     )
+
+    @Test
+    fun streamWordTracksTheCorrectOccurrenceEvenWithAnOmittedHeader() {
+        val map = PdfSelection(lineGlyphs("Chapter 3", .1f, .1f) +
+            lineGlyphs("Go go home.", .1f, .2f) + lineGlyphs("Go go home.", .1f, .3f))
+        val speech = PdfSpeaking(3, 2, "Go go home. Go go home.", 12..22)
+        val sentence = requireNotNull(resolvePdfSpeakingRange(speech, map))
+        assertEquals(map.text.lastIndexOf("Go go home."), sentence.first)
+        val word = StreamTextRange(2, 3, 5)
+        val mapped = pdfWordRange(speech, map, sentence, word)
+        assertEquals("go", map.text.substring(mapped))
+        assertEquals(map.text.lastIndexOf("go"), mapped.first)
+        assertEquals(map.boxes(mapped), pdfSpeechHighlight(speech, 3, map, word)?.boxes)
+        assertEquals(sentence, pdfWordRange(speech, map, sentence, word.copy(sid = 1)))
+        assertEquals(sentence, pdfWordRange(speech, map, sentence, word.copy(end = 100)))
+    }
+
+    @Test
+    fun selectionAndStreamingUseTheSameUniquePassageAcrossPageDifferences() = runBlocking {
+        val map = PdfSelection(lineGlyphs("Page seven", .1f, .1f) +
+            lineGlyphs("The boat sails.", .1f, .2f) + lineGlyphs("We wave.", .1f, .3f))
+        val chapter = chapterWith(Block(id = 1, type = "para", sentences = listOf(
+            Sentence(sid = 1, speaker = "narrator", text = "The boat sails.", page = 7),
+            Sentence(sid = 2, speaker = "narrator", text = "We wave.", page = 7)
+        )))
+        val passage = PdfPassage(map, map.text.indexOf("wave"))
+        val target = pdfSpeechTarget(7, 0, chapter, 1, passage) { error("already loaded") }
+        assertEquals(2, target?.sid)
+        val speaking = requireNotNull(chapterPdfSpeaking(chapter, 2))
+        assertEquals("We wave.", map.text.substring(requireNotNull(resolvePdfSpeakingRange(speaking, map))))
+        assertNull(pdfTextMatch("We wave.", 0..7, "We wave. We wave."))
+    }
 
     @Test
     fun exactPreviewSpeakingMapsSentenceRangeAndRefusesWrongPageOrUncertainOrder() {

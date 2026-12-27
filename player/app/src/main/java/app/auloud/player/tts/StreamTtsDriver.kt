@@ -96,6 +96,7 @@ class AndroidStreamTtsDriver(
     private var listener: StreamTtsListener? = null
 
     // Same skip-redundant-setter caching as AndroidSystemTtsDriver.
+    private var installed: Map<String, Voice>? = null
     private var lastVoiceName: String? = null
     private var lastRate: Float = Float.NaN
 
@@ -126,6 +127,7 @@ class AndroidStreamTtsDriver(
                 if (Build.VERSION.SDK_INT >= 26) listener?.onRangeStart(utteranceId, start, end)
             }
         })
+        installed = null
         tts = engine
         lastVoiceName = null
         lastRate = Float.NaN
@@ -138,14 +140,13 @@ class AndroidStreamTtsDriver(
     override fun offlineVoiceNames(): Set<String> {
         val engine = tts ?: return emptySet()
         if (!isReady) return emptySet()
-        return try {
-            engine.voices.orEmpty()
-                .filter { it.isInstalledOffline() }
-                .map { it.name }
-                .toSet()
+        // Refresh for every chapter/page on IO. Reuse this snapshot while feeding speech on Main.
+        installed = try {
+            engine.voices.orEmpty().filter { it.isInstalledOffline() }.associateBy { it.name }
         } catch (_: Exception) {
-            emptySet()
+            emptyMap()
         }
+        return installed.orEmpty().keys
     }
 
     override fun defaultVoiceName(): String? {
@@ -158,14 +159,6 @@ class AndroidStreamTtsDriver(
         }
     }
 
-    private fun offlineVoice(engine: TextToSpeech, name: String): Voice? =
-        try {
-            engine.voices.orEmpty().firstOrNull { it.name == name }
-                ?.takeIf { it.isInstalledOffline() }
-        } catch (_: Exception) {
-            null
-        }
-
     private fun Voice.isInstalledOffline() = !isNetworkConnectionRequired && hasInstalledData
 
     override fun speak(
@@ -177,7 +170,8 @@ class AndroidStreamTtsDriver(
     ): Boolean {
         val engine = tts ?: return false
         if (!isReady || text.isBlank()) return false
-        val voice = offlineVoice(engine, systemVoiceName) ?: return false
+        if (installed == null) offlineVoiceNames()
+        val voice = installed?.get(systemVoiceName) ?: return false
         return try {
             val rate = speechRate.coerceIn(MIN_TTS_SPEED, MAX_TTS_SPEED)
             if (rate != lastRate) {

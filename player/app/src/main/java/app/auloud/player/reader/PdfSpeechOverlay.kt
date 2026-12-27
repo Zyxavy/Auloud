@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.playback.PdfSpeaking
+import app.auloud.player.tts.StreamTextRange
 import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 
@@ -61,52 +62,55 @@ internal fun chapterPdfSpeaking(
     return PdfSpeaking(page = page, sid = sid, text = out.toString(), range = activeRange)
 }
 
-/**
- * Maps [speaking]'s inclusive range onto [selection]'s cleaned page text.
- *
- * Conservative matching: refuses uncertain reading order and requires every
- * non-whitespace character of the whole page to agree in order so repeated
- * sentences resolve to the exact audible occurrence and partial or mismatched
- * pages never draw a guessed highlight.
- */
-internal fun resolvePdfSpeakingRange(speaking: PdfSpeaking, selection: PdfSelection): IntRange? {
-    if (selection.uncertain) return null
-    val pageText = selection.text
-    val spokenPage = speaking.text
-    val range = speaking.range
-    if (pageText.isBlank() || spokenPage.isBlank() || range.isEmpty()) return null
-    if (range.first !in spokenPage.indices || range.last !in spokenPage.indices) return null
+/** Match the entire page first. A running header or a chapter break may leave only
+ * a unique excerpt in common. Never guess between repeated occurrences. */
+internal fun pdfTextMatch(source: String, range: IntRange, target: String): IntRange? {
+    if (range.isEmpty() || range.first !in source.indices || range.last !in source.indices) return null
+    var first = range.first
+    var last = range.last
+    while (first <= last && source[first].isWhitespace()) first++
+    while (last >= first && source[last].isWhitespace()) last--
+    if (first > last) return null
+    if (source == target) return first..last
 
-    var start = range.first
-    var end = range.last
-    while (start <= end && spokenPage[start].isWhitespace()) start++
-    while (end >= start && spokenPage[end].isWhitespace()) end--
-    if (start > end) return null
-
-    if (spokenPage == pageText) return start..end
-
-    var sIdx = 0
-    var pIdx = 0
-    var mappedStart = -1
-    var mappedEnd = -1
-    while (true) {
-        while (sIdx < spokenPage.length && spokenPage[sIdx].isWhitespace()) sIdx++
-        while (pIdx < pageText.length && pageText[pIdx].isWhitespace()) pIdx++
-        val sDone = sIdx >= spokenPage.length
-        val pDone = pIdx >= pageText.length
-        if (sDone || pDone) {
-            if (sDone != pDone) return null
-            break
-        }
-        if (spokenPage[sIdx] != pageText[pIdx]) return null
-        if (sIdx in start..end) {
-            if (mappedStart < 0) mappedStart = pIdx
-            mappedEnd = pIdx
-        }
-        sIdx++
-        pIdx++
+    fun compact(text: String) = text.filterNot { it.isWhitespace() || it == '\u00ad' }
+    val page = compact(source)
+    val printed = compact(target)
+    val prefix = compact(source.substring(0, first)).length
+    val excerpt = compact(source.substring(first, last + 1))
+    if (excerpt.isEmpty()) return null
+    fun String.uniqueIndex(needle: String): Int? {
+        val at = indexOf(needle)
+        return at.takeIf { it >= 0 && indexOf(needle, it + 1) < 0 }
     }
-    return if (mappedStart >= 0 && mappedEnd >= mappedStart) mappedStart..mappedEnd else null
+    val at = printed.uniqueIndex(page)?.plus(prefix) ?: run {
+        if (excerpt.length < 4 || page.uniqueIndex(excerpt) != prefix) return null
+        printed.uniqueIndex(excerpt) ?: return null
+    }
+    var offset = 0
+    var start = -1
+    for (i in target.indices) {
+        if (target[i].isWhitespace() || target[i] == '\u00ad') continue
+        if (offset == at) start = i
+        if (++offset == at + excerpt.length) return start..i
+    }
+    return null
+}
+
+internal fun resolvePdfSpeakingRange(speaking: PdfSpeaking, selection: PdfSelection): IntRange? =
+    if (selection.uncertain) null else pdfTextMatch(speaking.text, speaking.range, selection.text)
+
+/** Word offsets are UTF-16, end exclusive, relative to the audible sentence.
+ * Align the sentence before narrowing so a repeated word cannot jump to another line. */
+internal fun pdfWordRange(
+    speaking: PdfSpeaking, selection: PdfSelection, sentence: IntRange, word: StreamTextRange?
+): IntRange {
+    if (word == null || word.sid != speaking.sid || word.start < 0 || word.end <= word.start ||
+        word.end > speaking.range.last - speaking.range.first + 1) return sentence
+    val text = speaking.text.substring(speaking.range)
+    if (text[word.start].isLowSurrogate() || text[word.end - 1].isHighSurrogate()) return sentence
+    val local = pdfTextMatch(text, word.start until word.end, selection.text.substring(sentence)) ?: return sentence
+    return (sentence.first + local.first)..(sentence.first + local.last)
 }
 
 /**
@@ -116,11 +120,12 @@ internal fun resolvePdfSpeakingRange(speaking: PdfSpeaking, selection: PdfSelect
 internal fun pdfSpeechHighlight(
     speaking: PdfSpeaking?,
     selectionPage: Int,
-    selection: PdfSelection?
+    selection: PdfSelection?,
+    word: StreamTextRange? = null
 ): PdfSpeechHighlight? {
     if (speaking == null || selection == null || speaking.page != selectionPage) return null
     val mapped = resolvePdfSpeakingRange(speaking, selection) ?: return null
-    val boxes = selection.boxes(mapped)
+    val boxes = selection.boxes(pdfWordRange(speaking, selection, mapped, word))
     return if (boxes.isEmpty()) null else PdfSpeechHighlight(speaking.page, boxes)
 }
 

@@ -26,6 +26,50 @@ class ReaderInteractionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
+    fun originalEpubHighlightsAcrossSectionsAndClearsWhenStopped() {
+        assumeTrue(Build.VERSION.SDK_INT >= 26)
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("epubTrial", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.showWord(1) }
+            var y = -1
+            for (sid in 1..3) {
+                scenario.onActivity { it.showWord(sid) }
+                val previous = y
+                await {
+                    y = epubTintRow(activity)
+                    y > previous + 15
+                }
+            }
+            scenario.onActivity { it.showWord(0) }
+            await { epubTintRow(activity) == -1 }
+        }
+    }
+
+    // Read actual WebView pixels. The surrounding Compose toolbar also renders on a failed load.
+    @androidx.annotation.RequiresApi(26)
+    private fun epubTintRow(activity: ReaderTrialActivity): Int {
+        val view = activity.window.decorView
+        if (view.width == 0 || view.height == 0) return -1
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            val latch = CountDownLatch(1)
+            var result = -1
+            PixelCopy.request(activity.window, bitmap, { result = it; latch.countDown() }, Handler(Looper.getMainLooper()))
+            check(latch.await(3, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+            val pixels = IntArray(bitmap.width)
+            for (y in 0 until bitmap.height step 3) {
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+                if (pixels.count { it == 0xffffe082.toInt() } > 16) return y
+            }
+            return -1
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun libraryActionsTargetTheSameDeviceBook() {
         val favorites = PrefsLibraryFavoritesStore.fromContext(instrumentation.targetContext)
         favorites.setFavorite("harbor", false)
@@ -301,13 +345,16 @@ class ReaderInteractionTest {
             await { activity.lastPage == 24 }
             instrumentation.waitForIdleSync()
             pressThirdLine(24)
-            click("Read from here")
+            click("Start TTS here")
             val monitor = app.auloud.player.playback.PdfSpeechBridge.state
             await { monitor.value?.speaking != null || monitor.value?.error != null }
             val first = checkNotNull(monitor.value?.speaking) { "Preview failed: ${monitor.value?.error}" }
             val starts = Regex("Harbor").findAll(first.text).map { it.range.first }.toList()
             check(first.page == 24 && starts.size == 3 && first.range.first == starts.last()) {
                 "Expected the third occurrence, got $first"
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                await { monitor.value?.speaking != null && hasPdfSpeechTint(activity) }
             }
             await { monitor.value == null }
             val bridge = app.auloud.player.playback.PdfSpeechBridge
@@ -323,6 +370,32 @@ class ReaderInteractionTest {
             val resumed = checkNotNull(monitor.value?.speaking) { "Resume failed: ${monitor.value?.error}" }
             check(resumed.page == saved.page && resumed.sid == saved.sid)
             await { monitor.value == null }
+        }
+    }
+
+    /** The self-made page has only black text and a violet block on white.
+     * The amber overlay is the only source of these pixels during playback. */
+    @androidx.annotation.RequiresApi(26)
+    private fun hasPdfSpeechTint(activity: ReaderTrialActivity): Boolean {
+        val view = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val latch = CountDownLatch(1)
+        var result = -1
+        PixelCopy.request(activity.window, bitmap, { result = it; latch.countDown() }, Handler(Looper.getMainLooper()))
+        check(latch.await(3, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+        try {
+            val row = IntArray(bitmap.width)
+            for (y in 0 until bitmap.height step 2) {
+                bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
+                if (row.count { pixel ->
+                        android.graphics.Color.red(pixel) in 243..249 &&
+                            android.graphics.Color.green(pixel) in 220..227 &&
+                            android.graphics.Color.blue(pixel) in 177..185
+                    } >= 8) return true
+            }
+            return false
+        } finally {
+            bitmap.recycle()
         }
     }
 

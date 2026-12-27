@@ -687,7 +687,12 @@ internal class StreamSession(
             }
             // A2: an advancing player keeps the session foreground until the
             // next stream player is attached (or the start is refused).
-            if (deferRelease) deferredStream = player else releaseStream(player)
+            if (deferRelease) {
+                player.retireSystemSpeech()
+                deferredStream = player
+            } else {
+                releaseStream(player)
+            }
         }
         if (resumeRender && streamPausedRender && !wasPdf &&
             RenderServicePolicy.resumeAfterStream(pausedByStream = true)

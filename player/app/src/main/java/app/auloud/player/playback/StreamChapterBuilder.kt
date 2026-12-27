@@ -198,10 +198,11 @@ internal class StreamChapterBuilder(
         val driver = neural ?: driverFactory()
         var transferred = false
         try {
+            val interval = if (neural == null) 10 else 100
             var waited = 0
             while (!driver.isReady && waited < readyWaitMs) {
-                delay(100L)
-                waited += 100
+                delay(interval.toLong())
+                waited += interval
             }
             debugLog("AuloudPlayback") { "stream tts ready=${driver.isReady} after ${waited}ms" }
             val installed = driver.offlineVoiceNames()

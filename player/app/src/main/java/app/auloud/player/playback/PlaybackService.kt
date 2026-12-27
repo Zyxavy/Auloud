@@ -35,6 +35,7 @@ import app.auloud.player.render.RenderStateStore
 import app.auloud.player.settings.PrefsReaderModeStore
 import app.auloud.player.settings.debugLog
 import app.auloud.player.tts.AndroidStreamTtsDriver
+import app.auloud.player.tts.StreamEnginePool
 import app.auloud.player.tts.neuralStreamDriver
 import app.auloud.player.tts.scanAppModelPacks
 import app.auloud.player.tts.BookSpeech
@@ -209,11 +210,12 @@ class PlaybackService : MediaSessionService() {
     private var loadGeneration = 0
     private var chapterDurations: List<Long> = emptyList()
     private val preparer by lazy { BookPreparer(storage, libraryRepository, progressRepository) }
+    private val systemEngines = StreamEnginePool { AndroidStreamTtsDriver(this) }
     private val streamBuilder by lazy {
         StreamChapterBuilder(
             storage = storage,
             voiceStore = { PrefsTtsStore.fromContext(this) },
-            driverFactory = { AndroidStreamTtsDriver(this) },
+            driverFactory = systemEngines::acquire,
             neuralFactory = { bookId, narrator, dialogue ->
                 neuralStreamDriver(
                     scanAppModelPacks(this), narrator, dialogue,
@@ -535,6 +537,7 @@ class PlaybackService : MediaSessionService() {
             Log.w(TAG, "exo release: ${e.message}")
         }
         stream.releaseDetached(player)
+        systemEngines.close()
         exoPlayer = null
         // Clear after the players stop: a sid callback in flight during
         // teardown must not republish the book this service just left.

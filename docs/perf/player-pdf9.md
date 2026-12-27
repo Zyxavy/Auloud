@@ -59,6 +59,12 @@ The [Core reader trial](player-pdf9-jumps.txt) checked all 600 requested pages, 
 | 2 | 53.5 / 75 / 90 | 52 / 75 / 92 | 185251 / 179523 | 124 |
 | 3 | 53 / 71 / 84 | 52.5 / 72 / 78 | 188361 / 178937 | 124 |
 
+## Reader follow-up, December 27
+
+The isolated Full reader build passed 15 tests in 62.969 seconds on the unlocked Tab A7. Chariot's Android readiness adapter passed four checks separately (exit 0, receipt `20261227T081011674Z-0499fda0`). The EPUB test checked WebView pixels for three simulated audible sentence IDs across two sections and verified that stopping cleared the highlight. The PDF tests used live Android speech and checked selection, resume, page changes and a skipped blank page.
+
+In the page 20, 21 and 23 service test, one Android TTS connection served all three pages. Google speech track stop-to-start gaps were 490 and 1,079 ms during the suite and 148 and 124 ms on a separate immediate rerun. The second transition skipped blank page 22. These are two short samples with the installed US English voice at 1x. They do not establish typical latency, first audible sound or an improvement over a different voice and rate.
+
 ## Remaining evidence
 
 Screen lock and two-hour battery endurance were deferred. The tablet idled automatically during baseline collection and was awakened. No lock behavior is inferred. API 24, emulator and low-memory hardware runs, physical headset controls, accessibility walkthroughs, captured speech, first paint and the combined annotation, real generation and reopen journey remain open.

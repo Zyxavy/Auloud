@@ -208,6 +208,7 @@ class StreamSessionTest {
         every { voices[0].isAdvancing } returns true
         buildGate = CompletableDeferred()
         s.startStreamChapter("b", 1, null, host.loadGeneration, stopOnRefusal = false)
+        verify(exactly = 1) { voices[0].retireSystemSpeech() }
         verify(exactly = 0) { voices[0].release() }
         buildGate!!.complete(Unit)
         awaitEvent("release:0")

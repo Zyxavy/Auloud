@@ -33,6 +33,11 @@ import app.auloud.player.playback.PdfSpeechResumeOutcome
 import app.auloud.player.playback.PdfSpeechResumeRecord
 import app.auloud.player.playback.PlaybackIntents
 import app.auloud.player.playback.PlaybackState
+import app.auloud.player.playback.VoiceWarmer
+import app.auloud.player.playback.nextSpeed
+import app.auloud.player.reader.ReaderPlayback
+import app.auloud.player.reader.hasNextSentence
+import app.auloud.player.settings.PrefsReaderModeStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.auloud.player.playback.PrefsPdfSpeechResumeStore
 import app.auloud.player.playback.pdfPreviewResumeCandidate
@@ -123,11 +128,17 @@ internal fun DocumentImportScreen(
             val scope = rememberCoroutineScope()
             val status by PdfSpeechBridge.state.collectAsState()
             val persisted by PdfSpeechBridge.lastAudible.collectAsState()
+            val spokenWord by app.auloud.player.playback.StreamSidMonitor.wordRange.collectAsState()
             val current = status?.takeIf { it.id == id }
             val isSpeechActive = current != null && current.error == null
             val resumable = pdfPreviewResumeCandidate(id, status, persisted)
             val loaded by LoadedBookMonitor.bookId.collectAsState()
+            val idle = loaded == null && status == null
+            LaunchedEffect(id, idle) {
+                if (idle) VoiceWarmer.warm(context, manifest = null)
+            }
             val controller = rememberBarController(status?.takeIf { it.error == null }?.id ?: loaded)
+            var speed by remember(id) { mutableStateOf(PrefsReaderModeStore.fromContext(context).playbackSpeed()) }
             // Keep the collector in composition while the media controller connects and releases.
             val disconnected = remember { MutableStateFlow(PlaybackState()) }
             val playback by (controller?.state ?: disconnected).collectAsState()
@@ -222,11 +233,24 @@ internal fun DocumentImportScreen(
                 audioPage = current?.speaking?.page,
                 onExit = if (state.isActive || recoverable) null else onDismiss,
                 playback = if (controller != null && isSpeechActive && current?.speaking != null) {
-                    app.auloud.player.reader.PdfPlayback(controller::togglePlayPause,
-                        previous = controller::previousChapter, next = controller::nextChapter)
+                    val speech = current.speaking
+                    ReaderPlayback(
+                        playing = playback.isPlaying,
+                        toggle = controller::togglePlayPause,
+                        previous = { controller.stepLiveSentence(current.id, speech.page, -1) },
+                        next = { controller.stepLiveSentence(current.id, speech.page, 1) },
+                        canPrevious = speech.sid > 1,
+                        canNext = speech.hasNextSentence(),
+                        speed = speed,
+                        changeSpeed = {
+                            speed = nextSpeed(speed)
+                            controller.setSpeed(speed)
+                        }
+                    )
                 } else null,
                 playing = playback.isPlaying,
-                speaking = current?.speaking,
+                speaking = current?.speaking?.takeIf { !playback.isConnected || playback.isPlaying },
+                word = spokenWord?.takeIf { it.bookId == id && it.chapterPos == current?.speaking?.page }?.text,
                 onPreviewRead = read@{ page, count, passage ->
                     val map = passage.selection ?: return@read false
                     if (id == null || map.uncertain || page !in 1..count) return@read false
