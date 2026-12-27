@@ -35,7 +35,9 @@ internal fun PdfSpeaking.hasNextSentence(): Boolean =
     (range.last + 1 until text.length).any { !text[it].isWhitespace() }
 
 @Composable
-internal fun ReaderTransport(playback: ReaderPlayback, modifier: Modifier = Modifier) {
+internal fun ReaderTransport(
+    playback: ReaderPlayback, modifier: Modifier = Modifier, onPlayPause: () -> Unit = playback.toggle
+) {
     Surface(
         modifier = modifier.padding(vertical = 6.dp),
         shape = CircleShape,
@@ -50,7 +52,7 @@ internal fun ReaderTransport(playback: ReaderPlayback, modifier: Modifier = Modi
                 canPrevious = playback.canPrevious,
                 canNext = playback.canNext,
                 onPrevious = playback.previous,
-                onPlayPause = playback.toggle,
+                onPlayPause = onPlayPause,
                 onNext = playback.next,
                 modifier = Modifier.width(160.dp),
                 playSize = 48.dp

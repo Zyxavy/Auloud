@@ -215,7 +215,7 @@ internal suspend fun verifyPdfSpeechResume(
     } catch (_: Exception) {
         return PdfSpeechResumeCheck.Unavailable("Could not read page ${record.page}.")
     }
-    if (selection.uncertain || selection.text.isBlank() || selection.sentenceRanges.isEmpty()) {
+    if (selection.text.isBlank() || selection.sentenceRanges.isEmpty()) {
         return PdfSpeechResumeCheck.Mismatch(PDF_RESUME_MISMATCH_MESSAGE)
     }
     val page = try {

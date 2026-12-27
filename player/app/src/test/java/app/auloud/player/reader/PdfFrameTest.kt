@@ -10,6 +10,40 @@ import org.junit.Test
 
 /** Draw rect and page <-> screen hit mapping shared by rendering and selection. */
 class PdfFrameTest {
+    @Test fun tabletDetailCoversVisiblePixelsAtFiveTimesZoomAndRejectsOldPan() {
+        val pane = IntSize(1200, 2000)
+        val view = PdfViewport(zoom = 5f, crop = 13, x = .4f)
+        fun tiles(x: Float) = frame(view.copy(x = x), 1200, -1800f, 7800f, 927, 1200).tiles(7, pane)
+        val visible = tiles(view.x)
+        assertEquals(listOf(1200, 800), visible.map { it.region.height })
+        val f = frame(view, 1200, -1800f, 7800f, 927, 1200)
+        for (tile in visible) {
+            val r = tile.region
+            assertEquals(1200, r.width)
+            val point = Offset(210f, tile.offset.y + 500f)
+            assertOffset(f.page(point)!!, Offset((r.left + 210) / r.pageWidth, (r.top + 500) / r.pageHeight))
+        }
+        val old = visible.first()
+        val cache = PdfCache<Int>(100) { it }
+        val wanted = tiles(.6f).map { PdfRequest(7, 1200, it) }
+        assertTrue(!cache.publish(PdfRequest(7, 1200, old), 1, wanted))
+    }
+
+    @Test fun tabletFitWidthRefinesStretchedPreviewOnlyInsidePage() {
+        val pane = IntSize(1200, 2000)
+        val fit = frame(PdfViewport(), 1200, 400f, 1553f, 927, 1200)
+        val tiles = fit.tiles(1, pane)
+        assertEquals(listOf(400, 1600), tiles.map { it.offset.y })
+        assertEquals(listOf(1200, 353), tiles.map { it.region.height })
+        assertTrue(frame(PdfViewport()).tiles(1, IntSize(400, 600)).isEmpty())
+    }
+
+    @Test fun selectionHoldRespectsShortAndExtendedSystemTimeouts() {
+        assertEquals(200L, pdfHoldMillis(200L))
+        assertEquals(300L, pdfHoldMillis(500L))
+        assertEquals(1000L, pdfHoldMillis(1000L))
+    }
+
     private fun frame(
         view: PdfViewport,
         paneWidth: Int = 400,

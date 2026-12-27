@@ -105,6 +105,10 @@ PlaybackService keeps at most one idle Android speech engine. Each new owner pre
 
 ### Original PDF (PDF3)
 
+The reader paints a bounded page preview first and refines stretched areas with screen-resolution tiles. Each tile uses the same crop, zoom and page position as the selection and speech overlays. Previews and tiles share the bitmap budget. The reader prepares selectable text for up to two visible pages after scrolling settles and closes the private extraction document on exit.
+
+Hold a word to select it. The default trigger is 300 ms and longer accessibility delays remain available. During speech the active word has a stronger tint than the sentence around it. Voices without word timing highlight the sentence. After scrolling away, **Back to now** returns to the current speech position. **Stream from here** switches playback to the sentence containing the first visible text. A scan or ambiguous reading order may have no usable position.
+
 Preview and **Original PDF** share controls. Scroll the rows sideways for more options. Tap the page to hide or restore them, or choose **Hide controls**. **Text view** offers highlights, marks and adjustable type. Books without a retained PDF open in Text view.
 
 - Scroll vertically across pages by default. Choose **Horizontal pages** to swipe between pages. When zoomed, drag past the horizontal edge to turn. **Continuous scroll** switches back. Use **Previous page** and **Next page** for single steps. Accessibility actions scroll up or down and pan left or right.
@@ -123,13 +127,15 @@ The bitmap cache uses one eighth of maximum heap, clamped to 12–24 MiB. Each b
 
 Long-press a visible word to request text for that sheet. Selection uses the same integer crop and destination rectangles as the bitmap. Drag either endpoint or choose **Select sentence**. Selection is transient and suspends follow. The document stays visible if extraction fails, copying is restricted or the page has no text.
 
-For an unrendered book, **Read from here** resolves the selection against the full page of imported sentences, ignoring whitespace. Character position disambiguates repeated text. An uncertain reading order or a mismatch prevents a selected jump. During playback, **Play from here?** asks for confirmation. Closing the selection restores the page-level action.
+**Start TTS here** starts continuous playback at the containing sentence. **Speak selection** reads only the chosen range through the playback service and stops without replacing the saved preview position. For imported speech, first align the complete page, then look for unique matching text around the tap. A chart, footnote or code block elsewhere on the page does not veto a verified passage. If repeated text cannot be distinguished, the reader keeps the selection and offers excerpt speech.
+
+On an unrendered device import, **Chapters** looks for numbered English chapter headings at page openings. It reads one chapter file at a time and retains only destinations. Page groups remain the storage and playback units and serve as navigation when no headings are found. Selecting a detected heading browses to that sheet without seeking audio. After browsing, Play offers the new position or the previous listening position. Pause remains immediate.
 
 ### PDF preview speech (PDF5)
 
-Choose **Read from here** on a selection in the preview. Player starts at the containing sentence and keeps the source visible while preparing speech. The service receives a one-use token and uses the selected text already in memory. It can read the next sheet from the private copy once staging completes. Loading a page does not move the highlight.
+Choose **Start TTS here** on a selection in the preview. Player starts at the containing sentence and keeps the source visible while preparing speech. The service receives a one-use token and uses the selected text already in memory. It can read the next sheet from the private copy once staging completes. Loading a page does not move the highlight.
 
-The active sentence is drawn only when the selected or imported text matches the visible sheet. Player keeps geometry for up to two sheets. A manual scroll or selection suspends follow. **Back to now** returns to the voice without seeking. Missing geometry falls back to page-level follow. A changed page or uncertain reading order never supplies a guessed sentence position.
+The active sentence is drawn only when the selected or imported text matches the visible sheet. The selection cache prepares up to two visible or neighboring sheets. A press takes priority over speculative extraction. Speech uses a separate two-sheet geometry cache. A manual scroll or selection suspends follow. **Back to now** returns to the voice without seeking. Missing geometry falls back to page-level follow. When only part of the sentence matches, highlight only verified text and never project a word outside it.
 
 The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start before import and speech across an empty page. The active request is process-local. It does not publish a partial book or write page-local sentence IDs to library progress.
 

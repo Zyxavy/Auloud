@@ -2185,3 +2185,9 @@ A selected PDF passage can be spoken before import publishes a validated book. P
 ### D-271: Resume preview speech only after checking the saved passage
 
 Keep a single private listening position separate from the PDF viewport. Save the page, sentence, offsets and text digests on an audible callback. On explicit resume, verify the session, page count, reading order and passage before speaking. Keep the position on temporary access failures. Discard it on a confirmed mismatch. See [PDF6](plans/PlayerPdfReader.md).
+
+### D-272: Match PDF speech locally and bound document opens
+
+On a technical page, an out-of-order footnote can make the entire page uncertain. Allow explicit selection and verified local speech matches. For ambiguous repeated text, keep excerpt speech available without changing the saved preview position. Resume still requires exact page and sentence digests, ranges and identity. Choose the top visible line for an uncertain horizontal page. Preserve imported chapter indices and sentence IDs while offering detected headings as navigation destinations.
+
+During a late-page playback test, overlapping PDFBox opens exhausted the 192 MiB app heap. Reuse the source and selection session across word updates, and serialize selection document opens across viewer replacements. A cancelled synchronous parse can still be finishing when a new viewer appears. See [PDF5](plans/PlayerPdfReader.md).

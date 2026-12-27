@@ -12,7 +12,8 @@ import kotlin.math.abs
 /** Highlight boxes for the active audible sentence on one physical PDF page. */
 internal data class PdfSpeechHighlight(
     val page: Int,
-    val boxes: List<PdfGlyph>
+    val boxes: List<PdfGlyph>,
+    val contextBoxes: List<PdfGlyph> = emptyList()
 )
 
 /**
@@ -20,8 +21,7 @@ internal data class PdfSpeechHighlight(
  *
  * Returns null unless playback is active and the active sentence carries a valid
  * 1-based source PDF page. The returned [PdfSpeaking.text] joins all sentences on
- * that page in chapter order so whole-page verification can distinguish repeated
- * sentences conservatively before drawing any highlight.
+ * that page in chapter order so adjacent text can distinguish repeated sentences.
  */
 internal fun chapterPdfSpeaking(
     chapter: ChapterText?,
@@ -42,6 +42,7 @@ internal fun chapterPdfSpeaking(
     val page = activePage?.takeIf { it >= 1 } ?: return null
     val out = StringBuilder()
     var activeRange = IntRange.EMPTY
+    var leadingSpaces = 0
     for (block in chapter.blocks) {
         for (sentence in block.sentences) {
             if (sentence.page != page) continue
@@ -53,63 +54,184 @@ internal fun chapterPdfSpeaking(
                 var trimStart = start
                 var trimEnd = end
                 while (trimStart <= trimEnd && out[trimStart].isWhitespace()) trimStart++
+                leadingSpaces = trimStart - start
                 while (trimEnd >= trimStart && out[trimEnd].isWhitespace()) trimEnd--
                 if (trimStart <= trimEnd) activeRange = trimStart..trimEnd
             }
         }
     }
     if (activeRange.isEmpty()) return null
-    return PdfSpeaking(page = page, sid = sid, text = out.toString(), range = activeRange)
+    return PdfSpeaking(page, sid, out.toString(), activeRange, leadingSpaces)
 }
 
-/** Match the entire page first. A running header or a chapter break may leave only
- * a unique excerpt in common. Never guess between repeated occurrences. */
-internal fun pdfTextMatch(source: String, range: IntRange, target: String): IntRange? {
+/** Keep the original UTF-16 position for every character compared. PDFBox import
+ * retains wrap hyphens and collapses line breaks, while PdfSelection joins wraps. */
+private class PdfMatchText(private val text: String) {
+    fun splitsWord(index: Int): Boolean {
+        if (index <= 0 || index >= compact.length) return false
+        val offset = offsets[index]
+        if (offset == offsets[index - 1]) return true
+        return text[offset - 1].isLetterOrDigit() && text[offset].isLetterOrDigit()
+    }
+
+    val offsets = IntArray(text.length * 3)
+    val compact = buildString {
+        for ((i, ch) in text.withIndex()) {
+            val before = length
+            when (ch) {
+                '\u00ad', '\u200b', '\ufeff' -> continue
+                '\u2018', '\u2019' -> append('\'')
+                '\u201c', '\u201d' -> append('"')
+                '\u2010', '-' -> {
+                    if (text.getOrNull(i - 1)?.isLetter() == true && text.getOrNull(i + 1)?.isWhitespace() == true) {
+                        var next = i + 2
+                        while (next < text.length && text[next].isWhitespace()) next++
+                        if (text.getOrNull(next)?.isLowerCase() == true) continue
+                    }
+                    append('-')
+                }
+                '\u2026' -> append("...")
+                in '\ufb00'..'\ufb06' -> append(java.text.Normalizer.normalize(ch.toString(), java.text.Normalizer.Form.NFKC))
+                else -> if (!ch.isWhitespace()) append(ch)
+            }
+            for (j in before until length) offsets[j] = i
+        }
+    }
+}
+
+private fun String.uniqueIndex(needle: String): Int? {
+    val at = indexOf(needle)
+    return at.takeIf { it >= 0 && indexOf(needle, it + 1) < 0 }
+}
+
+/** A heading, code listing or footnote may be joined to prose in just one
+ * extraction. Verify a contiguous run around the tap, or a majority of the
+ * audible sentence. Never project offsets across a difference in the text. */
+private fun localPassage(
+    from: PdfMatchText, to: PdfMatchText, start: Int, end: Int, focus: Int?
+): IntRange? {
+    val page = from.compact
+    val printed = to.compact
+    val length = end - start + 1
+    if (length < 12) return null
+    var match: IntRange? = null
+    for (width in listOf(12, 24, 48, 96)) {
+        if (width > length) break
+        val last = end - width + 1
+        val anchors = if (focus == null) {
+            listOf(start, (start + last) / 2, last)
+        } else {
+            listOf(focus - width + 1, focus - width / 2, focus)
+        }
+        for (at in anchors.map { it.coerceIn(start, last) }.distinct()) {
+            val sample = page.substring(at, at + width)
+            if (sample.count { it.isLetterOrDigit() } < 8 || page.uniqueIndex(sample) != at) continue
+            val delta = (printed.uniqueIndex(sample) ?: continue) - at
+            var left = at
+            var right = at + width - 1
+            while (left > start && page[left - 1] == printed.getOrNull(left - 1 + delta)) left--
+            while (right < end && page[right + 1] == printed.getOrNull(right + 1 + delta)) right++
+            while (left <= right && (from.splitsWord(left) || to.splitsWord(left + delta))) left++
+            while (right >= left && (from.splitsWord(right + 1) || to.splitsWord(right + 1 + delta))) right--
+            if (right - left + 1 < 12 || (focus != null && focus !in left..right)) continue
+            val candidate = if (focus != null) {
+                (focus + delta)..(focus + delta)
+            } else {
+                if ((right - left + 1) * 2 <= length) continue
+                (left + delta)..(right + delta)
+            }
+            if (match != null && candidate != match) return null
+            match = candidate
+        }
+        if (match != null) return match
+    }
+    return null
+}
+
+/** A whole matching page identifies even a repeated word. With missing headers
+ * require a unique shared passage, extending into adjacent sentences if needed. */
+private fun pdfAlignment(
+    source: String, range: IntRange, target: String, point: Int? = null,
+    allowPartial: Boolean = false, withinPassage: Boolean = false
+): IntRange? {
     if (range.isEmpty() || range.first !in source.indices || range.last !in source.indices) return null
     var first = range.first
     var last = range.last
     while (first <= last && source[first].isWhitespace()) first++
     while (last >= first && source[last].isWhitespace()) last--
-    if (first > last) return null
-    if (source == target) return first..last
+    if (first > last || (point != null && point !in first..last)) return null
+    if (source == target) return if (point == null) first..last else point..point
 
-    fun compact(text: String) = text.filterNot { it.isWhitespace() || it == '\u00ad' }
-    val page = compact(source)
-    val printed = compact(target)
-    val prefix = compact(source.substring(0, first)).length
-    val excerpt = compact(source.substring(first, last + 1))
-    if (excerpt.isEmpty()) return null
-    fun String.uniqueIndex(needle: String): Int? {
-        val at = indexOf(needle)
-        return at.takeIf { it >= 0 && indexOf(needle, it + 1) < 0 }
+    val from = PdfMatchText(source)
+    val to = PdfMatchText(target)
+    val page = from.compact
+    val printed = to.compact
+    val start = page.indices.firstOrNull { from.offsets[it] >= first } ?: return null
+    val end = page.indices.lastOrNull { from.offsets[it] <= last } ?: return null
+    if (end < start) return null
+    val focus = point?.let { pos -> (start..end).firstOrNull { from.offsets[it] == pos } ?: return null }
+    fun mapped(delta: Int): IntRange {
+        val left = to.offsets[(focus ?: start) + delta]
+        val right = to.offsets[(focus ?: end) + delta]
+        return left..right
     }
-    val at = printed.uniqueIndex(page)?.plus(prefix) ?: run {
-        if (excerpt.length < 4 || page.uniqueIndex(excerpt) != prefix) return null
-        printed.uniqueIndex(excerpt) ?: return null
+    printed.uniqueIndex(page)?.let { return mapped(it) }
+    // A narrowed highlight may contain only the verified part of the sentence.
+    // Never move an omitted word to another occurrence inside that passage.
+    if (withinPassage) {
+        val at = page.uniqueIndex(printed) ?: return null
+        return if (start >= at && end < at + printed.length) mapped(-at) else null
     }
-    var offset = 0
-    var start = -1
-    for (i in target.indices) {
-        if (target[i].isWhitespace() || target[i] == '\u00ad') continue
-        if (offset == at) start = i
-        if (++offset == at + excerpt.length) return start..i
+    // A selected glyph sentence can include a heading omitted from the chapter.
+    // Only the tapped point needs to lie inside the verified chapter fragment.
+    if (focus != null && printed.length >= 4) {
+        page.uniqueIndex(printed)?.let { at ->
+            if (focus in at until at + printed.length) return mapped(-at)
+        }
     }
-    return null
+    for (padding in listOf(0, 12, 48)) {
+        val left = maxOf(0, start - padding)
+        val right = minOf(page.length, end + 1 + padding)
+        fun delta(a: Int, b: Int): Int? {
+            val excerpt = page.substring(a, b)
+            if (excerpt.length < 4 || page.uniqueIndex(excerpt) != a) return null
+            return printed.uniqueIndex(excerpt)?.minus(a)
+        }
+        delta(left, right)?.let { return mapped(it) }
+        if (padding > 0) {
+            val before = delta(left, end + 1)
+            val after = delta(start, right)
+            if (before != null && after != null && before != after) return null
+            (before ?: after)?.let { return mapped(it) }
+        }
+    }
+    if (!allowPartial || printed.contains(page.substring(start, end + 1))) return null
+    val local = localPassage(from, to, start, end, focus) ?: return null
+    return to.offsets[local.first]..to.offsets[local.last]
 }
 
+internal fun pdfTextMatch(source: String, range: IntRange, target: String): IntRange? =
+    pdfAlignment(source, range, target)
+
+internal fun pdfTextOffset(source: String, range: IntRange, offset: Int, target: String): Int? =
+    pdfAlignment(source, range, target, offset, allowPartial = true)?.first
+
 internal fun resolvePdfSpeakingRange(speaking: PdfSpeaking, selection: PdfSelection): IntRange? =
-    if (selection.uncertain) null else pdfTextMatch(speaking.text, speaking.range, selection.text)
+    pdfAlignment(speaking.text, speaking.range, selection.text, allowPartial = true)
 
 /** Word offsets are UTF-16, end exclusive, relative to the audible sentence.
  * Align the sentence before narrowing so a repeated word cannot jump to another line. */
 internal fun pdfWordRange(
     speaking: PdfSpeaking, selection: PdfSelection, sentence: IntRange, word: StreamTextRange?
 ): IntRange {
-    if (word == null || word.sid != speaking.sid || word.start < 0 || word.end <= word.start ||
-        word.end > speaking.range.last - speaking.range.first + 1) return sentence
+    if (word == null || word.sid != speaking.sid || word.start < speaking.leadingSpaces ||
+        word.end <= word.start) return sentence
+    val start = word.start - speaking.leadingSpaces
+    val end = word.end - speaking.leadingSpaces
     val text = speaking.text.substring(speaking.range)
-    if (text[word.start].isLowSurrogate() || text[word.end - 1].isHighSurrogate()) return sentence
-    val local = pdfTextMatch(text, word.start until word.end, selection.text.substring(sentence)) ?: return sentence
+    if (end > text.length || text[start].isLowSurrogate() || text[end - 1].isHighSurrogate()) return sentence
+    val passage = selection.text.substring(sentence)
+    val local = pdfAlignment(text, start until end, passage, withinPassage = true) ?: return sentence
     return (sentence.first + local.first)..(sentence.first + local.last)
 }
 

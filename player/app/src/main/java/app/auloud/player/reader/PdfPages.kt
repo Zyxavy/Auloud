@@ -14,6 +14,8 @@ import app.auloud.player.storage.renderSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 internal class PdfPages(initial: PdfViewport) {
@@ -34,6 +36,9 @@ internal class PdfPages(initial: PdfViewport) {
 
     fun height(page: Int) = (pane.width * view.zoom * (aspects[page] ?: 1.3f)).coerceAtLeast(16f)
     fun requests() = view.requests(pane.width, pane.height, count, ::height)
+    fun details(frames: Map<Int, PdfFrame> = visibleFrames()) = frames.flatMap { (page, frame) ->
+        frame.tiles(page, pane).map { PdfRequest(page, it.region.width, it) }
+    }
     fun sheet(key: PdfRequest): PdfSheet? {
         // Cache access and publication are confined to the UI thread.
         revision
@@ -50,40 +55,49 @@ internal class PdfPages(initial: PdfViewport) {
             }
             // Only this collector opens pages. A synchronous native render can finish
             // after a fling, so check the live viewport again before transferring ownership.
-            snapshotFlow { retry to requests() }.collect { (attempt, wanted) ->
-                for (key in wanted) {
-                    val needed = withContext(Dispatchers.Main) {
-                        attempt == retry && key in requests() && cache[key] == null
-                    }
-                    if (!needed) continue
-                    val result = try {
-                        renderer.renderSheet(key.page - 1, key.width)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        failure(key, attempt, "Could not display page ${key.page}.")
-                        break
-                    } catch (_: OutOfMemoryError) {
-                        failure(key, attempt, "Not enough memory to display this page.")
-                        break
-                    }
-                    var accepted = false
-                    try {
-                        withContext(Dispatchers.Main) {
-                            val current = requests()
-                            if (attempt == retry && key in current) {
-                                accepted = cache.publish(key, result, current)
-                                if (accepted) {
-                                    aspects[key.page] = result.aspect
-                                    revision++
+            snapshotFlow { Triple(retry, requests(), view to pane) }.collectLatest { (attempt, wanted, _) ->
+                // Keep previews available during gestures. Refine the visible parts only
+                // after learning the actual page dimensions from those previews.
+                suspend fun renderBatch(batch: List<PdfRequest>) {
+                    for (key in batch) {
+                        fun active() = if (key.tile == null) requests() else requests() + details()
+                        val needed = withContext(Dispatchers.Main) {
+                            attempt == retry && key in active() && cache[key] == null
+                        }
+                        if (!needed) continue
+                        val result = try {
+                            renderer.renderSheet(key.page - 1, key.width, key.tile?.region)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            failure(key, attempt, "Could not display page ${key.page}.")
+                            break
+                        } catch (_: OutOfMemoryError) {
+                            failure(key, attempt, "Not enough memory to display this page.")
+                            break
+                        }
+                        var accepted = false
+                        try {
+                            withContext(Dispatchers.Main) {
+                                val current = active()
+                                if (attempt == retry && key in current) {
+                                    accepted = cache.publish(key, result, current)
+                                    if (accepted) {
+                                        aspects[key.page] = result.aspect
+                                        revision++
+                                    }
                                 }
                             }
+                        } finally {
+                            if (!accepted) result.bitmap.recycle()
                         }
-                    } finally {
-                        if (!accepted) result.bitmap.recycle()
+                        if (!accepted) break
                     }
-                    if (!accepted) break
                 }
+                renderBatch(wanted)
+                // Avoid allocating a fresh screen of detail bitmaps for every drag event.
+                delay(70)
+                renderBatch(withContext(Dispatchers.Main) { details() })
             }
         }
     }

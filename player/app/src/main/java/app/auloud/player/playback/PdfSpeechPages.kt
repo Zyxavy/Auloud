@@ -11,7 +11,8 @@ import kotlinx.coroutines.sync.withLock
 /** Sids are local to one physical page. The same ranges drive speech and highlighting. */
 internal class PdfSpeechPage private constructor(
     val text: String,
-    val ranges: List<IntRange>
+    val ranges: List<IntRange>,
+    val selectionOnly: Boolean = false
 ) {
     val sentences = ranges.mapIndexed { index, range ->
         StreamSentence(index + 1, text.substring(range), TtsRole.Narrator)
@@ -32,9 +33,21 @@ internal class PdfSpeechPage private constructor(
     }
 
     companion object {
+        /** An explicit excerpt has no library position and must never advance into another page. */
+        fun excerpt(selection: PdfSelection, range: IntRange): PdfSpeechPage? {
+            if (range.isEmpty() || range.first < 0 || range.last > selection.text.lastIndex) return null
+            val text = selection.text.substring(range)
+            if (text.isBlank()) return null
+            val spans = selection.sentenceRanges.mapNotNull {
+                val start = maxOf(it.first, range.first)
+                val end = minOf(it.last, range.last)
+                if (start > end) null else (start - range.first)..(end - range.first)
+            }
+            return PdfSpeechPage(text, spans.ifEmpty { listOf(text.indices) }, selectionOnly = true)
+        }
+
         fun from(selection: PdfSelection): PdfSpeechPage? {
             if (selection.text.isBlank()) return null
-            if (selection.uncertain) throw IOException("Uncertain PDF reading order. Try Text view.")
             val ranges = selection.sentenceRanges
             if (ranges.isEmpty()) throw IOException("No sentence positions available.")
             return PdfSpeechPage(selection.text, ranges)
@@ -42,7 +55,11 @@ internal class PdfSpeechPage private constructor(
     }
 }
 
-internal data class PdfSpeaking(val page: Int, val sid: Int, val text: String, val range: IntRange)
+internal data class PdfSpeaking(
+    val page: Int, val sid: Int, val text: String, val range: IntRange,
+    // Imported streams keep the sentence's leading spaces in UTF-16 callback offsets.
+    val leadingSpaces: Int = 0
+)
 
 /** One selected page and at most one speculative page. Only a service callback can publish a sid. */
 internal class PdfSpeechRequest(
@@ -53,6 +70,7 @@ internal class PdfSpeechRequest(
     initial: PdfSpeechPage,
     private val extract: suspend (Int) -> PdfSpeechPage?
 ) {
+    val selectionOnly = initial.selectionOnly
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     private var ahead: Pair<Int, Deferred<PdfSpeechPage?>>? = null
@@ -60,6 +78,7 @@ internal class PdfSpeechRequest(
 
     init {
         require(page in 1..pageCount && sid in 1..initial.sentences.size)
+        require(!selectionOnly || pageCount == 1)
     }
 
     suspend fun load(page: Int): PdfSpeechPage? = lock.withLock {

@@ -73,6 +73,7 @@ internal object PdfSpeechBridge {
         if (active !== request) return
         val audible = request.audible(page, sid, text) ?: return
         status.value = PdfSpeechStatus(request.id, audible)
+        if (request.selectionOnly) return
         val record = pdfSpeechResumeRecord(request.id, request.pageCount, audible) ?: return
         val store = resumeStore
         if (store != null) {

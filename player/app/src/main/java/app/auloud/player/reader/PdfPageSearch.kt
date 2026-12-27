@@ -754,8 +754,7 @@ internal class PdfPageSearchController(
                         "This match is no longer valid. Search again."
                     )
                 }
-                val passage = if (!selection.uncertain &&
-                    !selection.text[range.first].isWhitespace() &&
+                val passage = if (!selection.text[range.first].isWhitespace() &&
                     !selection.sentence(range.first).isEmpty()
                 ) {
                     PdfPassage(selection, range.first)

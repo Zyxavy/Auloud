@@ -648,7 +648,7 @@ class PdfPageSearchTest {
         assertSame(ok1.selection, ok1.passage?.selection)
         assertEquals(ok1.matchRange.first, ok1.passage?.offset)
 
-        // Uncertain two-column page: verified for Jump, refused for Play (passage == null).
+        // A verified local hit remains playable on a mixed-layout page.
         val page2Hit = hits.first { it.page == 2 }
         assertTrue(page2Hit.uncertainOrder)
         val verified2 = controller.verifyHit(page2Hit)
@@ -656,7 +656,7 @@ class PdfPageSearchTest {
         val ok2 = verified2 as PdfSearchVerification.Verified
         assertEquals(2, ok2.page)
         assertTrue(ok2.selection.uncertain)
-        assertNull(ok2.passage)
+        assertEquals(ok2.matchRange.first, ok2.passage?.offset)
 
         // Mutating the underlying page text causes verification to fail as Stale and invalidate store.
         doc.pages[1] = pageGlyphs("Completely different text now.")

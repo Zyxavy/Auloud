@@ -253,7 +253,7 @@ internal fun DocumentImportScreen(
                 word = spokenWord?.takeIf { it.bookId == id && it.chapterPos == current?.speaking?.page }?.text,
                 onPreviewRead = read@{ page, count, passage ->
                     val map = passage.selection ?: return@read false
-                    if (id == null || map.uncertain || page !in 1..count) return@read false
+                    if (id == null || page !in 1..count) return@read false
                     val first = PdfSpeechPage.from(map) ?: return@read false
                     val sid = first.sidAt(passage.offset) ?: return@read false
                     resumeJob?.cancel()

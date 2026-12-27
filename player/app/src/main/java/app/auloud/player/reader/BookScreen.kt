@@ -609,7 +609,9 @@ private fun ReaderPane(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = controller::seekToChapter,
-            originalPdf = originalPdfSource(storage, book.bundleDir, sourceManifest),
+            originalPdf = remember(storage, book.bundleDir, sourceManifest) {
+                originalPdfSource(storage, book.bundleDir, sourceManifest)
+            },
             onReadPdfPage = { page, selected ->
                 val paths = textPaths.orEmpty()
                 val target = pdfSpeechTarget(page, readerState.chapterIndex, readerState.chapter, paths.size, selected) { index ->

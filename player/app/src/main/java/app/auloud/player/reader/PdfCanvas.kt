@@ -23,7 +23,13 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
@@ -89,6 +95,7 @@ private val nightSpeechHighlight = Color(0x59F0B35A)
 @Composable
 internal fun PdfCanvas(
     pages: PdfPages,
+    selections: PdfSelections,
     modifier: Modifier,
     toggle: () -> Unit,
     pick: PdfPick?,
@@ -99,6 +106,7 @@ internal fun PdfCanvas(
 ) {
     val onTap by rememberUpdatedState(toggle)
     val onSelect by rememberUpdatedState(select)
+    val scope = rememberCoroutineScope()
     val vertical = rememberScrollableState { delta ->
         val before = pages.view
         val after = before.scroll(delta, pages.count, pages.pane.height, pages::height)
@@ -117,7 +125,7 @@ internal fun PdfCanvas(
         if (x != view.x) browse(view.copy(x = x))
     }
     val enabled = pages.count > 0 && pages.error == null
-    Canvas(modifier.clipToBounds().onSizeChanged { pages.pane = it }
+    PdfCanvasSurface(modifier.clipToBounds().onSizeChanged { pages.pane = it }
         .semantics {
             onClick("Toggle PDF controls") { onTap(); true }
             contentDescription = "PDF page ${pages.lastGood?.first?.page ?: pages.view.page}"
@@ -136,12 +144,26 @@ internal fun PdfCanvas(
                 )
             }
         }
-        .pointerInput(enabled) {
+        .pointerInput(enabled, selections) {
             if (!enabled) return@pointerInput
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val slop = viewConfiguration.touchSlop
+                var started = false
+                val preparing = scope.launch {
+                    delay(80)
+                    val page = pages.visibleFrames().entries.firstOrNull {
+                        it.value.page(down.position) != null
+                    }?.key ?: return@launch
+                    started = true
+                    selections.warm(page, pressed = true)
+                }
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val point = event.changes.singleOrNull()
+                    if (point == null || (point.position - down.position).getDistance() > slop) {
+                        preparing.cancel()
+                    }
                     if (event.changes.count { it.pressed } >= 2) {
                         if (event.changes.any { it.pressed && it.previousPressed }) {
                             val previous = event.calculateCentroid(useCurrent = false)
@@ -156,6 +178,8 @@ internal fun PdfCanvas(
                         event.changes.forEach { it.consume() }
                     }
                 } while (event.changes.any { it.pressed })
+                // A long press may already be waiting for this same extraction.
+                if (!started) preparing.cancel()
             }
         }
         .scrollable(vertical, Orientation.Vertical, enabled = enabled)
@@ -186,7 +210,7 @@ internal fun PdfCanvas(
                 val h = size.width * old.zoom * sheet.aspect
                 drawSheet(sheet, old, -old.y * h, h)
             }
-            return@Canvas
+            return@PdfCanvasSurface
         }
         val shown = view.scroll(0f, pages.count, pages.pane.height, pages::height)
         var top = -shown.y * pages.height(view.page)
@@ -197,7 +221,14 @@ internal fun PdfCanvas(
             if (view.paged) break
             top += h
         }
-        val frames = if (speech != null || pick != null || marks.isNotEmpty()) pages.visibleFrames() else emptyMap()
+        val frames = pages.visibleFrames()
+        for (key in pages.details(frames)) {
+            val sheet = pages.sheet(key) ?: continue
+            drawImage(
+                sheet.bitmap.asImageBitmap(), dstOffset = requireNotNull(key.tile).offset,
+                colorFilter = paperFilters[view.paper] ?: if (view.night) inverse else null
+            )
+        }
         for ((number, highlights) in marks) {
             val frame = frames[number] ?: continue
             clipRect(
@@ -219,15 +250,19 @@ internal fun PdfCanvas(
                 frame.origin.x.toFloat(), frame.origin.y.toFloat(),
                 (frame.origin.x + frame.size.width).toFloat(), (frame.origin.y + frame.size.height).toFloat()
             ) {
-                for (box in speech.boxes) {
-                    val start = frame.screen(box.left, box.top)
-                    val end = frame.screen(box.right, box.bottom)
-                    val width = end.x - start.x
-                    val height = end.y - start.y
-                    if (width > 0f && height > 0f) {
-                        drawRoundRect(color, start, Size(width, height), corner)
+                fun paint(boxes: List<PdfGlyph>, tint: Color) {
+                    for (box in boxes) {
+                        val start = frame.screen(box.left, box.top)
+                        val end = frame.screen(box.right, box.bottom)
+                        val width = end.x - start.x
+                        val height = end.y - start.y
+                        if (width > 0f && height > 0f) {
+                            drawRoundRect(tint, start, Size(width, height), corner)
+                        }
                     }
                 }
+                paint(speech.contextBoxes, color.copy(alpha = if (view.night) .19f else .15f))
+                paint(speech.boxes, color)
             }
         }
         if (pick != null) frames[pick.press.page]?.let { frame ->
@@ -243,5 +278,18 @@ internal fun PdfCanvas(
             }
         }
         pages.drawn.trySend(shown to current)
+    }
+}
+
+@Composable
+private fun PdfCanvasSurface(modifier: Modifier, draw: DrawScope.() -> Unit) {
+    val system = LocalViewConfiguration.current
+    val gestures = remember(system) {
+        object : ViewConfiguration by system {
+            override val longPressTimeoutMillis get() = pdfHoldMillis(system.longPressTimeoutMillis)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides gestures) {
+        Canvas(modifier, onDraw = draw)
     }
 }

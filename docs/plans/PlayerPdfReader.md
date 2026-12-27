@@ -96,6 +96,8 @@ WP24 implements [preview speech](../06-PlayerDesign.md#pdf-preview-speech-pdf5).
 
 `.\scripts\verify.ps1 player` exited 0. All 45 automation tests, lint, both release builds, license scans and manifest checks passed. The emulator journey was skipped. Both JVM suites passed 89 PDF tests per flavor. Core passed 2,006 tests and Full passed 2,048 with three skipped in each.
 
+WP24 follow-up, 2026-12-27. The Full release on SM-T500 displayed 19 detected chapter headings in an existing 878-page import. Page 771 started at the chapter heading after the [footnote and document lifetime fixes](../DECISIONS.md#d-272-match-pdf-speech-locally-and-bound-document-opens). The same process continued across jumps to pages 137 and 72. After Home, service progress advanced from sentence 212 to 214 and the reader returned on page 73. The sample did not measure speaker onset. Some Google TTS jumps took several seconds to update the highlight. Repeat with other voices and longer sessions. Screen-off endurance and API 24 remain open.
+
 - [ ] Start at a late sentence without scanning the book. Cross page 20 to 21 and blank pages without missing or repeating text. Invalidate pending output on seek, stop, voice change and book switch.
 - [ ] Show a temporary sentence highlight, refining to words only with trustworthy ranges. Follow page turns, suspend follow during browsing and offer Back to now without changing audio.
 - [ ] Verify warm startup, rapid taps, speed changes, missing voice fallback and end of document. Preserve page-only sync for legacy marks and Text view for omitted originals.

@@ -200,7 +200,9 @@ fun ReaderScreen(
     originalNotice: String? = null,
     onFindInBook: (() -> Unit)? = null,
     onPdfVisibility: (Boolean) -> Unit = {},
-    pdfPlayback: ReaderPlayback? = null
+    pdfPlayback: ReaderPlayback? = null,
+    chapterPage: Int? = null,
+    onChapterPageShown: () -> Unit = {}
 ) {
     var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(originalPdf != null) }
     val pdfVisible = showingOriginal && originalPdf != null
@@ -312,6 +314,8 @@ fun ReaderScreen(
                     originalPdf,
                     audioPage,
                     onManualPage = {},
+                    chapterPage = chapterPage,
+                    onChapterPageShown = onChapterPageShown,
                     playing = state.isPlaying,
                     onExit = if (showTopBar) onBack else null,
                     word = state.spokenRange,

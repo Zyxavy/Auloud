@@ -141,7 +141,7 @@ internal fun PdfPageSearchDialog(
                     is PdfSearchVerification.Verified -> {
                         val passage = verified.passage
                         if (passage == null) {
-                            actionError = "Reading order on page ${verified.page} is uncertain. Use Go to page instead."
+                            actionError = "No sentence at this match. Use Go to page instead."
                         } else {
                             val started = try {
                                 playCallback(verified.page, passage)
@@ -341,22 +341,14 @@ internal fun PdfPageSearchDialog(
                                         Text(if (openingJump) "Opening..." else "Go to page")
                                     }
                                     if (latestPlay != null) {
-                                        if (hit.uncertainOrder) {
-                                            Text(
-                                                text = "Reading order uncertain",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        } else {
-                                            TextButton(
-                                                enabled = !anyBusy,
-                                                onClick = { playFromHit(hit) },
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .semantics { contentDescription = "Play from page ${hit.page}" }
-                                            ) {
-                                                Text(if (startingPlay) "Starting..." else "Play")
-                                            }
+                                        TextButton(
+                                            enabled = !anyBusy,
+                                            onClick = { playFromHit(hit) },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .semantics { contentDescription = "Play from page ${hit.page}" }
+                                        ) {
+                                            Text(if (startingPlay) "Starting..." else "Play")
                                         }
                                     }
                                 }

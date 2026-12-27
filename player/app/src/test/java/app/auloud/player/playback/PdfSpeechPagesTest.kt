@@ -8,6 +8,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PdfSpeechPagesTest {
+    @Test fun excerptSpeaksOnlySelectedCharactersAndPreservesResume() {
+        val text = "One two. Three four."
+        val selection = PdfSelection(listOf(PdfGlyph(text, .1f, .1f, .9f, .2f)))
+        val excerpt = checkNotNull(PdfSpeechPage.excerpt(selection, 4..13))
+        assertEquals(listOf("two.", "Three"), excerpt.sentences.map { it.text })
+        assertNull(PdfSpeechPage.excerpt(selection, 3..3))
+        val saved = PdfSpeechBridge.lastAudible.value
+        val request = PdfSpeechRequest("selection", 1, 1, 1, excerpt) { error("single page") }
+        PdfSpeechBridge.take(PdfSpeechBridge.offer(request))
+        try {
+            PdfSpeechBridge.publish(request, 1, 1, excerpt.text)
+            assertEquals(saved, PdfSpeechBridge.lastAudible.value)
+        } finally {
+            PdfSpeechBridge.clear(request)
+        }
+    }
+
+    @Test fun uncertainOrderStillUsesExactExtractedSentenceOffsets() {
+        val selection = PdfSelection(listOf(
+            PdfGlyph("A", .1f, .1f, .12f, .12f),
+            PdfGlyph("B", .101f, .101f, .121f, .121f)
+        ))
+        assertTrue(selection.uncertain)
+        val speech = checkNotNull(PdfSpeechPage.from(selection))
+        assertEquals(selection.text, speech.text)
+        assertEquals(1, speech.sidAt(1))
+        assertEquals(selection.sentence(1), speech.ranges.single())
+    }
+
     private fun page(text: String): PdfSpeechPage = checkNotNull(
         PdfSpeechPage.from(PdfSelection(text.mapIndexed { i, c ->
             PdfGlyph(c.toString(), i * .01f, .2f, (i + 1) * .01f, .22f)

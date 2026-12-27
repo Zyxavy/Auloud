@@ -91,6 +91,30 @@ internal class PdfSelection(glyphs: List<PdfGlyph>) {
         sentences = buildSentences(text)
     }
 
+    /** First cleaned character in reading order with its glyph center inside the viewport. */
+    fun firstVisibleOffset(left: Float, top: Float, right: Float, bottom: Float): Int? {
+        if (left >= right || top >= bottom) return null
+        var first: Int? = null
+        var baseline = Float.POSITIVE_INFINITY
+        for (offset in text.indices) {
+            if (text[offset].isWhitespace()) continue
+            val index = charGlyph[offset]
+            if (index < 0 || !hasBox[index]) continue
+            val glyph = sourceGlyphs[index]
+            if ((glyph.left + glyph.right) / 2 in left..right &&
+                (glyph.top + glyph.bottom) / 2 in top..bottom) {
+                if (isVertical || !uncertain) return offset
+                // Some files store footnotes before the heading. Use the top
+                // visible line, preserving source order within its baseline.
+                if (glyph.bottom < baseline - (glyph.bottom - glyph.top) * .5f) {
+                    first = offset
+                    baseline = glyph.bottom
+                }
+            }
+        }
+        return first
+    }
+
     /** Maps a normalized 0..1 page point to a cleaned offset in [text], or null if none. */
     fun hit(x: Float, y: Float): Int? {
         if (text.isEmpty() || !x.isFinite() || !y.isFinite() || lines.isEmpty()) return null

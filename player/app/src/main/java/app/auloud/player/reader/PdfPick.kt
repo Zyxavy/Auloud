@@ -18,6 +18,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import app.auloud.player.playback.PdfSpeechBridge
+import app.auloud.player.playback.PdfSpeechPage
+import app.auloud.player.playback.PdfSpeechRequest
+import app.auloud.player.playback.PlaybackIntents
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -25,9 +29,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.auloud.player.ui.TextButton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 internal data class PdfPress(val page: Int, val point: Offset)
@@ -58,21 +60,19 @@ internal fun PdfPages.visibleFrames(): Map<Int, PdfFrame> {
 
 @Composable
 internal fun BoxScope.PdfPickBar(
-    pages: PdfPages, source: OriginalPdfSource, pick: PdfPick,
+    pages: PdfPages, selections: PdfSelections, pick: PdfPick,
     read: (suspend (Int, PdfPassage?) -> Boolean)?,
     onHighlight: (Int, PdfSelection, IntRange) -> Unit, close: (Boolean) -> Unit
 ) = key(pick) {
     val scope = rememberCoroutineScope()
     var finding by remember { mutableStateOf(false) }
-    val context = LocalContext.current.applicationContext
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current.applicationContext
     LaunchedEffect(pick) {
         if (pick.selection != null) return@LaunchedEffect
         val (page, point) = pick.press
         try {
-            val map = pick.cached ?: withContext(Dispatchers.IO) {
-                PdfSelection(extractPdfGlyphs(context, source, page))
-            }
+            val map = pick.cached ?: selections.page(page)
             val offset = map.hit(point.x, point.y)
             pick.message = when {
                 map.text.isBlank() -> "No selectable text on this page."
@@ -80,7 +80,7 @@ internal fun BoxScope.PdfPickBar(
                 else -> {
                     pick.range = map.word(offset)
                     pick.selection = map
-                    if (map.uncertain) "Reading order is unclear. Select another passage." else ""
+                    ""
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -133,18 +133,29 @@ internal fun BoxScope.PdfPickBar(
     ) {
         Column(Modifier.padding(horizontal = 6.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                if (map != null && read != null && !map.uncertain) {
+                if (map != null && read != null) {
                     TextButton(enabled = !finding, onClick = ::play) {
                         Text(if (finding) "Finding text..." else "Start TTS here")
                     }
                 }
                 if (map != null) {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
+                    TextButton(enabled = !finding, onClick = {
+                        val excerpt = PdfSpeechPage.excerpt(map, pick.range)
+                        if (excerpt != null) {
+                            val request = PdfSpeechRequest("selection", 1, 1, 1, excerpt) { null }
+                            val token = PdfSpeechBridge.offer(request)
+                            if (!PlaybackIntents.startFromReader(context, PlaybackIntents.playPdf(context, token))) {
+                                PdfSpeechBridge.discard(token)
+                                pick.message = "Could not start speech."
+                            }
+                        }
+                    }) { Text("Speak selection") }
                 }
                 TextButton(onClick = { close(false) }) { Text("Close selection") }
             }
             if (map != null) {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
                     TextButton(onClick = { onHighlight(pick.press.page, map, pick.range) }) { Text("Highlight or note") }
                     TextButton(onClick = { pick.range = map.sentence(pick.range.first) }) { Text("Select sentence") }
                 }

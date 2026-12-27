@@ -324,6 +324,57 @@ private fun UnrenderedContent(
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = previous }
     }
+    val pdf = remember(storage, book.bundleDir, manifest) {
+        originalPdfSource(storage, book.bundleDir, manifest)
+    }
+    var pdfVisible by remember(pdf) { mutableStateOf(pdf != null) }
+    var chapterPage by remember(book.id) { mutableStateOf<Int?>(null) }
+    var titlesChecked by remember(book.id, textPaths) { mutableStateOf(false) }
+    var headings by remember(book.id, textPaths) { mutableStateOf<List<PdfChapter>?>(null) }
+    if (showChapters && manifest?.type == "pdf" && entries.all { it.title.startsWith("Pages ") }) {
+        LaunchedEffect(book.id, textPaths) {
+            if (headings == null) {
+                val candidates = pdfChapters(textPaths.size) { index ->
+                    ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
+                }
+                headings = candidates
+            }
+        }
+        LaunchedEffect(book.id, headings != null, pdf) {
+            val candidates = headings ?: return@LaunchedEffect
+            if (pdf != null && !titlesChecked) {
+                headings = refinePdfChapters(candidates, pdf, AndroidPdfPageSearchBackend(appContext))
+                titlesChecked = true
+            }
+        }
+        if (headings == null) {
+            Column(modifier.padding(16.dp)) {
+                Text("Finding chapters…")
+                TextButton(onClick = onDismissChapters) { Text("Back") }
+            }
+            return
+        }
+        val targets = headings.orEmpty()
+        if (targets.isNotEmpty()) {
+            ChapterListScreen(
+                entries = targets.mapIndexed { i, target ->
+                    ChapterEntry(i, target.title, 0L, "p. " + target.page)
+                },
+                // Allow jumping back to the beginning even within the current section.
+                currentIndex = -1,
+                onJump = { row ->
+                    val target = targets[row]
+                    chapterPage = target.page
+                    if (!pdfVisible) viewModel.openPdfChapter(target)
+                    onDismissChapters()
+                },
+                onBack = onDismissChapters,
+                modifier = modifier,
+                isListening = false
+            )
+            return
+        }
+    }
     if (showChapters) {
         ChapterListScreen(
             entries = entries,
@@ -342,6 +393,11 @@ private fun UnrenderedContent(
     }
     val liveHere = playerState.streamBookId == book.id
     val wordRange = spokenWord?.takeIf { it.bookId == book.id && it.chapterPos == unrendered.chapterIndex }?.text
+    // The controller snapshot precedes the view model's separate chapter and sid flows.
+    // During preparation the saved reading cursor has no audible counterpart.
+    val audibleSid = if (liveHere && playerState.streamChapterPos == unrendered.chapterIndex) {
+        wordRange?.sid ?: playerState.streamSid
+    } else null
     Column(modifier = modifier.fillMaxSize()) {
         // ST5: live voice bar.
         val sentences = remember(unrendered.chapter) {
@@ -352,8 +408,6 @@ private fun UnrenderedContent(
         } else {
             -1
         }
-        val pdf = originalPdfSource(storage, book.bundleDir, manifest)
-        var pdfVisible by remember(pdf) { mutableStateOf(pdf != null) }
         val playback = ReaderPlayback(
             playing = playingLiveHere,
             preparing = liveHere && playerState.streamSid == null,
@@ -376,10 +430,10 @@ private fun UnrenderedContent(
                 mode = ReaderMode.Read,
                 follow = unrendered.follow,
                 // ST5: the highlight follows the voice when live.
-                currentSid = wordRange?.sid ?: unrendered.liveSid ?: unrendered.currentSid,
+                currentSid = audibleSid ?: unrendered.currentSid,
                 spokenRange = wordRange,
                 positionMs = 0L,
-                isPlaying = liveHere && playerState.isPlaying && playerState.streamChapterPos == unrendered.chapterIndex,
+                isPlaying = playerState.isPlaying && audibleSid != null,
                 isTextLoading = unrendered.isTextLoading,
                 textError = unrendered.textError,
                 pendingTapSid = unrendered.pendingTapSid,
@@ -411,13 +465,26 @@ private fun UnrenderedContent(
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
             originalPdf = pdf,
+            chapterPage = chapterPage,
+            onChapterPageShown = { chapterPage = null },
             onPdfVisibility = { pdfVisible = it },
-            pdfPlayback = playback.takeIf { liveHere },
+            pdfPlayback = playback,
             onReadPdfPage = { page, selected ->
-                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size, selected) { index ->
+                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size, selected,
+                    pdfChapterHint(entries, page)
+                ) { index ->
                     ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
                 }
-                target != null && PlaybackIntents.startFromReader(
+                val attached = controller.state.value
+                val at = if (target != null && target.startMs == null &&
+                    target.chapterIndex == unrendered.chapterIndex && attached.streamBookId == book.id &&
+                    attached.streamChapterPos == target.chapterIndex && attached.streamSid != null
+                ) sentences.indexOfFirst { it.sid == target.sid } else -1
+                if (at >= 0) {
+                    controller.seekToSentence(at)
+                    controller.play()
+                    true
+                } else target != null && PlaybackIntents.startFromReader(
                     appContext,
                     PlaybackIntents.playSentence(appContext, book.id, target.chapterIndex, target.sid, target.startMs)
                 )

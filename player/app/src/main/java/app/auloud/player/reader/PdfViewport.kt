@@ -2,7 +2,9 @@
 
 import kotlin.math.roundToInt
 
-internal data class PdfRequest(val page: Int, val width: Int)
+internal data class PdfRequest(val page: Int, val width: Int, val tile: PdfTile? = null)
+
+internal fun pdfHoldMillis(system: Long) = if (system > 500L) system else minOf(system, 300L)
 
 internal enum class PdfPaper(val label: String, val dark: Boolean = false) {
     Default("Day"), NightContrast("Night contrast", true), Sepia("Sepia"),

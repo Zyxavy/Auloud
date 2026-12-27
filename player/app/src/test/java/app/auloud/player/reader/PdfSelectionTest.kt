@@ -49,6 +49,27 @@ class PdfSelectionTest {
     }
 
     @Test
+    fun visibleOffsetPrefersHeadingAboveEarlierFootnote() {
+        val selection = PdfSelection(lineGlyphs("Footnote.", .1f, .8f, trailingNewline = true) +
+            lineGlyphs("Title", .6f, .1f))
+        assertEquals(selection.text.indexOf("Title"), selection.firstVisibleOffset(0f, 0f, 1f, 1f))
+        assertEquals(0, selection.firstVisibleOffset(0f, .7f, 1f, 1f))
+    }
+
+    @Test
+    fun visibleOffsetUsesCleanedReadingOrderAndGlyphCenters() {
+        val selection = PdfSelection(
+            lineGlyphs("First", 0.1f, 0.1f) + lineGlyphs("A  B", 0.1f, 0.4f, charWidth = 0.1f)
+        )
+        assertEquals(0, selection.firstVisibleOffset(0f, 0f, 1f, 1f))
+        assertEquals(selection.text.indexOf('A'), selection.firstVisibleOffset(0f, 0.2f, 1f, 1f))
+        assertEquals(selection.text.indexOf('B'), selection.firstVisibleOffset(0.16f, 0.2f, 1f, 1f))
+        assertNull(selection.firstVisibleOffset(0.16f, 0.2f, 0.44f, 1f))
+        assertNull(selection.firstVisibleOffset(0f, 0.415f, 1f, 1f))
+        assertNull(selection.firstVisibleOffset(0f, 0f, 0f, 1f))
+    }
+
+    @Test
     fun roundTripHitWordSentenceAndMultiLineBoxes() {
         val glyphs = buildList {
             addAll(lineGlyphs("Dr. Smith arrived early.", 0.10f, 0.10f))

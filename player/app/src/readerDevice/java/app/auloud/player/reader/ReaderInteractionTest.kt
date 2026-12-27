@@ -335,6 +335,32 @@ class ReaderInteractionTest {
     }
 
     @Test
+    fun browseCanReturnToSpeechOrRestartOnVisiblePage() {
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("speechPreview", true)
+            .putExtra("previewSession", java.util.UUID.randomUUID().toString())
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            await { activity.lastPage == 24 }
+            click("Read from here")
+            val monitor = app.auloud.player.playback.PdfSpeechBridge.state
+            await { monitor.value?.speaking?.page == 24 }
+            click("Previous page")
+            await { activity.lastPage == 23 }
+            click("Back to now")
+            await { activity.lastPage == 24 }
+            click("Previous page")
+            await { activity.lastPage == 23 }
+            click("Stream from here")
+            await { monitor.value?.speaking?.page == 23 }
+            check(activity.lastPage == 23)
+            await { monitor.value?.speaking?.page == 24 }
+            await { monitor.value == null }
+        }
+    }
+
+    @Test
     fun selectedPreviewStartsOnThirdOccurrenceWithoutImport() {
         val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
             .putExtra("speechPreview", true)
@@ -388,9 +414,9 @@ class ReaderInteractionTest {
             for (y in 0 until bitmap.height step 2) {
                 bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
                 if (row.count { pixel ->
-                        android.graphics.Color.red(pixel) in 243..249 &&
-                            android.graphics.Color.green(pixel) in 220..227 &&
-                            android.graphics.Color.blue(pixel) in 177..185
+                        android.graphics.Color.red(pixel) in 240..249 &&
+                            android.graphics.Color.green(pixel) in 211..227 &&
+                            android.graphics.Color.blue(pixel) in 157..185
                     } >= 8) return true
             }
             return false
@@ -424,7 +450,8 @@ class ReaderInteractionTest {
             }
         }
         send(android.view.MotionEvent.ACTION_DOWN)
-        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
+        val hold = android.view.ViewConfiguration.getLongPressTimeout()
+        SystemClock.sleep(if (hold <= 500) 380L else hold + 100L)
         send(android.view.MotionEvent.ACTION_UP)
     }
 

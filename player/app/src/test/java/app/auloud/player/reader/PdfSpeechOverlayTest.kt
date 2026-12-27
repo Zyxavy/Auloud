@@ -46,6 +46,45 @@ class PdfSpeechOverlayTest {
     )
 
     @Test
+    fun importedWrapAndLeadingSpaceKeepCallbackOffsetsAndSelectionInSync() {
+        val map = PdfSelection(lineGlyphs("“Inter-", .1f, .1f) +
+            lineGlyphs("national travel.” Go.", .1f, .2f))
+        val text = "  \"Inter- national travel.\""
+        val chapter = chapterWith(Block(id = 1, type = "para", sentences = listOf(
+            Sentence(sid = 1, speaker = "narrator", text = text, page = 2),
+            Sentence(sid = 2, speaker = "narrator", text = "Go.", page = 2)
+        )))
+        val speaking = requireNotNull(chapterPdfSpeaking(chapter, 1))
+        val sentence = requireNotNull(resolvePdfSpeakingRange(speaking, map))
+        assertEquals("“International travel.”", map.text.substring(sentence))
+        val start = text.indexOf("travel")
+        val word = StreamTextRange(1, start, start + 6)
+        assertEquals("travel", map.text.substring(pdfWordRange(speaking, map, sentence, word)))
+        assertEquals(sentence, pdfWordRange(speaking, map, sentence, word.copy(start = 0, end = 1)))
+        val at = map.text.indexOf("Go.")
+        assertEquals(speaking.text.indexOf("Go."), pdfTextOffset(map.text, map.text.indices, at, speaking.text))
+    }
+
+    @Test
+    fun uniqueContextAlignsRepeatedChunksAcrossDifferentHeadings() {
+        val source = "Chapter A. Stop. Turn around. Stop. Walk away."
+        val target = "Page 23. Stop. Turn around. Stop. Walk away."
+        val at = source.lastIndexOf("Stop.")
+        val mapped = pdfTextMatch(source, at until at + 5, target)
+        assertEquals(target.lastIndexOf("Stop."), mapped?.first)
+        assertNull(pdfTextMatch("Stop.", 0..4, target))
+        assertNull(pdfTextMatch("Turn right.", 0..10, target))
+    }
+
+    @Test
+    fun selectedPointMustBeInsideTheVerifiedChapterFragment() {
+        val page = "Running header. The ﬁrst chapter."
+        val chunk = "The first chapter."
+        assertEquals(chunk.indexOf("chapter"), pdfTextOffset(page, page.indices, page.indexOf("chapter"), chunk))
+        assertNull(pdfTextOffset(page, page.indices, 0, chunk))
+    }
+
+    @Test
     fun streamWordTracksTheCorrectOccurrenceEvenWithAnOmittedHeader() {
         val map = PdfSelection(lineGlyphs("Chapter 3", .1f, .1f) +
             lineGlyphs("Go go home.", .1f, .2f) + lineGlyphs("Go go home.", .1f, .3f))
@@ -78,7 +117,7 @@ class PdfSpeechOverlayTest {
     }
 
     @Test
-    fun exactPreviewSpeakingMapsSentenceRangeAndRefusesWrongPageOrUncertainOrder() {
+    fun exactPreviewSpeakingMapsSentenceRangeAndRefusesWrongPageOrInvalidRanges() {
         val glyphs = buildList {
             addAll(lineGlyphs("First line here.", 0.10f, 0.10f))
             addAll(lineGlyphs("Second sentence wraps", 0.10f, 0.16f))
@@ -108,18 +147,53 @@ class PdfSpeechOverlayTest {
         val spaceAt = selection.text.indexOf(' ')
         assertNull(resolvePdfSpeakingRange(speaking.copy(range = spaceAt..spaceAt), selection))
 
-        // Uncertain multi-column layout never draws a guessed highlight.
+        // Exact preview offsets identify a column even on an uncertain page.
         val columns = PdfSelection(buildList {
             addAll(lineGlyphs("Left column.", 0.05f, 0.10f))
             addAll(lineGlyphs("Right column.", 0.55f, 0.10f, trailingNewline = false))
         })
         assertTrue(columns.uncertain)
         val colRange = columns.sentenceRanges.first()
-        assertNull(pdfSpeechHighlight(PdfSpeaking(7, 1, columns.text, colRange), 7, columns))
+        assertEquals(columns.boxes(colRange), pdfSpeechHighlight(PdfSpeaking(7, 1, columns.text, colRange), 7, columns)?.boxes)
     }
 
     @Test
-    fun importedBookChapterSpeakingRequiresWholePageMatchAndDisambiguatesRepeats() {
+    fun mixedPageAlignsProseInBothDirectionsWithoutHighlightingMergedHeading() {
+        val body = "The loop runs until the queue is empty."
+        val map = PdfSelection(
+            lineGlyphs("Fig. 2", .05f, .1f) + lineGlyphs("x = 42", .55f, .1f) +
+                lineGlyphs(body, .05f, .3f) + lineGlyphs("Footnote", .05f, .5f)
+        )
+        assertTrue(map.uncertain)
+        val text = "Chapter 3 $body"
+        val speech = PdfSpeaking(7, 1, text, text.indices)
+        val sentence = requireNotNull(resolvePdfSpeakingRange(speech, map))
+        assertEquals(body, map.text.substring(sentence))
+        val offset = map.text.indexOf("queue")
+        assertEquals(text.indexOf("queue"), pdfTextOffset(map.text, map.text.indices, offset, text))
+        assertNull(pdfTextOffset(map.text, map.text.indices, map.text.indexOf("Fig"), text))
+        val start = text.indexOf("queue")
+        val callback = StreamTextRange(1, start, start + 5)
+        assertEquals(offset until offset + 5, pdfWordRange(speech, map, sentence, callback))
+        assertEquals(sentence, pdfWordRange(speech, map, sentence, StreamTextRange(1, 0, 7)))
+    }
+
+    @Test
+    fun localAlignmentRejectsRepeatedProseAndConflictingContextAroundATap() {
+        val body = "The loop runs until the queue is empty."
+        val map = PdfSelection(lineGlyphs(body, .1f, .1f) + lineGlyphs(body, .1f, .2f))
+        val text = "Chapter 3 $body"
+        assertNull(resolvePdfSpeakingRange(PdfSpeaking(7, 1, text, text.indices), map))
+        assertNull(pdfTextOffset(map.text, map.text.indices, map.text.indexOf("queue"), text))
+        val source = "One long introduction X followed by a conclusion."
+        val target = "One long introduction X instead. Another X followed by a conclusion."
+        assertNull(pdfTextOffset(source, source.indices, source.indexOf('X'), target))
+        val code = "Now initialize the connectionPool."
+        assertNull(pdfTextOffset(code, code.indices, code.indexOf("connection"), "Now initialize the connectionMap."))
+    }
+
+    @Test
+    fun importedBookChapterSpeakingDisambiguatesRepeatsWithPageContext() {
         val glyphs = buildList {
             addAll(lineGlyphs("Repeat me.", 0.10f, 0.10f))
             add(PdfGlyph("\n", 0f, 0f, 0f, 0f))
