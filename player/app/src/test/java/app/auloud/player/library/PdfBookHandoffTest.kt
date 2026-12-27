@@ -859,6 +859,27 @@ class PdfBookHandoffTest {
     }
 
     @Test
+    fun cancelledPreviewReleasesItsSpeechObserverWithoutDismissal() = runBlocking {
+        val (file, _) = writePdfSource("cancel.pdf", "staged")
+        withTimeout(5_000) {
+            kotlinx.coroutines.coroutineScope {
+                val model = ImportViewModel(
+                    runImport = { _, _, _ -> kotlinx.coroutines.awaitCancellation() },
+                    ioDispatcher = Dispatchers.Unconfined,
+                    externalScope = this
+                )
+                val preview = PdfPreview(
+                    OriginalPdfSource(storage, file.absolutePath, "preview:cancel"), 1, file
+                ) {}
+                assertTrue(model.startPicked("cancel.pdf") { _, show -> show(preview); file })
+                preview.shown(1)
+                model.cancel()
+                assertEquals(ImportUiState.Cancelled, model.state.value)
+            }
+        }
+    }
+
+    @Test
     fun importViewModelFlow_failedAndCancelledNeverHandoffOrClearDurableRecent() {
         val (sourceFile, _) = writePdfSource("fail.pdf", "fail-bytes")
         val rawSession = "fail-session"

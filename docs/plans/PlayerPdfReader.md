@@ -140,9 +140,11 @@ Extend existing marks with page and text anchors, multiple colors and editable n
 - [ ] Search from any page, cancel, resume indexing and jump back from a result without moving audio. Offer an explicit play action. Distinguish incomplete results from no matches.
 - [ ] Check contrast, large type, TalkBack labels and touch targets. Verify a mark remains visible when speech passes over it and the source file stays unchanged.
 
-### [PDF9](https://github.com/Zyxavy/Auloud/issues/92) Verify PDF performance, compatibility and screen-off endurance
+### [~] [PDF9](https://github.com/Zyxavy/Auloud/issues/92) Verify PDF performance, compatibility and screen-off endurance
 
 Depends on PDF6, PDF7, PDF8.
+
+WP28 recorded the [unlocked tablet results](../perf/player-pdf9.md). Core and Full passed 11 reader tests each. The 600-jump run stayed within its cache budget. A cancelled import left a speech collector running. Releasing it on unpublished outcomes fixed the 60-second timeout and the 1,000-page preview test passed ten repeated trials. Physical lock and endurance were deferred. API 24, captured audio, first legible paint and the complete manual journey remain open.
 
 Repeat PDF1 on release builds and document results in docs/perf and the device test log. Update the Player design and UI runbook with the supported journeys, limitations and recovery steps.
 

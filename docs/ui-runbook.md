@@ -230,6 +230,28 @@ Pick the same bytes twice and check for one device entry. Change the bytes at th
 
 Open **Generate audiobook**. Dismissing the options must leave audio and saved positions alone. Generate one chapter, interrupt a later chapter and retry. Check both recorded and live chapters, Original and Text, and an EPUB and a bundle without retained source. Record the device, build, provider, voice and any gaps in playback.
 
+## Original-page marks and search (PDF8)
+
+Use a private copy of a numbered fixture. Bookmark a late page. Long-press the third occurrence of a repeated phrase and choose **Highlight or note**. Save two marks with different colors, edit a note and check **Saved marks** after rotation and restart. Zoom and crop, evict the page by jumping far away and return. Speak the marked sentence and check that the saved underline remains visible. Delete one mark, complete import and check that only the surviving marks transfer to the device edition. Verify that the source bytes are unchanged.
+
+Open **Search PDF** off the first page. Cancel while results are partial, resume and check a late match. Open the result, return to the previous page, then try explicit playback. Check that browsing alone leaves audio unchanged. Include a blank page, a restricted PDF, a changed source, large text, TalkBack, both color modes and a narrow window.
+
+## Unlocked PDF measurements (PDF9)
+
+Use the isolated reader APK pair and the approved device serial. The following case creates its own 1,000-page fixture. It runs three passes of 100 forward and 100 reverse jumps. Retain the three PDF9 lines. Each records the 200 elapsed times to the page draw callback in milliseconds, the largest observed cache size, PSS sampled every tenth jump, PSS after two seconds idle and the process file descriptor count. A value of -1 means the descriptor count was unavailable. Draw timings include polling at 5 ms intervals.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.PdfJumpDeviceTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+For the [PDF1 comparison](perf/player-pdf1.md#reproduce-the-baseline), build from `player/` with the following command. Verify package IDs before installing only the isolated performance pair. The release trial uses the debug signing key and keeps app entry points for instrumentation. Its shrinker output differs from the distribution APK. Report bitmap readiness separately from paint and TTS callbacks separately from captured audio.
+
+```powershell
+.\gradlew.bat -PauloudPerformanceBenchmark -PauloudPdfReleaseTrial :app:assembleCoreRelease :app:assembleCoreReleaseAndroidTest
+```
+
+Save the jump log as UTF-8 and run `python tools/pdf9_summary.py build/pdf1-repeat/measurements.jsonl build/jumps.log` from `player/`. The summary separates forward and reverse draw times and groups speech by page target and driver state. It reports the nearest-rank p95. Keep raw logs local because the PDF1 driver includes device identifiers.
+
 ## Picked PDF preview (PDF2)
 
 On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.

@@ -306,6 +306,9 @@ class ImportViewModel internal constructor(
                     details = listOf("$displayName: import failed (${e.message})")
                 )
             } finally {
+                // Only a published book needs further audible updates before dismissal.
+                // A cancelled pick must not leave a collector running in its caller's scope.
+                if (pendingHandoff == null) stopSpeechWatch()
                 deleteScratch(scratch)
             }
         }.also { running ->

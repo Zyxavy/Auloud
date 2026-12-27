@@ -262,7 +262,7 @@ Open a local PDF before full import, select text on the original page and listen
 - [~] [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked
 - [~] [PDF7](https://github.com/Zyxavy/Auloud/issues/90) Unify PDF reading, listening and generation in the library
 - [~] [PDF8](https://github.com/Zyxavy/Auloud/issues/91) Save PDF highlights, notes and bookmarks and search offline
-- [ ] [PDF9](https://github.com/Zyxavy/Auloud/issues/92) Verify PDF performance, compatibility and screen-off endurance
+- [~] [PDF9](https://github.com/Zyxavy/Auloud/issues/92) Verify PDF performance, compatibility and screen-off endurance
 
 Acceptance on the Tab A7 includes a 1,000-page document, a two-hour screen-off listening run and correct resume on unlock. Proposed median targets are under one second to show a local page and under two seconds to hear a warm voice. On API 31, placement assertions passed with damaged pages excluded, and the preview rendered page 900 before extraction finished. API 24, first legible page timing, audible onset, provider recovery and the two-hour run remain open.
 

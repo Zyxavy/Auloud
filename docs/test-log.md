@@ -3,6 +3,10 @@
 Automated and device evidence for the v2 slices. The v1 log is archived at
 `docs/archive/v1/test-log.md` and is left untouched.
 
+## PDF7 to PDF9, 2026-12-27
+
+Full Player verification passed 47 driver tests, 2,065 Core and 2,107 Full JVM tests with three skips per flavor, lint, release builds, licenses and manifests. On the physical SM-T500, Android 12, isolated reader instrumentation passed 11/11 per flavor. The Core release trial passed 93 PDF1 invocations. The [PDF9 report](perf/player-pdf9.md) includes the preview cancellation fix, repeated preview and jump measurements, device limitations and raw trials. The owner deferred lock tests.
+
 ---
 ## Slice 9 IN5 sentence-boundary agreement (2026-10-06, JVM only, no device claimed)
 
