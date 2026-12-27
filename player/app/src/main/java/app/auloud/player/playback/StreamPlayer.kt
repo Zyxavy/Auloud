@@ -301,7 +301,7 @@ class StreamPlayer(
         if (ended && !load(chapter.copy(startSid = target.sid))) return
         positionIndex = index
         _currentSid.value = target.sid
-        if (!playing) callbacks.onSidChanged(target.sid)
+        if (!playing) callbacks.onPausedSeek(target.sid)
         feed(core?.seek(target.sid, play = playing).orEmpty())
         invalidateState()
     }
@@ -584,6 +584,7 @@ interface StreamPlayerCallbacks {
 
     /** Every started sentence (service publishes [StreamSidMonitor]). */
     fun onSidChanged(sid: Int)
+    fun onPausedSeek(sid: Int) = onSidChanged(sid)
     fun onWordRange(range: StreamTextRange?) {}
     fun onStopped() {}
 }

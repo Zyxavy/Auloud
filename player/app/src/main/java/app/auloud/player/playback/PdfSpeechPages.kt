@@ -19,6 +19,18 @@ internal class PdfSpeechPage private constructor(
 
     fun sidAt(offset: Int): Int? = ranges.indexOfFirst { offset in it }.takeIf { it >= 0 }?.plus(1)
 
+    fun matchesRecord(record: PdfSpeechResumeRecord): Boolean {
+        if (record.sid !in 1..ranges.size) return false
+        if (record.rangeStart < 0 || record.rangeEnd < record.rangeStart) return false
+        val actualRange = ranges[record.sid - 1]
+        if (actualRange != record.rangeStart..record.rangeEnd) return false
+        if (actualRange.first < 0 || actualRange.last >= text.length) return false
+        if (sentences.getOrNull(record.sid - 1)?.sid != record.sid) return false
+        val sentence = text.substring(actualRange)
+        if (sentence.isBlank()) return false
+        return sha256Hex(text) == record.pageHash && sha256Hex(sentence) == record.sentenceHash
+    }
+
     companion object {
         fun from(selection: PdfSelection): PdfSpeechPage? {
             if (selection.text.isBlank()) return null

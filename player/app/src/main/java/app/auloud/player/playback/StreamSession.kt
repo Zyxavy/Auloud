@@ -17,6 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Seam over [PdfSpeechBridge] so JVM tests can observe or swap publication. */
 internal interface PdfSpeechSink {
@@ -390,6 +391,8 @@ internal class StreamSession(
             savePosition = !sameRequest,
         )
         val sidGeneration = streamSidGeneration
+        // Cover first startup and manual skips as well as automatic advances.
+        streamGap.begin()
         streamBookId = request.id
         streamChapterPos = startPage
         activePdf = ActivePdf(request, startPage, null)
@@ -397,26 +400,34 @@ internal class StreamSession(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var pending: BuiltStream? = null
             val outcome = try {
-                withContext(Dispatchers.IO) {
-                    when (val fetched = fetchReadablePdfPage(request, startPage, direction)) {
-                        is PdfPageFetch.Loaded -> {
-                            val effectiveSid = startSid.takeIf { fetched.pageNumber == startPage }
-                            when (val built = buildPdfPage(fetched.page, fetched.pageNumber, request.pageCount, effectiveSid)) {
-                                is PdfStreamBuildResult.Ready -> {
-                                    pending = built.built
-                                    PdfPageBuildOutcome.Ready(fetched.pageNumber, fetched.page, built.built)
+                withTimeoutOrNull(StreamGapLock.TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        when (val fetched = fetchReadablePdfPage(request, startPage, direction)) {
+                            is PdfPageFetch.Loaded -> {
+                                val effectiveSid = startSid.takeIf { fetched.pageNumber == startPage }
+                                when (val built = buildPdfPage(fetched.page, fetched.pageNumber, request.pageCount, effectiveSid)) {
+                                    is PdfStreamBuildResult.Ready -> {
+                                        pending = built.built
+                                        PdfPageBuildOutcome.Ready(fetched.pageNumber, fetched.page, built.built)
+                                    }
+                                    is PdfStreamBuildResult.Refused -> PdfPageBuildOutcome.Failed(built.message)
                                 }
-                                is PdfStreamBuildResult.Refused -> PdfPageBuildOutcome.Failed(built.message)
                             }
+                            PdfPageFetch.EndOfDocument -> PdfPageBuildOutcome.EndOfDocument
+                            is PdfPageFetch.Failed -> PdfPageBuildOutcome.Failed(fetched.message)
                         }
-                        PdfPageFetch.EndOfDocument -> PdfPageBuildOutcome.EndOfDocument
-                        is PdfPageFetch.Failed -> PdfPageBuildOutcome.Failed(fetched.message)
                     }
+                } ?: run {
+                    runCatching { pending?.driver?.shutdown() }
+                    PdfPageBuildOutcome.Failed("PDF speech preparation timed out. Select the passage again.")
                 }
             } catch (cancelled: CancellationException) {
                 runCatching { pending?.driver?.shutdown() }
                 if (buildJob === coroutineContext[Job]) buildJob = null
                 throw cancelled
+            } catch (_: Exception) {
+                runCatching { pending?.driver?.shutdown() }
+                PdfPageBuildOutcome.Failed("Could not prepare PDF speech.")
             }
             if (buildJob === coroutineContext[Job]) buildJob = null
             if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) {
@@ -534,6 +545,9 @@ internal class StreamSession(
                     StreamSidMonitor.publishWordRange(request.id, pageNumber, range)
                 }
 
+                // Seeking while paused has not spoken the new sentence yet.
+                override fun onPausedSeek(sid: Int) = Unit
+
                 override fun onStopped() {
                     scope.launch {
                         val pdf = activePdf ?: return@launch
@@ -555,12 +569,9 @@ internal class StreamSession(
         }
         Log.i(TAG, "pdf stream start id=${request.id} page=$pageNumber sid=${built.input.startSid}")
         player.play()
-        if (!player.isSpeaking) {
-            streamGap.end()
-            if (!isAdvance) {
-                failPdf(request, "Audio focus unavailable.")
-            }
-        }
+        // StreamPlayer owns its lock from play through pause, stop or completion.
+        streamGap.end()
+        if (!player.isSpeaking && !isAdvance) failPdf(request, "Audio focus unavailable.")
     }
 
     private fun clearActivePdf() {

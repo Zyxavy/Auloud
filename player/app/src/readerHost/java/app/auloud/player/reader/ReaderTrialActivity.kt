@@ -78,7 +78,7 @@ class ReaderTrialActivity : ComponentActivity() {
         createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
         val source = OriginalPdfSource(FileBundleStorage(), pdf.absolutePath)
         val preview = if (intent.getBooleanExtra("speechPreview", false)) {
-            val id = "preview:" + java.util.UUID.randomUUID()
+            val id = "preview:" + requireNotNull(intent.getStringExtra("previewSession"))
             PdfPreview(source.copy(viewportId = id), 24, pdf) { lastPage = it }
         } else null
         setContent {

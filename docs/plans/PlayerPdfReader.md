@@ -100,11 +100,17 @@ WP24 implements [preview speech](../06-PlayerDesign.md#pdf-preview-speech-pdf5).
 - [ ] Show a temporary sentence highlight, refining to words only with trustworthy ranges. Follow page turns, suspend follow during browsing and offer Back to now without changing audio.
 - [ ] Verify warm startup, rapid taps, speed changes, missing voice fallback and end of document. Preserve page-only sync for legacy marks and Text view for omitted originals.
 
-### [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked
+### [~] [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked
 
 Depends on PDF5.
 
 PlaybackService owns the source, cursor and bounded speech queue independently of reader UI. Reuse StreamSession and the existing media controls. Prepare text with the screen off while suspending bitmap work for a hidden reader.
+
+WP25 adds [explicit listening resume](../06-PlayerDesign.md#background-pdf-speech-pdf6). On 2026-12-27 the isolated Core reader suite passed 8/8 on the SM-T500, Android 12, USB power (Chariot readiness 4/4, exit 0, receipt `20261227T042307181Z-a875cc50`). The service crossed page 20 to 21 while the activity was stopped and finished after recreation. A stopped reader reported no new frames during a requested page change and displayed page 19 on return. Pausing and seeking through the media controller preserved the last spoken position until resume.
+
+The first resume run crashed when a controller connected and Compose reused the wrong state slot. Keeping the playback collector in composition fixed the crash. The passing run cleared the in-memory store, recreated the activity, checked silent reopening and explicitly resumed at the saved page and sentence. This simulates loss of transient state. It does not kill the Android process. Physical screen lock, battery endurance, notifications, headset interruptions and API 24 remain open. The owner deferred lock trials.
+
+Full Player verification passed on the corrected build. The driver ran 45 tests. Core passed 2,020 JVM tests and Full passed 2,062, with three skipped per flavor. Lint, both release builds, license scans and manifest checks passed. The isolated tablet run was separate from the emulator journeys.
 
 - [ ] Lock during first synthesis, between utterances and at a page boundary. Verify notification, headset and lock-screen play, pause and skip plus sleep timer, focus loss and headset disconnect.
 - [ ] Release wake locks and work on stop, failures and timeout. Simulate UI recreation, process loss, storage loss and denied service start. Restore the last audible sentence on explicit resume.

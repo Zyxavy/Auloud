@@ -2181,3 +2181,7 @@ In Full, the user can open a pinned Sherpa model download in an external browser
 ### D-270: Keep preview speech separate from published books
 
 A selected PDF passage can be spoken before import publishes a validated book. Pass a one-use token to the playback service. Keep the source and text in the app process. Page-local sentence numbers belong to the preview session and have no meaning as bundle sentence IDs. Reuse the selected page and prepare at most one page ahead. Only a playback callback moves the spoken highlight. See [PDF5](plans/PlayerPdfReader.md) for device evidence and limitations.
+
+### D-271: Resume preview speech only after checking the saved passage
+
+Keep a single private listening position separate from the PDF viewport. Save the page, sentence, offsets and text digests on an audible callback. On explicit resume, verify the session, page count, reading order and passage before speaking. Keep the position on temporary access failures. Discard it on a confirmed mismatch. See [PDF6](plans/PlayerPdfReader.md).

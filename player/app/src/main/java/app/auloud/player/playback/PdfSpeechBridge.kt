@@ -14,8 +14,34 @@ internal data class PdfSpeechStatus(
 internal object PdfSpeechBridge {
     private var pending: Pair<String, PdfSpeechRequest>? = null
     private var active: PdfSpeechRequest? = null
+    private var resumeStore: PdfSpeechResumeStore? = null
     private val status = MutableStateFlow<PdfSpeechStatus?>(null)
     val state = status.asStateFlow()
+    private val persisted = MutableStateFlow<PdfSpeechResumeRecord?>(null)
+    val lastAudible = persisted.asStateFlow()
+
+    @Synchronized
+    fun attachStore(store: PdfSpeechResumeStore?) {
+        resumeStore = store
+        persisted.value = store?.let { runCatching { it.load() }.getOrNull() }
+    }
+
+    @Synchronized
+    fun persistedFor(sessionId: String?): PdfSpeechResumeRecord? {
+        if (sessionId.isNullOrBlank()) return null
+        return persisted.value?.takeIf { it.sessionId == sessionId }
+    }
+
+    @Synchronized
+    fun clearResume(sessionId: String) {
+        val store = resumeStore
+        if (store != null) {
+            runCatching { store.clearIfSession(sessionId) }
+            persisted.value = runCatching { store.load() }.getOrNull()
+        } else if (persisted.value?.sessionId == sessionId) {
+            persisted.value = null
+        }
+    }
 
     @Synchronized
     fun offer(request: PdfSpeechRequest): String {
@@ -47,6 +73,13 @@ internal object PdfSpeechBridge {
         if (active !== request) return
         val audible = request.audible(page, sid, text) ?: return
         status.value = PdfSpeechStatus(request.id, audible)
+        val record = pdfSpeechResumeRecord(request.id, request.pageCount, audible) ?: return
+        val store = resumeStore
+        if (store != null) {
+            runCatching { store.save(record) }.onSuccess {
+                persisted.value = record
+            }
+        }
     }
 
     @Synchronized

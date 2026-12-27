@@ -123,7 +123,15 @@ Choose **Read from here** on a selection in the preview. Player starts at the co
 
 The active sentence is drawn only when the selected or imported text matches the visible sheet. Player keeps geometry for up to two sheets. A manual scroll or selection suspends follow. **Back to now** returns to the voice without seeking. Missing geometry falls back to page-level follow. A changed page or uncertain reading order never supplies a guessed sentence position.
 
-The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start before import and speech across an empty page. Preview speech is process-local. It does not publish a partial book or write page-local sentence IDs to library progress.
+The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start before import and speech across an empty page. The active request is process-local. It does not publish a partial book or write page-local sentence IDs to library progress.
+
+### Background PDF speech (PDF6)
+
+The service prepares speech independently of the reader. A stopped reader closes its bitmap renderer. The playback service holds a bounded wake lock during preparation and hands off to the speech player when playback starts. An interrupted start or a preparation timeout releases the lock.
+
+**Resume listening** checks the preview session, page count, text of the saved page, sentence number and exact character range. Player stores the coordinates and hashes of the page and sentence in a single preference record. Starting speech in a different preview replaces this record. A paused seek or a prefetched page leaves the record unchanged. The record is written asynchronously, so abrupt process loss can leave an earlier sentence saved.
+
+Reopening alone never starts audio. A mismatch clears the stale position. Access errors leave it available for retry. See the [device checks](ui-runbook.md#background-pdf-speech-pdf6).
 
 ### Picked PDF preview (PDF2)
 

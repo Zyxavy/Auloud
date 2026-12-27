@@ -84,7 +84,8 @@ class PdfSpeechStreamTest {
     private val repo = mockk<ProgressRepository> {
         coEvery { save(any(), any(), any(), any()) } returns Result.success(Unit)
     }
-    private val scope = CoroutineScope(UnconfinedTestDispatcher())
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val scope = CoroutineScope(dispatcher)
     private val saver = ProgressSaver(
         CoroutineScope(UnconfinedTestDispatcher()), repo, { 0L }, {}, {}
     )
@@ -239,6 +240,9 @@ class PdfSpeechStreamTest {
         awaitUntil { PdfSpeechBridge.state.value?.speaking?.sid == 2 }
         assertEquals(20, PdfSpeechBridge.state.value?.speaking?.page)
         assertEquals(page20.text, PdfSpeechBridge.state.value?.speaking?.text)
+
+        callbacks[0].onPausedSeek(1)
+        assertEquals(2, PdfSpeechBridge.state.value?.speaking?.sid)
 
         // Saves are owned and suppressed (no DB entry for preview sessions).
         assertNull(s.attachedSaveOrNull(players[0]))
@@ -489,5 +493,62 @@ class PdfSpeechStreamTest {
         assertNull(PdfSpeechBridge.state.value)
         assertFalse(s.isPdfActive)
         coVerify(exactly = 0) { repo.save(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun timeoutDuringPageAdvanceReleasesBothPlayerAndGapLock() {
+        val gate = CompletableDeferred<PdfSpeechPage?>()
+        val first = pdfPage("First page.")
+        val request = takeRequest("preview:timeout", 1, 1, 2, first) { gate.await() }
+        val s = session()
+        s.startPdfSpeech(request, host.loadGeneration)
+        awaitAttached(1)
+        awaitEvent("gap-release")
+        every { voices[0].isAdvancing } returns true
+        callbacks[0].onChapterDone()
+        awaitEvent("gap-acquire", 2)
+        dispatcher.scheduler.advanceTimeBy(StreamGapLock.TIMEOUT_MS + 1)
+        dispatcher.scheduler.runCurrent()
+        awaitEvent("stopService")
+        assertEquals(2, events.count { it == "gap-release" })
+        assertEquals(1, events.count { it == "release:0" })
+        assertFalse(s.isPdfActive)
+        assertTrue(PdfSpeechBridge.state.value?.error?.contains("timed out") == true)
+        gate.complete(first)
+        assertEquals(1, voices.size)
+    }
+
+    @Test
+    fun initialFocusRefusalReleasesGapAndReportsFailure() {
+        voiceSpeaking = false
+        val request = takeRequest("preview:no-focus", 1, 1, 1, pdfPage("First.")) { null }
+        val s = session()
+        s.startPdfSpeech(request, host.loadGeneration)
+        awaitEvent("stopService")
+        assertFalse(s.isPdfActive)
+        assertEquals("Audio focus unavailable.", PdfSpeechBridge.state.value?.error)
+        assertEquals(1, events.count { it == "gap-release" })
+        assertEquals(1, events.count { it == "release:0" })
+    }
+
+    @Test
+    fun refusedFocusOnAdvanceRetainsAudiblePositionUntilResume() {
+        val request = takeRequest("preview:focus", 1, 1, 2, pdfPage("First.")) { pdfPage("Second.") }
+        val s = session()
+        s.startPdfSpeech(request, host.loadGeneration)
+        awaitEvent("gap-release")
+        callbacks.first().onSidChanged(1)
+        awaitUntil { PdfSpeechBridge.state.value?.speaking?.page == 1 }
+        voiceSpeaking = false
+        every { voices.first().isAdvancing } returns true
+        callbacks.first().onChapterDone()
+        awaitEvent("gap-release", 2)
+        assertTrue(s.isPdfActive)
+        assertEquals(1, PdfSpeechBridge.state.value?.speaking?.page)
+        callbacks.last().onSidChanged(1)
+        awaitUntil { PdfSpeechBridge.state.value?.speaking?.page == 2 }
+        callbacks.last().onStopped()
+        awaitEvent("stopService")
+        assertNull(PdfSpeechBridge.state.value)
     }
 }

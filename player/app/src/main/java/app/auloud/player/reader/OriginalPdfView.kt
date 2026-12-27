@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.auloud.player.bundle.BundleValidator
 import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Manifest
@@ -147,9 +150,14 @@ internal fun OriginalPdfView(
                 save()
             }
         }
-        LaunchedEffect(Unit) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle) {
             try {
-                pages.render(context, source)
+                // The media service can continue across pages with the screen off.
+                // Close the native renderer until there is a visible reader again.
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    pages.render(context, source)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -194,11 +202,13 @@ internal fun OriginalPdfView(
             following = pages.view.following,
             visiblePages = pages.requests().map { it.page }
         )
-        LaunchedEffect(extractPage) {
+        LaunchedEffect(lifecycle, extractPage) {
             val page = extractPage ?: return@LaunchedEffect
-            speechCache.load(page) { target ->
-                withContext(Dispatchers.IO) {
-                    PdfSelection(extractPdfGlyphs(context, source, target))
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                speechCache.load(page) { target ->
+                    withContext(Dispatchers.IO) {
+                        PdfSelection(extractPdfGlyphs(context, source, target))
+                    }
                 }
             }
         }

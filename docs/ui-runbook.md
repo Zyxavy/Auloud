@@ -214,6 +214,14 @@ The preview test long-presses the third repeated line before any import and chec
 
 For the manual journey, start a fresh 1,000-page import and jump to page 900. Select a late sentence and choose **Read from here**. Check that browsing leaves speech alone, **Back to now** returns to the highlighted sentence and a cancelled jump preserves the current voice position. Repeat after adjusting zoom, speed and voice. Stop during preparation and open a second book. Check for stale sound or highlights. Try a revoked source and an unavailable voice. Record failures separately from silent scans.
 
+## Background PDF speech (PDF6)
+
+The PDF5 reader instrumentation also stops and resumes a reader while changing pages. It checks that the stopped reader reports no new frame and shows the requested sheet on return. A second case stops the activity on page 20, waits for page 21 from the speech service, resumes and recreates the activity, and checks the remaining callback sequence. The media controller test pauses, seeks to a different sentence and confirms that only a speech callback advances listening progress. The preview test clears the in-memory resume store after playback ends, recreates the activity and checks that **Resume listening** reads the saved sentence. These activity tests leave the display on.
+
+For the separate physical trial, record the model, API, voice, battery level, charging status and power settings. Use a self-made PDF with short numbered sentences and enough pages for two hours. Lock during preparation, during a sentence and during a page change in separate trials. Verify notification, headset and lock-screen controls, focus interruptions, headset disconnect and sleep timer. Unlock after at least one page transition and compare the displayed passage to the voice. Stop, reopen the same source and check the last audible sentence independently of the viewport. Repeat with revoked access and a changed source.
+
+For endurance, unplug the tablet, record start time and charge, and leave it locked for two hours with at least two 20-page boundaries. Record the expected and observed sequence, memory samples, end charge and interruptions. Keep plugged-in runs separate from battery evidence.
+
 ## Picked PDF preview (PDF2)
 
 On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.

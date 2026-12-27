@@ -112,6 +112,7 @@ class ReaderInteractionTest {
     fun selectedPreviewStartsOnThirdOccurrenceWithoutImport() {
         val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
             .putExtra("speechPreview", true)
+            .putExtra("previewSession", java.util.UUID.randomUUID().toString())
         ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
             lateinit var activity: ReaderTrialActivity
             scenario.onActivity { activity = it }
@@ -126,6 +127,19 @@ class ReaderInteractionTest {
             check(first.page == 24 && starts.size == 3 && first.range.first == starts.last()) {
                 "Expected the third occurrence, got $first"
             }
+            await { monitor.value == null }
+            val bridge = app.auloud.player.playback.PdfSpeechBridge
+            val saved = checkNotNull(bridge.lastAudible.value)
+            check(saved.page == 24 && saved.sid > first.sid)
+            bridge.attachStore(null)
+            check(bridge.lastAudible.value == null)
+            scenario.recreate()
+            await { bridge.lastAudible.value == saved }
+            check(monitor.value == null)
+            click("Resume listening")
+            await { monitor.value?.speaking != null || monitor.value?.error != null }
+            val resumed = checkNotNull(monitor.value?.speaking) { "Resume failed: ${monitor.value?.error}" }
+            check(resumed.page == saved.page && resumed.sid == saved.sid)
             await { monitor.value == null }
         }
     }
@@ -157,6 +171,24 @@ class ReaderInteractionTest {
         send(android.view.MotionEvent.ACTION_DOWN)
         SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
         send(android.view.MotionEvent.ACTION_UP)
+    }
+
+    @Test
+    fun stoppedReaderDefersPageChangeUntilVisible() {
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(3) }
+            await { activity.lastPage == 3 }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            val before = activity.frameCount
+            instrumentation.runOnMainSync { activity.manualPage(19) }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(500)
+            check(activity.lastPage == 3 && activity.frameCount == before)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            await { activity.lastPage == 19 }
+            check(activity.fidelity)
+        }
     }
 
     @Test
