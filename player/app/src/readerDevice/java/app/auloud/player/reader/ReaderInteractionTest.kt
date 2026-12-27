@@ -95,6 +95,45 @@ class ReaderInteractionTest {
     }
 
     @Test
+    fun longPressRepeatedLineSelectsTextWithoutNavigating() {
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            instrumentation.waitForIdleSync()
+            val bounds = android.graphics.Rect()
+            fun find(node: AccessibilityNodeInfo): Boolean {
+                if (node.contentDescription?.toString() == "PDF page 7") {
+                    node.getBoundsInScreen(bounds)
+                    return true
+                }
+                return (0 until node.childCount).any { node.getChild(it)?.let(::find) == true }
+            }
+            await { instrumentation.uiAutomation.rootInActiveWindow?.let(::find) == true }
+            // The third Harbor starts at (40,80) on a 612 point wide sheet.
+            val scale = bounds.width() / 612f
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int) {
+                val event = android.view.MotionEvent.obtain(
+                    down, SystemClock.uptimeMillis(), action,
+                    bounds.left + 54 * scale, bounds.top + 76 * scale, 0
+                )
+                try {
+                    instrumentation.sendPointerSync(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            send(android.view.MotionEvent.ACTION_DOWN)
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
+            send(android.view.MotionEvent.ACTION_UP)
+            click("Select sentence")
+            click("Close selection")
+            check(activity.lastPage == 7)
+        }
+    }
+
+    @Test
     fun rapidNavigationEndsOnRequestedPage() {
         ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
             lateinit var activity: ReaderTrialActivity
@@ -123,10 +162,28 @@ class ReaderInteractionTest {
             }
             return null
         }
+        // Compose omits fully clipped controls from the accessibility tree.
+        // The 360 dp test window only exposes part of the horizontal toolbar.
+        fun scrollToolbar(node: AccessibilityNodeInfo): Boolean {
+            if (node.isScrollable && node.actionList.any {
+                    it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id ||
+                        it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+                }) {
+                val action = if (label == "Zoom out") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                return node.performAction(action)
+            }
+            return (0 until node.childCount).any { node.getChild(it)?.let(::scrollToolbar) == true }
+        }
         await {
             val root = automation.rootInActiveWindow ?: return@await false
-            root.packageName == "app.auloud.player.readerbench" &&
-                find(root, null)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            if (root.packageName != "app.auloud.player.readerbench") return@await false
+            val button = find(root, null)
+            if (button != null) return@await button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (label in listOf("Zoom in", "Zoom out", "Previous page", "Next page") && scrollToolbar(root)) {
+                instrumentation.waitForIdleSync()
+            }
+            false
         }
     }
 

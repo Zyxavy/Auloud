@@ -257,7 +257,7 @@ Open a local PDF before full import, select text on the original page and listen
 - [~] [PDF1](https://github.com/Zyxavy/Auloud/issues/84) Measure PDF opening, speech startup and text placement ([initial baseline](perf/player-pdf1.md))
 - [~] [PDF2](https://github.com/Zyxavy/Auloud/issues/85) Open the first or saved page before full import ([tablet evidence](perf/player-pdf2.md))
 - [~] [PDF3](https://github.com/Zyxavy/Auloud/issues/86) Add continuous scrolling, page turns and zoom
-- [ ] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
+- [~] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
 - [ ] [PDF5](https://github.com/Zyxavy/Auloud/issues/88) Stream from a selected sentence and follow speech on the PDF
 - [ ] [PDF6](https://github.com/Zyxavy/Auloud/issues/89) Keep PDF speech running with the screen locked
 - [ ] [PDF7](https://github.com/Zyxavy/Auloud/issues/90) Unify PDF reading, listening and generation in the library

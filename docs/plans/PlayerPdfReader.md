@@ -70,11 +70,17 @@ Workflow D Android readiness (receipt `20261223T053446430Z-c151028e`) exited 2 w
 - [ ] Restore page, viewport and preferences after rotation and reopening. Cancel obsolete renders on a fling and bound cached bytes by device budget.
 - [ ] Exercise rapid jumps, mixed sizes, giant pages, theme changes and repeated zoom on low memory. Verify page 900 never shows a stale page bitmap.
 
-### [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
+### [~] [PDF4](https://github.com/Zyxavy/Auloud/issues/87) Select text and map sentences onto original pages
 
 Depends on PDF2.
 
 Extract the requested page and bounded neighbors on demand. Retain a reversible mapping from cleaned speech text to source character ranges and line rectangles in page coordinates. Share transforms with rendering for zoom, crop, scroll and rotation.
+
+WP23 adds [selection in Original view](../06-PlayerDesign.md#original-pdf-selection-pdf4) and [device checks](../ui-runbook.md#original-pdf-selection-pdf4). The reader extracts only the pressed sheet. A new selection can reuse that sheet while it remains selected. Otherwise PDFBox needs a fresh temporary copy of the source. A selection above the 65,536 glyph limit fails without publishing a truncated passage. There is no persistent geometry cache or neighboring-page extraction yet.
+
+`.\scripts\verify.ps1 player` exited 0. All 45 automation tests passed. Core passed 1,978 JVM tests and Full passed 2,020 with three skipped in each flavor. Both passed 64 PDF tests. Lint, both release builds, license scans and manifest checks passed. The emulator journey was skipped.
+
+On 2026-12-27 the SM-T500 Android 12 reported 4/4 Chariot readiness checks (exit 0, receipt `20261227T030737602Z-6313cbc2`). The isolated Core debug performance suite passed PdfPreviewDeviceTest, PdfSelectionDeviceTest and PdfPlacementTest (3/3, placement count 1,000). The selection test used pages 1 to 7 of its own 20-page fixture. ReaderInteractionTest passed 4/4 including long-press, sentence expansion, mixed-size page 900 and rapid navigation. Two zoom checks initially timed out because Zoom out was clipped in the 360 dp window. The driver now scrolls the toolbar. Device checks still open include manual handle drags, copied contents, restricted files, recurring headers, audible starts and API 24.
 
 - [ ] Long-press, adjust selection handles, copy permitted text or choose Read from here. Route speech to the exact sentence when PDF5 lands. Test duplicate phrases, ligatures, line wraps and rotated pages.
 - [ ] Check reading order on columns and recurring headers. Flag uncertain order and offer Text view where available. Never draw a guessed match.

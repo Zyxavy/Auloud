@@ -52,6 +52,8 @@ internal fun audioPdfPage(chapter: ChapterText?, positionMs: Long, sid: Int?, le
         } }
 }
 
+data class PdfPassage(val text: String, val offset: Int)
+
 internal data class PdfSpeechTarget(val chapterIndex: Int, val sid: Int, val startMs: Long?)
 
 internal suspend fun pdfSpeechTarget(
@@ -59,10 +61,23 @@ internal suspend fun pdfSpeechTarget(
     currentIndex: Int,
     current: ChapterText?,
     chapterCount: Int,
+    selected: PdfPassage? = null,
     load: suspend (Int) -> ChapterText?
 ): PdfSpeechTarget? {
-    fun find(index: Int, chapter: ChapterText?) = chapter?.blocks?.firstNotNullOfOrNull { block ->
-        block.sentences.firstOrNull { it.page == page }?.let { PdfSpeechTarget(index, it.sid, it.startMs) }
+    fun find(index: Int, chapter: ChapterText?): PdfSpeechTarget? {
+        val sentences = chapter?.blocks?.flatMap { block -> block.sentences.filter { it.page == page } }
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val target = if (selected == null) sentences.first() else {
+            // Verify the whole page before resolving an occurrence, even for repeated quotes.
+            val (text, offset) = selected
+            if (offset !in text.indices || text[offset].isWhitespace()) return null
+            val compact = sentences.map { it.text.filterNot(Char::isWhitespace) }
+            if (compact.joinToString("") != text.filterNot(Char::isWhitespace)) return null
+            var at = text.take(offset).count { !it.isWhitespace() }
+            val position = compact.indexOfFirst { at -= it.length; at < 0 }
+            sentences.getOrNull(position) ?: return null
+        }
+        return PdfSpeechTarget(index, target.sid, target.startMs)
     }
     find(currentIndex, current)?.let { return it }
     for (index in 0 until chapterCount) {
@@ -87,7 +102,8 @@ internal fun OriginalPdfView(
     onFrame: ((Int, Bitmap) -> Unit)? = null,
     initialPage: Int = 1,
     onOpenFailure: (() -> Unit)? = null,
-    readPage: (suspend (Int) -> Boolean)? = null
+    playing: Boolean = false,
+    readPage: (suspend (Int, PdfPassage?) -> Boolean)? = null
 ) {
     val context = LocalContext.current.applicationContext
     key(source) {
@@ -152,6 +168,7 @@ internal fun OriginalPdfView(
                 if (target != pages.view.page) move(pages.view.at(target))
             }
         }
+        var pick by remember(pages.view.page, pages.error) { mutableStateOf<PdfPick?>(null) }
         var controls by remember { mutableStateOf(true) }
         var back by remember { mutableStateOf<PdfViewport?>(null) }
         val scope = rememberCoroutineScope()
@@ -201,13 +218,13 @@ internal fun OriginalPdfView(
                         if (!view.following && audioPage != null) {
                             TextButton(onClick = { move(view.copy(following = true)) }) { Text("Follow audio") }
                         }
-                        if (readPage != null) {
+                        if (readPage != null && pick == null) {
                             TextButton(enabled = !locating && last?.first?.page == view.page && pages.error == null,
                                 onClick = {
                                     locating = true
                                     scope.launch {
                                         try {
-                                            if (readPage(view.page)) {
+                                            if (readPage(view.page, null)) {
                                                 unavailable = null
                                                 if (pages.view.page == view.page) move(pages.view.copy(following = true))
                                             } else unavailable = view.page
@@ -221,10 +238,23 @@ internal fun OriginalPdfView(
                 }
                 if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
             }
+            pick?.let { selected ->
+                PdfPickBar(source, selected, readPage, playing) { started ->
+                    pick = null
+                    if (started) move(pages.view.copy(following = true))
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                PdfCanvas(pages, Modifier.fillMaxSize(), { controls = !controls }) {
+                PdfCanvas(pages, Modifier.fillMaxSize(), {
+                    if (pick != null) pick = null else controls = !controls
+                }, pick, { press ->
+                    pages.view = pages.view.copy(following = false)
+                    val previous = pick?.takeIf { it.press.page == press.page }
+                    pick = PdfPick(press, previous?.selection)
+                }) {
                     pages.view = it.copy(following = false)
                 }
+                pick?.let { PdfHandles(pages, it) }
                 if (pages.error == null && pages.requests().firstOrNull()?.let(pages::sheet) == null) {
                     CircularProgressIndicator()
                 }

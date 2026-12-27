@@ -117,6 +117,24 @@ class PdfReaderTest {
     }
 
     @Test
+    fun selectedPassageMustMatchWholePageAndResolveTheRightOccurrence() = runBlocking {
+        val chapter = ChapterTextLoader.load(
+            FakeStorage(mapOf("chapter.json" to pdfGoldenRaw())), "chapter.json"
+        ).getOrThrow()
+        val first = chapter.blocks.first()
+        val original = first.sentences.first()
+        val repeated = chapter.copy(blocks = listOf(first.copy(sentences = listOf(
+            original.copy(text = "Same."), original.copy(sid = 2, text = "Same.", startMs = 600L)
+        ))))
+        suspend fun target(text: String, at: Int) =
+            pdfSpeechTarget(1, 0, repeated, 1, PdfPassage(text, at)) { error("already loaded") }
+        assertEquals(PdfSpeechTarget(0, 2, 600L), target("Same.  Same.", 7))
+        assertNull(target("Same.", 0))
+        assertNull(target("Same. Same.", 5))
+        assertNull(target("Same. Same.", 11))
+    }
+
+    @Test
     fun livePdfSpeechStartsAtFirstSentenceOnPageAndFollowsTheVoice() = runBlocking {
         val chapter = ChapterTextLoader.load(
             FakeStorage(mapOf("chapter.json" to pdfGoldenRaw())), "chapter.json"

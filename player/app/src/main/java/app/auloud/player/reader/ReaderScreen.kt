@@ -195,7 +195,7 @@ fun ReaderScreen(
     pageBookId: String? = null,
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
-    onReadPdfPage: (suspend (Int) -> Boolean)? = null,
+    onReadPdfPage: (suspend (Int, PdfPassage?) -> Boolean)? = null,
     originalEpub: OriginalEpubSource? = null,
     originalNotice: String? = null,
     onFindInBook: (() -> Unit)? = null
@@ -308,6 +308,7 @@ fun ReaderScreen(
                     originalPdf,
                     audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
                     onManualPage = { manualPdfPage = it },
+                    playing = state.isPlaying,
                     readPage = onReadPdfPage
                 )
             }
@@ -688,7 +689,7 @@ internal fun ChapterContent(
 
 /** RD6c: bottom bar that confirms a tap-to-jump (replaces the old dialog). */
 @Composable
-private fun PlayFromHereBar(
+internal fun PlayFromHereBar(
     onJump: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier

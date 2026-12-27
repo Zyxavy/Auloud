@@ -7,6 +7,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
+import app.auloud.player.reader.OriginalPdfSource
+import app.auloud.player.reader.PdfSelection
+import app.auloud.player.reader.extractPdfGlyphs
 import app.auloud.player.storage.FileBundleStorage
 import app.auloud.player.storage.openPdfPages
 import app.auloud.player.storage.renderPage
@@ -181,17 +184,6 @@ class PdfPlacementTest {
         }
     }
 
-    private fun RectF.coversInk(bitmap: Bitmap): Boolean {
-        if (!(left >= 0 && top >= 0 && right <= bitmap.width && bottom <= bitmap.height &&
-                left < right && top < bottom)) return false
-        for (y in top.toInt() until kotlin.math.ceil(bottom).toInt()) {
-            for (x in left.toInt() until kotlin.math.ceil(right).toInt()) {
-                if (Color.red(bitmap.getPixel(x, y)) < 128) return true
-            }
-        }
-        return false
-    }
-
     private class Glyphs(page: Int) : PDFTextStripper() {
         val positions = mutableListOf<TextPosition>()
         init {
@@ -204,4 +196,56 @@ class PdfPlacementTest {
             super.processTextPosition(text)
         }
     }
+}
+
+class PdfSelectionDeviceTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun selectionOnRenderedPages() = runBlocking {
+        val file = BaselineBooks.readerPdf(context.cacheDir, 20, false)
+        val source = OriginalPdfSource(FileBundleStorage(), file.absolutePath)
+        openPdfPages(context, source.storage, source.path).use { renderer ->
+            for (page in 1..7) {
+                val map = PdfSelection(extractPdfGlyphs(context, source, page))
+                if (page == 7) {
+                    check(map.text.isBlank())
+                    continue
+                }
+                val token = when (page) {
+                    5 -> "lighthouse"
+                    6 -> "bell"
+                    else -> "harbor"
+                }
+                val start = map.text.lastIndexOf(token)
+                check(start >= 0) { "Page $page lacks $token in ${map.text.take(160)}" }
+                if (page == 6) check(start > map.text.indexOf(token))
+                if (page == 4) check(map.uncertain)
+                val bitmap = renderer.renderPage(page - 1, 1200)
+                try {
+                    for (index in start until start + token.length) {
+                        val box = map.boxes(index..index).single()
+                        val hit = map.hit((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+                        check(hit == index) { "Page $page expected $index at $box, got $hit" }
+                        val rect = RectF(box.left * bitmap.width, box.top * bitmap.height,
+                            box.right * bitmap.width, box.bottom * bitmap.height)
+                        check(rect.coversInk(bitmap)) { "No ink on page $page at $rect" }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+    }
+}
+
+private fun RectF.coversInk(bitmap: Bitmap): Boolean {
+    if (!(left >= 0 && top >= 0 && right <= bitmap.width && bottom <= bitmap.height &&
+            left < right && top < bottom)) return false
+    for (y in top.toInt() until kotlin.math.ceil(bottom).toInt()) {
+        for (x in left.toInt() until kotlin.math.ceil(right).toInt()) {
+            if (Color.red(bitmap.getPixel(x, y)) < 128) return true
+        }
+    }
+    return false
 }

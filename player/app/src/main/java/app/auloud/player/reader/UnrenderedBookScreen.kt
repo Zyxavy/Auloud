@@ -421,8 +421,8 @@ private fun UnrenderedContent(
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
             originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
-            onReadPdfPage = { page ->
-                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size) { index ->
+            onReadPdfPage = { page, selected ->
+                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size, selected) { index ->
                     ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
                 }
                 target != null && PlaybackIntents.startFromReader(

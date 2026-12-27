@@ -1,7 +1,13 @@
 ﻿package app.auloud.player.reader
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,8 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import app.auloud.player.storage.PdfSheet
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -43,15 +47,13 @@ private val inverse = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
 
 private fun DrawScope.drawSheet(sheet: PdfSheet, view: PdfViewport, top: Float, height: Float) {
     val bitmap = sheet.bitmap
-    val dx = bitmap.width * view.crop / 100
-    val dy = bitmap.height * view.crop / 100
-    val width = size.width * view.zoom
+    val frame = PdfFrame(view, size.width.roundToInt(), top, height, bitmap.width, bitmap.height)
     drawImage(
         image = bitmap.asImageBitmap(),
-        srcOffset = IntOffset(dx, dy),
-        srcSize = IntSize(bitmap.width - 2 * dx, bitmap.height - 2 * dy),
-        dstOffset = IntOffset(((size.width - width) * view.x).roundToInt(), top.roundToInt()),
-        dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+        srcOffset = frame.crop,
+        srcSize = frame.source,
+        dstOffset = frame.origin,
+        dstSize = frame.size,
         colorFilter = if (view.night) inverse else null
     )
 }
@@ -61,8 +63,12 @@ internal fun PdfCanvas(
     pages: PdfPages,
     modifier: Modifier,
     toggle: () -> Unit,
+    pick: PdfPick?,
+    select: (PdfPress) -> Unit,
     browse: (PdfViewport) -> Unit
 ) {
+    val onTap by rememberUpdatedState(toggle)
+    val onSelect by rememberUpdatedState(select)
     val vertical = rememberScrollableState { delta ->
         val before = pages.view
         val after = before.scroll(delta, pages.count, pages.pane.height, pages::height)
@@ -83,6 +89,7 @@ internal fun PdfCanvas(
     val enabled = pages.count > 0 && pages.error == null
     Canvas(modifier.clipToBounds().onSizeChanged { pages.pane = it }
         .semantics {
+            onClick("Toggle PDF controls") { onTap(); true }
             contentDescription = "PDF page ${pages.lastGood?.first?.page ?: pages.view.page}"
             if (enabled) {
                 fun pan(delta: Float): Boolean {
@@ -131,7 +138,15 @@ internal fun PdfCanvas(
                     if (next in 1..pages.count) browse(view.at(next))
                 }
             })
-        .clickable(onClickLabel = "Toggle PDF controls", onClick = toggle)
+        .pointerInput(enabled) {
+            detectTapGestures(onTap = { onTap() }, onLongPress = { point ->
+                for ((page, frame) in pages.visibleFrames()) {
+                    val hit = frame.page(point) ?: continue
+                    onSelect(PdfPress(page, hit))
+                    break
+                }
+            })
+        }
     ) {
         val view = pages.view
         val wanted = pages.requests()
@@ -151,6 +166,18 @@ internal fun PdfCanvas(
             pages.sheet(key)?.let { drawSheet(it, view, top, h) }
             if (view.paged) break
             top += h
+        }
+        if (pick != null) pages.visibleFrames()[pick.press.page]?.let { frame ->
+            clipRect(
+                frame.origin.x.toFloat(), frame.origin.y.toFloat(),
+                (frame.origin.x + frame.size.width).toFloat(), (frame.origin.y + frame.size.height).toFloat()
+            ) {
+                for (box in pick.boxes) {
+                    val start = frame.screen(box.left, box.top)
+                    val end = frame.screen(box.right, box.bottom)
+                    drawRect(Color(0x663889ff), start, Size(end.x - start.x, end.y - start.y))
+                }
+            }
         }
         pages.drawn.trySend(shown to current)
     }

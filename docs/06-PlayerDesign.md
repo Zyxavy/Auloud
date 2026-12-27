@@ -111,6 +111,12 @@ Android PdfRenderer renders serially, starting with the requested page, then the
 
 The bitmap cache uses one eighth of maximum heap, clamped to 12–24 MiB. Each bitmap’s long edge is at most 1,200 pixels. Player can skip lower-priority pages to retain the current one. The last good frame, work in progress and Android display references can consume memory outside the cache.
 
+### Original PDF selection (PDF4)
+
+Long-press a visible word to request text for that sheet. Selection uses the same integer crop and destination rectangles as the bitmap. Drag either endpoint or choose **Select sentence**. Selection is transient and suspends follow. The document stays visible if extraction fails, copying is restricted or the page has no text.
+
+For an unrendered book, **Read from here** resolves the selection against the full page of imported sentences, ignoring whitespace. Character position disambiguates repeated text. An uncertain reading order or a mismatch prevents a selected jump. During playback, **Play from here?** asks for confirmation. Closing the selection restores the page-level action.
+
 ### Picked PDF preview (PDF2)
 
 **Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.

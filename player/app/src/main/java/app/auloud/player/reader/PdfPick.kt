@@ -1,0 +1,153 @@
+package app.auloud.player.reader
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import app.auloud.player.ui.TextButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+internal data class PdfPress(val page: Int, val point: Offset)
+
+internal class PdfPick(val press: PdfPress, val cached: PdfSelection? = null) {
+    var message by mutableStateOf("Selecting text…")
+    var selection by mutableStateOf<PdfSelection?>(null)
+    var range by mutableStateOf(IntRange.EMPTY)
+    val boxes by derivedStateOf { selection?.boxes(range).orEmpty() }
+}
+
+internal fun PdfPages.visibleFrames(): Map<Int, PdfFrame> {
+    if (error != null || count == 0 || pane.width == 0) return emptyMap()
+    val shown = view.scroll(0f, count, pane.height, ::height)
+    var top = -shown.y * height(view.page)
+    val frames = mutableMapOf<Int, PdfFrame>()
+    for (key in requests()) {
+        if (top >= pane.height) break
+        val h = height(key.page)
+        val bitmap = sheet(key)?.bitmap
+        if (bitmap != null) frames[key.page] = PdfFrame(view, pane.width, top, h, bitmap.width, bitmap.height)
+        else if (key.page == view.page) break
+        if (view.paged) break
+        top += h
+    }
+    return frames
+}
+
+@Composable
+internal fun PdfPickBar(
+    source: OriginalPdfSource, pick: PdfPick,
+    read: (suspend (Int, PdfPassage?) -> Boolean)?, playing: Boolean, close: (Boolean) -> Unit
+) = key(pick) {
+    val scope = rememberCoroutineScope()
+    var finding by remember { mutableStateOf(false) }
+    val context = LocalContext.current.applicationContext
+    val clipboard = LocalClipboardManager.current
+    LaunchedEffect(pick) {
+        val (page, point) = pick.press
+        try {
+            val map = pick.cached ?: withContext(Dispatchers.IO) {
+                PdfSelection(extractPdfGlyphs(context, source, page))
+            }
+            val offset = map.hit(point.x, point.y)
+            pick.message = when {
+                map.text.isBlank() -> "No selectable text on this page."
+                offset == null -> "Press and hold a word to select it."
+                else -> {
+                    pick.range = map.word(offset)
+                    pick.selection = map
+                    if (map.uncertain) "Check reading order. Try Text view if available." else ""
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            pick.message = "Text access is restricted."
+        } catch (_: Exception) {
+            pick.message = "Cannot load text on this page."
+        } catch (_: OutOfMemoryError) {
+            pick.message = "Not enough memory to select text."
+        }
+    }
+    val map = pick.selection
+    var confirming by remember(pick.range) { mutableStateOf(false) }
+    fun play() {
+        if (read == null || map == null || finding) return
+        finding = true
+        confirming = false
+        val selected = PdfPassage(map.text, pick.range.first)
+        scope.launch {
+            try {
+                if (read(pick.press.page, selected)) close(true)
+                else pick.message = "Cannot match this selection. Try Text view."
+            } finally {
+                finding = false
+            }
+        }
+    }
+    if (confirming) {
+        PlayFromHereBar(onJump = ::play, onCancel = { confirming = false })
+    } else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { close(false) }) { Text("Close selection") }
+        if (map != null) {
+            if (read != null && !map.uncertain) {
+                TextButton(enabled = !finding, onClick = {
+                    if (playing) confirming = true else play()
+                }) { Text(if (finding) "Finding text..." else "Read from here") }
+            }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(map.text.substring(pick.range))) }) { Text("Copy") }
+            TextButton(onClick = { pick.range = map.sentence(pick.range.first) }) { Text("Select sentence") }
+        }
+        Text(pick.message)
+    }
+}
+
+@Composable
+internal fun BoxScope.PdfHandles(pages: PdfPages, pick: PdfPick) {
+    val map = pick.selection ?: return
+    val frame = pages.visibleFrames()[pick.press.page] ?: return
+    for (start in listOf(true, false)) {
+        val offset = if (start) pick.range.first else pick.range.last
+        val box = map.boxes(offset..offset).firstOrNull() ?: continue
+        val anchor = frame.screen(if (start) box.left else box.right, if (start) box.top else box.bottom)
+        if (frame.page(anchor) == null || anchor.x !in 0f..pages.pane.width.toFloat() ||
+            anchor.y !in 0f..pages.pane.height.toFloat()) continue
+        val center = frame.screen((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+        val latest by rememberUpdatedState(center)
+        Canvas(Modifier.align(Alignment.TopStart).offset {
+            IntOffset(anchor.x.roundToInt() - 24.dp.roundToPx(),
+                anchor.y.roundToInt() - (if (start) 32 else 16).dp.roundToPx())
+        }.size(48.dp).semantics { contentDescription = if (start) "Selection start" else "Selection end" }
+            .pointerInput(pick, pages.view, pages.pane) {
+                var cursor = Offset.Zero
+                detectDragGestures(onDragStart = { cursor = latest }) { change, delta ->
+                    change.consume()
+                    cursor += delta
+                    val point = frame.page(cursor) ?: return@detectDragGestures
+                    val hit = map.hit(point.x, point.y) ?: return@detectDragGestures
+                    val word = map.word(hit)
+                    val old = pick.range
+                    if (start && word.first <= old.last) pick.range = word.first..old.last
+                    if (!start && word.last >= old.first) pick.range = old.first..word.last
+                }
+            }) { drawCircle(Color(0xff2673db), 8.dp.toPx()) }
+    }
+}

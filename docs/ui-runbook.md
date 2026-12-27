@@ -190,6 +190,18 @@ adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderIn
 
 The mixed-size case requests the rapid sequence above, repeats button zoom twice and checks pages 899 and 900, bitmap fidelity and height. The rapid navigation byte total measures rendered output. It cannot establish cache occupancy or first legible paint.
 
+## Original PDF selection (PDF4)
+
+Use the isolated reader APK pair and ReaderInteractionTest above. Long-press the third repeated line on page 7 of the reader fixture, choose **Select sentence** and close the selection. Check that the page stays at 7. Also drag each handle across lines, copy into a local scratch field and compare the exact passage. Repeat after crop, zoom and rotation. In continuous mode, select a word on the lower visible sheet. Confirm that browsing and selection leave the audio position alone.
+
+With the isolated performance APK pair, run the production extractor on the self-made PDF1 pages. The test checks the pixel ink under selected characters, hit offsets, rotated and cropped sheets, column uncertainty, dehyphenation, repeated text and the image-only page.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.ingest.PdfSelectionDeviceTest app.auloud.player.performance.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Check the restricted-copy and missing-source states separately. Neither should expose copied text. On an imported unrendered PDF, select the second of two repeated sentences. Check **Read from here**, cancel a jump during playback, then confirm it and listen for the sentence after the second occurrence. A mismatch should leave playback alone.
+
 ## Picked PDF preview (PDF2)
 
 On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.
