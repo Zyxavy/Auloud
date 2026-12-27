@@ -18,8 +18,15 @@ internal enum class VoiceDownload(
 ) {
     Balanced(VoiceTier.Balanced, VerifiedVoicePacks.LESSAC_MEDIUM, 67_230_653,
         "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e"),
+    Joe(VoiceTier.Balanced, VerifiedVoicePacks.JOE, 67_169_394,
+        "261b903a1fb2ce621e2b5b14233cd41223c3b9f9590f896c11daee4df22d9bd3"),
     High(VoiceTier.High, VerifiedVoicePacks.NANO_FP32, 63_815_222,
         "16092117bfe591ddcd58d078e1454603b8e1caea46f85653b2c2efae76bd883e");
+
+    fun installed(liveIds: Set<String>): Boolean = when (tier) {
+        VoiceTier.Balanced -> "piper:${pack.modelFileName.removeSuffix(".onnx")}" in liveIds
+        else -> liveIds.any { it.startsWith("${tier.engine}:") }
+    }
 
     val url get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/${pack.id}.tar.bz2"
 }

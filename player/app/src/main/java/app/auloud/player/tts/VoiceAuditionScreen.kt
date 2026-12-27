@@ -336,7 +336,7 @@ private fun tierDescription(tier: VoiceTier, state: UiState): String {
     if (tier == VoiceTier.Light) {
         return if (options.available(tier)) "Offline Android voices" else "Install an offline Android voice"
     }
-    val pack = if (tier == VoiceTier.Balanced) "Piper Lessac Medium" else "Kitten Nano FP32"
+    val pack = if (tier == VoiceTier.Balanced) "Piper (Lessac or Joe)" else "Kitten Nano FP32"
     val speed = options.speeds[tier]
     return when {
         state.checkingPacks -> "Checking $pack..."

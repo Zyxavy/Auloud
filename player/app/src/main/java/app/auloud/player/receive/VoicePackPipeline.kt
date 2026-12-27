@@ -1,5 +1,6 @@
 package app.auloud.player.receive
 
+import app.auloud.player.tts.JOE_MEDIUM
 import app.auloud.player.tts.LESSAC_MEDIUM_MODEL_SHA256
 import app.auloud.player.tts.LESSAC_MEDIUM_TOKENS_SHA256
 import app.auloud.player.tts.NANO_FP32_MODEL_SHA256
@@ -82,6 +83,27 @@ object VerifiedVoicePacks {
         espeakCanonicalSha256 = P3_ESPEAK_CANONICAL_SHA256
     )
 
+    val JOE = VerifiedVoicePackSpec(
+        id = "vits-piper-${JOE_MEDIUM.voiceStem}",
+        displayName = "Piper Joe Medium",
+        modelFileName = "${JOE_MEDIUM.voiceStem}.onnx",
+        requiredFiles = mapOf(
+            "${JOE_MEDIUM.voiceStem}.onnx" to VerifiedFileSpec(63_149_198L, JOE_MEDIUM.modelSha256),
+            "tokens.txt" to VerifiedFileSpec(899L, JOE_MEDIUM.tokensSha256)
+        ),
+        optionalFiles = mapOf(
+            "${JOE_MEDIUM.voiceStem}.onnx.json" to VerifiedFileSpec(
+                4_794L, "3d6d5410b3795cb1950595247ef8f06190719e6fdbfa3a2356d8ec368e1aad33"
+            ),
+            "MODEL_CARD" to VerifiedFileSpec(
+                280L, "d38223ba9381592ee7aeee49da1b61047121db1ad1761973ce0b88ff3e14041b"
+            )
+        ),
+        espeakFileCount = P3_ESPEAK_FILE_COUNT,
+        espeakTotalBytes = P3_ESPEAK_TOTAL_BYTES,
+        espeakCanonicalSha256 = P3_ESPEAK_CANONICAL_SHA256
+    )
+
     val NANO_FP32 = VerifiedVoicePackSpec(
         id = "kitten-nano-en-v0_8-fp32",
         displayName = "Kitten Nano FP32",
@@ -115,7 +137,7 @@ object VerifiedVoicePacks {
         espeakCanonicalSha256 = P3_ESPEAK_CANONICAL_SHA256
     )
 
-    val P3_CATALOG: List<VerifiedVoicePackSpec> = listOf(LESSAC_MEDIUM, NANO_FP32)
+    val P3_CATALOG: List<VerifiedVoicePackSpec> = listOf(LESSAC_MEDIUM, JOE, NANO_FP32)
 
     internal data class ExtractedFile(
         val relPath: String,

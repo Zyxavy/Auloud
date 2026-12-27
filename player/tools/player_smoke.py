@@ -255,10 +255,16 @@ def visible_voice(device):
 EXPERIMENT = "Three live voices (experimental)"
 
 
+def open_settings(device):
+    node = device.find("Library navigation", match=lambda item: named("Open menu")(item) or named("Settings")(item))
+    if named("Open menu")(node):
+        device.tap_node(node)
+    device.tap("Settings")
+
+
 def open_experiment(device):
     device.launch()
-    device.tap("Open menu")
-    device.tap("Settings")
+    open_settings(device)
     return device.row(EXPERIMENT, "checkable", scroll=True)
 
 
@@ -298,8 +304,7 @@ def remove_test_favorite(device, label, code):
 
 @journey("voice-search")
 def voice_search(device):
-    device.tap("Open menu")
-    device.tap("Settings")
+    open_settings(device)
     device.tap("Choose voices", scroll=True)
     device.tap("Narrator voice")
     search_box(device)

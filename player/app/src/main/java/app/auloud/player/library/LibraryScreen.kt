@@ -122,7 +122,7 @@ fun LibraryScreen(
     onToggleFavorite: (String) -> Unit,
     onSelectFilter: (LibraryFilter) -> Unit,
     /** Opens the host navigation menu from the top-bar hamburger button. */
-    onOpenMenu: () -> Unit = {}
+    onOpenMenu: (() -> Unit)? = null
 ) {
     var pendingDelete by remember { mutableStateOf<BookUiModel?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -288,7 +288,7 @@ private fun LibraryTopBar(
     onSearchQueryChange: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
-    onOpenMenu: () -> Unit,
+    onOpenMenu: (() -> Unit)?,
     isScanning: Boolean,
     activeFilter: LibraryFilter,
     onSelectFilter: (LibraryFilter) -> Unit,
@@ -369,7 +369,7 @@ private fun LibraryTopBar(
             ) {
                 val centerTitle = maxWidth >= 460.dp
                 if (centerTitle) {
-                    IconButton(
+                    if (onOpenMenu != null) IconButton(
                         onClick = onOpenMenu,
                         modifier = Modifier.align(Alignment.CenterStart)
                     ) {
@@ -412,7 +412,7 @@ private fun LibraryTopBar(
                         modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onOpenMenu) {
+                        if (onOpenMenu != null) IconButton(onClick = onOpenMenu) {
                             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                                 AuloudIcon(R.drawable.ic_menu, "Open menu")
                             }

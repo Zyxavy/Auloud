@@ -69,7 +69,7 @@ internal fun VoiceDownloads(liveIds: Set<String>, enabled: Boolean, onInstalled:
             }
         }
     }
-    val missing = VoiceDownload.entries.filter { voice -> liveIds.none { it.startsWith("${voice.tier.engine}:") } }
+    val missing = VoiceDownload.entries.filterNot { it.installed(liveIds) }
     if (missing.isNotEmpty()) {
         SectionHeader("Download voices")
         Column(Modifier.padding(horizontal = 16.dp)) {

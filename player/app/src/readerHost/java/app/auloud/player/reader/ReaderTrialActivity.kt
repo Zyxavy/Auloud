@@ -165,17 +165,25 @@ class ReaderTrialActivity : ComponentActivity() {
                                 onFavorite = { favoriteIds = favorites.toggleFavorite(book.id) },
                                 onGenerate = { libraryAction = "detail-generate:${book.id}" }
                             ) else {
-                                LibraryScreen(
-                                    state = LibraryUiState(hasPermission = true, books = books,
-                                        filter = filter, favoriteBookIds = favoriteIds),
-                                    onToggleFavorite = { favoriteIds = favorites.toggleFavorite(it) },
-                                    onSelectFilter = { filter = it },
-                                    onRescan = {}, onRetryPermission = {},
-                                    onBookSelected = { showDetails = true },
-                                    onContinueBook = { id, mode -> libraryAction = "$mode:$id" },
-                                    onGenerateBook = { libraryAction = "generate:$it" },
-                                    savedReaderMode = ReaderMode.Read
+                                val tabs = listOf(
+                                    app.auloud.player.NavTab("Settings", app.auloud.player.R.drawable.ic_settings, false, true) {
+                                        libraryAction = "settings"
+                                    }
                                 )
+                                app.auloud.player.LibraryNavigation(tabs) { openMenu ->
+                                    LibraryScreen(
+                                        onOpenMenu = openMenu,
+                                        state = LibraryUiState(hasPermission = true, books = books,
+                                            filter = filter, favoriteBookIds = favoriteIds),
+                                        onToggleFavorite = { favoriteIds = favorites.toggleFavorite(it) },
+                                        onSelectFilter = { filter = it },
+                                        onRescan = {}, onRetryPermission = {},
+                                        onBookSelected = { showDetails = true },
+                                        onContinueBook = { id, mode -> libraryAction = "$mode:$id" },
+                                        onGenerateBook = { libraryAction = "generate:$it" },
+                                        savedReaderMode = ReaderMode.Read
+                                    )
+                                }
                             }
                         }
                     } else if (preview != null) {

@@ -97,6 +97,31 @@ class ReaderInteractionTest {
     }
 
     @Test
+    fun hamburgerRestoresCollapsedLibrarySidebar() {
+        val context = instrumentation.targetContext
+        assumeTrue(context.resources.configuration.screenWidthDp >= 600)
+        val prefs = app.auloud.player.settings.PrefsNavStore.fromContext(context)
+        val previous = prefs.railCollapsed()
+        try {
+            prefs.setRailCollapsed(true)
+            val intent = Intent(context, ReaderTrialActivity::class.java).putExtra("libraryTrial", true)
+            ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+                click("Open menu")
+                click("Settings")
+                scenario.onActivity { check(it.libraryAction == "settings") }
+                click("Hide navigation")
+                await { prefs.railCollapsed() }
+                scenario.recreate()
+                click("Open menu")
+                await { !prefs.railCollapsed() }
+                click("Hide navigation")
+            }
+        } finally {
+            prefs.setRailCollapsed(previous)
+        }
+    }
+
+    @Test
     fun shelfOpensDetailsAndReadsTheSelectedDocument() {
         val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
             .putExtra("libraryTrial", true)

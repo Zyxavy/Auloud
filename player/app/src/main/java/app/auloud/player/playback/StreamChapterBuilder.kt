@@ -119,7 +119,7 @@ internal class StreamChapterBuilder(
             speechCacheBookId = manifest.id,
             canFallback = store.voiceTier() != null && BookVoices.usesGlobalPair(manifest),
             refusalMessage =
-                "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
+                "Live speech needs Android voices, Piper (Lessac or Joe) or Kitten Nano FP32 for both roles. " +
                     "Choose voices or render this chapter.",
             voiceOverrides = { installed, dialogue ->
                 selection.overrides?.let {
@@ -162,7 +162,7 @@ internal class StreamChapterBuilder(
             speechCacheBookId = null,
             canFallback = store.voiceTier() != null,
             refusalMessage =
-                "Live speech needs Android voices, Piper Lessac Medium or Kitten Nano FP32 for both roles. " +
+                "Live speech needs Android voices, Piper (Lessac or Joe) or Kitten Nano FP32 for both roles. " +
                     "Choose voices in Settings.",
             voiceOverrides = { _, _ -> emptyMap() },
         )

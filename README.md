@@ -145,7 +145,7 @@ Player has two build flavors. `core` uses Android voices and is Apache-2.0. `ful
 
 ### Add offline voices
 
-In Full, open **Settings > Choose voices**. Tap **Download Balanced** for Piper Lessac Medium (67 MB) or **Download High** for Kitten Nano FP32 (64 MB). Your browser downloads the pack from the upstream project. Return to Voices, tap **Install downloaded pack** and choose the original `.tar.bz2` file in Downloads. Leave it compressed. Player checks the file before installation. Select the voice tier to try it or use **Check device speed** for a recommendation.
+In Full, open **Settings > Choose voices**. Choose **Download Balanced** for Piper Joe Medium (a deeper male US voice) or Piper Lessac Medium, each about 67 MB. **Download High** offers Kitten Nano FP32 (64 MB). Your browser downloads the pack from the upstream project. Return to Voices, tap **Install downloaded pack** and choose the original `.tar.bz2` file in Downloads. Leave it compressed. Player checks the file before installation. Select **Balanced** and choose **Joe** under **Narrator**. If both Piper packs are installed, you can choose Lessac separately for **Dialogue**. Use **Check device speed** for a tier recommendation.
 
 You can also download [Balanced](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2) or [High](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-fp32.tar.bz2) on a computer and copy the file to Downloads. Each model has its own [terms](docs/perf/player-p3.md#model-provenance).
 

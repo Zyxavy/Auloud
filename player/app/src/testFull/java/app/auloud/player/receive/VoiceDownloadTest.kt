@@ -23,7 +23,17 @@ class VoiceDownloadTest {
     }
 
     @Test
-    fun bothOfficialDownloadsInstallOnceAndRejectTampering() = runBlocking {
+    fun piperDownloadsAreIndependent() {
+        val lessac = setOf("piper:en_US-lessac-medium")
+        val joe = setOf("piper:en_US-joe-medium")
+        assertTrue(VoiceDownload.Balanced.installed(lessac))
+        assertFalse(VoiceDownload.Joe.installed(lessac))
+        assertTrue(VoiceDownload.Joe.installed(joe))
+        assertFalse(VoiceDownload.Balanced.installed(joe))
+    }
+
+    @Test
+    fun officialDownloadsInstallOnceAndRejectTampering() = runBlocking {
         val source = System.getenv("AULOUD_VOICE_ARCHIVES") ?: return@runBlocking
         val cache = root.newFolder()
         val models = root.newFolder()
@@ -41,6 +51,18 @@ class VoiceDownloadTest {
             }
             assertTrue(damaged is VoicePackOutcome.Failed)
             assertTrue(cache.listFiles()!!.isEmpty())
+        }
+        val packs = app.auloud.player.tts.ModelPacks.scan(listOf(models))
+        val abis = listOf("arm64-v8a")
+        val joe = "piper:en_US-joe-medium"
+        val lessac = "piper:en_US-lessac-medium"
+        val live = app.auloud.player.tts.eligibleLiveVoiceIds(packs, abis)
+        assertTrue(VoiceDownload.entries.all { it.installed(live) })
+        val driver = checkNotNull(app.auloud.player.tts.neuralStreamDriver(packs, joe, lessac, abis = abis))
+        try {
+            assertEquals(setOf(joe, lessac), driver.offlineVoiceNames())
+        } finally {
+            driver.shutdown()
         }
     }
 }

@@ -9,9 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import app.auloud.player.library.DocumentDetails
 import app.auloud.player.library.LocalPdfCovers
 import app.auloud.player.library.PdfCovers
@@ -280,7 +277,6 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 composable(ROUTE_LIBRARY) {
                                     var detailsId by rememberSaveable { mutableStateOf<String?>(null) }
-                                    var menu by remember { mutableStateOf(false) }
                                     val details = state.books.firstOrNull { it.id == detailsId && !it.isMissing }
                                     if (details != null) {
                                         DocumentDetails(
@@ -293,22 +289,6 @@ class MainActivity : ComponentActivity() {
                                         )
                                         return@composable
                                     }
-                                    Box {
-                                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                            tabs.forEach { tab ->
-                                                DropdownMenuItem(
-                                                    text = { Text(tab.label) },
-                                                    leadingIcon = {
-                                                        androidx.compose.material3.Icon(
-                                                            androidx.compose.ui.res.painterResource(tab.icon), null
-                                                        )
-                                                    },
-                                                    enabled = tab.enabled,
-                                                    onClick = { menu = false; tab.onClick() }
-                                                )
-                                            }
-                                        }
-                                    }
                                     val readerModeStore = remember {
                                         PrefsReaderModeStore.fromContext(applicationContext)
                                     }
@@ -319,54 +299,56 @@ class MainActivity : ComponentActivity() {
                                     }
                                     val playback = barState?.collectAsState(NowPlayingState())?.value
                                     val loadedBook = state.books.firstOrNull { it.id == loadedBookId }
-                                    Column(Modifier.fillMaxSize()) {
-                                        if (importState == ImportUiState.Idle) {
-                                            importLauncher.recentName?.let { name ->
-                                                app.auloud.player.ui.TextButton(onClick = importLauncher::resumePdf) {
-                                                    androidx.compose.material3.Text("Resume PDF · $name", maxLines = 1)
+                                    LibraryNavigation(tabs) { openMenu ->
+                                        Column(Modifier.fillMaxSize()) {
+                                            if (importState == ImportUiState.Idle) {
+                                                importLauncher.recentName?.let { name ->
+                                                    app.auloud.player.ui.TextButton(onClick = importLauncher::resumePdf) {
+                                                        androidx.compose.material3.Text("Resume PDF · $name", maxLines = 1)
+                                                    }
                                                 }
                                             }
-                                        }
-                                        LibraryScreen(
-                                            onOpenMenu = { menu = true },
-                                            state = state,
-                                            onRescan = libraryViewModel::rescan,
-                                            onRetryPermission = libraryViewModel::onRetryPermission,
-                                            onBookSelected = {
-                                                detailsId = it
-                                            },
-                                            onContinueBook = { bookId, mode ->
-                                                navController.navigate(bookRoute(bookId, mode)) { launchSingleTop = true }
-                                            },
-                                            savedReaderMode = state.continueBook?.book?.let { recent ->
-                                                val fallback = if (isListenAvailable(recent.renderState)) {
-                                                    readerModeStore.mode()
-                                                } else ReaderMode.Read
-                                                readerModeStore.bookMode(recent.id, fallback)
-                                            } ?: ReaderMode.Read,
-                                            onImportDocument = importLauncher::launchPicker,
-                                            onReceiveWifi = {
-                                                navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
-                                            },
-                                            onDeleteBook = libraryViewModel::deleteBook,
-                                            onToggleFavorite = libraryViewModel::toggleFavorite,
-                                            onSelectFilter = libraryViewModel::selectFilter,
-                                            onGenerateBook = { id ->
-                                                navController.navigate(generateAudioRoute(id)) { launchSingleTop = true }
-                                            },
-                                            onAirBookId = if (playback?.isPlaying == true) loadedBookId else null,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (barController != null && playback != null &&
-                                            playback.isConnected && loadedBook != null
-                                        ) {
-                                            NowPlayingBar(
-                                                book = loadedBook,
-                                                chapterTitle = playback.chapterTitle,
-                                                isPlaying = playback.isPlaying,
-                                                onOpen = { goTab(bookRoute(loadedBook.id)) },
-                                                onToggle = barController::playOrRestart
+                                            LibraryScreen(
+                                                onOpenMenu = openMenu,
+                                                state = state,
+                                                onRescan = libraryViewModel::rescan,
+                                                onRetryPermission = libraryViewModel::onRetryPermission,
+                                                onBookSelected = {
+                                                    detailsId = it
+                                                },
+                                                onContinueBook = { bookId, mode ->
+                                                    navController.navigate(bookRoute(bookId, mode)) { launchSingleTop = true }
+                                                },
+                                                savedReaderMode = state.continueBook?.book?.let { recent ->
+                                                    val fallback = if (isListenAvailable(recent.renderState)) {
+                                                        readerModeStore.mode()
+                                                    } else ReaderMode.Read
+                                                    readerModeStore.bookMode(recent.id, fallback)
+                                                } ?: ReaderMode.Read,
+                                                onImportDocument = importLauncher::launchPicker,
+                                                onReceiveWifi = {
+                                                    navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
+                                                },
+                                                onDeleteBook = libraryViewModel::deleteBook,
+                                                onToggleFavorite = libraryViewModel::toggleFavorite,
+                                                onSelectFilter = libraryViewModel::selectFilter,
+                                                onGenerateBook = { id ->
+                                                    navController.navigate(generateAudioRoute(id)) { launchSingleTop = true }
+                                                },
+                                                onAirBookId = if (playback?.isPlaying == true) loadedBookId else null,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                            if (barController != null && playback != null &&
+                                                playback.isConnected && loadedBook != null
+                                            ) {
+                                                NowPlayingBar(
+                                                    book = loadedBook,
+                                                    chapterTitle = playback.chapterTitle,
+                                                    isPlaying = playback.isPlaying,
+                                                    onOpen = { goTab(bookRoute(loadedBook.id)) },
+                                                    onToggle = barController::playOrRestart
+                                                )
+                                            }
                                         }
                                     }
                                 }

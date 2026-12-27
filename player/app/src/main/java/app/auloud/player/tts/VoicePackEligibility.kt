@@ -40,8 +40,14 @@ internal data class KittenPackSpec(
     val maxSpeakers: Int = NANO_FP32_SPEAKER_COUNT,
 )
 
+internal val JOE_MEDIUM = PiperPackSpec(
+    voiceStem = "en_US-joe-medium",
+    modelSha256 = "5c262f54364ad8c75e5c536c2fba9a54a7375b605fcb14a3876013247a1caa6c",
+    tokensSha256 = "da19d3f9a439574f66c072baafced1d1c79f42d8c5981619ea9274a7ab0dbba5",
+)
+
 internal data class NeuralPackPolicy(
-    val piper: PiperPackSpec = PiperPackSpec(),
+    val piper: List<PiperPackSpec> = listOf(PiperPackSpec(), JOE_MEDIUM),
     val kitten: KittenPackSpec = KittenPackSpec(),
 )
 
@@ -50,8 +56,10 @@ internal val DEFAULT_NEURAL_PACK_POLICY = NeuralPackPolicy()
 internal data class VerifiedPiperPack(
     val dir: File,
     val model: File,
-    val voiceId: String,
-)
+    val spec: PiperPackSpec,
+) {
+    val voiceId get() = spec.voiceId
+}
 
 internal data class VerifiedKittenPack(
     val pack: KittenPack,
@@ -99,14 +107,14 @@ internal fun parseCanonicalKittenSid(voiceId: String): Int? {
 
 internal fun verifySelectedPiperPack(
     packs: List<ModelPack>,
-    spec: PiperPackSpec = DEFAULT_NEURAL_PACK_POLICY.piper,
+    spec: PiperPackSpec = PiperPackSpec(),
     sha256: (File) -> String? = ::sha256HexOrNull,
 ): VerifiedPiperPack? {
     val selected = selectPiperPack(packs, spec.voiceStem) ?: return null
     if (!hasNonEmptyEspeakData(selected.espeakDir)) return null
     if (sha256(selected.tokens) != spec.tokensSha256) return null
     if (sha256(selected.model) != spec.modelSha256) return null
-    return VerifiedPiperPack(selected.dir, selected.model, spec.voiceId)
+    return VerifiedPiperPack(selected.dir, selected.model, spec)
 }
 
 internal fun verifyKittenPack(
@@ -141,7 +149,7 @@ internal fun verifyEligibleLiveVoiceIds(
 ): Set<String> {
     if (!supportsNeuralAbis(abis)) return emptySet()
     val out = LinkedHashSet<String>()
-    verifySelectedPiperPack(packs, policy.piper, sha256)?.let { out.add(it.voiceId) }
+    policy.piper.mapNotNullTo(out) { verifySelectedPiperPack(packs, it, sha256)?.voiceId }
     verifySelectedKittenPack(packs, policy.kitten, sha256)?.let { out.addAll(it.voiceIds) }
     return out
 }

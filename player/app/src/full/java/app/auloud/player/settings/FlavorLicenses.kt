@@ -62,7 +62,7 @@ val flavorLicenses: List<LicenseEntry> = listOf(
         "Piper voice packs",
         "sideloaded by you",
         "per-pack license",
-        "Copied with a file manager into /Auloud/models/, never bundled. " +
+        "Installed separately. Joe Medium uses a CC0 dataset. " +
             "Each pack has its own license (check its MODEL_CARD). Proof " +
             "voices: en_US-lessac-low (research/non-commercial), " +
             "en_US-ljspeech-medium (public domain), en_US-kathleen-low (CC0)."

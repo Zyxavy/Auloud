@@ -80,7 +80,7 @@ class CachedSpeechEngineTest {
         val sessions = SpeechSessions(storage)
         val data = folder.newFolder(PIPER_ESPEAK_DIRNAME)
         val rules = File(data, "rules").apply { writeText("a") }
-        val pack = VerifiedPiperPack(folder.root, File(folder.root, "voice"), voice.id)
+        val pack = VerifiedPiperPack(folder.root, File(folder.root, "voice"), PiperPackSpec())
         suspend fun load() = BookSpeech("book", sessions).piper(engine, pack).synthesize("word", voice, 1f)
         assertEquals(load(), load())
         assertEquals(1, calls)
