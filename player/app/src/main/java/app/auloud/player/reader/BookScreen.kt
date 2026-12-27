@@ -108,6 +108,7 @@ fun BookScreen(
     modifier: Modifier = Modifier,
     progress: ProgressRepository,
     continueMode: ReaderMode? = null,
+    openGeneration: Boolean = false,
     onBookChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -135,7 +136,9 @@ fun BookScreen(
     }
     val modeStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
     // RD5c: a saved Read (old setting) opens as Read along; Read is no longer offered.
-    var mode by remember(book.id) { mutableStateOf(shownMode(modeStore.bookMode(book.id))) }
+    var mode by remember(book.id, continueMode) {
+        mutableStateOf(shownMode(modeStore.bookMode(book.id), continueMode))
+    }
     // CP3: shared chapter list for both branches (null = not loaded yet,
     // emptyList = manifest unreadable). Loaded once per book here; the
     // reader branch keeps its own textPaths load unchanged below.
@@ -234,6 +237,7 @@ fun BookScreen(
             loadSignals = loadSignals,
             onRetryLoading = { loadTick++ },
             continueMode = continueMode,
+            openGeneration = openGeneration,
             onBookChanged = onBookChanged
         )
         return

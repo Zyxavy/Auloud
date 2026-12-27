@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.auloud.player.library.PrefsLibraryFavoritesStore
 import app.auloud.player.ui.theme.readerColors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,6 +24,32 @@ import org.junit.Test
 
 class ReaderInteractionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test
+    fun libraryActionsTargetTheSameDeviceBook() {
+        val favorites = PrefsLibraryFavoritesStore.fromContext(instrumentation.targetContext)
+        favorites.setFavorite("harbor", false)
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("libraryTrial", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            for ((label, action) in listOf("Read" to "Read", "Listen" to "Listen", "Generate audiobook" to "generate")) {
+                click("More options for Harbor")
+                click(label)
+                await { activity.libraryAction == "$action:harbor" }
+            }
+            click("Add Harbor to favorites")
+            await { favorites.isFavorite("harbor") }
+            scenario.recreate()
+            click("Favorites")
+            click("Remove Harbor from favorites")
+            await { !favorites.isFavorite("harbor") }
+            click("Show all books")
+            click("More options for Harbor")
+            click("Read")
+        }
+    }
 
     @Test
     fun highlightZoomRotateAndNavigate() {

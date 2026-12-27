@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -34,10 +35,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
@@ -97,7 +102,11 @@ fun LibraryScreen(
     onDeleteBook: (String) -> Unit = {},
     /** RD4: the book that is playing now (its card shows the On air chip), or null. */
     onAirBookId: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opens audio generation for eligible none/partial books; defaults to [onBookSelected]. */
+    onGenerateBook: (String) -> Unit = onBookSelected,
+    onToggleFavorite: (String) -> Unit,
+    onSelectFilter: (LibraryFilter) -> Unit
 ) {
     if (!state.hasPermission) {
         NoPermissionState(onRetryPermission, modifier)
@@ -134,11 +143,17 @@ fun LibraryScreen(
                     icon = R.drawable.ic_menu_book
                 )
                 else -> LibraryBooks(
-                    state,
-                    onBookSelected,
+                    state = state,
+                    visibleBooks = state.visibleBooks,
+                    activeFilter = state.filter,
+                    effectiveFavoriteIds = state.favoriteBookIds,
+                    onSelectFilter = onSelectFilter,
+                    onBookSelected = onBookSelected,
+                    onContinueBook = onContinueBook,
+                    onGenerateBook = onGenerateBook,
+                    onToggleFavorite = onToggleFavorite,
                     onDeleteRequest = { pendingDelete = it },
                     onAirBookId = onAirBookId,
-                    onContinueBook = onContinueBook,
                     savedReaderMode = savedReaderMode,
                     modifier = Modifier.weight(1f)
                 )
@@ -189,55 +204,136 @@ fun LibraryScreen(
 @Composable
 private fun LibraryBooks(
     state: LibraryUiState,
+    visibleBooks: List<BookUiModel>,
+    activeFilter: LibraryFilter,
+    effectiveFavoriteIds: Set<String>,
+    onSelectFilter: (LibraryFilter) -> Unit,
     onBookSelected: (String) -> Unit,
+    onContinueBook: (String, ReaderMode) -> Unit,
+    onGenerateBook: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
     onAirBookId: String?,
-    onContinueBook: (String, ReaderMode) -> Unit,
     savedReaderMode: ReaderMode,
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val contentPadding = PaddingValues(
-            start = SCREEN_PADDING, end = SCREEN_PADDING, top = SCREEN_PADDING, bottom = FAB_CLEARANCE
-        )
-        if (libraryLayoutFor(maxWidth.value.toInt()) == LibraryLayout.Grid) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumnsFor(maxWidth.value.toInt())),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp)
-            ) {
-                state.continueBook?.let { recent ->
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook)
+    val continueBook = when (activeFilter) {
+        LibraryFilter.All, LibraryFilter.Recent -> state.continueBook
+        LibraryFilter.Favorites -> state.continueBook?.takeIf { it.book.id in effectiveFavoriteIds }
+    }
+    Column(modifier = modifier.fillMaxSize()) {
+        if (state.books.isNotEmpty()) {
+            LibraryFilterBar(
+                selected = activeFilter,
+                onSelect = onSelectFilter
+            )
+        }
+        if (activeFilter != LibraryFilter.All && visibleBooks.isEmpty()) {
+            val (headline, body) = libraryFilterEmptyCopy(activeFilter)
+            EmptyState(
+                headline = headline,
+                body = body,
+                actionLabel = "Show all books",
+                onAction = { onSelectFilter(LibraryFilter.All) },
+                icon = if (activeFilter == LibraryFilter.Favorites) R.drawable.ic_voice_star else R.drawable.ic_menu_book,
+                modifier = Modifier.weight(1f)
+            )
+            return@Column
+        }
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val topPadding = if (state.books.isNotEmpty()) 8.dp else SCREEN_PADDING
+            val contentPadding = PaddingValues(
+                start = SCREEN_PADDING, end = SCREEN_PADDING, top = topPadding, bottom = FAB_CLEARANCE
+            )
+            val showErrors = activeFilter == LibraryFilter.All && state.errors.isNotEmpty()
+            if (libraryLayoutFor(maxWidth.value.toInt()) == LibraryLayout.Grid) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumnsFor(maxWidth.value.toInt())),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = contentPadding,
+                    horizontalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(GRID_GAP_DP.dp)
+                ) {
+                    continueBook?.let { recent ->
+                        item(key = "continue-book", span = { GridItemSpan(maxLineSpan) }) {
+                            ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook)
+                        }
+                    }
+                    items(visibleBooks, key = { it.id }) { book ->
+                        BookCard(
+                            book = book,
+                            onBookSelected = onBookSelected,
+                            onRead = { onContinueBook(book.id, ReaderMode.Read) },
+                            onListen = { onContinueBook(book.id, ReaderMode.Listen) },
+                            onGenerate = { onGenerateBook(book.id) },
+                            onToggleFavorite = { onToggleFavorite(book.id) },
+                            onDeleteRequest = onDeleteRequest,
+                            onAir = book.id == onAirBookId
+                        )
+                    }
+                    if (showErrors) {
+                        item(key = "skipped-header", span = { GridItemSpan(maxLineSpan) }) { SkippedHeader() }
+                        items(state.errors.size, key = { "error:$it" }, span = { GridItemSpan(maxLineSpan) }) {
+                            ImportErrorRow(state.errors[it])
+                        }
                     }
                 }
-                items(state.books, key = { it.id }) { book ->
-                    BookCard(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
-                }
-                if (state.errors.isNotEmpty()) {
-                    item(key = "skipped-header", span = { GridItemSpan(maxLineSpan) }) { SkippedHeader() }
-                    items(state.errors.size, key = { "error:$it" }, span = { GridItemSpan(maxLineSpan) }) {
-                        ImportErrorRow(state.errors[it])
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+                    continueBook?.let { recent ->
+                        item(key = "continue-book") {
+                            ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook)
+                        }
+                    }
+                    items(visibleBooks, key = { it.id }) { book ->
+                        BookRow(
+                            book = book,
+                            onBookSelected = onBookSelected,
+                            onRead = { onContinueBook(book.id, ReaderMode.Read) },
+                            onListen = { onContinueBook(book.id, ReaderMode.Listen) },
+                            onGenerate = { onGenerateBook(book.id) },
+                            onToggleFavorite = { onToggleFavorite(book.id) },
+                            onDeleteRequest = onDeleteRequest,
+                            onAir = book.id == onAirBookId
+                        )
+                    }
+                    if (showErrors) {
+                        item(key = "skipped-header") { SkippedHeader() }
+                        // Index keys: error labels are display names (two folders can
+                        // share a tail like "Auloud"), so the dir alone is not unique.
+                        items(state.errors.size, key = { index -> "error:$index" }) { index ->
+                            ImportErrorRow(state.errors[index])
+                        }
                     }
                 }
             }
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-                state.continueBook?.let { recent ->
-                    item { ContinueBookRow(recent, recent.mode(savedReaderMode), onContinueBook) }
-                }
-                items(state.books, key = { it.id }) { book ->
-                    BookRow(book, onBookSelected, onDeleteRequest, book.id == onAirBookId)
-                }
-                if (state.errors.isNotEmpty()) {
-                    item(key = "skipped-header") { SkippedHeader() }
-                    // Index keys: error labels are display names (two folders can
-                    // share a tail like "Auloud"), so the dir alone is not unique.
-                    items(state.errors.size, key = { index -> "error:$index" }) { index ->
-                        ImportErrorRow(state.errors[index])
-                    }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryFilterBar(
+    selected: LibraryFilter,
+    onSelect: (LibraryFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val filters = LibraryFilter.entries
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = SCREEN_PADDING, vertical = 8.dp)
+    ) {
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+        ) {
+            filters.forEachIndexed { index, filter ->
+                SegmentedButton(
+                    selected = selected == filter,
+                    onClick = { onSelect(filter) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = filters.size)
+                ) {
+                    Text(filter.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -246,16 +342,11 @@ private fun LibraryBooks(
 
 @Composable
 private fun ContinueBookRow(recent: ContinueBook, mode: ReaderMode, onContinue: (String, ReaderMode) -> Unit) {
-    val label = when (mode) {
-        ReaderMode.Read -> "Read or listen live"
-        ReaderMode.Listen -> "Listen"
-        ReaderMode.ReadListen -> "Read along"
-    }
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         AuloudListRow(
             label = "Continue ${recent.book.title}",
             modifier = Modifier.clickable(role = Role.Button) { onContinue(recent.book.id, mode) },
-            supporting = "Chapter ${recent.chapterIndex + 1} · $label"
+            supporting = continueSupportingText(recent, mode)
         )
     }
 }
@@ -269,7 +360,7 @@ private fun SkippedHeader() {
     )
 }
 
-/** Status chip, the job text ("Rendering 42%") and the stale text, as plain lines. */
+/** Status chip, job/stale text, progress line (timed or streaming) and progress bar. */
 @Composable
 private fun BookMeta(book: BookUiModel, onAir: Boolean) {
     // On air replaces the status chip: both together wrap and make the card taller than its neighbours.
@@ -287,6 +378,15 @@ private fun BookMeta(book: BookUiModel, onAir: Boolean) {
             color = MaterialTheme.colorScheme.error
         )
     } else {
+        libraryProgressText(book)?.let { progressLine ->
+            Text(
+                text = progressLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         // Null for stream-only books (no ms to map): no bar, not 0%.
         book.progressFraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
     }
@@ -296,6 +396,10 @@ private fun BookMeta(book: BookUiModel, onAir: Boolean) {
 private fun BookCard(
     book: BookUiModel,
     onBookSelected: (String) -> Unit,
+    onRead: () -> Unit,
+    onListen: () -> Unit,
+    onGenerate: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
     onAir: Boolean,
     modifier: Modifier = Modifier
@@ -305,17 +409,40 @@ private fun BookCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // The overflow button overlays the cover's top-end corner so the title keeps the full column width.
+        // Favorite and overflow buttons overlay the cover's top corners so the title keeps the full column width.
         var menuOpen by remember { mutableStateOf(false) }
         Box {
             BookCover(book, Modifier.width(COVER_WIDTH_DP.dp).height((COVER_WIDTH_DP * 3 / 2).dp), titleTopInset = 52.dp)
             // The menu anchors to the whole cover so it opens from the cover's left edge, not over the next book.
             Box(Modifier.matchParentSize().align(Alignment.TopStart)) {
-                BookDeleteMenu(menuOpen, { menuOpen = false }) { onDeleteRequest(book) }
+                BookActionsMenu(
+                    book = book,
+                    open = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    onRead = onRead,
+                    onListen = onListen,
+                    onGenerate = onGenerate,
+                    onToggleFavorite = onToggleFavorite,
+                    onDelete = { onDeleteRequest(book) }
+                )
             }
-            BookOverflowMenu(book, Modifier.align(Alignment.TopEnd).padding(4.dp), onCover = true, onOpen = { menuOpen = true }) {
-                onDeleteRequest(book)
-            }
+            BookFavoriteButton(
+                book = book,
+                onToggle = onToggleFavorite,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                onCover = true
+            )
+            BookOverflowMenu(
+                book = book,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                onCover = true,
+                onOpen = { menuOpen = true },
+                onRead = onRead,
+                onListen = onListen,
+                onGenerate = onGenerate,
+                onToggleFavorite = onToggleFavorite,
+                onDelete = { onDeleteRequest(book) }
+            )
         }
         Column(Modifier.width(COVER_WIDTH_DP.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -335,6 +462,10 @@ private fun BookCard(
 private fun BookRow(
     book: BookUiModel,
     onBookSelected: (String) -> Unit,
+    onRead: () -> Unit,
+    onListen: () -> Unit,
+    onGenerate: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDeleteRequest: (BookUiModel) -> Unit,
     onAir: Boolean,
     modifier: Modifier = Modifier
@@ -357,17 +488,56 @@ private fun BookRow(
             )
             BookMeta(book, onAir)
         }
-        BookOverflowMenu(book) { onDeleteRequest(book) }
+        BookFavoriteButton(book = book, onToggle = onToggleFavorite)
+        BookOverflowMenu(
+            book = book,
+            onRead = onRead,
+            onListen = onListen,
+            onGenerate = onGenerate,
+            onToggleFavorite = onToggleFavorite,
+            onDelete = { onDeleteRequest(book) }
+        )
     }
 }
 
-/** One 48 dp "More options" button; Delete is the only item, and it still asks to confirm. */
+@Composable
+private fun BookFavoriteButton(
+    book: BookUiModel,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCover: Boolean = false
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (book.isFavorite) scheme.primary else scheme.onSurface
+    CompositionLocalProvider(LocalContentColor provides tint) {
+        IconToggleButton(
+            checked = book.isFavorite,
+            onCheckedChange = { onToggle() },
+            modifier = if (onCover) modifier.background(scheme.surfaceContainerHigh, CircleShape) else modifier
+        ) {
+            AuloudIcon(
+                id = if (book.isFavorite) R.drawable.ic_voice_star_filled else R.drawable.ic_voice_star,
+                contentDescription = if (book.isFavorite) {
+                    "Remove ${book.title} from favorites"
+                } else {
+                    "Add ${book.title} to favorites"
+                }
+            )
+        }
+    }
+}
+
+/** One 48 dp "More options" button with explicit Read, Listen, Generate audiobook, Favorite and Delete actions. */
 @Composable
 private fun BookOverflowMenu(
     book: BookUiModel,
     modifier: Modifier = Modifier,
     onCover: Boolean = false,
     onOpen: () -> Unit = {},
+    onRead: () -> Unit,
+    onListen: () -> Unit,
+    onGenerate: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDelete: () -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
@@ -382,14 +552,48 @@ private fun BookOverflowMenu(
                 modifier = if (onCover) Modifier.background(scheme.surfaceContainerHigh, CircleShape) else Modifier
             )
         }
-        // On a cover the card owns the menu (BookDeleteMenu) so it can anchor to the whole cover.
-        if (!onCover) BookDeleteMenu(open, { open = false }, onDelete)
+        // On a cover the card owns the menu (BookActionsMenu) so it can anchor to the whole cover.
+        if (!onCover) {
+            BookActionsMenu(
+                book = book,
+                open = open,
+                onDismiss = { open = false },
+                onRead = onRead,
+                onListen = onListen,
+                onGenerate = onGenerate,
+                onToggleFavorite = onToggleFavorite,
+                onDelete = onDelete
+            )
+        }
     }
 }
 
 @Composable
-private fun BookDeleteMenu(open: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit) {
+private fun BookActionsMenu(
+    book: BookUiModel,
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onRead: () -> Unit,
+    onListen: () -> Unit,
+    onGenerate: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit
+) {
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        if (canOpenBook(book)) {
+            DropdownMenuItem(text = { Text("Read") }, onClick = { onDismiss(); onRead() })
+            DropdownMenuItem(text = { Text("Listen") }, onClick = { onDismiss(); onListen() })
+            if (canGenerateAudiobook(book)) {
+                DropdownMenuItem(
+                    text = { Text("Generate audiobook") },
+                    onClick = { onDismiss(); onGenerate() }
+                )
+            }
+        }
+        DropdownMenuItem(
+            text = { Text(if (book.isFavorite) "Remove from favorites" else "Add to favorites") },
+            onClick = { onDismiss(); onToggleFavorite() }
+        )
         DropdownMenuItem(text = { Text("Delete") }, onClick = { onDismiss(); onDelete() })
     }
 }
@@ -506,8 +710,15 @@ private fun NoPermissionState(onRetryPermission: () -> Unit, modifier: Modifier 
 private fun BookCardLargeText() = app.auloud.player.ui.theme.AuloudTheme(app.auloud.player.ui.theme.ThemeMode.Light) {
     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background) {
         BookCard(
-            BookUiModel("b", "A Rather Long Book Title For Large Text", "A. Writer", null, 3_000_000L, 0.3f, false, "dir"),
-            {}, {}, onAir = false, modifier = Modifier.padding(16.dp)
+            book = BookUiModel("b", "A Rather Long Book Title For Large Text", "A. Writer", null, 3_000_000L, 0.3f, false, "dir"),
+            onBookSelected = {},
+            onRead = {},
+            onListen = {},
+            onGenerate = {},
+            onToggleFavorite = {},
+            onDeleteRequest = {},
+            onAir = false,
+            modifier = Modifier.padding(16.dp)
         )
     }
 }

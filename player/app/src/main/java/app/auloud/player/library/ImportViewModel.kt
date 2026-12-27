@@ -6,6 +6,9 @@ import app.auloud.player.ingest.ImportReport
 import app.auloud.player.ingest.IngestOutcome
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.auloud.player.playback.PdfSpeaking
+import app.auloud.player.playback.PdfSpeechBridge
+import app.auloud.player.playback.PdfSpeechStatus
 import app.auloud.player.reader.OriginalPdfSource
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -94,6 +97,7 @@ internal class PdfPreview(
     val privateCopy: File? = null,
     private val savePage: (Int) -> Unit
 ) {
+    @Volatile
     var page = initialPage
         private set
     private val firstFrame = CompletableDeferred<Unit>()
@@ -112,6 +116,9 @@ internal class PdfPreview(
         if (valid) action()
     }
 
+    @Synchronized
+    fun isValid(): Boolean = valid
+
     fun shown(number: Int) = ifValid {
         page = number
         savePage(number)
@@ -126,15 +133,41 @@ internal typealias PickDocument = suspend (
     preview: suspend (PdfPreview) -> Unit
 ) -> File
 
-class ImportViewModel(
+internal data class PdfImportHandoffEvent(
+    val bookId: String,
+    val bundleDir: String,
+    val isDuplicate: Boolean,
+    val previewSessionId: String,
+    val previewPage: Int,
+    val sourceFile: File,
+    val speechUpdatedAtMs: Long?,
+    val isDismiss: Boolean,
+    val sessionState: PdfHandoffSessionState
+)
+
+internal typealias PdfImportHandoff = suspend (PdfImportHandoffEvent) -> Unit
+
+class ImportViewModel internal constructor(
     private val runImport: RunImport,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     externalScope: CoroutineScope? = null,
     /** OPEN4: stamp source for the silence line; tests pin it. */
     private val clock: () -> Long = System::currentTimeMillis,
     /** Overflow lines (past the 50 the screen lists) go here once per result; tests inject a spy. */
-    private val logOverflow: (String) -> Unit = { android.util.Log.i("AuloudImport", it) }
+    private val logOverflow: (String) -> Unit = { android.util.Log.i("AuloudImport", it) },
+    private val onPdfHandoff: PdfImportHandoff = {},
+    private val speechStatusFlow: StateFlow<PdfSpeechStatus?> = PdfSpeechBridge.state
 ) : ViewModel() {
+
+    private data class PendingPdfHandoff(
+        val bookId: String,
+        val bundleDir: String,
+        val isDuplicate: Boolean,
+        val preview: PdfPreview,
+        val previewSessionId: String,
+        val sourceFile: File,
+        val sessionState: PdfHandoffSessionState
+    )
 
     private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val state: StateFlow<ImportUiState> = _state
@@ -144,11 +177,26 @@ class ImportViewModel(
     private val scope: CoroutineScope by lazy { externalScope ?: viewModelScope }
 
     private var job: Job? = null
+    private var handoffJob: Job? = null
+    private var speechWatchJob: Job? = null
+    private var pendingHandoff: PendingPdfHandoff? = null
+    @Volatile
+    private var observedSpeechSessionId: String? = null
+    @Volatile
+    private var observedSpeaking: PdfSpeaking? = null
+    @Volatile
+    private var observedSpeechAtMs: Long? = null
     private val _pdf = MutableStateFlow<PdfPreview?>(null)
     internal val pdf: StateFlow<PdfPreview?> = _pdf
     private var retryPick: (() -> Boolean)? = null
 
     internal fun retry() = retryPick?.invoke() ?: false
+
+    internal fun verifiedPendingSessionRawId(): String? {
+        val pending = pendingHandoff ?: return null
+        if (!pending.sessionState.verifiedApplied) return null
+        return previewRawSessionId(pending.previewSessionId)
+    }
 
     /**
      * Starts copying [copySource] then importing it. Returns false without
@@ -161,18 +209,26 @@ class ImportViewModel(
     internal fun startPicked(displayName: String, pick: PickDocument): Boolean {
         if (job?.isCompleted == false) return false
         retryPick = { startPicked(displayName, pick) }
+        pendingHandoff = null
+        stopSpeechWatch()
         _pdf.value?.invalidate()
         _state.value = ImportUiState.Copying(displayName)
         job = scope.launch(ioDispatcher) {
             var scratch: File? = null
             try {
+                handoffJob?.join()
                 val copied = try {
                     pick({ bytes ->
                         _state.value = ImportUiState.Copying(displayName, bytes)
                     }) { preview ->
                         currentCoroutineContext().ensureActive()
-                        preview.onInvalidated = { _pdf.compareAndSet(preview, null) }
+                        preview.onInvalidated = {
+                            if (_pdf.compareAndSet(preview, null)) {
+                                stopSpeechWatch()
+                            }
+                        }
                         _pdf.value = preview
+                        startSpeechWatch(preview.source.viewportId)
                         preview.awaitFrame()
                     }
                 } catch (e: CancellationException) {
@@ -207,9 +263,22 @@ class ImportViewModel(
                     is IngestOutcome.Imported -> {
                         logPast(MAX_LISTED_ON_SCREEN, "drop", outcome.report.drops)
                         logPast(MAX_LISTED_ON_SCREEN, "warning", outcome.report.warnings)
+                        runOutcomeHandoff(
+                            bookId = outcome.report.bookId,
+                            bundleDir = outcome.report.bundleDir,
+                            isDuplicate = false,
+                            copied = copied
+                        )
                     }
                     is IngestOutcome.Failed -> logPast(MAX_LISTED_ON_SCREEN, "detail", outcome.errors)
-                    is IngestOutcome.Duplicate -> Unit
+                    is IngestOutcome.Duplicate -> {
+                        runOutcomeHandoff(
+                            bookId = outcome.bookId,
+                            bundleDir = outcome.bundleDir,
+                            isDuplicate = true,
+                            copied = copied
+                        )
+                    }
                 }
                 _state.value = when (outcome) {
                     is IngestOutcome.Imported -> ImportUiState.Succeeded(outcome.report)
@@ -222,9 +291,11 @@ class ImportViewModel(
                     )
                 }
             } catch (e: CancellationException) {
+                pendingHandoff = null
                 _state.value = ImportUiState.Cancelled
                 throw e
             } catch (e: Exception) {
+                pendingHandoff = null
                 _state.value = ImportUiState.Failed(
                     displayName = displayName,
                     headline = "Import failed.",
@@ -244,6 +315,85 @@ class ImportViewModel(
         return true
     }
 
+    private fun startSpeechWatch(sessionId: String?) {
+        stopSpeechWatch()
+        if (sessionId.isNullOrBlank()) return
+        observedSpeechSessionId = sessionId
+        observedSpeaking = null
+        observedSpeechAtMs = null
+        speechWatchJob = scope.launch(ioDispatcher) {
+            speechStatusFlow.collect { status ->
+                val speaking = status?.takeIf { it.id == sessionId && it.error == null }?.speaking
+                if (speaking != null && speaking != observedSpeaking) {
+                    observedSpeaking = speaking
+                    observedSpeechAtMs = clock()
+                } else if (speaking == null) {
+                    observedSpeaking = null
+                }
+            }
+        }
+    }
+
+    private fun stopSpeechWatch() {
+        speechWatchJob?.cancel()
+        speechWatchJob = null
+        observedSpeechSessionId = null
+        observedSpeaking = null
+        observedSpeechAtMs = null
+    }
+
+    private fun currentSpeechTimestamp(sessionId: String): Long? {
+        val status = speechStatusFlow.value
+        val activeSpeaking = status?.takeIf { it.id == sessionId && it.error == null }?.speaking
+        if (activeSpeaking != null &&
+            (observedSpeechSessionId != sessionId || activeSpeaking != observedSpeaking)
+        ) {
+            observedSpeechSessionId = sessionId
+            observedSpeaking = activeSpeaking
+            observedSpeechAtMs = clock()
+        }
+        return observedSpeechAtMs.takeIf { observedSpeechSessionId == sessionId }
+    }
+
+    private suspend fun runOutcomeHandoff(
+        bookId: String,
+        bundleDir: String,
+        isDuplicate: Boolean,
+        copied: File
+    ) {
+        val preview = _pdf.value?.takeIf { it.isValid() } ?: return
+        val sessionId = preview.source.viewportId ?: return
+        val sourceFile = preview.privateCopy ?: copied
+        val sessionState = PdfHandoffSessionState()
+        val event = PdfImportHandoffEvent(
+            bookId = bookId,
+            bundleDir = bundleDir,
+            isDuplicate = isDuplicate,
+            previewSessionId = sessionId,
+            previewPage = preview.page,
+            sourceFile = sourceFile,
+            speechUpdatedAtMs = currentSpeechTimestamp(sessionId),
+            isDismiss = false,
+            sessionState = sessionState
+        )
+        try {
+            onPdfHandoff(event)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort handoff must never fail a validated import or duplicate result.
+        }
+        pendingHandoff = PendingPdfHandoff(
+            bookId = bookId,
+            bundleDir = bundleDir,
+            isDuplicate = isDuplicate,
+            preview = preview,
+            previewSessionId = sessionId,
+            sourceFile = sourceFile,
+            sessionState = sessionState
+        )
+    }
+
     private fun logPast(limit: Int, kind: String, items: List<String>) {
         items.drop(limit).forEach { logOverflow("$kind: $it") }
     }
@@ -259,14 +409,46 @@ class ImportViewModel(
      */
     fun reset() {
         if (job?.isActive == true) return
+        val pending = pendingHandoff
+        pendingHandoff = null
+        val finalPage = pending?.preview?.page
+        val speechAtMs = pending?.let { currentSpeechTimestamp(it.previewSessionId) }
+        stopSpeechWatch()
         _pdf.value?.invalidate()
         retryPick = null
         _state.value = ImportUiState.Idle
+        if (pending != null && finalPage != null) {
+            val previous = handoffJob
+            handoffJob = scope.launch(ioDispatcher) {
+                previous?.join()
+                try {
+                    onPdfHandoff(
+                        PdfImportHandoffEvent(
+                            bookId = pending.bookId,
+                            bundleDir = pending.bundleDir,
+                            isDuplicate = pending.isDuplicate,
+                            previewSessionId = pending.previewSessionId,
+                            previewPage = finalPage,
+                            sourceFile = pending.sourceFile,
+                            speechUpdatedAtMs = speechAtMs,
+                            isDismiss = true,
+                            sessionState = pending.sessionState
+                        )
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort dismiss handoff must never crash result dismissal.
+                }
+            }
+        }
     }
 
     /** Cancels a running import when the ViewModel is finally dropped (not on rotation). */
     public override fun onCleared() {
         job?.cancel()
+        stopSpeechWatch()
+        handoffJob?.cancel()
     }
 
 

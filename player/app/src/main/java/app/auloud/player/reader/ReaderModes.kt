@@ -15,8 +15,11 @@ package app.auloud.player.reader
  */
 
 /** RD5c: Read is no longer offered; a saved Read opens as Read along (no pause, no play). */
-fun shownMode(saved: ReaderMode): ReaderMode =
-    if (saved == ReaderMode.Read) ReaderMode.ReadListen else saved
+fun shownMode(saved: ReaderMode, requested: ReaderMode? = null): ReaderMode =
+    when (val mode = requested ?: saved) {
+        ReaderMode.Read -> ReaderMode.ReadListen
+        else -> mode
+    }
 
 /** Entering Read pauses the audio; leaving it resumes (the screens do this). */
 fun shouldPauseForMode(mode: ReaderMode): Boolean = mode == ReaderMode.Read

@@ -339,7 +339,7 @@ object IngestPipeline {
         try {
             tempDir = temp
             return ImportLocks.withBookLock(bookId) {
-                findDuplicate(storage, booksRoot, sha)?.let { existing ->
+                findDuplicate(storage, booksRoot, bookId, sha)?.let { existing ->
                     return@withBookLock IngestOutcome.Duplicate(existing.first, existing.second)
                 }
 
@@ -544,14 +544,16 @@ object IngestPipeline {
     }
 
     /**
-     * Duplicate scan by source hash over the already-imported manifests
-     * (fast reject before any chapter work). Returns the existing book id
+     * Match the device id as well as the bytes. Scribe and range bundles
+     * can share a source hash but have different chapter and sentence ids.
+     * Reject duplicates before chapter work. Returns the existing book id
      * plus bundle dir, or null. Unreadable entries are skipped (rescan
      * reports them); only storage-listing failure aborts the import.
      */
     private fun findDuplicate(
         storage: BundleStorage,
         booksRoot: String,
+        bookId: String,
         sha: String
     ): Pair<String, String>? {
         val dirs = try {
@@ -570,7 +572,7 @@ object IngestPipeline {
             } catch (_: Exception) {
                 continue
             }
-            if (manifest.source?.sha256?.lowercase() == sha.lowercase()) {
+            if (manifest.id == bookId && manifest.source?.sha256.equals(sha, ignoreCase = true)) {
                 return Pair(manifest.id, dir)
             }
         }

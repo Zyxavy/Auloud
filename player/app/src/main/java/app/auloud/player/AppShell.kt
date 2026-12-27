@@ -24,6 +24,8 @@ const val ROUTE_RECEIVE = "receive"
 const val ROUTE_SPIKE = "spike"
 const val ARG_BOOK_ID = "bookId"
 const val ARG_CONTINUE_MODE = "continueMode"
+internal const val GENERATE_AUDIO = "generate"
+internal fun generateAudioRoute(bookId: String) = "book/$bookId/$GENERATE_AUDIO"
 
 fun bookRoute(bookId: String, continueMode: ReaderMode? = null) = "book/$bookId/${continueMode?.name ?: "open"}"
 

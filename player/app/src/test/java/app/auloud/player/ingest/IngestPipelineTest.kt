@@ -947,6 +947,39 @@ class IngestPipelineTest {
     }
 
     @Test
+    fun pdfDuplicateRequiresDeviceIdentityAndUnchangedBytes() = runBlocking {
+        val pdf = File(temp.root, "harbor.pdf").apply { writeText("%PDF-1 Harbor") }
+        val storage = MemStorage()
+        val library = MemLibrary()
+        suspend fun pick() = runPdfImport(
+            pdf, FakePdfBook(listOf("A ship arrived in the harbor.")), storage, library
+        ).first
+        val first = (pick() as IngestOutcome.Imported).report
+        assertEquals(first.bookId, (pick() as IngestOutcome.Duplicate).bookId)
+        assertEquals(1, library.books.size)
+
+        // A new library contains only two non-device manifests for these bytes.
+        val other = MemStorage()
+        val manifest = storage.readText(first.bundleDir + "/manifest.json")
+        val root = first.bundleDir.substringBeforeLast('/')
+        for (name in listOf("scribe", "range")) {
+            val id = java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString()
+            val raw = manifest.replace(first.bookId, id)
+            assertEquals(id, BundleParser.parseText(raw).getOrThrow().id)
+            other.writeBytes("$root/$name/manifest.json", raw.toByteArray())
+        }
+        val imported = runPdfImport(pdf, FakePdfBook(listOf("A ship arrived in the harbor.")), other).first
+        assertEquals(first.bookId, (imported as IngestOutcome.Imported).report.bookId)
+        assertEquals(3, other.listBundleDirs(root).size)
+
+        pdf.writeText("%PDF-2 Changed harbor")
+        val changed = (pick() as IngestOutcome.Imported).report
+        assertTrue(changed.bookId != first.bookId)
+        assertEquals(2, library.books.size)
+        assertEquals(changed.bookId, (pick() as IngestOutcome.Duplicate).bookId)
+    }
+
+    @Test
     fun pdfImport_writesPdfBundleAndRoundTrips() = runBlocking {
         val pdf = File(temp.root, "tiny.pdf")
         pdf.writeBytes(byteArrayOf(37, 80, 68, 70, 45))

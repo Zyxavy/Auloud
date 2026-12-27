@@ -36,6 +36,9 @@ class RoomProgressRepository(
     override suspend fun load(bookId: String): Result<ProgressEntity?> =
         runBoundary { progressDao.load(bookId) }
 
+    override suspend fun saveIfUnchanged(expected: ProgressEntity?, next: ProgressEntity): Result<Boolean> =
+        runBoundary { progressDao.replaceIfUnchanged(expected, next.copy(updatedAt = now())) }
+
     override fun observeAll(): Flow<Map<String, ProgressEntity>> =
         progressDao.observeAll()
             .map { rows -> rows.associateBy { it.bookId } }

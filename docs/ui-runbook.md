@@ -222,6 +222,14 @@ For the separate physical trial, record the model, API, voice, battery level, ch
 
 For endurance, unplug the tablet, record start time and charge, and leave it locked for two hours with at least two 20-page boundaries. Record the expected and observed sequence, memory samples, end charge and interruptions. Keep plugged-in runs separate from battery evidence.
 
+## PDF library actions (PDF7)
+
+Use a self-made text PDF with numbered sentences. Listen from a late sentence, browse to another page without moving audio and let preparation finish. Reopen the book through **Read** and check the browsed page. Use **Listen** and compare the first audible sentence with the saved passage. Repeat after process restart. A mismatch must never guess between repeated passages.
+
+Pick the same bytes twice and check for one device entry. Change the bytes at the same location and check for a separate entry. Verify that a Scribe edition and a chapter range keep their own positions. Mark one edition as a favorite, restart and check the favorites and recent lists in both narrow and wide layouts.
+
+Open **Generate audiobook**. Dismissing the options must leave audio and saved positions alone. Generate one chapter, interrupt a later chapter and retry. Check both recorded and live chapters, Original and Text, and an EPUB and a bundle without retained source. Record the device, build, provider, voice and any gaps in playback.
+
 ## Picked PDF preview (PDF2)
 
 On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.

@@ -116,9 +116,11 @@ Full Player verification passed on the corrected build. The driver ran 45 tests.
 - [ ] Release wake locks and work on stop, failures and timeout. Simulate UI recreation, process loss, storage loss and denied service start. Restore the last audible sentence on explicit resume.
 - [ ] Unlock to the spoken passage. Record a two-hour Tab A7 run across at least two 20-page boundaries with no unexplained stops, skips or repeats. Report battery and memory.
 
-### [PDF7](https://github.com/Zyxavy/Auloud/issues/90) Unify PDF reading, listening and generation in the library
+### [~] [PDF7](https://github.com/Zyxavy/Auloud/issues/90) Unify PDF reading, listening and generation in the library
 
 Depends on PDF2, PDF5.
+
+WP26 adds [library actions and preview handoff](../06-PlayerDesign.md#pdf-library-and-preview-handoff-pdf7). On 2026-12-27 the isolated Core reader suite passed 9/9 on the SM-T500 with Android 12. Chariot readiness passed 4/4, exit 0, receipt `20261227T045242068Z-8273d91c`. A self-made Harbor entry dispatched Read, Listen and Generate audiobook for the same ID. Its favorite survived activity recreation and could be removed from Favorites. This fixture tests the library callbacks. Real rendering, process death, import during speech and the complete [library journey](../ui-runbook.md#pdf-library-actions-pdf7) remain device checks.
 
 Extend the cover grid with recent books, favorites, progress and explicit Read, Listen and Generate audiobook actions. Keep one entry per device book as a private session becomes a validated device bundle. Keep Scribe and range identities separate.
 

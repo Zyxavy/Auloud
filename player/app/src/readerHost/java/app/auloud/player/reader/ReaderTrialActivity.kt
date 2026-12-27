@@ -25,6 +25,11 @@ import app.auloud.player.bundle.ChapterText
 import app.auloud.player.bundle.Sentence
 import app.auloud.player.data.ReaderMark
 import app.auloud.player.library.DocumentImportScreen
+import app.auloud.player.library.BookUiModel
+import app.auloud.player.library.LibraryScreen
+import app.auloud.player.library.LibraryFilter
+import app.auloud.player.library.PrefsLibraryFavoritesStore
+import app.auloud.player.library.LibraryUiState
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.PdfPreview
 import app.auloud.player.storage.FileBundleStorage
@@ -62,6 +67,11 @@ class ReaderTrialActivity : ComponentActivity() {
         private set
     @Volatile var fidelity = true
         private set
+    @Volatile var libraryAction: String? = null
+        private set
+    private val favorites by lazy { PrefsLibraryFavoritesStore.fromContext(this) }
+    private var filter by mutableStateOf(LibraryFilter.All)
+    private var favoriteIds by mutableStateOf(emptySet<String>())
 
     fun showWord(index: Int) { word = index }
     fun startReading() { phase = Phase.Reading }
@@ -73,6 +83,7 @@ class ReaderTrialActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra("libraryTrial", false)) favoriteIds = favorites.favoriteIds()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val pdf = File(cacheDir, "reader-trial.pdf")
         createPdf(pdf, if (intent.getBooleanExtra("mixedPages", false)) 1000 else 24)
@@ -84,7 +95,24 @@ class ReaderTrialActivity : ComponentActivity() {
         setContent {
             AuloudTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize()) {
-                    if (preview != null) {
+                    if (intent.getBooleanExtra("libraryTrial", false)) {
+                        val book = BookUiModel(
+                            id = "harbor", title = "Harbor", author = null, coverPath = null,
+                            durationMs = 0, progressFraction = null, isMissing = false,
+                            bundleDir = cacheDir.absolutePath, renderState = "none", isFavorite = "harbor" in favoriteIds
+                        )
+                        LibraryScreen(
+                            state = LibraryUiState(hasPermission = true, books = listOf(book),
+                                filter = filter, favoriteBookIds = favoriteIds),
+                            onToggleFavorite = { favoriteIds = favorites.toggleFavorite(it) },
+                            onSelectFilter = { filter = it },
+                            onRescan = {}, onRetryPermission = {},
+                            onBookSelected = { libraryAction = "open:$it" },
+                            onContinueBook = { id, mode -> libraryAction = "$mode:$id" },
+                            onGenerateBook = { libraryAction = "generate:$it" },
+                            savedReaderMode = ReaderMode.Read
+                        )
+                    } else if (preview != null) {
                         DocumentImportScreen(
                             ImportUiState.Copying("Numbered pages"), preview, {}, {}, {}, {}
                         )

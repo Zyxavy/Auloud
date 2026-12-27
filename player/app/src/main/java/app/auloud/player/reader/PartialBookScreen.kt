@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,6 +121,7 @@ fun PartialBookScreen(
     loadSignals: LoadSignals = LoadSignals(),
     onRetryLoading: () -> Unit = {},
     continueMode: ReaderMode? = null,
+    openGeneration: Boolean = false,
     onBookChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -200,8 +202,9 @@ fun PartialBookScreen(
             loadingSecs++
         }
     }
-    var listenAt by remember(book.id) { mutableStateOf<Int?>(null) }
-    var readAt by remember(book.id) { mutableStateOf<Int?>(null) }
+    var listenAt by rememberSaveable(book.id) { mutableStateOf<Int?>(null) }
+    var readAt by rememberSaveable(book.id) { mutableStateOf<Int?>(null) }
+    var showMakeAudio by rememberSaveable(book.id) { mutableStateOf(openGeneration) }
     // RD5d: unrendered books open the landing page; the reader opens from Read or Listen now.
     // ST7-fix: "Listen now" opens the reader already playing the stream.
     var readAutoPlay by remember(book.id) { mutableStateOf(false) }
@@ -212,7 +215,8 @@ fun PartialBookScreen(
     // above stays untouched).
     var pendingDeleteStale by remember(book.id) { mutableStateOf(false) }
 
-    var pendingContinue by remember(book.id) { mutableStateOf(continueMode) }
+    // Consume the navigation request once. Restoring a reader must not replay a Listen tap.
+    var pendingContinue by rememberSaveable(book.id) { mutableStateOf(continueMode) }
     LaunchedEffect(map, chapters, pendingContinue) {
         val chapterMap = map ?: return@LaunchedEffect
         val mode = pendingContinue ?: return@LaunchedEffect
@@ -221,6 +225,7 @@ fun PartialBookScreen(
         if (mode == ReaderMode.Listen && partialChapterTarget(position, chapterMap) == ChapterOpenTarget.LISTEN) {
             listenAt = position
         } else {
+            readAutoPlay = mode == ReaderMode.Listen
             readAt = position
         }
         pendingContinue = null
@@ -435,7 +440,6 @@ fun PartialBookScreen(
             }
         )
     } else {
-        var showMakeAudio by remember(book.id) { mutableStateOf(false) }
         // UX1: prominent Listen entry (saved-rendered chapter, else
         // first rendered); disabled while nothing is rendered. ST5: with
         // streaming it targets the reading chapter ("Listen now").

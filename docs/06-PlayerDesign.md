@@ -133,6 +133,12 @@ The service prepares speech independently of the reader. A stopped reader closes
 
 Reopening alone never starts audio. A mismatch clears the stale position. Access errors leave it available for retry. See the [device checks](ui-runbook.md#background-pdf-speech-pdf6).
 
+### PDF library and preview handoff (PDF7)
+
+The library filters the same book list by saved progress time or favorite ID. A book without saved progress does not appear in Recent. Favorites stay local and survive a missing folder. Deleting the book clears its favorite. The overflow menu opens Read, Listen or the generation options for an unfinished book. Opening the options does not start rendering. A recorded chapter uses the player. Listen on an unrecorded chapter requests live speech at the saved chapter and sentence.
+
+After import and again on dismissal, compare the preview with the retained source and validated device manifest. A source hash alone cannot identify a book. Scribe and range editions keep their own IDs. Transfer the viewport separately from audio. Only a verified page and passage may supply a bundle sentence ID or recorded start time. A Room transaction rejects the update if another save arrived during alignment. Preview speech remains owned by PlaybackService.
+
 ### Picked PDF preview (PDF2)
 
 **Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.

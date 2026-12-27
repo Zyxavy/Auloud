@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
         activity = this,
         storage = { routingStorage },
         library = { libraryRepository },
+        progress = { progressRepository },
         notice = ::notice,
         onImported = { bundleDir ->
             libraryViewModel.markValidated(bundleDir)
@@ -336,6 +337,11 @@ class MainActivity : ComponentActivity() {
                                                             navController.navigate(ROUTE_RECEIVE) { launchSingleTop = true }
                                                         },
                                                         onDeleteBook = libraryViewModel::deleteBook,
+                                                        onToggleFavorite = libraryViewModel::toggleFavorite,
+                                                        onSelectFilter = libraryViewModel::selectFilter,
+                                                        onGenerateBook = { id ->
+                                                            navController.navigate(generateAudioRoute(id)) { launchSingleTop = true }
+                                                        },
                                                         onAirBookId = if (playback?.isPlaying == true) loadedBookId else null,
                                                         modifier = Modifier.weight(1f)
                                                     )
@@ -377,6 +383,7 @@ class MainActivity : ComponentActivity() {
                                                         storage = routingStorage,
                                                         onBack = { navController.popBackStack() },
                                                         progress = progressRepository,
+                                                        openGeneration = entry.arguments?.getString(ARG_CONTINUE_MODE) == GENERATE_AUDIO,
                                                         continueMode = ReaderMode.entries.firstOrNull {
                                                             it.name == entry.arguments?.getString(ARG_CONTINUE_MODE)
                                                         },
