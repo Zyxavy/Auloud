@@ -198,9 +198,13 @@ fun ReaderScreen(
     onReadPdfPage: (suspend (Int, PdfPassage?) -> Boolean)? = null,
     originalEpub: OriginalEpubSource? = null,
     originalNotice: String? = null,
-    onFindInBook: (() -> Unit)? = null
+    onFindInBook: (() -> Unit)? = null,
+    onPdfVisibility: (Boolean) -> Unit = {},
+    pdfPlayback: PdfPlayback? = null
 ) {
     var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(originalPdf != null) }
+    val pdfVisible = showingOriginal && originalPdf != null
+    LaunchedEffect(pdfVisible) { onPdfVisibility(pdfVisible) }
     var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
     val marks = pageBookId?.let { rememberReaderMarks(it) }
     val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
@@ -239,7 +243,7 @@ fun ReaderScreen(
     }
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null || onFindInBook != null
-        if (showTopBar) AuloudTopAppBar(
+        if (showTopBar && !pdfVisible) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
             onBack = { if (backToText) returnToText() else onBack() },
             actions = {
@@ -271,7 +275,7 @@ fun ReaderScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall
             )
-        } else if (originalPdf != null || originalEpub != null) {
+        } else if (!pdfVisible && (originalPdf != null || originalEpub != null)) {
             TextButton(onClick = {
                 if (showingOriginal) returnToText() else showingOriginal = true
             }, modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -314,6 +318,11 @@ fun ReaderScreen(
                     audioPage,
                     onManualPage = { manualPdfPage = it },
                     playing = state.isPlaying,
+                    onExit = if (showTopBar) onBack else null,
+                    onText = ::returnToText,
+                    onChapters = onOpenChapters,
+                    onGenerate = onOpenRender,
+                    playback = pdfPlayback,
                     readPage = onReadPdfPage,
                     speaking = speaking
                 )

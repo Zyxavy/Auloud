@@ -95,4 +95,15 @@ class PdfViewportTest {
         assertEquals(PdfViewport(), PdfViewport.restore(null, 1, null))
         assertEquals(PdfViewport(page = 5), PdfViewport.restore("broken", null, 5))
     }
+
+    @Test
+    fun colorModesPreserveOldNightPreferencesAndPageGeometry() {
+        val old = PdfViewport(page = 7, zoom = 2f, night = true)
+        assertEquals(old, PdfViewport.restore("7|2.0|0|0.5|0.0|false|true|true", null, null))
+        for (paper in PdfPaper.entries) {
+            val saved = old.copy(paper = paper, night = paper.dark)
+            assertEquals(saved, PdfViewport.restore(saved.encode(), null, null))
+            assertEquals(saved.at(8), PdfViewport.restore(saved.encode(), 8, null))
+        }
+    }
 }

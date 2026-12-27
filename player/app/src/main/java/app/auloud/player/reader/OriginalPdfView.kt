@@ -1,6 +1,15 @@
 ﻿package app.auloud.player.reader
 
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import app.auloud.player.R
 import android.graphics.Bitmap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -18,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,12 +50,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-data class OriginalPdfSource(val storage: BundleStorage, val path: String, val viewportId: String? = null)
+data class OriginalPdfSource(val storage: BundleStorage, val path: String, val viewportId: String? = null, val title: String = "")
 
 internal fun originalPdfSource(storage: BundleStorage, bundleDir: String, manifest: Manifest?): OriginalPdfSource? {
     if (manifest?.type != "pdf") return null
     val relative = manifest.source?.file ?: return null
-    return BundleValidator.safeJoin(bundleDir, relative)?.let { OriginalPdfSource(storage, it, "book:${manifest.id}:${manifest.source?.sha256}") }
+    return BundleValidator.safeJoin(bundleDir, relative)?.let { OriginalPdfSource(storage, it, "book:${manifest.id}:${manifest.source?.sha256}", manifest.title) }
 }
 
 internal fun audioPdfPage(chapter: ChapterText?, positionMs: Long, sid: Int?, legacyPages: List<PageMark> = emptyList()): Int? {
@@ -120,7 +128,12 @@ internal fun OriginalPdfView(
     speaking: PdfSpeaking? = null,
     onPreviewRead: (suspend (page: Int, count: Int, passage: PdfPassage) -> Boolean)? = null,
     onCacheSample: ((Long) -> Unit)? = null,
-    onViewportDrawn: ((PdfViewport) -> Unit)? = null
+    onViewportDrawn: ((PdfViewport) -> Unit)? = null,
+    onExit: (() -> Unit)? = null,
+    onText: (() -> Unit)? = null,
+    onChapters: (() -> Unit)? = null,
+    onGenerate: (() -> Unit)? = null,
+    playback: PdfPlayback? = null
 ) {
     val context = LocalContext.current.applicationContext
     key(source) {
@@ -281,7 +294,7 @@ internal fun OriginalPdfView(
             back = pages.lastGood?.first
             browse(pages.view.at(number))
         }
-        marks.Dialogs { page ->
+        marks.Dialogs(source, pages.count) { page ->
             if (page in 1..pages.count) {
                 pick = null
                 jump(page)
@@ -349,51 +362,83 @@ internal fun OriginalPdfView(
                     TextButton(onClick = { browse(last.first) }) { Text("Stay here") }
                 }
             }
+            var menu by remember { mutableStateOf<PdfMenu?>(null) }
+            var goTo by remember { mutableStateOf(false) }
+            if (goTo) PdfJumpDialog(view.page, pages.count, ::jump) { goTo = false }
             if (controls && pages.count > 0) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = view.page > 1 && !locating, onClick = {
-                        browse(view.at(view.page - 1))
-                    }) { Text("Previous page") }
-                    TextButton(enabled = view.page < pages.count && !locating, onClick = {
-                        browse(view.at(view.page + 1))
-                    }) { Text("Next page") }
-                    TextButton(enabled = view.zoom < 5, onClick = {
-                        move(view.copy(zoom = (view.zoom + .5f).coerceAtMost(5f)))
-                    }) { Text("Zoom in") }
-                    TextButton(enabled = view.zoom > 1, onClick = {
-                        move(view.copy(zoom = (view.zoom - .5f).coerceAtLeast(1f)))
-                    }) { Text("Zoom out") }
-                    TextButton(onClick = { move(view.copy(zoom = 1f, x = .5f)) }) { Text("Fit width") }
-                    TextButton(onClick = { searching = true }) { Text("Search PDF") }
-                    TextButton(onClick = { marks.bookmark(view.page) }) { Text("Bookmark page") }
-                    TextButton(onClick = { marks.show() }) { Text("Saved marks") }
-                    TextButton(onClick = { controls = false }) { Text("Hide controls") }
-                }
-                PdfNavigation(source, view, pages.count, ::jump, ::move)
-                val pageRead = if (onPreviewRead == null && pick == null) readPage else null
-                if (back != null || pageRead != null) {
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        back?.let { previous ->
-                            TextButton(onClick = { pick = null; browse(previous.copy(night = view.night)); back = null }) {
-                                Text("Back to page ${previous.page}")
+                Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
+                    Column {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (onExit != null) PdfIcon(R.drawable.ic_arrow_back, "Back", onExit)
+                            Spacer(Modifier.weight(1f))
+                            if (pick == null && playback == null && (readPage != null || onPreviewRead != null)) {
+                                IconButton(enabled = !locating && last?.first?.page == view.page && pages.error == null,
+                                    onClick = {
+                                        locating = true
+                                        scope.launch {
+                                            try {
+                                                val started = if (onPreviewRead != null) {
+                                                    val map = speechCache.load(view.page) { page ->
+                                                        withContext(Dispatchers.IO) {
+                                                            PdfSelection(extractPdfGlyphs(context, source, page))
+                                                        }
+                                                    }
+                                                    val first = map?.text?.indexOfFirst { !it.isWhitespace() } ?: -1
+                                                    map != null && !map.uncertain && first >= 0 &&
+                                                        onPreviewRead(view.page, pages.count, PdfPassage(map, first))
+                                                } else readPage?.invoke(view.page, null) == true
+                                                unavailable = if (started) null else view.page
+                                                if (started && pages.view.page == view.page) resumeFollow()
+                                            } finally {
+                                                locating = false
+                                            }
+                                        }
+                                    }) {
+                                    if (locating) CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary)
+                                    else Icon(painterResource(R.drawable.ic_headphones), "Read from here")
+                                }
+                            }
+                            IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "Search PDF") }
+                            PdfIcon(R.drawable.ic_format_list_bulleted, "Contents and marks", marks::show)
+                            Box {
+                                PdfIcon(R.drawable.ic_settings, "Reading settings", { menu = PdfMenu.View })
+                                PdfPopup(menu == PdfMenu.View, { menu = null }) {
+                                    PdfItem("Scroll mode    " + if (view.paged) "Horizontal" else "Vertical") {
+                                        menu = PdfMenu.Direction
+                                    }
+                                    val color = if (view.night && view.paper == PdfPaper.Default) "Night" else view.paper.label
+                                    PdfItem("Color mode    $color") { menu = PdfMenu.Colors }
+                                    PdfItem("Crop margins ${view.crop}%") { move(view.copy(crop = (view.crop + 5) % 25)) }
+                                    PdfItem("Zoom in", view.zoom < 5) { move(view.copy(zoom = (view.zoom + .5f).coerceAtMost(5f))); menu = null }
+                                    PdfItem("Zoom out", view.zoom > 1) { move(view.copy(zoom = (view.zoom - .5f).coerceAtLeast(1f))); menu = null }
+                                    PdfItem("Fit width") { move(view.copy(zoom = 1f, x = .5f)); menu = null }
+                                }
+                                PdfPopup(menu == PdfMenu.Direction, { menu = null }) {
+                                    PdfItem("Vertical") { move(view.copy(paged = false)); menu = null }
+                                    PdfItem("Horizontal") { move(view.copy(paged = true)); menu = null }
+                                }
+                                PdfPopup(menu == PdfMenu.Colors, { menu = null }) {
+                                    PdfItem("Day") { move(view.copy(night = false, paper = PdfPaper.Default)); menu = null }
+                                    PdfItem("Night") { move(view.copy(night = true, paper = PdfPaper.Default)); menu = null }
+                                    PdfPaper.entries.drop(1).forEach { paper ->
+                                        PdfItem(paper.label) { move(view.copy(night = paper.dark, paper = paper)); menu = null }
+                                    }
+                                }
+                            }
+                            Box {
+                                PdfIcon(R.drawable.ic_more_vert, "More options", { menu = PdfMenu.More })
+                                PdfPopup(menu == PdfMenu.More, { menu = null }) {
+                                    PdfItem("Bookmark page") { menu = null; marks.bookmark(view.page) }
+                                    if (onChapters != null) PdfItem("Chapters") { menu = null; onChapters() }
+                                    PdfItem("Go to page") { menu = null; goTo = true }
+                                    if (onText != null) PdfItem("Text view") { menu = null; onText() }
+                                    if (onGenerate != null) PdfItem("Generate audiobook") { menu = null; onGenerate() }
+                                    PdfItem("Hide controls") { menu = null; controls = false }
+                                }
                             }
                         }
-                        if (pageRead != null) {
-                            TextButton(enabled = !locating && last?.first?.page == view.page && pages.error == null,
-                                onClick = {
-                                    locating = true
-                                    scope.launch {
-                                        try {
-                                            if (pageRead(view.page, null)) {
-                                                unavailable = null
-                                                if (pages.view.page == view.page) resumeFollow()
-                                            } else unavailable = view.page
-                                        } finally {
-                                            locating = false
-                                        }
-                                    }
-                                }) { Text(if (locating) "Finding text..." else "Read from here") }
-                        }
+                        Text(source.title.ifBlank { "PDF" }, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (unavailable == view.page) Text("Cannot read this page aloud. Try a page with selectable text.")
@@ -428,96 +473,122 @@ internal fun OriginalPdfView(
                 if (pages.error == null && pages.requests().firstOrNull()?.let(pages::sheet) == null) {
                     CircularProgressIndicator()
                 }
+                if (playback != null) {
+                    Surface(Modifier.align(Alignment.BottomEnd).padding(12.dp), color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onSurface, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (playback.changeSpeed != null) {
+                                androidx.compose.material3.TextButton(onClick = playback.changeSpeed) {
+                                    Text("${playback.speed}x", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            playback.previous?.let { PdfIcon(R.drawable.ic_skip_previous, "Previous passage", it) }
+                            PdfIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow,
+                                if (playing) "Pause" else "Resume", playback.toggle)
+                            playback.next?.let { PdfIcon(R.drawable.ic_skip_next, "Next passage", it) }
+                        }
+                    }
+                }
+            }
+            if (controls && pages.count > 0) {
+                back?.let { previous ->
+                    TextButton(onClick = { pick = null; browse(previous.copy(night = view.night, paper = view.paper)); back = null }) {
+                        Text("Back to page ${previous.page}")
+                    }
+                }
+                PdfNavigation(view, pages.count, ::jump, { goTo = true }) { browse(view.at(it)) }
             }
         }
     }
 }
 
+private enum class PdfMenu { View, Colors, Direction, More }
+
+class PdfPlayback(
+    val toggle: () -> Unit,
+    val previous: (() -> Unit)? = null,
+    val next: (() -> Unit)? = null,
+    val speed: Float? = null,
+    val changeSpeed: (() -> Unit)? = null
+)
+
 @Composable
-private fun PdfNavigation(
-    source: OriginalPdfSource,
-    view: PdfViewport,
-    count: Int,
-    jump: (Int) -> Unit,
-    move: (PdfViewport) -> Unit
-) {
-    var number by remember(view.page) { mutableStateOf(view.page.toString()) }
+private fun PdfIcon(icon: Int, label: String, action: () -> Unit, enabled: Boolean = true) {
+    IconButton(onClick = action, enabled = enabled) { Icon(painterResource(icon), label) }
+}
+
+@Composable
+private fun PdfPopup(open: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, content = content)
+}
+
+@Composable
+private fun PdfItem(label: String, enabled: Boolean = true, action: () -> Unit) {
+    DropdownMenuItem(text = { Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .45f)) },
+        enabled = enabled, onClick = action)
+}
+
+@Composable
+private fun PdfNavigation(view: PdfViewport, count: Int, jump: (Int) -> Unit, goTo: () -> Unit, step: (Int) -> Unit) {
     var scrub by remember(view.page) { mutableStateOf<Float?>(null) }
-    var outline by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = number,
-            onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) number = it },
-            modifier = Modifier.width(100.dp),
-            label = { Text("Page") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
-        val destination = number.toIntOrNull() ?: 0
-        TextButton(enabled = destination in 1..count, onClick = {
-            focus.clearFocus()
-            jump(destination)
-        }) { Text("Go") }
-        Text("of $count")
-        if (count > 1) {
-            Slider(
+    Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PdfIcon(R.drawable.ic_skip_previous, "Previous page", { step(view.page - 1) }, view.page > 1)
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = goTo), contentAlignment = Alignment.Center) {
+                    Text("${scrub?.roundToInt() ?: view.page} of $count", fontSize = 15.sp)
+                }
+                PdfIcon(R.drawable.ic_skip_next, "Next page", { step(view.page + 1) }, view.page < count)
+            }
+            if (count > 1) Slider(
                 value = scrub ?: view.page.toFloat(),
                 onValueChange = { scrub = it },
-                onValueChangeFinished = {
-                    scrub?.let { jump(it.roundToInt()) }
-                    scrub = null
-                },
+                onValueChangeFinished = { scrub?.let { jump(it.roundToInt()) }; scrub = null },
                 valueRange = 1f..count.toFloat(),
-                modifier = Modifier.width(160.dp).semantics { contentDescription = "Page scrubber" }
+                modifier = Modifier.padding(horizontal = 12.dp).semantics { contentDescription = "Page scrubber" }
             )
-            scrub?.let { Text(it.roundToInt().toString()) }
         }
-        TextButton(onClick = { move(view.copy(paged = !view.paged)) }) {
-            Text(if (view.paged) "Continuous scroll" else "Horizontal pages")
-        }
-        TextButton(onClick = { move(view.copy(night = !view.night)) }) {
-            Text(if (view.night) "Day colors" else "Night colors")
-        }
-        TextButton(onClick = { move(view.copy(crop = (view.crop + 5) % 25)) }) {
-            Text("Crop margins ${view.crop}%")
-        }
-        TextButton(onClick = { outline = true }) { Text("Outline") }
     }
-    if (outline) {
-        val context = LocalContext.current.applicationContext
-        var sections by remember { mutableStateOf<List<PdfSection>?>(null) }
-        var failed by remember { mutableStateOf(false) }
-        LaunchedEffect(source) {
-            try {
-                sections = withContext(Dispatchers.IO) { pdfOutline(context, source) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                failed = true
-            } catch (_: OutOfMemoryError) {
-                failed = true
-            }
+}
+
+@Composable
+private fun PdfJumpDialog(page: Int, count: Int, jump: (Int) -> Unit, dismiss: () -> Unit) {
+    var number by remember { mutableStateOf(page.toString()) }
+    val destination = number.toIntOrNull() ?: 0
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Go to page") }, text = {
+        OutlinedTextField(value = number, onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) number = it },
+            label = { Text("Page (1-$count)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+    }, confirmButton = {
+        TextButton(enabled = destination in 1..count, onClick = { dismiss(); jump(destination) }) { Text("Go") }
+    }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+}
+
+@Composable
+internal fun PdfOutlineList(source: OriginalPdfSource, count: Int, jump: (Int) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    var sections by remember { mutableStateOf<List<PdfSection>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        try {
+            sections = withContext(Dispatchers.IO) { pdfOutline(context, source) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        } catch (_: OutOfMemoryError) {
+            failed = true
         }
-        AlertDialog(
-            onDismissRequest = { outline = false },
-            title = { Text("Outline") },
-            confirmButton = { TextButton(onClick = { outline = false }) { Text("Close") } },
-            text = {
-                when {
-                    failed -> Text("Cannot open the outline.")
-                    sections == null -> CircularProgressIndicator()
-                    sections.isNullOrEmpty() -> Text("No page links in this PDF outline.")
-                    else -> LazyColumn {
-                        items(sections.orEmpty()) { section ->
-                            TextButton(onClick = {
-                                outline = false
-                                jump(section.page.coerceIn(1, count))
-                            }) { Text("${section.title} · ${section.page}") }
-                        }
-                    }
+    }
+    when {
+        failed -> Text("Cannot open the outline.")
+        sections == null -> CircularProgressIndicator()
+        sections.isNullOrEmpty() -> Text("No page links in this PDF outline.")
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(sections.orEmpty()) { section ->
+                TextButton(onClick = { jump(section.page.coerceIn(1, count)) }) {
+                    Text("${section.title} ? ${section.page}")
                 }
             }
-        )
+        }
     }
 }

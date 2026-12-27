@@ -145,18 +145,18 @@ class Device:
         result = self.shell("am", "start", "-S", "-W", "-f", "0x10008000", *intent)
         if b"Status: ok" not in result:
             raise SmokeFailure(result.decode(errors="replace").strip())
-        ready = {"Library", "Get started", "Use Auloud's folder", "Not now"}
+        ready = {"Books & documents", "Get started", "Use Auloud's folder", "Not now"}
         for _ in range(6):
             node = self.find(
                 "Library or the first-run setup",
                 match=lambda item: (
                     item.get("text") in ready
-                    or item.get("content-desc") == "Library"
+                    or item.get("content-desc") == "Books & documents"
                     or item.get("resource-id", "").endswith(":id/permission_allow_button")
                 ),
                 timeout=25,
             )
-            if named("Library")(node):
+            if named("Books & documents")(node):
                 return
             self.tap_node(node)
             if node.get("resource-id", "").endswith(":id/permission_allow_button"):
@@ -257,6 +257,7 @@ EXPERIMENT = "Three live voices (experimental)"
 
 def open_experiment(device):
     device.launch()
+    device.tap("Open menu")
     device.tap("Settings")
     return device.row(EXPERIMENT, "checkable", scroll=True)
 
@@ -297,6 +298,7 @@ def remove_test_favorite(device, label, code):
 
 @journey("voice-search")
 def voice_search(device):
+    device.tap("Open menu")
     device.tap("Settings")
     device.tap("Choose voices", scroll=True)
     device.tap("Narrator voice")
@@ -391,7 +393,7 @@ def book_import(device):
     device.find("the two-chapter import summary", match=lambda node: node.get("text", "").startswith("2 chapters,"))
     device.checkpoint("import-summary")
     device.tap("Done")
-    device.find("Library")
+    device.find("Books & documents")
     device.find(f"More options for {title}", scroll=True)
     device.checkpoint("library-import")
     device.log(f"Android file picker imported {filename}; Library shows {title}")
@@ -401,7 +403,7 @@ def book_import(device):
     device.find("Delete this book?")
     device.find("the confirmation for the test fixture", match=lambda node: title in node.get("text", ""))
     device.tap("Delete")
-    device.find("Library")
+    device.find("Books & documents")
     if any(named(f"More options for {title}")(node) for node in ET.fromstring(device.last_xml).iter("node")):
         raise SmokeFailure(f"Expected {title} to be removed from Library")
 

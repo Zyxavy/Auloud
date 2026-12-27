@@ -163,7 +163,7 @@ setup, device requirements, and how to add a journey.
     a sentence and pause while a word is highlighted. On API 24, with an
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
-13. Return to Library after reading or listening. Use **Continue** to reopen
+13. Return to **Books & documents** after reading or listening. Open **Library options > Recent** and use **Continue** to reopen
     the most recent book at its saved chapter. Repeat after restarting the
     app, including a partially rendered book and a separate book with a
     different reader mode.
@@ -172,13 +172,19 @@ setup, device requirements, and how to add a journey.
     playback continues. Reopen the result and choose **Play from here**.
     Check the selected sentence in both a recorded chapter and a live chapter.
 
+## Books and documents
+
+Check the shelf at phone width and on a tablet. It should switch from one to two columns at 600 dp. Change the app theme through **Open menu > Settings**. Check the shelf, details, PDF controls and saved marks in both themes. Search by title or author. Use **Library options** for **Recent** and **Favorites**.
+
+Tap a cover to see details. Check the cover above the title in portrait and beside it on a wide landscape tablet. **READ** opens the reader. The speaker opens listening. Back should return to details, then the shelf.
+
 ## Original PDF (PDF3)
 
 Use a self-made, numbered 1,000-page PDF with mixed sizes, outline links, a landscape page 899 and a giant portrait page 900. Include selectable text and a blank page. Try preview and the imported book separately.
 
-1. Record time to the first legible page. Enter **900** in **Page**, tap **Go** and verify the printed number. Try **Back to page**, the scrubber and **Outline**. During a fling, jump rapidly through 899, 903, 8, 901 and 900. Check that no stale image appears as page 900. Step back and forward to compare orientation.
-2. Scroll across the boundary, then switch to **Horizontal pages**. Pinch over a detail, pan to both edges and swipe past an edge. Repeat **Zoom in** and **Zoom out** twice, then try 5× and **Fit width**. Cycle **Crop margins** through 20% and back to zero. Toggle **Night colors** and **Day colors** and check pictures as well as text.
-3. Leave a nonzero crop and zoom, pan, change the app theme, rotate and reopen. Compare page, relative position, mode and colors within each session. Tap **Hide controls**, browse, then tap the page to restore the rows. Try the accessibility scroll and pan actions.
+1. Record time to the first legible page. Tap the page count, enter **900**, tap **Go** and verify the printed number. Try **Back to page**, the scrubber and **Contents and marks > Contents**. During a fling, jump rapidly through 899, 903, 8, 901 and 900. Check that no stale image appears as page 900. Step back and forward to compare orientation.
+2. Scroll across the boundary, then choose **Reading settings > Scroll mode > Horizontal**. Pinch over a detail, pan to both edges and swipe past an edge. Repeat **Zoom in** and **Zoom out** twice, then try 5× and **Fit width**. Cycle **Crop margins** through 20% and back to zero. Switch between **Night** and **Day** under **Color mode** and check pictures as well as text.
+3. Leave a nonzero crop and zoom, pan, change the app theme, rotate and reopen. Compare page, relative position, mode and colors within each session. Tap the page to hide controls, browse, then tap again to restore them. Try the accessibility scroll and pan actions.
 4. In an unrendered book, try **Read from here** across a chapter boundary and on a blank page. Check the first spoken sentence and the no-text message. During live speech and again with a timed Scribe PDF, browse away without moving playback. Tap **Back to now** and check the current spoken page.
 5. On a low-memory device, repeat 100 forward and backward jumps three times. Record peak and settled PSS, handles, frame times and cache allocations separately. Compare cache bytes with one eighth of maximum heap clamped to 12–24 MiB. Check the 1,200-pixel bitmap long edge and look for accumulating memory or stale frames.
 
@@ -232,7 +238,7 @@ Open **Generate audiobook**. Dismissing the options must leave audio and saved p
 
 ## Original-page marks and search (PDF8)
 
-Use a private copy of a numbered fixture. Bookmark a late page. Long-press the third occurrence of a repeated phrase and choose **Highlight or note**. Save two marks with different colors, edit a note and check **Saved marks** after rotation and restart. Zoom and crop, evict the page by jumping far away and return. Speak the marked sentence and check that the saved underline remains visible. Delete one mark, complete import and check that only the surviving marks transfer to the device edition. Verify that the source bytes are unchanged.
+Use a private copy of a numbered fixture. Bookmark a late page. Long-press the third occurrence of a repeated phrase and choose **Highlight or note**. Save two marks with different colors, edit a note and check **Contents and marks > Quotes** after rotation and restart. Zoom and crop, evict the page by jumping far away and return. Speak the marked sentence and check that the saved underline remains visible. Delete one mark, complete import and check that only the surviving marks transfer to the device edition. Verify that the source bytes are unchanged.
 
 Open **Search PDF** off the first page. Cancel while results are partial, resume and check a late match. Open the result, return to the previous page, then try explicit playback. Check that browsing alone leaves audio unchanged. Include a blank page, a restricted PDF, a changed source, large text, TalkBack, both color modes and a narrow window.
 
@@ -261,7 +267,7 @@ adb -s $serial shell am instrument -w -r -e class app.auloud.player.ingest.PdfPr
 ```
 
 1. Put a fresh, numbered 1,000-page PDF from PDF1 in Downloads. In the benchmark app, choose **Add book > Import EPUB or PDF**. Pick the local file. Check that page 1 is legible before import finishes.
-2. Enter **900** in **Page** and tap **Go**. Verify the printed number. Try **Previous page** and **Next page** to return to 900. Record picker return, first legible page, jump time and peak memory alongside PDF1.
+2. Tap the page count, enter **900** and tap **Go**. Verify the printed number. Try **Previous page** and **Next page** to return to 900. Record picker return, first legible page, jump time and peak memory alongside PDF1.
 3. During chapter preparation, force-stop the benchmark app in Android Settings. Relaunch and check that no partial book appears. Tap **Resume PDF** and verify page 900. Repeat during a slow direct copy after a page appears. Expect a fresh copy and the last displayed page if the source is unchanged and accessible.
 4. After copying finishes, cancel preparation and tap **Close**. Overwrite the test PDF at the same URI with a visibly different PDF. Tap **Resume PDF** and check for page 1 of the replacement. Repeat with the same length and first 8 KiB. The cached page may appear briefly before page 1 replaces it. Check that only the new content reaches import. Remove the source after copying and verify that **Resume PDF** still opens the replacement offline. A fresh picker selection always starts on page 1 and cannot test replacement detection.
 5. Pick a PDF through a stream-only provider. Check KB progress, tap **Cancel** mid-copy, then **Retry**. Check that copying restarts and the page appears after copying. Cancel during import and check that the page remains readable. Try **Reselect** with a protected or damaged PDF, then recover with a readable file. Check that cancelled imports leave no partial Library entry.

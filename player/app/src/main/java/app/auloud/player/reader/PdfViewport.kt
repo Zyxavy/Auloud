@@ -4,6 +4,11 @@ import kotlin.math.roundToInt
 
 internal data class PdfRequest(val page: Int, val width: Int)
 
+internal enum class PdfPaper(val label: String, val dark: Boolean = false) {
+    Default("Day"), NightContrast("Night contrast", true), Sepia("Sepia"),
+    SepiaContrast("Sepia contrast"), Twilight("Twilight", true), Console("Console", true)
+}
+
 internal data class PdfViewport(
     val page: Int = 1,
     val zoom: Float = 1f,
@@ -12,10 +17,12 @@ internal data class PdfViewport(
     val y: Float = 0f,
     val paged: Boolean = false,
     val night: Boolean = false,
-    val following: Boolean = true
+    val following: Boolean = true,
+    val paper: PdfPaper = PdfPaper.Default
 ) {
     fun at(number: Int) = copy(page = number, y = 0f)
-    fun encode() = listOf(page, zoom, crop, x, y, paged, night, following).joinToString("|")
+    fun encode() = listOf(page, zoom, crop, x, y, paged, night, following).joinToString("|") +
+        if (paper == PdfPaper.Default) "" else "|${paper.name}"
 
     companion object {
         fun restore(value: String?, previewPage: Int?, audioPage: Int?): PdfViewport {
@@ -25,7 +32,8 @@ internal data class PdfViewport(
                     fields[0].toInt().coerceAtLeast(1), fields[1].toFloat().coerceIn(1f, 5f),
                     fields[2].toInt().coerceIn(0, 20), fields[3].toFloat().coerceIn(0f, 1f),
                     fields[4].toFloat().coerceIn(0f, 1f), fields[5].toBooleanStrict(),
-                    fields[6].toBooleanStrict(), fields[7].toBooleanStrict()
+                    fields[6].toBooleanStrict(), fields[7].toBooleanStrict(),
+                    fields.getOrNull(8)?.let(PdfPaper::valueOf) ?: PdfPaper.Default
                 ).also { require(it.zoom.isFinite() && it.x.isFinite() && it.y.isFinite()) }
             }.getOrDefault(PdfViewport())
             val page = previewPage ?: audioPage?.takeIf { saved.following } ?: saved.page

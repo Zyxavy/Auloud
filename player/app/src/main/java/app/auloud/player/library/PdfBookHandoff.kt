@@ -19,6 +19,7 @@ import app.auloud.player.playback.PdfSpeechResumeRecord
 import app.auloud.player.playback.PdfSpeechResumeStore
 import app.auloud.player.playback.sha256Hex
 import app.auloud.player.reader.PdfSelection
+import app.auloud.player.reader.PdfPaper
 import app.auloud.player.reader.PdfViewport
 import app.auloud.player.storage.BundleStorage
 import java.io.InputStream
@@ -535,7 +536,7 @@ internal fun parseSavedPdfViewport(value: String?): PdfViewport? {
     if (value.isNullOrBlank()) return null
     return runCatching {
         val fields = value.split('|')
-        require(fields.size == 8)
+        require(fields.size in 8..9)
         PdfViewport(
             page = fields[0].toInt().also { require(it >= 1) },
             zoom = fields[1].toFloat().also { require(it.isFinite() && it in 1f..5f) },
@@ -544,7 +545,8 @@ internal fun parseSavedPdfViewport(value: String?): PdfViewport? {
             y = fields[4].toFloat().also { require(it.isFinite() && it in 0f..1f) },
             paged = fields[5].toBooleanStrict(),
             night = fields[6].toBooleanStrict(),
-            following = fields[7].toBooleanStrict()
+            following = fields[7].toBooleanStrict(),
+            paper = fields.getOrNull(8)?.let(PdfPaper::valueOf) ?: PdfPaper.Default
         )
     }.getOrNull()
 }

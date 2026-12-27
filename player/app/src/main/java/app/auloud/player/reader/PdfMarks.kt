@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.auloud.player.ui.AuloudTopAppBar
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -183,7 +187,7 @@ internal class PdfMarks internal constructor(
     }
 
     @Composable
-    fun Dialogs(onJump: (Int) -> Unit) {
+    fun Dialogs(source: OriginalPdfSource, count: Int, onJump: (Int) -> Unit) {
         notice?.let { message ->
             AlertDialog(
                 onDismissRequest = { notice = null },
@@ -214,6 +218,7 @@ internal class PdfMarks internal constructor(
 
         if (showingList) {
             PdfMarksListDialog(
+                source = source, count = count,
                 marks = marks,
                 resolutions = resolutions,
                 restricted = restricted,
@@ -495,6 +500,7 @@ private fun ColorOptionChip(
 
 @Composable
 private fun PdfMarksListDialog(
+    source: OriginalPdfSource, count: Int,
     marks: List<PdfMark>,
     resolutions: Map<String, PdfMarkResolution>,
     restricted: Boolean,
@@ -503,46 +509,51 @@ private fun PdfMarksListDialog(
     onRemove: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Saved marks") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (restricted) {
-                    Text(
-                        text = "Text access is restricted for this PDF. Saved highlights cannot be verified on pages.",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+    val tabs = listOf("Contents", "Bookmarks", "Quotes")
+    var tab by remember { mutableIntStateOf(0) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+            Column {
+                AuloudTopAppBar(title = source.title.ifBlank { "Saved marks" }, onBack = onDismiss)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    tabs.forEachIndexed { index, label ->
+                        Text(label, modifier = Modifier
+                            .selectable(tab == index, role = Role.Tab) { tab = index }
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                            color = if (tab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge)
+                    }
                 }
-                if (marks.isEmpty()) {
-                    Text(
-                        text = "No saved marks yet. Bookmark a page or select text to save a highlight and note.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(marks, key = { it.id }) { mark ->
-                            PdfMarkRow(
-                                mark = mark,
-                                resolution = if (mark.kind == PdfMarkKind.HIGHLIGHT) resolutions[mark.id] else null,
-                                onJump = { onJump(mark.page) },
-                                onEdit = { onEdit(mark) },
-                                onRemove = { onRemove(mark.id) }
-                            )
-                            HorizontalDivider()
+                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    if (tab == 0) {
+                        PdfOutlineList(source, count, onJump)
+                    } else {
+                        val kind = if (tab == 1) PdfMarkKind.BOOKMARK else PdfMarkKind.HIGHLIGHT
+                        val shown = marks.filter { it.kind == kind }
+                        if (shown.isEmpty()) {
+                            Text(if (tab == 1) "Bookmarks will appear here" else "Saved quotes will appear here")
+                        } else {
+                            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (restricted && tab == 2) item {
+                                    Text("Text access is restricted. Saved highlights cannot be verified.")
+                                }
+                                items(shown, key = { it.id }) { mark ->
+                                    PdfMarkRow(
+                                        mark = mark,
+                                        resolution = if (tab == 2) resolutions[mark.id] else null,
+                                        onJump = { onJump(mark.page) },
+                                        onEdit = { onEdit(mark) },
+                                        onRemove = { onRemove(mark.id) }
+                                    )
+                                    HorizontalDivider()
+                                }
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
         }
-    )
+    }
 }
 
 @Composable

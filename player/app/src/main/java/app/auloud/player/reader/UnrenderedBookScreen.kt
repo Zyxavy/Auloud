@@ -357,7 +357,9 @@ private fun UnrenderedContent(
         } else {
             -1
         }
-        LiveListenBar(
+        val pdf = originalPdfSource(storage, book.bundleDir, manifest)
+        var pdfVisible by remember(pdf) { mutableStateOf(pdf != null) }
+        if (!pdfVisible) LiveListenBar(
             isPlaying = liveHere && playerState.isPlaying,
             preparing = liveHere && unrendered.liveSid == null,
             fraction = liveFractionOf(unrendered.liveSid, sentences),
@@ -420,7 +422,17 @@ private fun UnrenderedContent(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
-            originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
+            originalPdf = pdf,
+            onPdfVisibility = { pdfVisible = it },
+            pdfPlayback = if (liveHere) PdfPlayback(
+                toggle = controller::togglePlayPause,
+                previous = if (liveIndex > 0) ({ controller.stepLiveSentence(book.id, unrendered.chapterIndex, -1) }) else null,
+                next = if (liveIndex >= 0 && liveIndex < sentences.lastIndex) ({
+                    controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1)
+                }) else null,
+                speed = speed,
+                changeSpeed = { speed = nextSpeed(speed); controller.setSpeed(speed) }
+            ) else null,
             onReadPdfPage = { page, selected ->
                 val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size, selected) { index ->
                     ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
@@ -435,7 +447,7 @@ private fun UnrenderedContent(
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
-        ModeSwitcherRow(
+        if (!pdfVisible) ModeSwitcherRow(
             // The row shows what is happening: live voice running means read + listen.
             mode = if (liveHere && playerState.isPlaying) ReaderMode.ReadListen else ReaderMode.Read,
             // ST7-fix: the Listen buttons start the live voice (the reader

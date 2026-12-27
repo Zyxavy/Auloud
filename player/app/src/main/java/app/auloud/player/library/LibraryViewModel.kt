@@ -92,7 +92,8 @@ data class BookUiModel(
     /** 1-based streaming sentence sid when saved without timed milliseconds. */
     val progressSentenceSid: Int? = null,
     /** Saved playback position in milliseconds, or null when unopened. */
-    val progressPositionMs: Long? = null
+    val progressPositionMs: Long? = null,
+    val pdfCoverSource: String? = null
 )
 
 /**
@@ -207,7 +208,7 @@ class LibraryViewModel(
     // IN8: manifest render_state by book id, as last seen by a rescan
     // (replaced wholesale by every rescan). Drives the "Not rendered"
     // chip; books never scanned show no chip.
-    private val renderStates = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val renderStates = MutableStateFlow<Map<String, ScannedBook>>(emptyMap())
     // RN9: render job progress by book id, same wholesale refresh (a
     // finished render plus rescan moves the chip from "Rendering N%" to
     // the render_state chip with no extra invalidation).
@@ -270,7 +271,8 @@ class LibraryViewModel(
                     progressFraction = progressFraction(book.durationMs, position),
                     isMissing = book.isMissing,
                     bundleDir = book.bundlePath,
-                    renderState = states[book.id],
+                    renderState = states[book.id]?.renderState,
+                    pdfCoverSource = states[book.id]?.takeIf { it.dir == book.bundlePath }?.pdfSource,
                     renderJob = jobs[book.id],
                     staleChapters = stale[book.id] ?: 0,
                     isFavorite = book.id in favorites,
@@ -351,7 +353,7 @@ class LibraryViewModel(
                 }
                 val failures = mutableListOf<ImportError>()
                 val allDirs = mutableListOf<String>()
-                val states = mutableMapOf<String, String?>()
+                val states = mutableMapOf<String, ScannedBook>()
                 val jobs = mutableMapOf<String, RenderJobProgress>()
                 val stale = mutableMapOf<String, Int>()
                 for (folder in folders) {
@@ -456,7 +458,9 @@ class LibraryViewModel(
                                 failures += err(dirLabel, reason)
                                 continue
                             }
-                            states[manifest.id] = manifest.renderState
+                            val pdf = manifest.source?.file?.takeIf { manifest.type == "pdf" }
+                                ?.let { BundleValidator.safeJoin(dir, it) }
+                            states[manifest.id] = ScannedBook(dir, manifest.renderState, pdf)
                             try {
                                 renderJobReader(dir)?.let { jobs[manifest.id] = it }
                             } catch (e: CancellationException) {
@@ -644,7 +648,7 @@ private data class BooksPart(
     val books: List<BookEntity>?,
     val positions: Map<String, ProgressEntity>,
     val errors: List<ImportError>,
-    val renderStates: Map<String, String?>,
+    val renderStates: Map<String, ScannedBook>,
     val renderJobs: Map<String, RenderJobProgress>,
     val staleCounts: Map<String, Int>
 )
@@ -655,10 +659,12 @@ private data class BooksPart(
  * combine would drop to Any?).
  */
 private data class RenderPart(
-    val states: Map<String, String?>,
+    val states: Map<String, ScannedBook>,
     val jobs: Map<String, RenderJobProgress>,
     val stale: Map<String, Int>
 )
+
+private data class ScannedBook(val dir: String, val renderState: String?, val pdfSource: String?)
 
 private data class FlagsPart(
     val isScanning: Boolean,

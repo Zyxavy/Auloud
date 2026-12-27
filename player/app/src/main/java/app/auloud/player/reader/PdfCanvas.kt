@@ -48,6 +48,28 @@ private val inverse = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
     0f, 0f, 0f, 1f, 0f
 )))
 
+// Apply a paper tint at draw time. Zooming and changing colors reuse the same page bitmap.
+private fun paperFilter(red: Float, green: Float, blue: Float, ink: Float) =
+    ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        red, 0f, 0f, 0f, ink,
+        0f, green, 0f, 0f, ink,
+        0f, 0f, blue, 0f, ink,
+        0f, 0f, 0f, 1f, 0f
+    )))
+
+private val paperFilters = mapOf(
+    PdfPaper.NightContrast to paperFilter(-1.35f, -1.35f, -1.35f, 298f),
+    PdfPaper.Sepia to paperFilter(.88f, .81f, .68f, 29f),
+    PdfPaper.SepiaContrast to paperFilter(1.2f, 1.1f, .92f, -52f),
+    PdfPaper.Twilight to paperFilter(-.79f, -.77f, -.68f, 228f),
+    PdfPaper.Console to ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        -.35f, 0f, 0f, 0f, 89f,
+        0f, -.85f, 0f, 0f, 227f,
+        0f, 0f, -.53f, 0f, 140f,
+        0f, 0f, 0f, 1f, 0f
+    )))
+)
+
 private fun DrawScope.drawSheet(sheet: PdfSheet, view: PdfViewport, top: Float, height: Float) {
     val bitmap = sheet.bitmap
     val frame = PdfFrame(view, size.width.roundToInt(), top, height, bitmap.width, bitmap.height)
@@ -57,7 +79,7 @@ private fun DrawScope.drawSheet(sheet: PdfSheet, view: PdfViewport, top: Float, 
         srcSize = frame.source,
         dstOffset = frame.origin,
         dstSize = frame.size,
-        colorFilter = if (view.night) inverse else null
+        colorFilter = paperFilters[view.paper] ?: if (view.night) inverse else null
     )
 }
 

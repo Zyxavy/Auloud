@@ -91,7 +91,7 @@ internal fun DocumentImportScreen(
         return
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (preview == null || recoverable || state.isActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when (state) {
                     is ImportUiState.Copying -> if (state.bytes == 0L) "Opening PDF" else "Copying ${state.bytes / 1024} KB"
@@ -184,16 +184,8 @@ internal fun DocumentImportScreen(
                 }
             }
 
-            if (current != null && current.error == null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(current.speaking?.let { "Reading page ${it.page}" } ?: "Preparing speech",
-                        Modifier.weight(1f))
-                    if (controller != null && current.speaking != null) {
-                        TextButton(onClick = controller::togglePlayPause) {
-                            Text(if (playback.isPlaying) "Pause" else "Resume")
-                        }
-                    }
-                }
+            if (isSpeechActive) {
+                if (current?.speaking == null) Text("Preparing speech")
             } else {
                 val speechError = current?.error
                 if (speechError != null) {
@@ -228,6 +220,11 @@ internal fun DocumentImportScreen(
             OriginalPdfView(
                 source = source,
                 audioPage = current?.speaking?.page,
+                onExit = if (state.isActive || recoverable) null else onDismiss,
+                playback = if (controller != null && isSpeechActive && current?.speaking != null) {
+                    app.auloud.player.reader.PdfPlayback(controller::togglePlayPause,
+                        previous = controller::previousChapter, next = controller::nextChapter)
+                } else null,
                 playing = playback.isPlaying,
                 speaking = current?.speaking,
                 onPreviewRead = read@{ page, count, passage ->

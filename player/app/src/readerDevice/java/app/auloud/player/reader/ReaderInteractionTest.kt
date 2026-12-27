@@ -42,12 +42,97 @@ class ReaderInteractionTest {
             click("Add Harbor to favorites")
             await { favorites.isFavorite("harbor") }
             scenario.recreate()
+            click("Library options")
             click("Favorites")
             click("Remove Harbor from favorites")
             await { !favorites.isFavorite("harbor") }
             click("Show all books")
             click("More options for Harbor")
             click("Read")
+        }
+    }
+
+    @Test
+    fun shelfOpensDetailsAndReadsTheSelectedDocument() {
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("libraryTrial", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            captureFixture(activity, "shelf")
+            click("Harbor")
+            captureFixture(activity, "details")
+            click("READ")
+            await { activity.libraryAction == "detail-read:harbor" }
+        }
+    }
+
+    @Test
+    fun darkShelfFiltersByAuthor() {
+        val intent = Intent(instrumentation.targetContext, ReaderTrialActivity::class.java)
+            .putExtra("libraryTrial", true)
+            .putExtra("darkShelf", true)
+        ActivityScenario.launch<ReaderTrialActivity>(intent).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it }
+            captureFixture(activity, "dark-shelf")
+            click("Search books")
+            // The hint sits behind the editable field and can be omitted from the accessibility tree.
+            setDialogText("Close search", "ada")
+            fun visible(node: AccessibilityNodeInfo, label: String): Boolean =
+                node.text?.toString() == label ||
+                    (0 until node.childCount).any { node.getChild(it)?.let { visible(it, label) } == true }
+            await {
+                val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+                visible(root, "Garden notebook") && !visible(root, "Harbor")
+            }
+            click("Close search")
+            await {
+                val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+                visible(root, "Harbor") && visible(root, "Garden notebook")
+            }
+            instrumentation.waitForIdleSync()
+        }
+    }
+
+    @Test
+    fun readerSettingsAndImmersiveModeKeepThePage() {
+        ActivityScenario.launch(ReaderTrialActivity::class.java).use { scenario ->
+            lateinit var activity: ReaderTrialActivity
+            scenario.onActivity { activity = it; it.manualPage(7) }
+            await { activity.lastPage == 7 }
+            captureFixture(activity, "page")
+            click("Reading settings")
+            click("Color mode    Day")
+            click("Sepia")
+            click("More options")
+            click("Hide controls")
+            click("PDF page 7")
+            click("Reading settings")
+            click("Color mode    Sepia")
+            click("Day")
+            click("Next page")
+            await { activity.lastPage == 8 }
+        }
+    }
+
+    // Opt-in, app-window-only evidence from generated fixtures in this isolated build.
+    private fun captureFixture(activity: ReaderTrialActivity, name: String) {
+        if (Build.VERSION.SDK_INT < 26 || InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(900)
+        val view = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            val latch = CountDownLatch(1)
+            var result = -1
+            PixelCopy.request(activity.window, bitmap, { result = it; latch.countDown() }, Handler(Looper.getMainLooper()))
+            check(latch.await(3, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+            java.io.File(requireNotNull(activity.externalCacheDir), "$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -76,10 +161,12 @@ class ReaderInteractionTest {
             scenario.onActivity { it.manualPage(7) }
             await { activity.lastPage == 7 }
             val portrait = activity.pixelWidth
+            click("Reading settings")
             click("Zoom in")
             SystemClock.sleep(500)
             val zoom = activity.pixelWidth
             check(zoom >= portrait)
+            click("Reading settings")
             click("Zoom out")
             await { activity.pixelWidth == portrait }
             rotate(true)
@@ -108,8 +195,10 @@ class ReaderInteractionTest {
             }
             await { activity.lastPage == 900 }
             repeat(2) {
+                click("Reading settings")
                 click("Zoom in")
                 instrumentation.waitForIdleSync()
+                click("Reading settings")
                 click("Zoom out")
                 instrumentation.waitForIdleSync()
             }
@@ -143,12 +232,14 @@ class ReaderInteractionTest {
             scenario.recreate()
             scenario.onActivity { activity = it; it.manualPage(7) }
             await { activity.lastPage == 7 }
-            click("Saved marks")
+            click("Contents and marks")
+            click("Quotes")
             click("Edit")
             setDialogText("Edit highlight", "Checked")
             click("Save")
             await { store.load(id).singleOrNull()?.note == "Checked" }
-            click("Saved marks")
+            click("Contents and marks")
+            click("Quotes")
             click("Remove")
             await { store.load(id).isEmpty() }
         }
