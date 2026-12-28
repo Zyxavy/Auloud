@@ -46,6 +46,7 @@ object PlaybackIntents {
     internal const val EXTRA_SENTENCE_SID = "app.auloud.player.extra.SENTENCE_SID"
     internal const val EXTRA_SENTENCE_START_MS = "app.auloud.player.extra.SENTENCE_START_MS"
     internal const val EXTRA_BUNDLE_UPDATED = "app.auloud.player.extra.BUNDLE_UPDATED"
+    internal const val EXTRA_PDF_TOKEN = "app.auloud.player.extra.PDF_TOKEN"
 
     /** Opening [EXTRA_BOOK_ID] stops a live stream owned by another book. */
     const val EXTRA_STOP_STREAM_IF_OTHER = "app.auloud.player.extra.STOP_STREAM_IF_OTHER"
@@ -74,6 +75,10 @@ object PlaybackIntents {
         .putExtra(EXTRA_STREAM_CHAPTER, chapterIndex)
         .putExtra(EXTRA_SENTENCE_SID, sid)
         .apply { startMs?.let { putExtra(EXTRA_SENTENCE_START_MS, it) } }
+
+    /** WP24 (PDF5): isolated on-demand preview speech using a one-shot in-process token. */
+    fun playPdf(context: Context, token: String): Intent = serviceIntent(context)
+        .putExtra(EXTRA_PDF_TOKEN, token)
 
     /** Component for the media-session token (stable class address). */
     fun serviceComponent(appContext: Context): ComponentName =

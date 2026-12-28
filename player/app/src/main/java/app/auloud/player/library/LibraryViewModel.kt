@@ -82,7 +82,18 @@ data class BookUiModel(
      * to the render chip (see `staleChipText`); tap opens the book like
      * the RN9 chip.
      */
-    val staleChapters: Int = 0
+    val staleChapters: Int = 0,
+    /** WP26 (PDF7 #90): persistent favorite flag keyed by stable book ID. */
+    val isFavorite: Boolean = false,
+    /** Epoch millis of the saved progress row, or null when the book has no saved progress. */
+    val lastOpenedAt: Long? = null,
+    /** 0-based chapter index of the saved progress row, or null when unopened. */
+    val progressChapterIndex: Int? = null,
+    /** 1-based streaming sentence sid when saved without timed milliseconds. */
+    val progressSentenceSid: Int? = null,
+    /** Saved playback position in milliseconds, or null when unopened. */
+    val progressPositionMs: Long? = null,
+    val pdfCoverSource: String? = null
 )
 
 /**
@@ -102,7 +113,10 @@ data class LibraryUiState(
     val isLoading: Boolean = false,
     val books: List<BookUiModel> = emptyList(),
     val errors: List<ImportError> = emptyList(),
-    val continueBook: ContinueBook? = null
+    val continueBook: ContinueBook? = null,
+    val filter: LibraryFilter = LibraryFilter.All,
+    val favoriteBookIds: Set<String> = emptySet(),
+    val visibleBooks: List<BookUiModel> = filterLibraryBooks(books, filter, favoriteBookIds)
 )
 
 data class ContinueBook(val book: BookUiModel, val chapterIndex: Int, val sentenceSid: Int?) {
@@ -166,7 +180,13 @@ class LibraryViewModel(
      * validates every book every time (the old behavior).
      */
     private val validationStamps: ValidationStamps? = null,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * WP26 (PDF7 #90): persistent favorite store keyed by stable book ID.
+     * Defaults to an in-memory store so existing callers and JVM tests stay
+     * source-compatible; production wires [PrefsLibraryFavoritesStore].
+     */
+    private val favoritesStore: LibraryFavoritesStore = InMemoryLibraryFavoritesStore()
 ) : ViewModel() {
 
     // `viewModelScope` is only touched when no test scope is supplied, so
@@ -188,7 +208,7 @@ class LibraryViewModel(
     // IN8: manifest render_state by book id, as last seen by a rescan
     // (replaced wholesale by every rescan). Drives the "Not rendered"
     // chip; books never scanned show no chip.
-    private val renderStates = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val renderStates = MutableStateFlow<Map<String, ScannedBook>>(emptyMap())
     // RN9: render job progress by book id, same wholesale refresh (a
     // finished render plus rescan moves the chip from "Rendering N%" to
     // the render_state chip with no extra invalidation).
@@ -198,6 +218,8 @@ class LibraryViewModel(
     // chapters need re-render" with no extra invalidation).
     private val staleCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val isScanning = MutableStateFlow(false)
+    private val favoriteIds = MutableStateFlow(favoritesStore.favoriteIds())
+    private val selectedFilter = MutableStateFlow(LibraryFilter.All)
     /**
      * FP2: owns the whole rescan. The `isScanning` flag check in [rescan]
      * races a second call (the first launch may not run before it), so a
@@ -227,26 +249,37 @@ class LibraryViewModel(
             val (states, jobs, stale) = render
             BooksPart(bookList, saved, errorList, states, jobs, stale)
         }
-        val flagsPart = combine(isScanning, hasPermission, scanSettled) { scanning, permission, settled ->
-            Triple(scanning, permission, settled)
+        val viewPart = combine(favoriteIds, selectedFilter) { favorites, filter ->
+            favorites to filter
+        }
+        val flagsPart = combine(isScanning, hasPermission, scanSettled, viewPart) {
+            scanning, permission, settled, (favorites, filter) ->
+            FlagsPart(scanning, permission, settled, favorites, filter)
         }
         combine(booksPart, flagsPart) { left, right ->
             val (bookList, positions, errorList, states, jobs, stale) = left
-            val (scanning, permission, settled) = right
+            val (scanning, permission, settled, favorites, filter) = right
             val loaded = bookList != null
             val rows = bookList.orEmpty().map { book ->
+                val position = positions[book.id]
                 BookUiModel(
                     id = book.id,
                     title = book.title,
                     author = book.author,
                     coverPath = book.coverPath,
                     durationMs = book.durationMs,
-                    progressFraction = progressFraction(book.durationMs, positions[book.id]),
+                    progressFraction = progressFraction(book.durationMs, position),
                     isMissing = book.isMissing,
                     bundleDir = book.bundlePath,
-                    renderState = states[book.id],
+                    renderState = states[book.id]?.renderState,
+                    pdfCoverSource = states[book.id]?.takeIf { it.dir == book.bundlePath }?.pdfSource,
                     renderJob = jobs[book.id],
-                    staleChapters = stale[book.id] ?: 0
+                    staleChapters = stale[book.id] ?: 0,
+                    isFavorite = book.id in favorites,
+                    lastOpenedAt = position?.updatedAt,
+                    progressChapterIndex = position?.chapterIndex,
+                    progressSentenceSid = position?.sentenceSid,
+                    progressPositionMs = position?.positionMs
                 )
             }
             val recent = rows.asSequence()
@@ -260,11 +293,19 @@ class LibraryViewModel(
                 isLoading = !loaded || (bookList.isNullOrEmpty() && !settled),
                 books = rows,
                 errors = errorList,
-                continueBook = recent
+                continueBook = recent,
+                filter = filter,
+                favoriteBookIds = favorites,
+                visibleBooks = filterLibraryBooks(rows, filter)
             )
         }.stateIn(
             scope, SharingStarted.Eagerly,
-            LibraryUiState(hasPermission = hasPermission.value, isLoading = true)
+            LibraryUiState(
+                hasPermission = hasPermission.value,
+                isLoading = true,
+                filter = selectedFilter.value,
+                favoriteBookIds = favoriteIds.value
+            )
         )
     }
 
@@ -312,7 +353,7 @@ class LibraryViewModel(
                 }
                 val failures = mutableListOf<ImportError>()
                 val allDirs = mutableListOf<String>()
-                val states = mutableMapOf<String, String?>()
+                val states = mutableMapOf<String, ScannedBook>()
                 val jobs = mutableMapOf<String, RenderJobProgress>()
                 val stale = mutableMapOf<String, Int>()
                 for (folder in folders) {
@@ -417,7 +458,9 @@ class LibraryViewModel(
                                 failures += err(dirLabel, reason)
                                 continue
                             }
-                            states[manifest.id] = manifest.renderState
+                            val pdf = manifest.source?.file?.takeIf { manifest.type == "pdf" }
+                                ?.let { BundleValidator.safeJoin(dir, it) }
+                            states[manifest.id] = ScannedBook(dir, manifest.renderState, pdf)
                             try {
                                 renderJobReader(dir)?.let { jobs[manifest.id] = it }
                             } catch (e: CancellationException) {
@@ -499,8 +542,32 @@ class LibraryViewModel(
                     "Library",
                     deleted.exceptionOrNull()?.message ?: "$bookId: could not delete book"
                 )
+            } else {
+                favoriteIds.value = favoritesStore.setFavorite(bookId, false)
             }
         }
+    }
+
+    /** Switches the active library collection view (All, Recent, or Favorites). */
+    fun selectFilter(filter: LibraryFilter) {
+        selectedFilter.value = filter
+    }
+
+    /** Toggles the persistent favorite state for a stable manifest [bookId]. */
+    fun toggleFavorite(bookId: String) {
+        if (bookId.isBlank()) return
+        favoriteIds.value = favoritesStore.toggleFavorite(bookId)
+    }
+
+    /** Sets the persistent favorite state for a stable manifest [bookId]. */
+    fun setFavorite(bookId: String, favorite: Boolean) {
+        if (bookId.isBlank()) return
+        favoriteIds.value = favoritesStore.setFavorite(bookId, favorite)
+    }
+
+    /** Re-reads favorites from [favoritesStore] in case another surface updated prefs. */
+    fun refreshFavorites() {
+        favoriteIds.value = favoritesStore.favoriteIds()
     }
 
     /** Retry button in the no-permission state: re-runs the WP3 runtime prompt. */
@@ -581,7 +648,7 @@ private data class BooksPart(
     val books: List<BookEntity>?,
     val positions: Map<String, ProgressEntity>,
     val errors: List<ImportError>,
-    val renderStates: Map<String, String?>,
+    val renderStates: Map<String, ScannedBook>,
     val renderJobs: Map<String, RenderJobProgress>,
     val staleCounts: Map<String, Int>
 )
@@ -592,9 +659,19 @@ private data class BooksPart(
  * combine would drop to Any?).
  */
 private data class RenderPart(
-    val states: Map<String, String?>,
+    val states: Map<String, ScannedBook>,
     val jobs: Map<String, RenderJobProgress>,
     val stale: Map<String, Int>
+)
+
+private data class ScannedBook(val dir: String, val renderState: String?, val pdfSource: String?)
+
+private data class FlagsPart(
+    val isScanning: Boolean,
+    val hasPermission: Boolean,
+    val scanSettled: Boolean,
+    val favorites: Set<String>,
+    val filter: LibraryFilter
 )
 
 /**

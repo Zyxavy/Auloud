@@ -9,6 +9,7 @@ import app.auloud.player.data.ProgressEntity
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.reader.ReaderMode
 import app.auloud.player.storage.BundleStorage
+import app.auloud.player.storage.FakeSharedPreferences
 import app.auloud.player.storage.WatchFolder
 import app.auloud.player.storage.WatchFolderStore
 import app.auloud.player.storage.WatchFolders
@@ -935,14 +936,150 @@ class LibraryViewModelTest {
         assertTrue(done.books.isEmpty())
     }
 
+    @Test
+    fun favorites_togglePersistsAcrossRescanAndRestart_scopedByStableBookId() = runBlocking {
+        val scribeDir = "$root/scribe-book"
+        val deviceDir = "$root/device-book"
+        storage.dirs = listOf(scribeDir, deviceDir)
+        storage.texts = mapOf(
+            "$scribeDir/manifest.json" to manifestJson(id = "scribe-id", title = "Scribe Edition"),
+            "$scribeDir/text/ch001.json" to chapterTextJson(),
+            "$scribeDir/text/ch002.json" to chapterTextJson(),
+            "$deviceDir/manifest.json" to manifestV2("none", id = "device-id"),
+            "$deviceDir/text/ch001.json" to chapterTextJsonV2(),
+            "$deviceDir/text/ch002.json" to chapterTextJsonV2()
+        )
+        storage.existing = setOf(
+            "$scribeDir/manifest.json",
+            "$scribeDir/audio/ch001.mp3",
+            "$scribeDir/audio/ch002.mp3",
+            "$scribeDir/text/ch001.json",
+            "$scribeDir/text/ch002.json",
+            "$deviceDir/manifest.json",
+            "$deviceDir/text/ch001.json",
+            "$deviceDir/text/ch002.json"
+        )
+        val prefs = FakeSharedPreferences()
+        val vm = viewModel(favoritesStore = PrefsLibraryFavoritesStore(prefs))
+
+        vm.toggleFavorite("device-id")
+        vm.selectFilter(LibraryFilter.Favorites)
+
+        val state = vm.uiState.value
+        assertEquals(setOf("device-id"), state.favoriteBookIds)
+        assertEquals(listOf("device-id"), state.visibleBooks.map { it.id })
+        assertTrue(state.books.first { it.id == "device-id" }.isFavorite)
+        assertFalse(state.books.first { it.id == "scribe-id" }.isFavorite)
+
+        // Rescan preserves favorites.
+        vm.rescan()
+        assertEquals(listOf("device-id"), vm.uiState.value.visibleBooks.map { it.id })
+
+        // New ViewModel on the same prefs restores persisted favorites after restart.
+        val restarted = viewModel(favoritesStore = PrefsLibraryFavoritesStore(prefs))
+        restarted.selectFilter(LibraryFilter.Favorites)
+        assertEquals(setOf("device-id"), restarted.uiState.value.favoriteBookIds)
+        assertEquals(listOf("device-id"), restarted.uiState.value.visibleBooks.map { it.id })
+
+        restarted.toggleFavorite("device-id")
+        assertTrue(restarted.uiState.value.favoriteBookIds.isEmpty())
+        assertTrue(restarted.uiState.value.visibleBooks.isEmpty())
+    }
+
+    @Test
+    fun favorites_preservedWhenMissing_clearedOnDelete() = runBlocking {
+        storage.dirs = listOf(novelDir)
+        storage.texts = validTexts(manifestJson())
+        storage.existing = validExisting()
+        val prefs = FakeSharedPreferences()
+        val store = PrefsLibraryFavoritesStore(prefs)
+        val vm = viewModel(favoritesStore = store)
+
+        vm.toggleFavorite("book-1")
+        assertTrue(vm.uiState.value.books.single().isFavorite)
+
+        // Temporarily missing folder keeps favorite flag.
+        libraryRepo.refreshMissing(emptyList()).getOrThrow()
+        assertTrue(vm.uiState.value.books.single().isMissing)
+        assertTrue(vm.uiState.value.books.single().isFavorite)
+        assertTrue(store.isFavorite("book-1"))
+
+        // Explicit delete clears favorite.
+        vm.deleteBook("book-1")
+        assertTrue(vm.uiState.value.books.isEmpty())
+        assertFalse(store.isFavorite("book-1"))
+    }
+
+    @Test
+    fun filter_recentOrdersByLastOpenedAt_includingStreamingPosition() = runBlocking {
+        val timedDir = "$root/timed"
+        val streamDir = "$root/stream"
+        val unopenedDir = "$root/unopened"
+        storage.dirs = listOf(timedDir, streamDir, unopenedDir)
+        storage.texts = mapOf(
+            "$timedDir/manifest.json" to manifestJson(id = "timed-1", title = "Timed Book", ch1Ms = 600L, ch2Ms = 400L),
+            "$timedDir/text/ch001.json" to chapterTextJson(),
+            "$timedDir/text/ch002.json" to chapterTextJson(),
+            "$streamDir/manifest.json" to manifestV2("none", id = "stream-1"),
+            "$streamDir/text/ch001.json" to chapterTextJsonV2(),
+            "$streamDir/text/ch002.json" to chapterTextJsonV2(),
+            "$unopenedDir/manifest.json" to manifestJson(id = "unopened-1", title = "Unopened Book"),
+            "$unopenedDir/text/ch001.json" to chapterTextJson(),
+            "$unopenedDir/text/ch002.json" to chapterTextJson()
+        )
+        storage.existing = setOf(
+            "$timedDir/manifest.json",
+            "$timedDir/audio/ch001.mp3",
+            "$timedDir/audio/ch002.mp3",
+            "$timedDir/text/ch001.json",
+            "$timedDir/text/ch002.json",
+            "$streamDir/manifest.json",
+            "$streamDir/text/ch001.json",
+            "$streamDir/text/ch002.json",
+            "$unopenedDir/manifest.json",
+            "$unopenedDir/audio/ch001.mp3",
+            "$unopenedDir/audio/ch002.mp3",
+            "$unopenedDir/text/ch001.json",
+            "$unopenedDir/text/ch002.json"
+        )
+        progressRepo.setPosition(ProgressEntity("timed-1", chapterIndex = 0, positionMs = 250L, updatedAt = 20L))
+        progressRepo.setPosition(
+            ProgressEntity("stream-1", chapterIndex = 1, positionMs = 0L, updatedAt = 50L, sentenceSid = 15)
+        )
+
+        val vm = viewModel()
+        vm.selectFilter(LibraryFilter.Recent)
+
+        val recent = vm.uiState.value.visibleBooks
+        assertEquals(listOf("stream-1", "timed-1"), recent.map { it.id })
+
+        val streamBook = recent[0]
+        assertNull(streamBook.progressFraction)
+        assertEquals(1, streamBook.progressChapterIndex)
+        assertEquals(15, streamBook.progressSentenceSid)
+        assertEquals(50L, streamBook.lastOpenedAt)
+        assertEquals("Ch 2 · Sentence 15", libraryProgressText(streamBook))
+
+        val timedBook = recent[1]
+        assertEquals(0.25f, timedBook.progressFraction!!, 0.0001f)
+        assertEquals(0, timedBook.progressChapterIndex)
+        assertEquals(250L, timedBook.progressPositionMs)
+        assertEquals("Ch 1 · 25%", libraryProgressText(timedBook))
+
+        vm.selectFilter(LibraryFilter.All)
+        assertEquals(3, vm.uiState.value.visibleBooks.size)
+    }
+
     private fun viewModel(
         storage: BundleStorage = this.storage,
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
         stamps: ValidationStamps? = null,
-        clock: () -> Long = { 1_000_000L }
+        clock: () -> Long = { 1_000_000L },
+        favoritesStore: LibraryFavoritesStore = InMemoryLibraryFavoritesStore()
     ) = LibraryViewModel(
         validationStamps = stamps,
         clock = clock,
+        favoritesStore = favoritesStore,
         storage = storage,
         watchFolderStore = folderStore,
         libraryRepository = libraryRepo,

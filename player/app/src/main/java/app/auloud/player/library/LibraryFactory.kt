@@ -32,6 +32,7 @@ class LibraryFactory(
             storage, PrefsTtsStore.fromContext(appContext), bookVoiceVersionOf(appContext)
         )
         return LibraryViewModel(
+            favoritesStore = PrefsLibraryFavoritesStore.fromContext(appContext),
             storage = storage,
             watchFolderStore = watchFolderStore,
             libraryRepository = libraryRepository,

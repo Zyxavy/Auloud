@@ -13,6 +13,8 @@ import app.auloud.player.data.BookEntity
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.RoomLibraryRepository
 import app.auloud.player.storage.FileBundleStorage
+import app.auloud.player.storage.openPdfPages
+import app.auloud.player.storage.renderPage
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -35,12 +37,14 @@ class ImportBaselineTest {
         val trials = args.getString("trials", "5").toInt()
         val count = args.getString("count", "20").toInt()
         require(trials > 0 && count > 0)
-        for (format in listOf("epub", "pdf")) {
+        val formats = if (args.getString("pdf1") == "true") listOf("reader") else listOf("epub", "pdf")
+        for (format in formats) {
             for (trial in 1..trials) {
                 val dir = File(context.cacheDir, "import-baseline-${UUID.randomUUID()}")
                 check(dir.mkdir())
                 try {
-                    val source = BaselineBooks.create(dir, format, count)
+                    val source = if (format == "reader") BaselineBooks.readerPdf(dir, count)
+                        else BaselineBooks.create(dir, format, count)
                     val database = Room.databaseBuilder(
                         context, AuloudDatabase::class.java, File(dir, "library.db").absolutePath
                     ).build()
@@ -88,27 +92,62 @@ class ImportBaselineTest {
             peak = maxOf(peak, Debug.getPss())
             samples++
         }
-        val sampler = launch(Dispatchers.Default) {
+        fun startSampler() = launch(Dispatchers.Default) {
             while (true) {
                 delay(100)
                 sample()
             }
         }
+        val sampler = startSampler()
+        val extracted = mutableSetOf<Int>()
         val start = elapsedRealtime()
         val outcome = if (format == "epub") {
             IngestPipeline.importEpub(source, root, storage, library)
+        } else if (format == "reader") {
+            IngestPipeline.importPdf(source, root, storage, library, appContext = context) { file ->
+                val book = openPdfBook(file, context)
+                object : PdfBook by book {
+                    override fun pagesText(first: Int, last: Int): List<String> {
+                        extracted.addAll(first..last)
+                        return book.pagesText(first, last)
+                    }
+                }
+            }
         } else {
             IngestPipeline.importPdf(source, root, storage, library, appContext = context)
         }
         val complete = elapsedRealtime()
-        sampler.cancelAndJoin()
-        sample()
+        if (format != "reader") {
+            sampler.cancelAndJoin()
+            sample()
+        }
         check(outcome is IngestOutcome.Imported) { "$format trial $trial failed: $outcome" }
         check(first in start..complete)
         val report = outcome.report
         val expected = if (format == "epub") count else 1 + (count - 1) / PdfStructure.PAGES_PER_CHAPTER
         check(report.chapters == expected) { "Expected $expected chapters, got ${report.chapters}" }
 
+        suspend fun render(path: String) {
+            openPdfPages(context, storage, "$path/${IngestWriter.SOURCE_PDF_REL}").use {
+                check(it.pageCount == count)
+                it.renderPage(0, 1200).recycle()
+            }
+        }
+        var bitmap = 0L
+        var importPeak = 0L
+        var importSamples = 0
+        if (format == "reader") {
+            check(extracted == (1..count).toSet())
+            render(checkNotNull(repository.book(report.bookId)).bundlePath)
+            bitmap = elapsedRealtime()
+            sampler.cancelAndJoin()
+            sample()
+            importPeak = peak
+            importSamples = samples
+            peak = Debug.getPss()
+            samples = 1
+        }
+        val reopenSampler = if (format == "reader") startSampler() else null
         val reopen = elapsedRealtime()
         val path = checkNotNull(repository.book(report.bookId)).bundlePath
         val manifest = BundleParser.parseFrom(storage, "$path/manifest.json").getOrThrow()
@@ -117,6 +156,21 @@ class ImportBaselineTest {
         ).getOrThrow().sentencesInOrder()
         val opening = sentences(0)
         val ready = elapsedRealtime()
+        val extra = JSONObject()
+        if (format == "reader") {
+            render(path)
+            val rendered = elapsedRealtime()
+            reopenSampler?.cancelAndJoin()
+            sample()
+            extra.put("import_bitmap_ms", bitmap - start)
+                .put("reopen_bitmap_ms", rendered - reopen)
+                .put("extracted_pages", extracted.size)
+                .put("rendered_page", 1)
+                .put("reopen_samples", samples)
+                .put("reopen_pss_peak_kb", peak)
+            peak = importPeak
+            samples = importSamples
+        }
         check(opening.isNotEmpty() && manifest.chapters.size == expected)
         if (format == "pdf") {
             val pages = opening.mapNotNullTo(mutableSetOf()) { it.page }
@@ -124,7 +178,7 @@ class ImportBaselineTest {
             check(pages == (1..count).toSet()) { "Expected $count pages, read ${pages.size}" }
         }
 
-        JSONObject()
+        extra
             .put("format", format)
             .put("trial", trial)
             .put("count", count)

@@ -3,6 +3,7 @@ package app.auloud.player.storage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
@@ -48,13 +49,30 @@ internal fun pdfRenderSize(width: Int, height: Int, targetWidth: Int): Pair<Int,
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
 
-internal fun PdfRenderer.renderPage(index: Int, targetWidth: Int): Bitmap = openPage(index).use { page ->
-    val (width, height) = pdfRenderSize(page.width, page.height, targetWidth)
+internal fun PdfRenderer.renderPage(index: Int, targetWidth: Int): Bitmap =
+    renderSheet(index, targetWidth).bitmap
+
+internal data class PdfSheet(val bitmap: Bitmap, val aspect: Float)
+
+internal data class PdfRegion(
+    val width: Int, val height: Int, val pageWidth: Float, val pageHeight: Float,
+    val left: Float, val top: Float
+)
+
+internal fun PdfRenderer.renderSheet(index: Int, targetWidth: Int, region: PdfRegion? = null): PdfSheet = openPage(index).use { page ->
+    val (width, height) = if (region == null) pdfRenderSize(page.width, page.height, targetWidth)
+        else region.width to region.height
+    val transform = region?.let {
+        Matrix().apply {
+            setScale(it.pageWidth / page.width, it.pageHeight / page.height)
+            postTranslate(-it.left, -it.top)
+        }
+    }
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
         bitmap.eraseColor(Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        bitmap
+        page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        PdfSheet(bitmap, page.height.toFloat() / page.width)
     } catch (error: Throwable) {
         bitmap.recycle()
         throw error

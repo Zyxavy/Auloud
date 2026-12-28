@@ -1,0 +1,46 @@
+{
+  "pdf2_goal": "Open the first or saved page before full import (PDF2 #85 from GitHub issue #85)",
+  "two_designs": {
+    "design1_private_picked_uri": "Private picked URI preview session over BundleStorage during existing import. When user picks a PDF, create a private copy/URI allowing immediate page rendering from page 1 while background import continues. Transitions to full bundle on completion.",
+    "design2_staged_copy_preview": "Preview of the staged copy. Leverage the import temp directory once the first chapter is written. User can read from the staged copy incrementally as chapters complete."
+  },
+  "current_import_flow": "ImportLauncher.onPicked → copyUriToCache → importRunner → importPdf → importStructured. First chapter written to temp dir, then folder moved to final location, then remaining chapters stream behind.",
+  "pdf2_requirements_from_PlayerPdfReader": {
+    "event_pick_or_reopen": "Open a seekable source through BundleStorage. Retain permission where possible. Use a private local copy if needed. A temporary session can reopen from recent documents while validation runs.",
+    "event_show_a_page": "Render first. Give a selected speech request priority over neighboring pages, search, thumbnails and generation. Start with the current page and one page ahead. Cancel stale work after jumps.",
+    "event_select_text": "Store the page number, original character range, nearby quote and source identity. Derive line rectangles in page space. Keep a mapping through whitespace cleanup and dehyphenation. Cache geometry separately from durable marks.",
+    "event_listen_or_browse": "Track the last audible sentence separately from the viewport. Save at sentence transitions, pause and stop. Never advance saved listening progress to prefetched speech. Restore follow only if it was enabled.",
+    "event_prepare_device_book": "Resolve the temporary session to the device source ID after hashing. Reuse matching device entries. Move anchors transactionally and keep unresolved ones accessible. Only validated chapters with a complete manifest enter bundle playback.",
+    "event_generate_audio": "Use the existing render path once chapter preparation finishes. Keep chapter IDs stable and convert a verified sentence to its timed offset. Offer the nearest known page if exact alignment fails.",
+    "event_lose_the_source": "Pause, save progress and offer to locate it. Check identity before restoring marks. A different file at the same location starts a separate session. Discard incomplete cache writes after a crash.",
+    "event_encounter_scan": "Keep the page visible. Offer the next readable page when starting there. During continuous listening skip empty pages once and stop cleanly at the end. A read error must remain distinguishable from an empty page."
+  },
+  "test_items_pdf2": [
+    "Open directly on page 1 or the saved page while a test double blocks later extraction.",
+    "Jump to page 900 without processing pages 1 through 899.",
+    "Exercise cancellation, revoked access, low space, damaged and protected PDFs, and restart during preparation. Preserve the last good position and offer retry or reselect.",
+    "Show no incomplete bundle in the library. Record first-page times and memory against PDF1."
+  ],
+  "minimum_safe_integration": {
+    "file_paths": [
+      "player/app/src/main/java/app/auloud/player/ingest/IngestPipeline.kt - modify importPdf to support page-level preview before full chapter extraction",
+      "player/app/src/main/java/app/auloud/player/storage/SafBundleStorage.kt / FileBundleStorage.kt - support private preview URIs and resumable sessions",
+      "player/app/src/main/java/app/auloud/player/reader/OriginalPdfView.kt - support jumping to any page including page 900; support cancel/reselect flow",
+      "player/app/src/main/java/app/auloud/player/storage/PdfPageDocument.kt - support page rendering without full book extraction (already exists, may need extensions)",
+      "player/app/src/main/java/app/auloud/player/ImportLauncher.kt - handle preview session lifecycle, cancel and reselect"
+    ],
+    "test_seams": {
+      "cancel_reselect": "ImportRunner already handles CancellationException. Test: cancel during page rendering, ensure private preview is cleaned up and user can reselect. Key seam: importRunner try/{e: CancellationException} block at line 514.",
+      "persisted_page": "Track last-read page in import state/manifest. Test: reopen book after process death, verify persisted page is restored. Key seam: OriginalPdfSource stores path, manifest contains source file reference.",
+      "direct_page_900": "Modify PdfStructure.chapters or add new function to extract text from specific page range without processing all preceding pages. Test: jump to page 900 without processing pages 1-899. Key seam: PdfStructure.chapters yields per 20-page range; can add early-return for requested page.",
+      "blocked_extraction_storage_errors": "Test: access revocation (SAF permission lost), low storage, damaged PDFs, protected PDFs. Test seam: ImportPipeline catch blocks for IOException/OutOfMemoryError; RoutingBundleStorage.sizeBytes returns null on failure; SafBundleStorage.exists propagates backend errors."
+    }
+  },
+  "risks_and_considerations": [
+    "PDFBox's PdfRenderer renders pages from a seekable file descriptor; for page 900 without processing 1-899, need to ensure PdfRenderer can seek directly to page 900 offset.",
+    "The existing import pipeline processes chapters sequentially (20-page ranges). For direct page 900 access, may need a new PdfStructure mode that extracts only the requested page range.",
+    "Cancellation must work at the page-rendering level, not just the chapter-extraction level.",
+    "Storage errors (revoked access, low space) need to be distinguished from PDF content errors (damaged, protected).",
+    "The two designs differ: Design 1 (private URI) requires new code path for immediate page rendering; Design 2 (staged copy) builds on existing import pipeline but may not allow page 1 reading before any chapter is written."
+  ]
+}

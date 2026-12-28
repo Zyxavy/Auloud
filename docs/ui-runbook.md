@@ -153,11 +153,7 @@ setup, device requirements, and how to add a journey.
    Reopen the book, open a mark from another chapter, then remove a mark.
    Repeat in Scroll and Pages and check that saved highlights are visually
    distinct from spoken text.
-10. Open **Original PDF**, turn pages, zoom and scroll within a page. Play
-    an imported text PDF or a Scribe PDF with page timing and check that
-    the original page follows the audio. Turn away manually, then use
-    **Follow audio**. Check **Text view** and try a PDF on a picked storage
-    folder as well as one in Player's local library.
+10. Run the [Original PDF checks](#original-pdf-pdf3) for a local book and a picked storage folder. Keep the original PDF open during playback. Verify that the highlight follows each word when the voice supplies timing and each sentence otherwise.
 11. With Wi-Fi off, open **Original EPUB** on an illustrated book with
     publisher fonts and styles. Navigate between sections and switch back
     to **Text view** while audio plays. Try a range bundle and a fixed-layout
@@ -167,7 +163,7 @@ setup, device requirements, and how to add a journey.
     a sentence and pause while a word is highlighted. On API 24, with an
     engine that supplies no ranges, or with recorded audio, check sentence
     highlighting instead.
-13. Return to Library after reading or listening. Use **Continue** to reopen
+13. Return to **Books & documents** after reading or listening. Open **Library options > Recent** and use **Continue** to reopen
     the most recent book at its saved chapter. Repeat after restarting the
     app, including a partially rendered book and a separate book with a
     different reader mode.
@@ -175,6 +171,112 @@ setup, device requirements, and how to add a journey.
     words in another chapter and open a result while listening. Confirm that
     playback continues. Reopen the result and choose **Play from here**.
     Check the selected sentence in both a recorded chapter and a live chapter.
+
+## Books and documents
+
+Check the shelf at phone width and on a tablet. It should switch from one to two columns at 600 dp. Change the app theme through **Open menu > Settings**. Check the shelf, details, PDF controls and saved marks in both themes. Search by title or author. Use **Library options** for **Recent** and **Favorites**.
+
+Tap a cover to see details. Check the cover above the title in portrait and beside it on a wide landscape tablet. **READ** opens the reader. The speaker opens listening. Back should return to details, then the shelf.
+
+## Original PDF (PDF3)
+
+Use a self-made, numbered 1,000-page PDF with mixed sizes, outline links, a landscape page 899 and a giant portrait page 900. Include selectable text and a blank page. Try preview and the imported book separately.
+
+1. Record time to the first legible page. Tap the page count, enter **900**, tap **Go** and verify the printed number. Try **Back to page**, the scrubber and **Contents and marks > Contents**. During a fling, jump rapidly through 899, 903, 8, 901 and 900. Check that no stale image appears as page 900. Step back and forward to compare orientation.
+2. Scroll across the boundary, then choose **Reading settings > Scroll mode > Horizontal**. Pinch over a detail, pan to both edges and swipe past an edge. Repeat **Zoom in** and **Zoom out** twice, then try 5× and **Fit width**. Cycle **Crop margins** through 20% and back to zero. Switch between **Night** and **Day** under **Color mode** and check pictures as well as text.
+3. Leave a nonzero crop and zoom, pan, change the app theme, rotate and reopen. Compare page, relative position, mode and colors within each session. Tap the page to hide controls, browse, then tap again to restore them. Try the accessibility scroll and pan actions.
+4. In an unrendered book, try **Read from here** across a chapter boundary and on a blank page. Check the first spoken sentence and the no-text message. During live speech and again with a timed Scribe PDF, browse away without moving playback. Tap **Back to now** and check the current spoken page.
+5. On a low-memory device, repeat 100 forward and backward jumps three times. Record peak and settled PSS, handles, frame times and cache allocations separately. Compare cache bytes with one eighth of maximum heap clamped to 12–24 MiB. Check the 1,200-pixel bitmap long edge and look for accumulating memory or stale frames.
+
+For the isolated benchmark, use the [P7 build and install commands](perf/player-p7.md) on the current checkout with `-PauloudReaderBenchmark` and an approved device. Use only the `app.auloud.player.readerbench` APK pair. Set `$serial` to the device serial and run the interaction suite.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderInteractionTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The mixed-size case requests the rapid sequence above, repeats button zoom twice and checks pages 899 and 900, bitmap fidelity and height. The rapid navigation byte total measures rendered output. It cannot establish cache occupancy or first legible paint.
+
+## Original PDF selection (PDF4)
+
+Use the isolated reader APK pair and ReaderInteractionTest above. Long-press the third repeated line on page 7 of the reader fixture, choose **Select sentence** and close the selection. Check that the page stays at 7. Also drag each handle across lines, copy into a local scratch field and compare the exact passage. Repeat after crop, zoom and rotation. In continuous mode, select a word on the lower visible sheet. Confirm that browsing and selection leave the audio position alone.
+
+With the isolated performance APK pair, run the production extractor on the self-made PDF1 pages. The test checks the pixel ink under selected characters, hit offsets, rotated and cropped sheets, column uncertainty, dehyphenation, repeated text and the image-only page.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.ingest.PdfSelectionDeviceTest app.auloud.player.performance.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Check the restricted-copy and missing-source states separately. Neither should expose copied text. On an imported unrendered PDF, select the second of two repeated sentences. Check that the selection menu appears beside the text without moving the page. Tap **Start TTS here** and listen for the sentence after the second occurrence. A mismatch should leave playback alone.
+
+## PDF preview speech (PDF5)
+
+Use the isolated Core reader benchmark APKs from PDF3. Choose a working offline English System TTS voice and expect short spoken test sentences. The preview test uses the last of 24 self-made pages and the service test uses numbered sentences with a blank page.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.ReaderInteractionTest,app.auloud.player.reader.PdfSpeechDeviceTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The preview test long-presses the third repeated line before any import and checks the first reported sentence. The service test starts on the second sentence of page 20, checks page 21, skips image-only page 22 and ends on 23. These tests observe service callbacks. Capture audio separately to measure onset and confirm what was heard.
+
+For original PDF, `browseCanReturnToSpeechOrRestartOnVisiblePage` checks that **Back to now** returns to page 24 and **Stream from here** starts on the browsed page 23. The short-hold fixture uses 380 ms on a tablet with the standard 500 ms Android hold setting. With a library PDF, scroll until the top sheet shows only its bottom margin and the next sheet shows text. Check that streaming starts on that next sheet. Zoom twice and wait for the visible tiles to refine. Verify the spoken word remains inside the highlighted sentence after panning, then send the app to Home and check speech progress on return.
+
+On API 26 and later, `originalEpubHighlightsAcrossSectionsAndClearsWhenStopped` checks actual WebView pixels for three simulated sentence IDs across two local sections, then clears the highlight. For a live check, open a retained EPUB and choose **Original EPUB** during playback. Check that the sentence follows speech, manual section changes stay put and **Go to current chapter** restores following. In PDF preview and EPUB, try pause, resume, both sentence buttons and speed. Compare first start and warm resume separately using the same offline voice and rate.
+
+For the manual journey, start a fresh 1,000-page import and jump to page 900. Select a late sentence and choose **Start TTS here**. Check that browsing leaves speech alone, **Back to now** returns to the highlighted sentence and closing a selection preserves the current voice position. Repeat after adjusting zoom, speed and voice. Stop during preparation and open a second book. Check for stale sound or highlights. Try a revoked source and an unavailable voice. Record failures separately from silent scans.
+
+For a mixed-layout check, import a self-made PDF with numbered chapter headings, code, footnotes, repeated prose and a chart. Select a word above the chart. **Speak selection** must stop at the end of the selected range. **Start TTS here** must start the containing sentence and continue. Check that a subsequent spoken sentence on a mixed page is highlighted. Pause, open **Chapters**, choose a different chapter and press Play. Check both restart choices. During active playback, browse away, then choose **Stream from here**. The viewport must stay on the requested sheet during preparation. Repeat with a late chapter from an older import. An ambiguous duplicate must never start a different occurrence.
+
+## Background PDF speech (PDF6)
+
+The PDF5 reader instrumentation also stops and resumes a reader while changing pages. It checks that the stopped reader reports no new frame and shows the requested sheet on return. A second case stops the activity on page 20, waits for page 21 from the speech service, resumes and recreates the activity, and checks the remaining callback sequence. The media controller test pauses, seeks to a different sentence and confirms that only a speech callback advances listening progress. The preview test clears the in-memory resume store after playback ends, recreates the activity and checks that **Resume listening** reads the saved sentence. These activity tests leave the display on.
+
+For the separate physical trial, record the model, API, voice, battery level, charging status and power settings. Use a self-made PDF with short numbered sentences and enough pages for two hours. Lock during preparation, during a sentence and during a page change in separate trials. Verify notification, headset and lock-screen controls, focus interruptions, headset disconnect and sleep timer. Unlock after at least one page transition and compare the displayed passage to the voice. Stop, reopen the same source and check the last audible sentence independently of the viewport. Repeat with revoked access and a changed source.
+
+For endurance, unplug the tablet, record start time and charge, and leave it locked for two hours with at least two 20-page boundaries. Record the expected and observed sequence, memory samples, end charge and interruptions. Keep plugged-in runs separate from battery evidence.
+
+## PDF library actions (PDF7)
+
+Use a self-made text PDF with numbered sentences. Listen from a late sentence, browse to another page without moving audio and let preparation finish. Reopen the book through **Read** and check the browsed page. Use **Listen** and compare the first audible sentence with the saved passage. Repeat after process restart. A mismatch must never guess between repeated passages.
+
+Pick the same bytes twice and check for one device entry. Change the bytes at the same location and check for a separate entry. Verify that a Scribe edition and a chapter range keep their own positions. Mark one edition as a favorite, restart and check the favorites and recent lists in both narrow and wide layouts.
+
+Open **Generate audiobook**. Dismissing the options must leave audio and saved positions alone. Generate one chapter, interrupt a later chapter and retry. Check both recorded and live chapters, Original and Text, and an EPUB and a bundle without retained source. Record the device, build, provider, voice and any gaps in playback.
+
+## Original-page marks and search (PDF8)
+
+Use a private copy of a numbered fixture. Bookmark a late page. Long-press the third occurrence of a repeated phrase and choose **Highlight or note**. Save two marks with different colors, edit a note and check **Contents and marks > Quotes** after rotation and restart. Zoom and crop, evict the page by jumping far away and return. Speak the marked sentence and check that the saved underline remains visible. Delete one mark, complete import and check that only the surviving marks transfer to the device edition. Verify that the source bytes are unchanged.
+
+Open **Search PDF** off the first page. Cancel while results are partial, resume and check a late match. Open the result, return to the previous page, then try explicit playback. Check that browsing alone leaves audio unchanged. Include a blank page, a restricted PDF, a changed source, large text, TalkBack, both color modes and a narrow window.
+
+## Unlocked PDF measurements (PDF9)
+
+Use the isolated reader APK pair and the approved device serial. The following case creates its own 1,000-page fixture. It runs three passes of 100 forward and 100 reverse jumps. Retain the three PDF9 lines. Each records the 200 elapsed times to the page draw callback in milliseconds, the largest observed cache size, PSS sampled every tenth jump, PSS after two seconds idle and the process file descriptor count. A value of -1 means the descriptor count was unavailable. Draw timings include polling at 5 ms intervals.
+
+```powershell
+adb -s $serial shell am instrument -w -e class app.auloud.player.reader.PdfJumpDeviceTest app.auloud.player.readerbench.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+For the [PDF1 comparison](perf/player-pdf1.md#reproduce-the-baseline), build from `player/` with the following command. Verify package IDs before installing only the isolated performance pair. The release trial uses the debug signing key and keeps app entry points for instrumentation. Its shrinker output differs from the distribution APK. Report bitmap readiness separately from paint and TTS callbacks separately from captured audio.
+
+```powershell
+.\gradlew.bat -PauloudPerformanceBenchmark -PauloudPdfReleaseTrial :app:assembleCoreRelease :app:assembleCoreReleaseAndroidTest
+```
+
+Save the jump log as UTF-8 and run `python tools/pdf9_summary.py build/pdf1-repeat/measurements.jsonl build/jumps.log` from `player/`. The summary separates forward and reverse draw times and groups speech by page target and driver state. It reports the nearest-rank p95. Keep raw logs local because the PDF1 driver includes device identifiers.
+
+## Picked PDF preview (PDF2)
+
+On an approved API 24 or 31 device, follow the [PDF1 setup](perf/player-pdf1.md) to install the isolated benchmark APK pair. Use only `app.auloud.player.performance` for these checks. With `$serial` set to that device, run the blocked-import test separately from the picker checks.
+
+```powershell
+adb -s $serial shell am instrument -w -r -e class app.auloud.player.ingest.PdfPreviewDeviceTest app.auloud.player.performance.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+1. Put a fresh, numbered 1,000-page PDF from PDF1 in Downloads. In the benchmark app, choose **Add book > Import EPUB or PDF**. Pick the local file. Check that page 1 is legible before import finishes.
+2. Tap the page count, enter **900** and tap **Go**. Verify the printed number. Try **Previous page** and **Next page** to return to 900. Record picker return, first legible page, jump time and peak memory alongside PDF1.
+3. During chapter preparation, force-stop the benchmark app in Android Settings. Relaunch and check that no partial book appears. Tap **Resume PDF** and verify page 900. Repeat during a slow direct copy after a page appears. Expect a fresh copy and the last displayed page if the source is unchanged and accessible.
+4. After copying finishes, cancel preparation and tap **Close**. Overwrite the test PDF at the same URI with a visibly different PDF. Tap **Resume PDF** and check for page 1 of the replacement. Repeat with the same length and first 8 KiB. The cached page may appear briefly before page 1 replaces it. Check that only the new content reaches import. Remove the source after copying and verify that **Resume PDF** still opens the replacement offline. A fresh picker selection always starts on page 1 and cannot test replacement detection.
+5. Pick a PDF through a stream-only provider. Check KB progress, tap **Cancel** mid-copy, then **Retry**. Check that copying restarts and the page appears after copying. Cancel during import and check that the page remains readable. Try **Reselect** with a protected or damaged PDF, then recover with a readable file. Check that cancelled imports leave no partial Library entry.
 
 ## Favorite Player voices
 

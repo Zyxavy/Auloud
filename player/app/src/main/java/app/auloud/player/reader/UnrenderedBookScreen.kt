@@ -2,14 +2,11 @@ package app.auloud.player.reader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import app.auloud.player.ui.TextButton
@@ -29,14 +26,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import app.auloud.player.bundle.Manifest
+import app.auloud.player.bundle.ChapterTextLoader
 import app.auloud.player.data.ProgressRepository
 import app.auloud.player.ingest.IngestPipeline
 import app.auloud.player.library.BookUiModel
 import app.auloud.player.playback.PlaybackController
 import app.auloud.player.playback.PlaybackIntents
-import app.auloud.player.playback.SpeedButton
 import app.auloud.player.playback.StreamSidMonitor
-import app.auloud.player.playback.TransportRow
 import app.auloud.player.playback.TransientNotice
 import app.auloud.player.playback.VoiceWarmer
 import app.auloud.player.playback.nextSpeed
@@ -328,6 +324,57 @@ private fun UnrenderedContent(
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = previous }
     }
+    val pdf = remember(storage, book.bundleDir, manifest) {
+        originalPdfSource(storage, book.bundleDir, manifest)
+    }
+    var pdfVisible by remember(pdf) { mutableStateOf(pdf != null) }
+    var chapterPage by remember(book.id) { mutableStateOf<Int?>(null) }
+    var titlesChecked by remember(book.id, textPaths) { mutableStateOf(false) }
+    var headings by remember(book.id, textPaths) { mutableStateOf<List<PdfChapter>?>(null) }
+    if (showChapters && manifest?.type == "pdf" && entries.all { it.title.startsWith("Pages ") }) {
+        LaunchedEffect(book.id, textPaths) {
+            if (headings == null) {
+                val candidates = pdfChapters(textPaths.size) { index ->
+                    ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
+                }
+                headings = candidates
+            }
+        }
+        LaunchedEffect(book.id, headings != null, pdf) {
+            val candidates = headings ?: return@LaunchedEffect
+            if (pdf != null && !titlesChecked) {
+                headings = refinePdfChapters(candidates, pdf, AndroidPdfPageSearchBackend(appContext))
+                titlesChecked = true
+            }
+        }
+        if (headings == null) {
+            Column(modifier.padding(16.dp)) {
+                Text("Finding chapters…")
+                TextButton(onClick = onDismissChapters) { Text("Back") }
+            }
+            return
+        }
+        val targets = headings.orEmpty()
+        if (targets.isNotEmpty()) {
+            ChapterListScreen(
+                entries = targets.mapIndexed { i, target ->
+                    ChapterEntry(i, target.title, 0L, "p. " + target.page)
+                },
+                // Allow jumping back to the beginning even within the current section.
+                currentIndex = -1,
+                onJump = { row ->
+                    val target = targets[row]
+                    chapterPage = target.page
+                    if (!pdfVisible) viewModel.openPdfChapter(target)
+                    onDismissChapters()
+                },
+                onBack = onDismissChapters,
+                modifier = modifier,
+                isListening = false
+            )
+            return
+        }
+    }
     if (showChapters) {
         ChapterListScreen(
             entries = entries,
@@ -346,6 +393,11 @@ private fun UnrenderedContent(
     }
     val liveHere = playerState.streamBookId == book.id
     val wordRange = spokenWord?.takeIf { it.bookId == book.id && it.chapterPos == unrendered.chapterIndex }?.text
+    // The controller snapshot precedes the view model's separate chapter and sid flows.
+    // During preparation the saved reading cursor has no audible counterpart.
+    val audibleSid = if (liveHere && playerState.streamChapterPos == unrendered.chapterIndex) {
+        wordRange?.sid ?: playerState.streamSid
+    } else null
     Column(modifier = modifier.fillMaxSize()) {
         // ST5: live voice bar.
         val sentences = remember(unrendered.chapter) {
@@ -356,25 +408,18 @@ private fun UnrenderedContent(
         } else {
             -1
         }
-        LiveListenBar(
-            isPlaying = liveHere && playerState.isPlaying,
-            preparing = liveHere && unrendered.liveSid == null,
-            fraction = liveFractionOf(unrendered.liveSid, sentences),
-            speed = speed,
-            onSpeed = {
-                val next = nextSpeed(speed)
-                controller.setSpeed(next)
-                speed = next
-            },
-            onPlay = ::playLive,
-            onPause = controller::pause,
+        val playback = ReaderPlayback(
+            playing = playingLiveHere,
+            preparing = liveHere && playerState.streamSid == null,
+            toggle = if (playingLiveHere) controller::pause else ::playLive,
+            previous = { controller.stepLiveSentence(book.id, unrendered.chapterIndex, -1) },
+            next = { controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1) },
             canPrevious = liveIndex > 0,
-            canNext = liveIndex >= 0 && liveIndex < sentences.lastIndex,
-            onPrevious = {
-                controller.stepLiveSentence(book.id, unrendered.chapterIndex, -1)
-            },
-            onNext = {
-                controller.stepLiveSentence(book.id, unrendered.chapterIndex, 1)
+            canNext = liveIndex in 0 until sentences.lastIndex,
+            speed = speed,
+            changeSpeed = {
+                speed = nextSpeed(speed)
+                controller.setSpeed(speed)
             }
         )
         TransientNotice(message = playerState.skipNotice, onDismiss = controller::clearSkipNotice)
@@ -385,10 +430,10 @@ private fun UnrenderedContent(
                 mode = ReaderMode.Read,
                 follow = unrendered.follow,
                 // ST5: the highlight follows the voice when live.
-                currentSid = wordRange?.sid ?: unrendered.liveSid ?: unrendered.currentSid,
+                currentSid = audibleSid ?: unrendered.currentSid,
                 spokenRange = wordRange,
                 positionMs = 0L,
-                isPlaying = liveHere && playerState.isPlaying,
+                isPlaying = playerState.isPlaying && audibleSid != null,
                 isTextLoading = unrendered.isTextLoading,
                 textError = unrendered.textError,
                 pendingTapSid = unrendered.pendingTapSid,
@@ -419,13 +464,50 @@ private fun UnrenderedContent(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = viewModel::jumpToChapter,
-            originalPdf = originalPdfSource(storage, book.bundleDir, manifest),
+            originalPdf = pdf,
+            chapterPage = chapterPage,
+            onChapterPageShown = { chapterPage = null },
+            onPdfVisibility = { pdfVisible = it },
+            pdfPlayback = playback,
+            onReadPdfPage = { page, selected ->
+                val target = pdfSpeechTarget(page, unrendered.chapterIndex, unrendered.chapter, textPaths.size, selected,
+                    pdfChapterHint(entries, page)
+                ) { index ->
+                    ChapterTextLoader.load(storage, textPaths[index]).getOrNull()
+                }
+                val attached = controller.state.value
+                val at = if (target != null && target.startMs == null &&
+                    target.chapterIndex == unrendered.chapterIndex && attached.streamBookId == book.id &&
+                    attached.streamChapterPos == target.chapterIndex && attached.streamSid != null
+                ) sentences.indexOfFirst { it.sid == target.sid } else -1
+                if (at >= 0) {
+                    controller.seekToSentence(at)
+                    controller.play()
+                    true
+                } else target != null && PlaybackIntents.startFromReader(
+                    appContext,
+                    PlaybackIntents.playSentence(appContext, book.id, target.chapterIndex, target.sid, target.startMs)
+                )
+            },
             originalEpub = originalEpubSource(storage, book.bundleDir, manifest),
             onFindInBook = { showFindInBook = true },
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
         if (showTextOptions) TextOptionsSheet(textOptions) { showTextOptions = false }
-        ModeSwitcherRow(
+        if (!pdfVisible) {
+            val fraction = liveFractionOf(unrendered.liveSid, sentences)
+            Text(
+                text = when {
+                    playback.preparing -> "Preparing live voice..."
+                    fraction != null -> "Live voice, not saved - ${(fraction * 100).toInt()}%"
+                    else -> "Live voice, not saved"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            ReaderTransport(playback, Modifier.align(Alignment.CenterHorizontally))
+        }
+        if (!pdfVisible && manifest?.type != "epub") ModeSwitcherRow(
             // The row shows what is happening: live voice running means read + listen.
             mode = if (liveHere && playerState.isPlaying) ReaderMode.ReadListen else ReaderMode.Read,
             // ST7-fix: the Listen buttons start the live voice (the reader
@@ -479,62 +561,4 @@ private fun UnrenderedLoadError(
         TextButton(onClick = onRetry) { Text("Retry") }
         TextButton(onClick = onBack) { Text("Back") }
     }
-}
-
-/**
- * ST5: live voice bar for unrendered chapters: play/pause, the "not
- * saved" label and the sentence fraction (the stream path has no time
- * seek bar). Shown only while streaming is available.
- */
-@Composable
-private fun LiveListenBar(
-    isPlaying: Boolean,
-    preparing: Boolean,
-    fraction: Float?,
-    speed: Float,
-    onSpeed: () -> Unit,
-    onPlay: () -> Unit,
-    onPause: () -> Unit,
-    canPrevious: Boolean,
-    canNext: Boolean,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (preparing) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            Text(
-                text = "Preparing live voice…",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            SpeedButton(speed = speed, onClick = onSpeed)
-            return
-        }
-        Text(
-            text = if (fraction == null) {
-                "Live voice, not saved"
-            } else {
-                "Live voice, not saved - ${(fraction * 100).toInt()}%"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        SpeedButton(speed = speed, onClick = onSpeed)
-    }
-    TransportRow(
-        isPlaying = isPlaying,
-        enabled = true,
-        canPrevious = canPrevious,
-        canNext = canNext,
-        onPrevious = onPrevious,
-        onPlayPause = if (isPlaying) onPause else onPlay,
-        onNext = onNext,
-        playSize = 56.dp
-    )
 }

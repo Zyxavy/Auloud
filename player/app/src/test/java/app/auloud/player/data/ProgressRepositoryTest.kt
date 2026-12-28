@@ -28,6 +28,17 @@ class ProgressRepositoryTest {
     }
 
     @Test
+    fun previewHandoffCannotReplacePlaybackThatAdvancedDuringAlignment() = runBlocking {
+        val preview = ProgressEntity("book", 1, 0L, 0L, 2)
+        assertTrue(repo.saveIfUnchanged(null, preview).getOrThrow())
+        val before = repo.load("book").getOrThrow()
+        repo.save("book", 1, 0L, 7).getOrThrow()
+        assertEquals(false, repo.saveIfUnchanged(before, preview).getOrThrow())
+        assertEquals(false, repo.saveIfUnchanged(null, preview).getOrThrow())
+        assertEquals(7, repo.load("book").getOrThrow()?.sentenceSid)
+    }
+
+    @Test
     fun save_load_roundTripsChapterAndPosition() = runBlocking {
         repo.save("book-1", 2, 61_000L).getOrThrow()
 

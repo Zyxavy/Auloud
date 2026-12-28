@@ -43,15 +43,19 @@ internal fun neuralStreamDriver(
     speech: BookSpeech? = null,
 ): NeuralStreamDriver? {
     if (!supportsLocalNeural(abis)) return null
-    if (narrator == policy.piper.voiceId && dialogue == narrator) {
-        val verified = verifySelectedPiperPack(packs, policy.piper, sha256) ?: return null
+    if (narrator.startsWith("piper:")) {
+        val voiceIds = setOf(narrator, dialogue)
+        val specs = voiceIds.map { id -> policy.piper.find { it.voiceId == id } ?: return null }
         val piper = SherpaPiperEngine(packs)
-        if (piper.modelFor(policy.piper.voiceStem)?.absolutePath != verified.model.absolutePath) {
-            return null
+        val engines = specs.associate { spec ->
+            val verified = verifySelectedPiperPack(packs, spec, sha256) ?: return null
+            if (piper.modelFor(spec.voiceStem)?.absolutePath != verified.model.absolutePath) return null
+            spec.voiceId to (speech?.piper(piper, verified) ?: piper)
         }
-        val voiceIds = setOf(verified.voiceId)
-        if (piper.voices().none { it.id == verified.voiceId }) return null
-        val engine = speech?.piper(piper, verified) ?: piper
+        val engine = object : TtsEngine by piper {
+            override suspend fun synthesize(text: String, voice: TtsVoice, speed: Float) =
+                engines.getValue(voice.id).synthesize(text, voice, speed)
+        }
         return NeuralStreamDriver(BoundedVoiceEngine(engine, voiceIds), piper::release, muted)
     }
     val narratorSid = parseCanonicalKittenSid(narrator) ?: return null

@@ -1,5 +1,6 @@
 package app.auloud.player.library
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +23,38 @@ import app.auloud.player.ui.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import app.auloud.player.playback.LoadedBookMonitor
+import app.auloud.player.playback.PdfSpeechBridge
+import app.auloud.player.playback.PdfSpeechPage
+import app.auloud.player.playback.PdfSpeechRequest
+import app.auloud.player.playback.PdfSpeechResumeOutcome
+import app.auloud.player.playback.PdfSpeechResumeRecord
+import app.auloud.player.playback.PlaybackIntents
+import app.auloud.player.playback.PlaybackState
+import app.auloud.player.playback.VoiceWarmer
+import app.auloud.player.playback.nextSpeed
+import app.auloud.player.reader.ReaderPlayback
+import app.auloud.player.reader.hasNextSentence
+import app.auloud.player.settings.PrefsReaderModeStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import app.auloud.player.playback.PrefsPdfSpeechResumeStore
+import app.auloud.player.playback.pdfPreviewResumeCandidate
+import app.auloud.player.playback.resumePdfSpeech
+import app.auloud.player.reader.OriginalPdfSource
+import app.auloud.player.reader.PdfSelection
+import app.auloud.player.reader.extractPdfGlyphs
+import app.auloud.player.reader.stagedPdfGlyphs
+import app.auloud.player.storage.FileBundleStorage
+import app.auloud.player.storage.openPdfPages
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.auloud.player.reader.OriginalPdfView
+import app.auloud.player.ui.TextButton
 import app.auloud.player.R
 import app.auloud.player.ingest.ImportPhase
 import app.auloud.player.ingest.ImportReport
@@ -42,9 +72,253 @@ import app.auloud.player.ui.AuloudTopAppBar
 import app.auloud.player.ui.EmptyState
 import app.auloud.player.ui.theme.AuloudTheme
 import app.auloud.player.ui.theme.ThemeMode
-import kotlinx.coroutines.delay
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun DocumentImportScreen(
+    state: ImportUiState,
+    preview: PdfPreview?,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onReselect: () -> Unit
+) {
+    val recoverable = state is ImportUiState.Failed || state == ImportUiState.Cancelled
+    if (preview == null && !recoverable) {
+        ImportScreen(state, onCancel, onDismiss)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (preview == null || recoverable || state.isActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (state) {
+                    is ImportUiState.Copying -> if (state.bytes == 0L) "Opening PDF" else "Copying ${state.bytes / 1024} KB"
+                    is ImportUiState.Importing -> state.phase?.label() ?: "Preparing chapter ${state.chaptersDone}"
+                    is ImportUiState.Succeeded -> "Added to library"
+                    is ImportUiState.AlreadyInLibrary -> "Already in library"
+                    is ImportUiState.Failed -> state.details.firstOrNull() ?: state.headline
+                    ImportUiState.Cancelled -> "Adding stopped"
+                    ImportUiState.Idle -> ""
+                },
+                Modifier.weight(1f),
+                maxLines = 3
+            )
+            if (recoverable) {
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onReselect) { Text("Reselect") }
+            }
+            if (state.isActive) TextButton(onClick = onCancel) { Text("Cancel") }
+            else TextButton(onClick = onDismiss) { Text("Close") }
+        }
+        if (preview != null) key(preview) {
+            val context = LocalContext.current.applicationContext
+            val source = preview.source
+            val copy = preview.privateCopy
+            val id = source.viewportId
+            LaunchedEffect(context) {
+                PdfSpeechBridge.attachStore(PrefsPdfSpeechResumeStore.fromContext(context))
+            }
+            val scope = rememberCoroutineScope()
+            val status by PdfSpeechBridge.state.collectAsState()
+            val persisted by PdfSpeechBridge.lastAudible.collectAsState()
+            val spokenWord by app.auloud.player.playback.StreamSidMonitor.wordRange.collectAsState()
+            val current = status?.takeIf { it.id == id }
+            val isSpeechActive = current != null && current.error == null
+            val resumable = pdfPreviewResumeCandidate(id, status, persisted)
+            val loaded by LoadedBookMonitor.bookId.collectAsState()
+            val idle = loaded == null && status == null
+            LaunchedEffect(id, idle) {
+                if (idle) VoiceWarmer.warm(context, manifest = null)
+            }
+            val controller = rememberBarController(status?.takeIf { it.error == null }?.id ?: loaded)
+            var speed by remember(id) { mutableStateOf(PrefsReaderModeStore.fromContext(context).playbackSpeed()) }
+            // Keep the collector in composition while the media controller connects and releases.
+            val disconnected = remember { MutableStateFlow(PlaybackState()) }
+            val playback by (controller?.state ?: disconnected).collectAsState()
+            var resumeState by remember { mutableStateOf<PdfResumeUiState>(PdfResumeUiState.Idle) }
+            var resumeJob by remember { mutableStateOf<Job?>(null) }
+
+            LaunchedEffect(isSpeechActive, current?.error) {
+                if (isSpeechActive) {
+                    resumeState = PdfResumeUiState.Idle
+                } else if (current?.error != null && resumeState == PdfResumeUiState.Starting) {
+                    resumeState = PdfResumeUiState.Idle
+                }
+            }
+            LaunchedEffect(resumeState) {
+                if (resumeState == PdfResumeUiState.Starting) {
+                    delay(3_000L)
+                    if (resumeState == PdfResumeUiState.Starting) {
+                        resumeState = PdfResumeUiState.Idle
+                    }
+                }
+            }
+
+            fun startResume(record: PdfSpeechResumeRecord) {
+                if (id == null) return
+                resumeJob?.cancel()
+                resumeState = PdfResumeUiState.Checking
+                resumeJob = scope.launch {
+                    val outcome = resumePdfSpeech(
+                        sessionId = id,
+                        record = record,
+                        readPageCount = {
+                            withContext(Dispatchers.IO) { readPreviewPageCount(context, source, copy) }
+                        },
+                        extractSelection = { number ->
+                            withContext(Dispatchers.IO) {
+                                extractPreviewSelection(context, source, copy, number)
+                            }
+                        },
+                        extractPage = { number ->
+                            PdfSpeechPage.from(extractPreviewSelection(context, source, copy, number))
+                        },
+                        runIfValid = preview::ifValid,
+                        startService = { token ->
+                            PlaybackIntents.startFromReader(context, PlaybackIntents.playPdf(context, token))
+                        }
+                    )
+                    resumeState = when (outcome) {
+                        PdfSpeechResumeOutcome.Started -> PdfResumeUiState.Starting
+                        PdfSpeechResumeOutcome.Superseded -> PdfResumeUiState.Idle
+                        is PdfSpeechResumeOutcome.Mismatch -> PdfResumeUiState.Notice(outcome.message, offerReselect = true)
+                        is PdfSpeechResumeOutcome.Unavailable -> PdfResumeUiState.Notice(outcome.message, offerReselect = true)
+                        is PdfSpeechResumeOutcome.Denied -> PdfResumeUiState.Notice(outcome.message, offerReselect = false)
+                    }
+                }
+            }
+
+            if (isSpeechActive) {
+                if (current?.speaking == null) Text("Preparing speech")
+            } else {
+                val speechError = current?.error
+                if (speechError != null) {
+                    Text(speechError)
+                }
+                val notice = resumeState as? PdfResumeUiState.Notice
+                if (notice != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(notice.message, Modifier.weight(1f))
+                        if (notice.offerReselect && !recoverable) {
+                            TextButton(onClick = onReselect) { Text("Reselect") }
+                        }
+                    }
+                }
+                if (resumable != null) {
+                    val busy = resumeState == PdfResumeUiState.Checking || resumeState == PdfResumeUiState.Starting
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when (resumeState) {
+                                PdfResumeUiState.Checking -> "Checking page ${resumable.page}..."
+                                PdfResumeUiState.Starting -> "Starting speech..."
+                                else -> "Last listened on page ${resumable.page}"
+                            },
+                            Modifier.weight(1f)
+                        )
+                        TextButton(enabled = !busy, onClick = { startResume(resumable) }) {
+                            Text("Resume listening")
+                        }
+                    }
+                }
+            }
+            OriginalPdfView(
+                source = source,
+                audioPage = current?.speaking?.page,
+                onExit = if (state.isActive || recoverable) null else onDismiss,
+                playback = if (controller != null && isSpeechActive && current?.speaking != null) {
+                    val speech = current.speaking
+                    ReaderPlayback(
+                        playing = playback.isPlaying,
+                        toggle = controller::togglePlayPause,
+                        previous = { controller.stepLiveSentence(current.id, speech.page, -1) },
+                        next = { controller.stepLiveSentence(current.id, speech.page, 1) },
+                        canPrevious = speech.sid > 1,
+                        canNext = speech.hasNextSentence(),
+                        speed = speed,
+                        changeSpeed = {
+                            speed = nextSpeed(speed)
+                            controller.setSpeed(speed)
+                        }
+                    )
+                } else null,
+                playing = playback.isPlaying,
+                speaking = current?.speaking?.takeIf { !playback.isConnected || playback.isPlaying },
+                word = spokenWord?.takeIf { it.bookId == id && it.chapterPos == current?.speaking?.page }?.text,
+                onPreviewRead = read@{ page, count, passage ->
+                    val map = passage.selection ?: return@read false
+                    if (id == null || page !in 1..count) return@read false
+                    val first = PdfSpeechPage.from(map) ?: return@read false
+                    val sid = first.sidAt(passage.offset) ?: return@read false
+                    resumeJob?.cancel()
+                    resumeState = PdfResumeUiState.Idle
+                    val request = PdfSpeechRequest(id, page, sid, count, first) { number ->
+                        PdfSpeechPage.from(extractPreviewSelection(context, source, copy, number))
+                    }
+                    var started = false
+                    preview.ifValid {
+                        val token = PdfSpeechBridge.offer(request)
+                        started = PlaybackIntents.startFromReader(context, PlaybackIntents.playPdf(context, token))
+                        if (!started) PdfSpeechBridge.discard(token)
+                    }
+                    if (!started) request.close()
+                    started
+                },
+                onManualPage = {},
+                initialPage = preview.page,
+                onViewportDrawn = { preview.handoffState.lastDrawn = it },
+                onFrame = { page, _ -> preview.shown(page) },
+                onOpenFailure = { preview.ifValid { if (state.isActive) onCancel() } }
+            )
+        } else {
+            ImportScreen(state, onCancel, onDismiss, Modifier.weight(1f))
+        }
+    }
+}
+
+private sealed interface PdfResumeUiState {
+    data object Idle : PdfResumeUiState
+    data object Checking : PdfResumeUiState
+    data object Starting : PdfResumeUiState
+    data class Notice(val message: String, val offerReselect: Boolean) : PdfResumeUiState
+}
+
+private suspend fun extractPreviewSelection(
+    context: Context,
+    source: OriginalPdfSource,
+    copy: File?,
+    page: Int
+): PdfSelection {
+    val glyphs = if (copy != null && copy.isFile) {
+        stagedPdfGlyphs(context, copy, page)
+    } else {
+        extractPdfGlyphs(context, source, page)
+    }
+    return PdfSelection(glyphs)
+}
+
+private suspend fun readPreviewPageCount(
+    context: Context,
+    source: OriginalPdfSource,
+    copy: File?
+): Int {
+    val renderer = if (copy != null && copy.isFile) {
+        openPdfPages(context, FileBundleStorage(), copy.path)
+    } else {
+        openPdfPages(context, source.storage, source.path)
+    }
+    return try {
+        renderer.pageCount
+    } finally {
+        renderer.close()
+    }
+}
 
 /**
  * IN8: EPUB import progress + result screen (Slice 9).
@@ -67,7 +341,7 @@ fun ImportScreen(
     }
     when (state) {
         ImportUiState.Idle, is ImportUiState.Succeeded -> Unit
-        is ImportUiState.Copying -> CopyingContent(state.displayName, onCancel, modifier)
+        is ImportUiState.Copying -> CopyingContent(state.displayName, state.bytes, onCancel, modifier)
         is ImportUiState.Importing -> ImportingContent(state, onCancel, modifier)
         is ImportUiState.AlreadyInLibrary -> EmptyState(
             headline = "Already in your library",
@@ -110,12 +384,12 @@ private fun ProgressFrame(
 }
 
 @Composable
-private fun CopyingContent(displayName: String, onCancel: () -> Unit, modifier: Modifier) = ProgressFrame(modifier) {
+private fun CopyingContent(displayName: String, bytes: Long, onCancel: () -> Unit, modifier: Modifier) = ProgressFrame(modifier) {
     Text(text = displayName, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
-    Text(text = "Copying…", style = MaterialTheme.typography.bodyMedium)
+    Text(text = if (bytes > 0) "Copying ${bytes / 1024} KB" else "Copying...", style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(16.dp))
     OutlinedButton(onClick = onCancel) { Text("Cancel") }
 }

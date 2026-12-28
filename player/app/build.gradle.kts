@@ -25,6 +25,7 @@ val tierBenchmark = providers.gradleProperty("auloudTierBenchmark").isPresent
 val streamBenchmark = providers.gradleProperty("auloudStreamBenchmark").isPresent
 val voiceBenchmark = providers.gradleProperty("auloudVoiceBenchmark").isPresent
 val performanceBenchmark = providers.gradleProperty("auloudPerformanceBenchmark").isPresent
+val pdfReleaseTrial = providers.gradleProperty("auloudPdfReleaseTrial").isPresent
 val searchBenchmark = providers.gradleProperty("auloudSearchBenchmark").isPresent
 val audioBenchmark = providers.gradleProperty("auloudAudioBenchmark").isPresent
 val endurance = providers.gradleProperty("auloudEndurance").isPresent
@@ -76,6 +77,14 @@ val pdfiumAssetsDir = layout.buildDirectory.dir("generated/pdfiumAssets")
 android {
     namespace = "app.auloud.player"
     compileSdk = 36
+    if (pdfReleaseTrial) {
+        require(performanceBenchmark && !readerBenchmark && packageTrial == null && !speechBenchmark &&
+            !tierBenchmark && !streamBenchmark && !voiceBenchmark && !pdfiumBenchmark &&
+            !searchBenchmark && !audioBenchmark && !isolatedTests && !endurance) {
+            "PDF release trials require the isolated performance app only"
+        }
+        testBuildType = "release"
+    }
 
     defaultConfig {
         applicationId = "app.auloud.player"
@@ -203,11 +212,15 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (pdfReleaseTrial) {
+                proguardFiles("pdf-trial.pro")
+                testProguardFiles("pdf-trial-test.pro")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (hasReleaseKey) {
+            signingConfig = if (hasReleaseKey && !pdfReleaseTrial) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
@@ -416,6 +429,7 @@ dependencies {
     // String form (not the type-safe accessor) so the script compiles
     // without a prior sync generating the flavor configuration.
     "fullImplementation"(libs.sherpa.onnx)
+    "fullImplementation"("org.apache.commons:commons-compress:1.28.0")
     if (pdfiumBenchmark) {
         // Goal #75 P10: approved benchmark dependency isolated to the debug host
         // APK under -PauloudPdfiumBenchmark; never ships in standard or release.

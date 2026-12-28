@@ -52,7 +52,8 @@ fun VoiceAuditionScreen(
     beepCheckAvailable: Boolean = false,
     beepStatus: String? = null,
     onRunBeepCheck: (() -> Unit)? = null,
-    onCalibrateLevels: () -> Unit = {}
+    onCalibrateLevels: () -> Unit = {},
+    packControls: @Composable () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         AuloudTopAppBar(title = "Voices", onBack = onBack)
@@ -100,6 +101,7 @@ fun VoiceAuditionScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
+            packControls()
             val other = if (state.checkingPacks) emptyList() else visibleEngines(state.renderEngines, BuildConfig.DEBUG)
             if (other.isNotEmpty()) {
                 SectionHeader("More voices for rendering")
@@ -334,7 +336,7 @@ private fun tierDescription(tier: VoiceTier, state: UiState): String {
     if (tier == VoiceTier.Light) {
         return if (options.available(tier)) "Offline Android voices" else "Install an offline Android voice"
     }
-    val pack = if (tier == VoiceTier.Balanced) "Piper Lessac Medium" else "Kitten Nano FP32"
+    val pack = if (tier == VoiceTier.Balanced) "Piper (Lessac or Joe)" else "Kitten Nano FP32"
     val speed = options.speeds[tier]
     return when {
         state.checkingPacks -> "Checking $pack..."

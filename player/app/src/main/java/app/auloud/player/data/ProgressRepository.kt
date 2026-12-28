@@ -30,6 +30,14 @@ interface ProgressRepository {
     /** Returns the saved position, or success-with-null when never saved. */
     suspend fun load(bookId: String): Result<ProgressEntity?>
 
+    /** A slow PDF alignment must not replace playback progress saved in the meantime. */
+    suspend fun saveIfUnchanged(expected: ProgressEntity?, next: ProgressEntity): Result<Boolean> {
+        val current = load(next.bookId)
+        current.exceptionOrNull()?.let { return Result.failure(it) }
+        if (current.getOrNull() != expected) return Result.success(false)
+        return save(next.bookId, next.chapterIndex, next.positionMs, next.sentenceSid).map { true }
+    }
+
     /** The Library observes all saved positions in one query, keyed by book id. */
     fun observeAll(): Flow<Map<String, ProgressEntity>>
 

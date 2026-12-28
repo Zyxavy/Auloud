@@ -522,7 +522,7 @@ class VoicePackReceiveTest {
     @Test
     fun p3CatalogMatchesMeasuredDigestsAndRejectsUnverifiedPacks() {
         assertEquals(
-            listOf("vits-piper-en_US-lessac-medium", "kitten-nano-en-v0_8-fp32"),
+            listOf("vits-piper-en_US-lessac-medium", "vits-piper-en_US-joe-medium", "kitten-nano-en-v0_8-fp32"),
             VerifiedVoicePacks.P3_CATALOG.map { it.id }
         )
         assertEquals(
@@ -603,7 +603,7 @@ class VoicePackReceiveTest {
                 assertEquals(reply, 200, status)
             }
             val packs = ModelPacks.scan(listOf(File(root, ModelPacks.MODELS_DIR_NAME)))
-            assertEquals(VerifiedVoicePacks.P3_CATALOG.map { it.id }.sorted(), packs.map { it.label })
+            assertEquals(listOf(VerifiedVoicePacks.LESSAC_MEDIUM.id, VerifiedVoicePacks.NANO_FP32.id).sorted(), packs.map { it.label })
         } finally {
             server.stop()
         }

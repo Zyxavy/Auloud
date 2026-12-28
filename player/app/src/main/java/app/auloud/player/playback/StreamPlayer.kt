@@ -99,6 +99,14 @@ class StreamPlayer(
     private var defaultRate = 1.0f
     private var positionIndex = 0L
     private var released = false
+    private var retired = false
+
+    // Keep reporting buffering through the media session until the next player attaches.
+    fun retireSystemSpeech() {
+        if (driver is NeuralStreamDriver || !advancing) return
+        retired = true
+        driver.shutdown()
+    }
 
     private val _currentSid = MutableStateFlow<Int?>(null)
     /** Follows the voice (ST5 highlight, service saves); null when idle. */
@@ -114,6 +122,7 @@ class StreamPlayer(
     internal var observeFocus: ((Int) -> Unit)? = null
 
     internal val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (retired || released) return@OnAudioFocusChangeListener
         observeFocus?.invoke(change)
         // Focus callbacks arrive on the main looper (default for this overload).
         when (focusPolicy.onChange(change, playing)) {
@@ -144,7 +153,7 @@ class StreamPlayer(
             override fun onStart(utteranceId: String) {
                 // Timing probe: ids are "s<attempt>:<sid>[:p|:h]", never text.
                 debugLog(TAG) { "utterance start id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
-                if (released) return
+                if (released || retired) return
                 core?.onStart(utteranceId)?.let {
                     clearWordRange()
                     _currentSid.value = it
@@ -155,7 +164,7 @@ class StreamPlayer(
 
             override fun onDone(utteranceId: String) {
                 debugLog(TAG) { "utterance done id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
-                if (released) return
+                if (released || retired) return
                 if (wordUtteranceId == utteranceId) clearWordRange()
                 val refill = core?.onDone(utteranceId).orEmpty()
                 feed(refill)
@@ -164,7 +173,7 @@ class StreamPlayer(
 
             override fun onError(utteranceId: String) {
                 debugLog(TAG) { "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
-                if (released) return
+                if (released || retired) return
                 if (wordUtteranceId == utteranceId) clearWordRange()
                 failUtterance(utteranceId)
             }
@@ -267,7 +276,10 @@ class StreamPlayer(
     }
 
     override fun handleStop(): ListenableFuture<*> {
-        if (!released) pauseSpeaking()
+        if (!released) {
+            pauseSpeaking()
+            callbacks.onStopped()
+        }
         return Futures.immediateFuture(null)
     }
 
@@ -298,7 +310,7 @@ class StreamPlayer(
         if (ended && !load(chapter.copy(startSid = target.sid))) return
         positionIndex = index
         _currentSid.value = target.sid
-        if (!playing) callbacks.onSidChanged(target.sid)
+        if (!playing) callbacks.onPausedSeek(target.sid)
         feed(core?.seek(target.sid, play = playing).orEmpty())
         invalidateState()
     }
@@ -346,6 +358,7 @@ class StreamPlayer(
      */
     @android.annotation.SuppressLint("WakelockTimeout")
     private fun startSpeaking() {
+        if (retired) return
         val chapter = input
         val stream = core
         if (chapter == null || stream == null) return
@@ -581,7 +594,9 @@ interface StreamPlayerCallbacks {
 
     /** Every started sentence (service publishes [StreamSidMonitor]). */
     fun onSidChanged(sid: Int)
+    fun onPausedSeek(sid: Int) = onSidChanged(sid)
     fun onWordRange(range: StreamTextRange?) {}
+    fun onStopped() {}
 }
 
 /**
@@ -608,6 +623,8 @@ class StreamVoice(
     val isSpeaking: Boolean get() = player.isSpeaking
 
     fun finishAdvance() = player.finishAdvance()
+
+    internal fun retireSystemSpeech() = player.retireSystemSpeech()
 
     fun play() {
         player.play()

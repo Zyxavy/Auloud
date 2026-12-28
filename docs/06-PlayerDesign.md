@@ -95,7 +95,85 @@ app/
 - Tap a sentence: a small "Play from here?" bar at the bottom (Jump or Cancel; Back dismisses it) replaces the old dialog. It stacks above "Back to now".
 - Speaker cues: in multi-voice books, each dialogue block shows the speaker name (uppercase) beside it on wide screens and above it under 600 dp. Narrator and plain dialogue get no cue, and the setting can turn cues off.
 
-**PDF books (v1):** blocks-form PDF chapters read through the same text path as EPUB (Text view; `page`/`pages` ignored for layout). Pure page-sync chapters without `blocks` show "Page-only chapter - listening still works". The rendered Page view (`PdfRenderer`, one page at a time, Text/Page toggle) is a v1.1 option (D-046), not built. Chapter rows can show an optional page range once populated; list loading stays one-chapter-at-a-time.
+### Original EPUB and live playback
+
+In a retained EPUB, choose **Original EPUB** to keep the publisher's layout. The WebView serves the sanitized current section and local assets from the archive. JavaScript and network loads stay disabled. A unique opening identifies the chapter, then sentence IDs map to text nodes in reading order. An ambiguous opening leaves the book readable without a guessed highlight. Use **Text view** for the extracted chapter.
+
+The active sentence follows playback across sections. **Previous section** and **Next section** allow browsing independently. **Go to current chapter** restores following. The shared live controls below the document offer previous sentence, play or pause, next sentence and speed. The step buttons operate within the active page or chapter.
+
+PlaybackService keeps at most one idle Android speech engine. Each new owner prefixes its utterance IDs so late events from a prior page cannot advance the new page. Service teardown releases the idle engine. PDF preview can silently warm the offline narrator with a fixed word while idle. The preview text stays out of warm-up requests.
+
+### Original PDF (PDF3)
+
+The reader paints a bounded page preview first and refines stretched areas with screen-resolution tiles. Each tile uses the same crop, zoom and page position as the selection and speech overlays. Previews and tiles share the bitmap budget. The reader prepares selectable text for up to two visible pages after scrolling settles and closes the private extraction document on exit.
+
+Hold a word to select it. The default trigger is 300 ms and longer accessibility delays remain available. During speech the active word has a stronger tint than the sentence around it. Voices without word timing highlight the sentence. After scrolling away, **Back to now** returns to the current speech position. **Stream from here** switches playback to the sentence containing the first visible text. A scan or ambiguous reading order may have no usable position.
+
+Preview and **Original PDF** share controls. Scroll the rows sideways for more options. Tap the page to hide or restore them, or choose **Hide controls**. **Text view** offers highlights, marks and adjustable type. Books without a retained PDF open in Text view.
+
+- Scroll vertically across pages by default. Choose **Horizontal pages** to swipe between pages. When zoomed, drag past the horizontal edge to turn. **Continuous scroll** switches back. Use **Previous page** and **Next page** for single steps. Accessibility actions scroll up or down and pan left or right.
+- Pinch and pan, or use **Zoom in** and **Zoom out** in 0.5 steps from 1× to 5×. **Fit width** resets zoom and centers horizontally. **Crop margins** cycles from 0% to 20% per edge in 5% steps. **Night colors** inverts the whole page, including pictures. **Day colors** restores it.
+- Enter a **Page** within the displayed count and tap **Go**, release the scrubber or choose an **Outline** entry. **Back to page** returns once to the previous drawn view and keeps the current colors. Outline lookup makes a temporary copy up to 100 MiB and visits up to 4,096 distinct entries. It skips unresolved destinations and distinguishes an empty list from an open failure.
+
+Player saves the last drawn page, relative offsets, zoom, crop, mode, colors and audio follow after 250 ms of inactivity and on closing. Each preview session has its own settings and resumes at its requested page. Library books use the manifest ID and source hash. A following book opens at the known audio page. Controls reopen visible and jump history expires.
+
+Browsing by gesture, page turn or jump suspends follow without seeking. **Back to now** returns to the timed page or live sentence’s page. In an unrendered book, **Read from here** becomes available after the requested page draws. It finds the first sentence on that page, checking the current chapter first and loading other chapters one at a time. A successful start restores follow if still on that page. Pages without readable text stay visible. Preview starts speech from a selection.
+
+Android PdfRenderer renders serially, starting with the requested page, then the next page and any further visible pages. A native render may finish after a jump. Player discards obsolete results and reports a frame only after drawing the current matching bitmap. This callback gates preview import. First legible paint needs separate observation.
+
+The bitmap cache uses one eighth of maximum heap, clamped to 12–24 MiB. Each bitmap’s long edge is at most 1,200 pixels. Player can skip lower-priority pages to retain the current one. The last good frame, work in progress and Android display references can consume memory outside the cache.
+
+### Original PDF selection (PDF4)
+
+Long-press a visible word to request text for that sheet. Selection uses the same integer crop and destination rectangles as the bitmap. Drag either endpoint or choose **Select sentence**. Selection is transient and suspends follow. The document stays visible if extraction fails, copying is restricted or the page has no text.
+
+**Start TTS here** starts continuous playback at the containing sentence. **Speak selection** reads only the chosen range through the playback service and stops without replacing the saved preview position. For imported speech, first align the complete page, then look for unique matching text around the tap. A chart, footnote or code block elsewhere on the page does not veto a verified passage. If repeated text cannot be distinguished, the reader keeps the selection and offers excerpt speech.
+
+On an unrendered device import, **Chapters** looks for numbered English chapter headings at page openings. It reads one chapter file at a time and retains only destinations. Page groups remain the storage and playback units and serve as navigation when no headings are found. Selecting a detected heading browses to that sheet without seeking audio. After browsing, Play offers the new position or the previous listening position. Pause remains immediate.
+
+### PDF preview speech (PDF5)
+
+Choose **Start TTS here** on a selection in the preview. Player starts at the containing sentence and keeps the source visible while preparing speech. The service receives a one-use token and uses the selected text already in memory. It can read the next sheet from the private copy once staging completes. Loading a page does not move the highlight.
+
+The active sentence is drawn only when the selected or imported text matches the visible sheet. The selection cache prepares up to two visible or neighboring sheets. A press takes priority over speculative extraction. Speech uses a separate two-sheet geometry cache. A manual scroll or selection suspends follow. **Back to now** returns to the voice without seeking. Missing geometry falls back to page-level follow. When only part of the sentence matches, highlight only verified text and never project a word outside it.
+
+The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start before import and speech across an empty page. The active request is process-local. It does not publish a partial book or write page-local sentence IDs to library progress.
+
+### Background PDF speech (PDF6)
+
+The service prepares speech independently of the reader. A stopped reader closes its bitmap renderer. The playback service holds a bounded wake lock during preparation and hands off to the speech player when playback starts. An interrupted start or a preparation timeout releases the lock.
+
+**Resume listening** checks the preview session, page count, text of the saved page, sentence number and exact character range. Player stores the coordinates and hashes of the page and sentence in a single preference record. Starting speech in a different preview replaces this record. A paused seek or a prefetched page leaves the record unchanged. The record is written asynchronously, so abrupt process loss can leave an earlier sentence saved.
+
+Reopening alone never starts audio. A mismatch clears the stale position. Access errors leave it available for retry. See the [device checks](ui-runbook.md#background-pdf-speech-pdf6).
+
+### PDF library and preview handoff (PDF7)
+
+The library filters the same book list by saved progress time or favorite ID. A book without saved progress does not appear in Recent. Favorites stay local and survive a missing folder. Deleting the book clears its favorite. The overflow menu opens Read, Listen or the generation options for an unfinished book. Opening the options does not start rendering. A recorded chapter uses the player. Listen on an unrecorded chapter requests live speech at the saved chapter and sentence.
+
+After import and again on dismissal, compare the preview with the retained source and validated device manifest. A source hash alone cannot identify a book. Scribe and range editions keep their own IDs. Transfer the viewport separately from audio. Only a verified page and passage may supply a bundle sentence ID or recorded start time. A Room transaction rejects the update if another save arrived during alignment. Preview speech remains owned by PlaybackService.
+
+The session retains the last drawn viewport in memory so closing during a pending preferences write still transfers the displayed zoom and position. If preview speech advances after dismissal, the import ViewModel attempts a final alignment when speech stops. This work runs independently of the next pick and requires the original session, its source and the ViewModel to remain available.
+
+### Original PDF marks and search (PDF8)
+
+Bookmarks point to a page. Highlights store the page, offsets, text digests, a short quote, a color and an optional note in app-private preferences. They do not modify the PDF. A page or quote mismatch leaves the mark in the list without drawing a guessed rectangle. Visible pages share the same drawing transform as selection and speech. Saved marks have a colored underline that remains visible under the moving speech overlay. The editor limits new marks to 500 per book. A verified preview merge preserves existing notes even if the total exceeds that limit.
+
+Search starts on the current page and reports partial results as pages arrive. Cancel pauses the scan. Resume continues it. Search keeps bounded in-memory indexes for two sources and uses a temporary private PDF copy during extraction. Results are capped at 100 with up to 25 per page. Opening a result selects the match and detaches the viewport from speech. Use the return action to restore the previous page or explicitly play a verified match.
+
+### Picked PDF preview (PDF2)
+
+**Add book > Import EPUB or PDF** starts a private preview. For a seekable source, Player displays the first or saved page before copying the PDF. For a stream, Player shows copy progress in KB and opens the completed private copy. Import waits for a displayed page. Use **Previous page**, **Next page** or **Page** and **Go**. If a later page fails, the last good page stays visible with **Retry page** and **Stay here**.
+
+**Cancel** stops preparation. After cancellation or failure, **Retry** repeats preparation, **Reselect** opens the picker and **Close** returns to Library. Retry can copy first if direct opening failed. Player requests lasting read access where available and never resumes a partial copy.
+
+When import is idle, Library offers **Resume PDF** for one session. A fresh pick starts on page 1 and replaces the recent session once a page appears. Until then, a pending pick is available only if there is no previous session. Player saves the last displayed page separately from listening progress.
+
+With a complete copy, Player checks the reported size and up to the first 8 KiB. An obvious replacement starts on page 1. Otherwise Player renders the saved page from the copy, then compares the remaining bytes before import. A late difference can briefly show the previous page. Player discards that preview, opens a new session on page 1 and imports only the replacement. If the provider reports the source missing, Player reopens the complete copy and keeps its source stamp.
+
+After interruption before the copy finishes, Player checks available size and modification metadata and a hash of up to the first 8 KiB for a seekable source. A replacement with the same metadata and prefix can inherit the saved page.
+
+Preview offers no speech or **Read from here**. Only complete imports appear as Library books. Open the imported book for speech and audio following. Scans without extractable text can still display pages.
 
 ## 6. Screens
 

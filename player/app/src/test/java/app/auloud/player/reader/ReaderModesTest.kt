@@ -13,6 +13,13 @@ import org.junit.Test
 class ReaderModesTest {
 
     @Test
+    fun explicitLibraryActionOverridesPreviousRenderedMode() {
+        assertEquals(ReaderMode.ReadListen, shownMode(ReaderMode.Listen, ReaderMode.Read))
+        assertEquals(ReaderMode.Listen, shownMode(ReaderMode.ReadListen, ReaderMode.Listen))
+        assertEquals(ReaderMode.Listen, shownMode(ReaderMode.Listen, null))
+    }
+
+    @Test
     fun onlyRead_pausesAudio() {
         assertTrue(shouldPauseForMode(ReaderMode.Read))
         assertFalse(shouldPauseForMode(ReaderMode.Listen))

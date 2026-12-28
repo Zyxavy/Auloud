@@ -108,6 +108,7 @@ fun BookScreen(
     modifier: Modifier = Modifier,
     progress: ProgressRepository,
     continueMode: ReaderMode? = null,
+    openGeneration: Boolean = false,
     onBookChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -135,7 +136,9 @@ fun BookScreen(
     }
     val modeStore = remember(appContext) { PrefsReaderModeStore.fromContext(appContext) }
     // RD5c: a saved Read (old setting) opens as Read along; Read is no longer offered.
-    var mode by remember(book.id) { mutableStateOf(shownMode(modeStore.bookMode(book.id))) }
+    var mode by remember(book.id, continueMode) {
+        mutableStateOf(shownMode(modeStore.bookMode(book.id), continueMode))
+    }
     // CP3: shared chapter list for both branches (null = not loaded yet,
     // emptyList = manifest unreadable). Loaded once per book here; the
     // reader branch keeps its own textPaths load unchanged below.
@@ -234,6 +237,7 @@ fun BookScreen(
             loadSignals = loadSignals,
             onRetryLoading = { loadTick++ },
             continueMode = continueMode,
+            openGeneration = openGeneration,
             onBookChanged = onBookChanged
         )
         return
@@ -550,6 +554,7 @@ private fun ReaderPane(
         )
     }
     val readerState by viewModel.state.collectAsState()
+    val pdfContext = LocalContext.current.applicationContext
     // RA10/IN9/RD6b: font size and dialogue marking (1.x books have no dialogue
     // speakers, so the default-on setting changes nothing there) are persisted
     // settings that the text options sheet changes at once.
@@ -604,7 +609,18 @@ private fun ReaderPane(
             paged = textOptions.paged,
             pageBookId = book.id,
             onOpenMarkedChapter = controller::seekToChapter,
-            originalPdf = originalPdfSource(storage, book.bundleDir, sourceManifest),
+            originalPdf = remember(storage, book.bundleDir, sourceManifest) {
+                originalPdfSource(storage, book.bundleDir, sourceManifest)
+            },
+            onReadPdfPage = { page, selected ->
+                val paths = textPaths.orEmpty()
+                val target = pdfSpeechTarget(page, readerState.chapterIndex, readerState.chapter, paths.size, selected) { index ->
+                    app.auloud.player.bundle.ChapterTextLoader.load(storage, paths[index]).getOrNull()
+                }
+                target != null && PlaybackIntents.startFromReader(
+                    pdfContext, PlaybackIntents.playSentence(pdfContext, book.id, target.chapterIndex, target.sid, target.startMs)
+                )
+            },
             originalEpub = originalEpubSource(storage, book.bundleDir, sourceManifest),
             originalNotice = originalOmissionNotice(sourceManifest),
             modifier = Modifier.weight(1f)

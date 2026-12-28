@@ -34,7 +34,8 @@ class NeuralPlaybackTest {
         check(context.packageName == "app.auloud.player.streambench")
         val args = InstrumentationRegistry.getArguments()
         val pack = args.getString("pack")
-        require(pack == "piper" || pack == "nano-fp32" || pack == "system")
+        val piper = pack == "piper" || pack == "piper-joe"
+        require(piper || pack == "nano-fp32" || pack == "system")
         val trial = args.getString("trial")!!.toInt()
         require(trial in 1..5)
         val day = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")[trial - 1]
@@ -72,8 +73,12 @@ class NeuralPlaybackTest {
                 throw failure
             }
         } else {
-            narrator = if (pack == "piper") "piper:en_US-lessac-medium" else "kitten:0"
-            dialogue = if (pack == "piper") narrator else "kitten:1"
+            narrator = when (pack) {
+                "piper-joe" -> JOE_MEDIUM.voiceId
+                "piper" -> PIPER_LESSAC_VOICE_ID
+                else -> "kitten:0"
+            }
+            dialogue = if (piper) PIPER_LESSAC_VOICE_ID else "kitten:1"
             val packs = ModelPacks.scan(listOf(File(context.filesDir, "voices/$pack")))
             driver = checkNotNull(neuralStreamDriver(packs, narrator, dialogue, muted = true))
         }
@@ -106,7 +111,7 @@ class NeuralPlaybackTest {
             if (driver is NeuralStreamDriver) result.put("underruns", driver.underrunCount)
             sampler.cancelAndJoin()
             if (driver is NeuralStreamDriver) {
-                val rate = if (pack == "piper") 22_050 else KITTEN_NATIVE_HZ
+                val rate = if (piper) 22_050 else KITTEN_NATIVE_HZ
                 check(peakBuffer in 1..minOf(256 * 1024, 4 * rate * 2))
                 check(driver.playSilence(300, "pause"))
                 queue(4, "cancel")

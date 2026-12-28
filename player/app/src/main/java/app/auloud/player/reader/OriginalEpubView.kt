@@ -35,6 +35,7 @@ import app.auloud.player.ui.TextButton
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -61,8 +62,11 @@ internal fun epubLocalPath(url: String): String? {
     return path.takeUnless { '\\' in it || '\u0000' in it || it.split('/').any { segment -> segment in listOf("", ".", "..") } }
 }
 
-internal fun epubLayoutHtml(raw: String): String = Jsoup.parse(raw).apply {
+internal fun epubDocument(raw: String) = Jsoup.parse(raw).apply {
     select("script, iframe, frame, object, embed, applet, form, base, meta[http-equiv]").remove()
+}
+
+internal fun epubLayoutHtml(raw: String, ranges: List<EpubRange> = emptyList()): String = epubDocument(raw).apply {
     head().prependElement("meta").attr("http-equiv", "Content-Security-Policy").attr(
         "content", "default-src 'none'; img-src https://$EPUB_HOST data:; " +
             "style-src https://$EPUB_HOST 'unsafe-inline'; font-src https://$EPUB_HOST data:; " +
@@ -71,19 +75,27 @@ internal fun epubLayoutHtml(raw: String): String = Jsoup.parse(raw).apply {
     if (head().selectFirst("meta[name=viewport]") == null) {
         head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1")
     }
+    markSentences(ranges)
     outputSettings().prettyPrint(false)
 }.outerHtml()
 
 internal fun uniqueEpubSection(anchors: List<String>, sections: Sequence<String>): Int? {
-    val needles = anchors.map { normaliseAnchor(it).split(' ').take(12).joinToString(" ") }
-        .filter { it.length >= 24 }
-    if (needles.isEmpty()) return null
+    // Prefer the longest opening shared with a section. A short first line may recur
+    // elsewhere, and a chapter can continue in another spine file.
+    val opening = normaliseAnchor(anchors.joinToString(" ")).split(' ').take(24)
+    val prefixes = opening.indices.reversed().map { opening.take(it + 1).joinToString(" ") }
+        .filter { it.length >= 24 || it.length >= 5 && it == opening.joinToString(" ") }
+    if (prefixes.isEmpty()) return null
     var match: Int? = null
+    var best = 0
     for ((index, raw) in sections.withIndex()) {
-        val body = " ${normaliseAnchor(Jsoup.parse(raw).body().text())} "
-        if (needles.none { needle -> " $needle " in body }) continue
-        if (match != null) return null
-        match = index
+        val body = " ${normaliseAnchor(epubDocument(raw).body().text())} "
+        if (" ${prefixes.last()} " !in body) continue
+        val score = prefixes.firstOrNull { " $it " in body }?.length ?: continue
+        if (score > best) {
+            match = index
+            best = score
+        } else if (score == best) match = null
     }
     return match
 }
@@ -105,7 +117,7 @@ private fun assetMime(path: String): String? = when (path.substringAfterLast('.'
 }
 
 @Composable
-internal fun OriginalEpubView(source: OriginalEpubSource, chapter: ChapterText?, modifier: Modifier = Modifier) {
+internal fun OriginalEpubView(source: OriginalEpubSource, chapter: ChapterText?, modifier: Modifier = Modifier, currentSid: Int? = null) {
     val context = LocalContext.current
     var archive by remember(source) { mutableStateOf<EpubLayoutArchive?>(null) }
     var failed by remember(source) { mutableStateOf(false) }
@@ -129,31 +141,36 @@ internal fun OriginalEpubView(source: OriginalEpubSource, chapter: ChapterText?,
             Text("This EPUB’s original layout could not be opened. Switch to Text view to keep reading.")
         }
         book == null -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        else -> EpubLayout(book, chapter, modifier)
+        else -> EpubLayout(book, chapter, modifier, currentSid)
     }
 }
 
 @Composable
-private fun EpubLayout(book: EpubLayoutArchive, chapter: ChapterText?, modifier: Modifier) {
+private fun EpubLayout(book: EpubLayoutArchive, chapter: ChapterText?, modifier: Modifier, currentSid: Int?) {
     val context = LocalContext.current
     var section by remember(book) { mutableIntStateOf(0) }
     var followsChapter by remember(book) { mutableStateOf(true) }
-    var match by remember(book, chapter) { mutableStateOf<Int?>(null) }
+    var mapping by remember(book, chapter) { mutableStateOf<Map<Int, List<EpubRange>>>(emptyMap()) }
     LaunchedEffect(book, chapter) {
-        val anchors = chapter?.blocks.orEmpty().asSequence().filter { it.type == "para" }
-            .map { block -> block.sentences.joinToString(" ") { it.text } }.take(3).toList()
-        if (anchors.isNotEmpty()) match = withContext(Dispatchers.IO) {
+        val sentences = chapter?.sentencesInOrder().orEmpty()
+        if (sentences.isEmpty()) return@LaunchedEffect
+        mapping = withContext(Dispatchers.IO) {
             val operation = currentCoroutineContext()
-            uniqueEpubSection(anchors, book.spine.indices.asSequence().map { index ->
+            fun sections(start: Int) = (start until book.spine.size).asSequence().map { index ->
                 operation.ensureActive()
                 runCatching { book.section(index) }.getOrDefault("")
-            })
+            }
+            val opening = sentences.take(6).map { it.text }
+            val first = uniqueEpubSection(opening, sections(0)) ?: return@withContext emptyMap()
+            epubRanges(sentences, sections(first)).mapKeys { first + it.key }
         }
     }
+    val match = mapping.entries.firstOrNull { entry -> entry.value.any { it.sid == currentSid } }?.key
+        ?: section.takeIf { followsChapter && it in mapping } ?: mapping.keys.firstOrNull()
     LaunchedEffect(match, followsChapter) {
-        val index = match
-        if (followsChapter && index != null) section = index
+        if (followsChapter && match != null) section = match
     }
+    val page = remember(book) { AtomicReference<Pair<String, ByteArray>>() }
     val view = remember(book, context) {
         WebView(context).apply {
             settings.apply {
@@ -171,14 +188,20 @@ private fun EpubLayout(book: EpubLayoutArchive, chapter: ChapterText?, modifier:
                     val path = epubLocalPath(request.url.toString()) ?: return true
                     val target = book.spine.indexOfFirst { it.href == path }
                     if (target < 0) return true
-                    if (target == section && request.url.fragment != null) return false
                     followsChapter = false
+                    if (target == section && request.url.fragment != null) return false
                     section = target
                     return true
                 }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     val path = epubLocalPath(request.url.toString())
+                    if (request.isForMainFrame && request.method == "GET") {
+                        val document = page.get()
+                        if (document != null && path == document.first) {
+                            return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(document.second))
+                        }
+                    }
                     val mime = path?.let(::assetMime)
                     if (request.method == "GET" && path != null && mime != null && !request.isForMainFrame) {
                         val stream = runCatching { book.asset(path) }.getOrNull()
@@ -190,14 +213,24 @@ private fun EpubLayout(book: EpubLayoutArchive, chapter: ChapterText?, modifier:
         }
     }
     DisposableEffect(view) { onDispose { view.destroy() } }
-    LaunchedEffect(view, section) {
-        val html = withContext(Dispatchers.IO) {
-            runCatching { epubLayoutHtml(book.section(section)) }
-                .getOrDefault("<p>This EPUB section could not be opened.</p>")
-        }
+    val ranges = mapping[section].orEmpty()
+    var loaded by remember(view, section, ranges) { mutableStateOf<String?>(null) }
+    LaunchedEffect(view, section, ranges) {
         val entry = book.spine[section].href
-        val url = Uri.Builder().scheme("https").authority(EPUB_HOST).path("/$entry").build().toString()
-        view.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url)
+        val bytes = withContext(Dispatchers.IO) {
+            runCatching { epubLayoutHtml(book.section(section), ranges) }
+                .getOrDefault("<p>This EPUB section could not be opened.</p>").toByteArray()
+        }
+        page.set(entry to bytes)
+        loaded = Uri.Builder().scheme("https").authority(EPUB_HOST).path("/$entry")
+            .appendQueryParameter("page", System.nanoTime().toString()).build().toString()
+    }
+    val target = currentSid?.takeIf { sid -> followsChapter && ranges.any { it.sid == sid } }
+    LaunchedEffect(loaded, target, followsChapter) {
+        val url = loaded ?: return@LaunchedEffect
+        if (target != null) view.loadUrl("$url#auloud-$target")
+        else if (view.url?.substringBefore('#') != url) view.loadUrl(url)
+        else if (followsChapter && view.url?.contains("#auloud-") == true) view.loadUrl("$url#auloud-idle")
     }
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {

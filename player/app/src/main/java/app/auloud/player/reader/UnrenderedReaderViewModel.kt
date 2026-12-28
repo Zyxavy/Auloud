@@ -182,6 +182,11 @@ class UnrenderedReaderViewModel(
         jumpToChapter(_state.value.chapterIndex + 1)
     }
 
+    internal fun openPdfChapter(target: PdfChapter) {
+        readingPosition.cancel()
+        loadChapter(target.index, target.sid)
+    }
+
     /** Twin of [nextChapter] toward the book start. */
     fun previousChapter() {
         jumpToChapter(_state.value.chapterIndex - 1)

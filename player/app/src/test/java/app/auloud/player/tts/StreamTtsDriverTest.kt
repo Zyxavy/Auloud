@@ -89,6 +89,8 @@ class FakeStreamTtsDriver : StreamTtsDriver {
 
     fun emitStart(id: String) = listener?.onStart(id)
 
+    fun emitRange(id: String, start: Int, end: Int) = listener?.onRangeStart(id, start, end)
+
     fun emitDone(id: String) = listener?.onDone(id)
 
     fun emitError(id: String) = listener?.onError(id)

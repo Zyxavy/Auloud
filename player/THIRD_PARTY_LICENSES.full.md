@@ -44,6 +44,7 @@ sideloaded packs below.
 | Item | Version | License |
 | --- | --- | --- |
 | Piper voice packs in /Auloud/models/ | per pack | per-pack license (check its MODEL_CARD) |
+| Piper en_US-joe-medium | Optional Joe download | [CC0 dataset](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/joe/medium/MODEL_CARD) |
 | Proof voice en_US-lessac-low | lessac pack | Blizzard 2013 Lessac (research/non-commercial) |
 | Proof voice en_US-ljspeech-medium | ljspeech pack | Public domain |
 | Proof voice en_US-kathleen-low | kathleen pack | CC0 |

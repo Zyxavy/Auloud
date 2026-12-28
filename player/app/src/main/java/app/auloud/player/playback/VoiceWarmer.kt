@@ -26,13 +26,16 @@ object VoiceWarmer {
     private val warmed = mutableSetOf<String>()
 
     /** Background warm-up; cancelling it (leaving the screen) shuts the instance down. */
-    suspend fun warm(context: Context, manifest: Manifest, skipNarrator: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun warm(context: Context, manifest: Manifest?, skipNarrator: Boolean = false) = withContext(Dispatchers.IO) {
         val voices = try {
-            BookVoices.read(manifest, PrefsTtsStore.fromContext(context))
+            val store = PrefsTtsStore.fromContext(context)
+            if (manifest == null) StreamSelection.readGlobal(store).voices else BookVoices.read(manifest, store)
         } catch (_: Exception) {
             return@withContext
         }
-        val ids = listOf(voices.narratorVoiceId, voices.resolvedDialogueVoiceId())
+        // Preview pages use the global narrator only. Don't preload an unused dialogue voice.
+        val dialogue = if (manifest == null) voices.narratorVoiceId else voices.resolvedDialogueVoiceId()
+        val ids = listOf(voices.narratorVoiceId, dialogue)
         // Piper/Kitten books never bind the system engine.
         if (ids.none { it.isBlank() || StreamRoute.systemVoiceNameOrNull(it) != null }) {
             return@withContext
@@ -43,8 +46,7 @@ object VoiceWarmer {
         ) {
             return@withContext
         }
-        val driver = AndroidSystemTtsDriver(context)
-        val out = File(context.cacheDir, "voice-warm.wav")
+        val driver = try { AndroidSystemTtsDriver(context) } catch (_: Exception) { return@withContext }
         try {
             var waited = 0
             while (!driver.isReady && waited < 5_000) {
@@ -55,16 +57,22 @@ object VoiceWarmer {
             val names = synchronized(warmed) {
                 VoiceWarmLogic.voicesToWarm(ids[0], ids[1], driver.defaultVoiceName(), warmed, skipNarrator)
             }
-            VoiceWarmLogic.warmEach(names, warmed) { name ->
-                debugLog("AuloudStream") { "voice warm start voice=${name}" }
-                val start = SystemClock.elapsedRealtime()
-                val ok = runInterruptible { driver.renderToFile("Hello.", name, 1.0f, out) }
-                if (ok) debugLog("AuloudStream") { "voice warm done voice=${name} in ${SystemClock.elapsedRealtime() - start}ms" }
-                ok
+            if (names.isEmpty()) return@withContext
+            val out = try { File.createTempFile("voice-warm-", ".wav", context.cacheDir) }
+                catch (_: java.io.IOException) { return@withContext }
+            try {
+                VoiceWarmLogic.warmEach(names, warmed) { name ->
+                    debugLog("AuloudStream") { "voice warm start voice=${name}" }
+                    val start = SystemClock.elapsedRealtime()
+                    val ok = runInterruptible { driver.renderToFile("Hello.", name, 1.0f, out) }
+                    if (ok) debugLog("AuloudStream") { "voice warm done voice=${name} in ${SystemClock.elapsedRealtime() - start}ms" }
+                    ok
+                }
+            } finally {
+                out.delete()
             }
         } finally {
             driver.shutdown()
-            out.delete()
         }
     }
 }

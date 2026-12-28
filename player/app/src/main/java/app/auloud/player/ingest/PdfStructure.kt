@@ -71,8 +71,33 @@ object PdfStructure {
         return StructureCleaner.assemble(raw)
     }
 
+    private val label = Regex("""(?i)^chapter\s+(\d{1,4}|[IVXLCDM]+)\b[.:\u2013\u2014 -]*""")
+    private val bodyStart = Regex("""\s+(?=In Chapter\b|In this\b|This |We |If |You |When |The \p{Ll})""")
+    private val connectors = setOf("and", "of", "the", "for", "to", "in", "with", "a", "on", "or")
+
+    /** Older imports joined the title and body. Only inspect the page opening. */
+    internal fun chapterHeading(opening: String): String? {
+        val match = label.find(opening) ?: return null
+        val tail = opening.drop(match.value.length).take(120)
+        if ("..." in tail || label.containsMatchIn(tail)) return null
+        val title = tail.split(bodyStart, limit = 2).first().split(' ').take(12)
+            .takeWhile { it in connectors || it.firstOrNull()?.isUpperCase() == true }
+            .joinToString(" ")
+        if (title.isEmpty() && tail.isNotBlank()) return null
+        return "Chapter " + match.groupValues[1] + if (title.isEmpty()) "" else " - $title"
+    }
+
     internal fun paragraphs(pageText: String): List<String> {
-        return pageText
+        // Preserve the title as its own utterance before flattening wrapped lines.
+        val lines = pageText.trimStart().lineSequence()
+        val first = lines.first().trim()
+        val text = if (chapterHeading(first) != null) {
+            val second = lines.elementAtOrNull(1)?.trim().orEmpty()
+            val includeTitle = label.matches(first) && second.length in 1..90 && !second.endsWith('.')
+            val count = if (includeTitle) 2 else 1
+            lines.take(count).joinToString(" ") + "\n\n" + lines.drop(count).joinToString("\n")
+        } else pageText
+        return text
             .split(paraBreak)
             .map { it.replace(whitespace, " ").trim() }
             .filter { it.isNotEmpty() }

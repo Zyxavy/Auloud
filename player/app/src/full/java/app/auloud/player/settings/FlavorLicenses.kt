@@ -16,6 +16,10 @@ val flavorLicenseHeader: String =
 
 /** Everything `core` ships, plus the bundled speech runtime and packs. */
 val flavorLicenses: List<LicenseEntry> = listOf(
+    LicenseEntry("Apache Commons Compress", "1.28.0", "Apache-2.0", "Unpack downloaded voices"),
+    LicenseEntry("Apache Commons IO", "2.20.0", "Apache-2.0", "Archive streams"),
+    LicenseEntry("Apache Commons Lang", "3.18.0", "Apache-2.0", "Archive utilities"),
+    LicenseEntry("Apache Commons Codec", "1.19.0", "Apache-2.0", "Archive codecs"),
     LicenseEntry("Kotlin standard library", "2.0.21", "Apache-2.0", "App code language"),
     LicenseEntry("kotlinx-coroutines (Android)", "1.9.0", "Apache-2.0", "Background work and UI state"),
     LicenseEntry("Jetpack Compose BOM", "2024.09.00", "Apache-2.0", "Reader and library UI"),
@@ -58,7 +62,7 @@ val flavorLicenses: List<LicenseEntry> = listOf(
         "Piper voice packs",
         "sideloaded by you",
         "per-pack license",
-        "Copied with a file manager into /Auloud/models/, never bundled. " +
+        "Installed separately. Joe Medium uses a CC0 dataset. " +
             "Each pack has its own license (check its MODEL_CARD). Proof " +
             "voices: en_US-lessac-low (research/non-commercial), " +
             "en_US-ljspeech-medium (public domain), en_US-kathleen-low (CC0)."

@@ -2171,3 +2171,23 @@ Scribe can reduce transfer size with 32 kbps mono Ogg Opus. The separate FFmpeg 
 Omitting the original is a separate explicit choice for MP3 or Opus. Keep the source hash for identity. Without the original, source verification and Original views are unavailable.
 
 Device checks remain open on Tab A7 and Tab E. Check sentence seeks within 50 ms across 30-minute chapters, tap-to-seek, and screen-off playback.
+
+### D-269: Open PDFs in their original layout and install voice packs locally
+
+Accepted 2026-12-22. Player renders the retained PDF and uses the existing sentence page numbers for live speech. Text view remains available.
+
+In Full, the user can open a pinned Sherpa model download in an external browser and select the resulting archive through Android's document picker. Player's own network access stays LAN-only. Verify archive length and SHA-256 before decompressing with Apache Commons Compress, then apply the same file checks as Wi-Fi installation. Keep models out of the APK and repository.
+
+### D-270: Keep preview speech separate from published books
+
+A selected PDF passage can be spoken before import publishes a validated book. Pass a one-use token to the playback service. Keep the source and text in the app process. Page-local sentence numbers belong to the preview session and have no meaning as bundle sentence IDs. Reuse the selected page and prepare at most one page ahead. Only a playback callback moves the spoken highlight. See [PDF5](plans/PlayerPdfReader.md) for device evidence and limitations.
+
+### D-271: Resume preview speech only after checking the saved passage
+
+Keep a single private listening position separate from the PDF viewport. Save the page, sentence, offsets and text digests on an audible callback. On explicit resume, verify the session, page count, reading order and passage before speaking. Keep the position on temporary access failures. Discard it on a confirmed mismatch. See [PDF6](plans/PlayerPdfReader.md).
+
+### D-272: Match PDF speech locally and bound document opens
+
+On a technical page, an out-of-order footnote can make the entire page uncertain. Allow explicit selection and verified local speech matches. For ambiguous repeated text, keep excerpt speech available without changing the saved preview position. Resume still requires exact page and sentence digests, ranges and identity. Choose the top visible line for an uncertain horizontal page. Preserve imported chapter indices and sentence IDs while offering detected headings as navigation destinations.
+
+During a late-page playback test, overlapping PDFBox opens exhausted the 192 MiB app heap. Reuse the source and selection session across word updates, and serialize selection document opens across viewer replacements. A cancelled synchronous parse can still be finishing when a new viewer appears. See [PDF5](plans/PlayerPdfReader.md).

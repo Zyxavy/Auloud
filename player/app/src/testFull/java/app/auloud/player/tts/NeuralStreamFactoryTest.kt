@@ -88,7 +88,7 @@ class NeuralStreamFactoryTest {
 
     private fun policyFor(piperDir: File? = null, kittenDir: File? = null): NeuralPackPolicy =
         NeuralPackPolicy(
-            piper = if (piperDir != null) {
+            piper = listOf(if (piperDir != null) {
                 PiperPackSpec(
                     voiceStem = PIPER_LESSAC_STEM,
                     modelSha256 = sha256HexOrNull(File(piperDir, "$PIPER_LESSAC_STEM.onnx"))!!,
@@ -96,7 +96,7 @@ class NeuralStreamFactoryTest {
                 )
             } else {
                 PiperPackSpec()
-            },
+            }),
             kitten = if (kittenDir != null) {
                 val model = detectKittenPack(kittenDir)!!.model
                 KittenPackSpec(
@@ -131,14 +131,40 @@ class NeuralStreamFactoryTest {
     }
 
     @Test
+    fun joeNarratesAloneOrWithLessacDialogueAndEachPackIsVerified() {
+        val lessac = createPiperDir("lessac")
+        val joe = createPiperDir("joe", extraOnnxName = JOE_MEDIUM.voiceStem)
+        File(joe, "$PIPER_LESSAC_STEM.onnx").delete()
+        val model = File(joe, "${JOE_MEDIUM.voiceStem}.onnx")
+        val spec = JOE_MEDIUM.copy(
+            modelSha256 = checkNotNull(sha256HexOrNull(model)),
+            tokensSha256 = checkNotNull(sha256HexOrNull(File(joe, PIPER_TOKENS_FILENAME)))
+        )
+        val base = policyFor(lessac)
+        val policy = base.copy(piper = base.piper + spec)
+        val packs = listOf(packOf(joe), packOf(lessac))
+        for (dialogue in listOf(spec.voiceId, PIPER_LESSAC_VOICE_ID)) {
+            val driver = checkNotNull(neuralStreamDriver(packs, spec.voiceId, dialogue, abis = arm64, policy = policy))
+            try {
+                assertEquals(setOf(spec.voiceId, dialogue), driver.offlineVoiceNames())
+            } finally {
+                driver.shutdown()
+            }
+        }
+        model.writeText("changed")
+        assertEquals(setOf(PIPER_LESSAC_VOICE_ID), eligibleLiveVoiceIds(packs, arm64, policy))
+        assertNull(neuralStreamDriver(packs, spec.voiceId, PIPER_LESSAC_VOICE_ID, abis = arm64, policy = policy))
+    }
+
+    @Test
     fun productionPolicyPinsMatchMeasuredP3Originals() {
         assertEquals(
             "4ba07d8549906668ee855fd9abf9faf66c5db74742712ff026a159f7277fca9f",
-            DEFAULT_NEURAL_PACK_POLICY.piper.modelSha256,
+            DEFAULT_NEURAL_PACK_POLICY.piper.first().modelSha256,
         )
         assertEquals(
             "87c8ef66eae5473ed0cc0366b3964c736ca6c5f676c979522ea31234e47430b9",
-            DEFAULT_NEURAL_PACK_POLICY.piper.tokensSha256,
+            DEFAULT_NEURAL_PACK_POLICY.piper.first().tokensSha256,
         )
         assertEquals(
             "2174dbf67b58b7b50d7b65294f89c2c53c172834533519b853c579879a04cc22",

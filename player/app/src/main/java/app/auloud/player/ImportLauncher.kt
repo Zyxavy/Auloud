@@ -1,6 +1,5 @@
 package app.auloud.player
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -10,15 +9,32 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.auloud.player.data.LibraryRepository
+import app.auloud.player.data.ProgressRepository
 import app.auloud.player.ingest.IngestPipeline
 import app.auloud.player.ingest.PickedFile
 import app.auloud.player.library.ImportUiState
 import app.auloud.player.library.ImportViewModel
+import app.auloud.player.library.PDF_VIEWPORTS_PREFS
+import app.auloud.player.library.PREVIEW_VIEWPORT_PREFIX
+import app.auloud.player.library.PdfBookHandoff
+import app.auloud.player.library.PdfBookHandoffResult
+import app.auloud.player.library.PdfHandoffRequest
+import app.auloud.player.library.PdfImportHandoff
+import app.auloud.player.library.RECENT_PDF_PREFS
 import app.auloud.player.library.RunImport
+import app.auloud.player.library.clearRecentPreviewIfSession
 import app.auloud.player.library.isActive
+import app.auloud.player.playback.PdfSpeechBridge
+import app.auloud.player.playback.PrefsPdfSpeechResumeStore
+import app.auloud.player.reader.OriginalPdfSource
+import app.auloud.player.reader.PdfSelection
+import app.auloud.player.reader.extractPdfGlyphs
+import app.auloud.player.reader.migratePdfMarks
+import app.auloud.player.reader.stagedPdfGlyphs
 import app.auloud.player.storage.BooksRootResolver
 import app.auloud.player.storage.BundleStorage
-import java.io.File
+import app.auloud.player.storage.PickedDocument
+import app.auloud.player.storage.openPdfPages
 
 /**
  * Import picker, display-name lookup, picked-file copy and stale scratch sweep,
@@ -36,17 +52,37 @@ class ImportLauncher(
     private val library: () -> LibraryRepository,
     private val notice: (dir: String, reason: String) -> Unit,
     /** Called with the new bundle dir when a fresh import's result screen is dismissed. */
-    private val onImported: (bundleDir: String) -> Unit
+    private val onImported: (bundleDir: String) -> Unit,
+    /** Optional provider for [ProgressRepository] so PDF preview speech hands off into book progress. */
+    private val progress: (() -> ProgressRepository)? = null
 ) {
 
     private val viewModel: ImportViewModel by lazy {
-        val runner = importRunner(activity.applicationContext, storage(), library())
+        val appContext = activity.applicationContext
+        val bundleStorage = storage()
+        val libraryRepo = library()
+        val progressRepo = progress?.invoke()
+        val runner = importRunner(appContext, bundleStorage, libraryRepo)
+        val handoff = pdfHandoffRunner(appContext, bundleStorage, libraryRepo, progressRepo)
         ViewModelProvider(activity, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ImportViewModel(runImport = runner) as T
+                ImportViewModel(runImport = runner, onPdfHandoff = handoff) as T
         })[ImportViewModel::class.java]
     }
+
+    private val documents by lazy {
+        PickedDocument(activity.applicationContext, previewInUse = ::isAnyPreviewSpeechActive)
+    }
+    internal val pdf get() = viewModel.pdf
+    internal val recentName get() = documents.recentName
+    internal fun resumePdf() {
+        documents.recentUri?.let { uri ->
+            val name = recentName ?: "PDF"
+            viewModel.startPicked(name, documents.pick(uri, name, resume = true))
+        }
+    }
+    internal fun retry() { viewModel.retry() }
 
     val state get() = viewModel.state
 
@@ -67,17 +103,15 @@ class ImportLauncher(
     /** Leftover scratch copies from a killed process go; a rotation's running import keeps its own. */
     fun clearStaleScratch() {
         try {
+            if (viewModel.state.value == ImportUiState.Idle && !isAnyPreviewSpeechActive()) {
+                documents.clearStale()
+            }
             PickedFile.clearStale(activity.cacheDir, viewModel.state.value.isActive)
         } catch (e: Exception) {
             Log.w(TAG, "scratch cleanup failed: ${e.message}")
         }
     }
 
-    /**
-     * IN8: launches the system document picker (no permission needed; the
-     * picked bytes are copied to cache by [copyUriToCache] and imported
-     * from there). PDF1 adds the PDF type (on-device text extraction).
-     */
     fun launchPicker() {
         try {
             picker.launch(arrayOf("application/epub+zip", "application/pdf"))
@@ -87,20 +121,9 @@ class ImportLauncher(
         }
     }
 
-    /**
-     * IN8: hands the picked document to the import driver. The display
-     * name is best-effort (the picker label on the progress screen); the
-     * copy lambda streams the document into a cache file the importer
-     * owns. A second pick while an import runs is refused with a notice
-     * instead of mixing two books into one progress screen.
-     */
     private fun onPicked(uri: Uri) {
         val displayName = displayNameFor(uri)
-        val resolver = activity.applicationContext.contentResolver
-        val cache = activity.applicationContext.cacheDir
-        val started = viewModel.startImport(displayName) {
-            copyUriToCache(resolver, cache, uri, displayName)
-        }
+        val started = viewModel.startPicked(displayName, documents.pick(uri, displayName, resume = false))
         if (!started) {
             Log.i(TAG, "import already running, picker result ignored")
             notice("Import", "An import is already running - please wait for it to finish.")
@@ -108,13 +131,20 @@ class ImportLauncher(
     }
 
     /**
-     * IN8: result-screen dismiss. A fresh import (and only that) triggers
-     * a rescan so the new row plus its "Not rendered" chip appear;
-     * duplicates, failures and cancels leave nothing behind and need
-     * none. The scratch cache file is already deleted by the importer.
+     * IN8/PDF7: result-screen dismiss. Calling [ImportViewModel.reset] runs a
+     * final PDF preview handoff pass for both fresh imports and verified
+     * duplicates (without stopping live speech) and clears durable recent
+     * preview state when verified. Only a fresh import triggers a library
+     * rescan; duplicates, failures and cancels need none.
      */
     fun dismiss() {
         val succeeded = viewModel.state.value as? ImportUiState.Succeeded
+        viewModel.verifiedPendingSessionRawId()?.let { rawSessionId ->
+            clearRecentPreviewIfSession(
+                activity.applicationContext.getSharedPreferences(RECENT_PDF_PREFS, Context.MODE_PRIVATE),
+                rawSessionId
+            )
+        }
         viewModel.reset()
         if (succeeded != null) onImported(succeeded.report.bundleDir)
     }
@@ -137,6 +167,90 @@ class ImportLauncher(
 
     private companion object {
         const val TAG = "AuloudMain"
+    }
+}
+
+private fun isAnyPreviewSpeechActive(): Boolean =
+    PdfSpeechBridge.state.value?.let {
+        it.id.startsWith(PREVIEW_VIEWPORT_PREFIX) && it.error == null
+    } == true
+
+private fun isPreviewSpeechActive(sessionId: String): Boolean =
+    PdfSpeechBridge.state.value?.let {
+        it.id == sessionId && it.error == null
+    } == true
+
+/**
+ * Top level so the returned lambda captures only the application context, the
+ * storage and the repositories, never the activity.
+ */
+private fun pdfHandoffRunner(
+    appContext: Context,
+    storage: BundleStorage,
+    library: LibraryRepository,
+    progress: ProgressRepository?
+): PdfImportHandoff {
+    val viewportPrefs = appContext.getSharedPreferences(PDF_VIEWPORTS_PREFS, Context.MODE_PRIVATE)
+    val recentPrefs = appContext.getSharedPreferences(RECENT_PDF_PREFS, Context.MODE_PRIVATE)
+    val speechStore = PrefsPdfSpeechResumeStore.fromContext(appContext)
+    val handoff = PdfBookHandoff(
+        storage = storage,
+        library = library,
+        progress = progress,
+        viewportPrefs = viewportPrefs,
+        recentPrefs = recentPrefs,
+        speechResumeStore = speechStore
+    )
+    return { event ->
+        val speechActive = isPreviewSpeechActive(event.previewSessionId)
+        val clearPreviewSession = event.isDismiss && !speechActive
+        val result = handoff.handoff(
+            request = PdfHandoffRequest(
+                bookId = event.bookId,
+                bundleDir = event.bundleDir,
+                previewSessionId = event.previewSessionId,
+                previewPage = event.previewPage,
+                openPreviewSource = {
+                    event.sourceFile.takeIf { it.isFile }?.let { file ->
+                        runCatching { file.inputStream() }.getOrNull()
+                    }
+                },
+                speechUpdatedAtMs = event.speechUpdatedAtMs,
+                isDuplicate = event.isDuplicate,
+                clearRecentOnSuccess = true,
+                clearPreviewSessionOnSuccess = clearPreviewSession,
+                readPageCount = { bundleSourcePath ->
+                    val renderer = openPdfPages(appContext, storage, bundleSourcePath)
+                    try {
+                        renderer.pageCount
+                    } finally {
+                        renderer.close()
+                    }
+                },
+                extractSelection = { bundleSourcePath, page ->
+                    val glyphs = if (event.sourceFile.isFile) {
+                        stagedPdfGlyphs(appContext, event.sourceFile, page)
+                    } else {
+                        extractPdfGlyphs(appContext, OriginalPdfSource(storage, bundleSourcePath), page)
+                    }
+                    PdfSelection(glyphs)
+                }
+            ),
+            sessionState = event.sessionState
+        )
+        if (event.isDismiss && !event.afterSpeech && result is PdfBookHandoffResult.Applied) {
+            migratePdfMarks(appContext, event.previewSessionId, result.viewportId)
+        }
+        if (event.isDismiss && result is PdfBookHandoffResult.Applied && !isPreviewSpeechActive(event.previewSessionId)) {
+            PdfSpeechBridge.clearResume(event.previewSessionId)
+            if (!event.afterSpeech && !isAnyPreviewSpeechActive()) {
+                try {
+                    PickedDocument(appContext).clearStale()
+                } catch (e: Exception) {
+                    Log.w("AuloudMain", "post-handoff preview cleanup failed: ${e.message}")
+                }
+            }
+        }
     }
 }
 
@@ -172,30 +286,4 @@ private fun importRunner(
             onPrepareProgress = onProgress
         )
     }
-}
-
-/**
- * IN8: streams the picked document into a cache scratch file through
- * [PickedFile.copy]. Top level so the import job never captures the activity.
- */
-private suspend fun copyUriToCache(resolver: ContentResolver, cacheDir: File, uri: Uri, displayName: String): File {
-    val input = resolver.openInputStream(uri)
-        ?: throw java.io.IOException("$displayName: picked document cannot be opened")
-    return input.use {
-        PickedFile.copy(
-            input = it,
-            mimeType = resolver.getType(uri),
-            displayName = displayName,
-            declaredSize = sizeFor(resolver, uri)
-        ) { suffix -> File(cacheDir, "import-${System.currentTimeMillis()}$suffix") }
-    }
-}
-
-private fun sizeFor(resolver: ContentResolver, uri: Uri): Long? = try {
-    resolver.query(uri, null, null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
-    }
-} catch (e: Exception) {
-    null
 }

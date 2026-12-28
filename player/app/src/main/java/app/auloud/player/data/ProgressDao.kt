@@ -2,6 +2,7 @@ package app.auloud.player.data
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -19,6 +20,13 @@ interface ProgressDao {
 
     @Upsert
     suspend fun upsert(progress: ProgressEntity)
+
+    @Transaction
+    suspend fun replaceIfUnchanged(expected: ProgressEntity?, next: ProgressEntity): Boolean {
+        if (load(next.bookId) != expected) return false
+        upsert(next)
+        return true
+    }
 
     /**
      * IN8: removes the saved position for [bookId] (library delete must

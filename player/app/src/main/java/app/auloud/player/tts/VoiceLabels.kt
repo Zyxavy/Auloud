@@ -24,6 +24,7 @@ fun voiceLabel(id: String, localeTag: String?): String {
  * locale, so two voices never look identical.
  */
 fun voiceDisplayLabel(id: String, localeTag: String?, peers: List<TtsVoice>): String {
+    if (id == JOE_MEDIUM.voiceId) return "Joe (US, deep male)"
     val (language, _) = voiceParts(id, localeTag) ?: return id.substringAfter(':')
     val clash = peers.count { it.id != id && voiceParts(it.id, it.localeTag)?.first == language } > 0
     return if (clash) voiceLabel(id, localeTag) else language

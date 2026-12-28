@@ -18,6 +18,16 @@ class SpeechBaselineTest {
         val args = InstrumentationRegistry.getArguments()
         val trials = args.getString("trials", "5").toInt()
         require(trials > 0)
+        val pdf1 = args.getString("pdf1") == "true"
+        val pages = args.getString("count", "20").toInt()
+        val target = args.getString("target", "early")
+        val page = when (target) {
+            "early" -> 1
+            "late" -> pages * 9 / 10
+            else -> error("Unknown PDF1 target: $target")
+        }
+        val sentence = "Page $page sentence one begins at the harbor."
+        val init = elapsedRealtime()
         val driver = AndroidStreamTtsDriver(runner.targetContext)
         val events = LinkedBlockingQueue<Event>()
         try {
@@ -46,9 +56,10 @@ class SpeechBaselineTest {
                 "By noon the sky was clear."
             )
             for (trial in 0..trials) {
-                val count = if (trial == 0) 1 else lines.size * 2
+                val count = if (trial == 0 || pdf1) 1 else lines.size * 2
                 fun queue(index: Int) {
-                    check(driver.speak(lines[index % lines.size], voice, 1f, 0f, "$trial:$index"))
+                    val text = if (pdf1) sentence else lines[index % lines.size]
+                    check(driver.speak(text, voice, 1f, 0f, "$trial:$index"))
                 }
                 val starts = JSONArray()
                 val ends = JSONArray()
@@ -60,13 +71,22 @@ class SpeechBaselineTest {
                     if (next < count) queue(next)
                     ends.put(expect("$trial:$index", "done") - begin)
                 }
-                if (trial == 0) continue
+                if (trial == 0 && !pdf1) continue
                 val row = JSONObject()
                     .put("format", "speech")
                     .put("trial", trial)
                     .put("voice", voice)
                     .put("starts_ms", starts)
                     .put("ends_ms", ends)
+                if (pdf1) {
+                    row.put("count", pages)
+                        .put("target", target)
+                        .put("page", page)
+                        .put("sentence", sentence)
+                        .put("voice_state", if (trial == 0) "new_driver" else "warm")
+                        .put("request_to_onStart_ms", starts.getLong(0))
+                    if (trial == 0) row.put("init_to_onStart_ms", begin - init + starts.getLong(0))
+                }
                 runner.sendStatus(0, Bundle().apply {
                     putString("performanceMeasurements", row.toString())
                 })

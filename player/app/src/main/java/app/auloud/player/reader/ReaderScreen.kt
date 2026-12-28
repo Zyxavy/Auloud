@@ -195,12 +195,18 @@ fun ReaderScreen(
     pageBookId: String? = null,
     onOpenMarkedChapter: ((Int) -> Unit)? = null,
     originalPdf: OriginalPdfSource? = null,
+    onReadPdfPage: (suspend (Int, PdfPassage?) -> Boolean)? = null,
     originalEpub: OriginalEpubSource? = null,
     originalNotice: String? = null,
-    onFindInBook: (() -> Unit)? = null
+    onFindInBook: (() -> Unit)? = null,
+    onPdfVisibility: (Boolean) -> Unit = {},
+    pdfPlayback: ReaderPlayback? = null,
+    chapterPage: Int? = null,
+    onChapterPageShown: () -> Unit = {}
 ) {
-    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(false) }
-    var manualPdfPage by remember(originalPdf) { mutableStateOf<Int?>(null) }
+    var showingOriginal by remember(originalPdf, originalEpub) { mutableStateOf(originalPdf != null) }
+    val pdfVisible = showingOriginal && originalPdf != null
+    LaunchedEffect(pdfVisible) { onPdfVisibility(pdfVisible) }
     val marks = pageBookId?.let { rememberReaderMarks(it) }
     val savedMarks = marks?.saved?.collectAsState(emptyList())?.value.orEmpty()
     val chapter = state.chapter
@@ -213,17 +219,10 @@ fun ReaderScreen(
     }
     var openAnchor by remember(pageBookId, state.chapterIndex) { mutableStateOf<ReaderPageAnchor?>(null) }
     fun returnToText() {
-        val page = manualPdfPage
-        if (page != null) {
-            chapterSentences.firstOrNull { it.page == page }?.let { sentence ->
-                onUserScroll()
-                openAnchor = ReaderPageAnchor(state.chapterIndex, sentence.sid, 0)
-            }
-        }
-        manualPdfPage = null
         showingOriginal = false
     }
-    BackHandler(enabled = showingOriginal, onBack = ::returnToText)
+    val backToText = showingOriginal && originalEpub != null
+    BackHandler(enabled = backToText, onBack = ::returnToText)
     val pendingMark = marks?.pendingOpen
     LaunchedEffect(pendingMark, chapter) {
         if (pendingMark == null || !pendingMark.isForChapter(chapter)) return@LaunchedEffect
@@ -237,11 +236,11 @@ fun ReaderScreen(
     }
     Column(modifier = modifier.fillMaxSize()) {
         val showMenu = onOpenRender != null || onSpeak != null || onFindInBook != null
-        if (showTopBar) AuloudTopAppBar(
+        if (showTopBar && !pdfVisible) AuloudTopAppBar(
             title = state.chapter?.title ?: "",
-            onBack = { if (showingOriginal) returnToText() else onBack() },
+            onBack = { if (backToText) returnToText() else onBack() },
             actions = {
-                if (onOpenTextOptions != null) {
+                if (onOpenTextOptions != null && !showingOriginal) {
                     AppBarAction(R.drawable.ic_format_size, "Text options", onOpenTextOptions)
                 }
                 if (!showMenu) {
@@ -269,7 +268,7 @@ fun ReaderScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall
             )
-        } else if (originalPdf != null || originalEpub != null) {
+        } else if (!pdfVisible && (originalPdf != null || originalEpub != null)) {
             TextButton(onClick = {
                 if (showingOriginal) returnToText() else showingOriginal = true
             }, modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -300,12 +299,31 @@ fun ReaderScreen(
             }
         }
         when {
-            showingOriginal && originalEpub != null -> OriginalEpubView(originalEpub, chapter)
+            showingOriginal && originalEpub != null -> OriginalEpubView(
+                originalEpub, chapter, currentSid = state.currentSid.takeIf { state.isPlaying }
+            )
             showingOriginal && originalPdf != null -> {
+                val audioPage = if (pdfPlayback != null) {
+                    audioPdfPage(chapter?.copy(pages = null), 0L, state.currentSid)
+                } else audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages)
+                val speaking = remember(chapter, state.currentSid, state.isPlaying, audioPage) {
+                    chapterPdfSpeaking(chapter, state.currentSid, state.isPlaying)
+                        ?.takeIf { audioPage == null || it.page == audioPage }
+                }
                 OriginalPdfView(
                     originalPdf,
-                    audioPdfPage(chapter, state.positionMs, state.currentSid, state.legacyPdfPages),
-                    onManualPage = { manualPdfPage = it }
+                    audioPage,
+                    onManualPage = {},
+                    chapterPage = chapterPage,
+                    onChapterPageShown = onChapterPageShown,
+                    playing = state.isPlaying,
+                    onExit = if (showTopBar) onBack else null,
+                    word = state.spokenRange,
+                    onChapters = onOpenChapters,
+                    onGenerate = onOpenRender,
+                    playback = pdfPlayback,
+                    readPage = onReadPdfPage,
+                    speaking = speaking
                 )
             }
             state.isTextLoading || (state.chapter == null && state.textError == null) -> {
@@ -685,7 +703,7 @@ internal fun ChapterContent(
 
 /** RD6c: bottom bar that confirms a tap-to-jump (replaces the old dialog). */
 @Composable
-private fun PlayFromHereBar(
+internal fun PlayFromHereBar(
     onJump: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier

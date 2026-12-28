@@ -10,24 +10,24 @@ internal class BookSpeech(private val bookId: String, sessions: SpeechSessions) 
     // use arbitrary sideloads, so verify only the engine it actually requests.
     fun forRender(engine: TtsEngine, packs: List<ModelPack>): TtsEngine =
         object : TtsEngine by engine {
-            private val verified by lazy {
-                when (engine.namespace) {
-                    "piper" -> verifySelectedPiperPack(packs)?.let { piper(engine, it) }
-                    "kitten" -> verifySelectedKittenPack(packs)?.let { kitten(engine, it) }
-                    else -> null
-                }
-            }
+            private val verified = mutableMapOf<String, TtsEngine>()
 
             override suspend fun synthesize(text: String, voice: TtsVoice, speed: Float): SynthesizedAudio {
-                val selected = if (engine.namespace == "piper" && voice.id != PIPER_LESSAC_VOICE_ID) {
-                    engine
-                } else verified ?: engine
+                val selected = verified.getOrPut(voice.id) {
+                    when (engine.namespace) {
+                        "piper" -> DEFAULT_NEURAL_PACK_POLICY.piper.find { it.voiceId == voice.id }
+                            ?.let { verifySelectedPiperPack(packs, it) }
+                            ?.let { piper(engine, it) }
+                        "kitten" -> verifySelectedKittenPack(packs)?.let { kitten(engine, it) }
+                        else -> null
+                    } ?: engine
+                }
                 return selected.synthesize(text, voice, speed)
             }
         }
 
     fun piper(engine: TtsEngine, pack: VerifiedPiperPack): TtsEngine =
-        cached(engine, pack.dir, LESSAC_MEDIUM_MODEL_SHA256, LESSAC_MEDIUM_TOKENS_SHA256)
+        cached(engine, pack.dir, pack.spec.modelSha256, pack.spec.tokensSha256)
 
     fun kitten(engine: TtsEngine, pack: VerifiedKittenPack): TtsEngine =
         cached(engine, pack.pack.dir, NANO_FP32_MODEL_SHA256, NANO_FP32_TOKENS_SHA256, NANO_FP32_VOICES_SHA256)
