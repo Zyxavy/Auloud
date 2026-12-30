@@ -44,6 +44,78 @@ def invoke(monkeypatch, capsysbinary):
     return run
 
 
+@pytest.fixture
+def export_tree(tmp_path):
+    root = tmp_path / "workspace"
+    src = root / "bundles" / "demo"
+    src.mkdir(parents=True)
+    (src / "manifest.json").write_text('{"id":"demo"}')
+    (src / "chapter").write_bytes(b"new")
+    return root, src, tmp_path / "usb"
+
+
+def test_verified_transfer(invoke, export_tree):
+    root, src, dest = export_tree
+    args = ["transfer", "demo", "--workspace", root, "--destination"]
+    assert invoke(*args, root / "inside", code=1)["error"]["rule"] == "bad-destination"
+    assert invoke(*args, dest)["data"]["verified"]
+    target = dest / "demo" / "chapter"
+    assert target.read_bytes() == b"new"
+    target.write_bytes(b"old")
+    assert invoke(*args, dest, code=1)["error"]["rule"] == "exists"
+    assert target.read_bytes() == b"old"
+    assert invoke(*args, dest, "--bundle", src, "--force")["data"]["verified"]
+    assert target.read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("failure", ["verify", "swap"])
+def test_transfer_rollback(invoke, export_tree, monkeypatch, failure):
+    import folder_transfer
+
+    root, src, dest = export_tree
+    target = dest / "demo"
+    target.mkdir(parents=True)
+    (target / "chapter").write_bytes(b"old")
+    if failure == "verify":
+        copy = folder_transfer.copy_bundle_with_hashes
+
+        def corrupt(source, staging, **kwargs):
+            copy(source, staging, **kwargs)
+            (staging / "chapter").write_bytes(b"bad")
+
+        monkeypatch.setattr(folder_transfer, "copy_bundle_with_hashes", corrupt)
+    else:
+        replace = Path.replace
+
+        def fail_publish(path, to):
+            if to == target and path.parent.name.startswith(".tmp-"):
+                raise OSError("swap failed")
+            return replace(path, to)
+
+        monkeypatch.setattr(Path, "replace", fail_publish)
+    result = invoke("transfer", "demo", "--workspace", root, "--destination", dest, "--force", code=1)
+    assert result["error"]["rule"] == ("verify-failed" if failure == "verify" else "operational")
+    assert list(dest.iterdir()) == [target]
+    assert (target / "chapter").read_bytes() == b"old"
+
+
+def test_transfer_rejects_link(invoke, export_tree):
+    root, src, dest = export_tree
+    outside = root.parent / "private"
+    outside.mkdir()
+    (outside / "secret").write_bytes(b"private")
+    link = src / "linked"
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(link))
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    result = invoke("transfer", "demo", "--workspace", root, "--destination", dest, code=1)
+    assert result["error"]["rule"] == "path-traversal"
+    assert not dest.exists()
+
+
 @pytest.mark.parametrize("name", ["m4b", "audacity"])
 @pytest.mark.parametrize("alias", [True, False])
 def test_export(invoke, tmp_path, name, alias):

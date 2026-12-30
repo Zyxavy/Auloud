@@ -81,6 +81,15 @@ reports saved states without recovery, scheduling or validation writes.
 Run `python scribe/tests/smoke_headless_wheel.py` to check both entry points
 in an isolated installation without the UI extra.
 
+## Copy a verified export
+
+Use `scribe transfer BOOK_ID --workspace W --destination ABSOLUTE_FOLDER --json`.
+The default export is `bundles/BOOK_ID`. For a chapter range, pass the build's
+`--bundle PATH` inside W. The manifest must match the book by ID or source hash.
+The destination must be outside W. Scribe stages a sibling copy and checks file
+sizes and SHA-256 hashes before publishing. Pass `--force` to replace an existing
+copy. A verified folder copy does not establish tablet receipt.
+
 ## Capabilities
 
 ```json
@@ -125,6 +134,9 @@ in an isolated installation without the UI extra.
     },
     "books status": {
       "side_effects": []
+    },
+    "transfer": {
+      "side_effects": ["write-destination"]
     },
     "version": {
       "side_effects": []

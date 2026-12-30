@@ -11,7 +11,9 @@ from test_speech_review import ReviewEngine
 
 def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
     _needs_ffmpeg()
-    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
 
     class SilentRetryEngine(ReviewEngine):
         def synth(self, text, voice, speed):
@@ -19,7 +21,7 @@ def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
             return super().synth(FAIL_MARKER if text in FAIL_MARKER else text, voice, speed)
 
     monkeypatch.setattr("build.create_engine", lambda *a, **kw: SilentRetryEngine())
-    _make_epub(tmp_path / "book.epub", ["First", "Second"], marker_chapter=2)
+    _make_epub(workspace / "book.epub", ["First", "Second"], marker_chapter=2)
 
     def run(*args, code=0):
         monkeypatch.setattr(sys, "argv", ["scribe", *args, "--json"])
@@ -38,8 +40,8 @@ def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
     assert plan["source_book_id"] == book != plan["bundle_id"]
     assert run(*build, "--codec", "bad", code=1)["error"]["rule"] == "operational"
     paused = run(*build, "--events-jsonl", "events.jsonl", "--backend-json", "backend.json", code=3)
-    assert json.loads((tmp_path / "backend.json").read_bytes())["engine"] == "python"
-    assert (tmp_path / "events.jsonl").stat().st_size > 0
+    assert json.loads((workspace / "backend.json").read_bytes())["engine"] == "python"
+    assert (workspace / "events.jsonl").stat().st_size > 0
     assert paused["error"]["rule"] == "speech-review-required"
     assert paused["data"]["source_book_id"] == book
     assert paused["data"]["bundle_id"] == plan["bundle_id"]
@@ -55,7 +57,7 @@ def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
         assert clip.getnframes() > 0
     review("retry", row["id"])
     review("clip", row["id"], "--out", "stale.wav", code=1)
-    assert not (tmp_path / "stale.wav").exists()
+    assert not (workspace / "stale.wav").exists()
     run(*build, code=3)
     retried, = review("list")["findings"]
     assert retried["retried"] and "retry" not in retried["actions"]
@@ -67,3 +69,7 @@ def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
     assert result["bundle_id"] == plan["bundle_id"]
     assert run("inspect", result["bundle"], "--speakers")["data"]["bundle_id"] == plan["bundle_id"]
     run("validate", result["bundle"])
+    receipt = run("transfer", book, "--workspace", ".", "--bundle", result["bundle"],
+                  "--destination", str(tmp_path / "usb"))["data"]
+    assert receipt["verified"]
+    run("validate", receipt["destination"])

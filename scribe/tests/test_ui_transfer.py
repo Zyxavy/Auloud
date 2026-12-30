@@ -443,7 +443,7 @@ def test_forced_transfer_failure_keeps_old_destination(
     manifest["title"] = "Changed Title"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    from ui import transfer as transfer_mod
+    import folder_transfer as transfer_mod
 
     def _boom(*_args: object, **_kwargs: object) -> object:
         raise OSError("simulated disk full")

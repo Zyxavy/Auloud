@@ -74,6 +74,7 @@ packages = []
 "cli_render.py" = "scribe/cli_render.py"
 "cli_books.py" = "scribe/cli_books.py"
 "cast_edit.py" = "scribe/cast_edit.py"
+"folder_transfer.py" = "scribe/folder_transfer.py"
 "workspace.py" = "scribe/workspace.py"
 "cli_contract.py" = "scribe/cli_contract.py"
 "cli_reports.py" = "scribe/cli_reports.py"

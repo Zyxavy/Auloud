@@ -37,6 +37,7 @@ def capabilities() -> dict:
             "review": {"side_effects": ["export-clip", "write-decision"], "actions": ["list", "clip", "accept", "retry"]},
             "books list": {"side_effects": []},
             "books status": {"side_effects": []},
+            "transfer": {"side_effects": ["write-destination"]},
             "version": {"side_effects": []},
             "validate": {"side_effects": ["probe-audio"]},
             "qc": {"side_effects": ["load-models", "write-report"]},

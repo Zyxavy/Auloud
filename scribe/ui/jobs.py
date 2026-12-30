@@ -118,12 +118,6 @@ VOICES_ACTIVE = frozenset({"queued", "running", "paused"})
 TRANSFER_KIND = "transfer"
 GPU_SETUP_KIND = "gpu-setup"
 
-#: Suffix of the sibling folder holding the old destination bundle during a
-#: swap. Kept out of the stray-temp prefix so a mid-swap crash never lets the
-#: sweeper delete the only copy; the next transfer restores it.
-TRANSFER_BACKUP_SUFFIX = ".auloud-bak"
-
-
 def check_job_id(job_id: str) -> str:
     """Validate a job id (strict charset; raises ``bad-job-id`` when bad)."""
     text = str(job_id or "")
@@ -336,38 +330,9 @@ def _book_locked(workspace: Path, book_id: str) -> bool:
 
 
 def _checked_transfer_target(job: dict[str, Any], src: Path, workspace: Path) -> Path:
-    """Validated ``dest_bundle`` for a transfer job (raises ``bad-destination``).
+    from folder_transfer import checked_target
 
-    Re-runs :func:`transfer.validate_destination` on the stored destination
-    (the drive may have moved since the job was queued) and requires the
-    stored ``dest_bundle`` to be exactly ``<destination>/<bundle-dirname>``.
-    Also refuses a destination that overlaps the source tree: the same path
-    as the source bundle, an ancestor of it (forcing would delete the
-    workspace), or a descendant of it (the copy would recurse into itself).
-    Anything else — edited job, moved drive, renamed bundle — refuses with
-    ``ValueError`` shaped ``bad-destination`` so callers fail the job
-    instead of deleting or copying over an unchecked absolute path.
-    """
-    stored = Path(str(job.get("dest_bundle") or ""))
-    try:
-        from .transfer import _is_within, validate_destination as _validate_dest
-    except ImportError as exc:
-        raise ValueError(f"{stored}: bad-destination: transfer helpers missing: {exc}")
-    try:
-        dest = _validate_dest(job.get("destination"), workspace)
-    except ValueError as exc:
-        raise ValueError(str(exc)) from exc
-    expected = Path(str(dest)) / src.name
-    if os.path.normcase(str(expected)) != os.path.normcase(str(stored)):
-        raise ValueError(
-            f"{stored}: bad-destination: destination moved (expected {expected}; not deleting)"
-        )
-    if stored == src or _is_within(stored, src) or _is_within(src, stored):
-        raise ValueError(
-            f"{stored}: bad-destination: destination overlaps the source bundle "
-            f"({src}; choose another folder)"
-        )
-    return stored
+    return checked_target(workspace, src, job.get("destination"), Path(job.get("dest_bundle") or ""))
 
 
 def _cleanup_partial_chapter(
@@ -812,7 +777,7 @@ class JobManager:
         # The copy target must never overlap the source bundle: forcing an
         # equal path would delete the source, and a nested target would copy
         # the bundle into itself.
-        from .transfer import _is_within
+        from folder_transfer import _is_within
 
         if _is_within(dest_bundle, src) or _is_within(src, dest_bundle):
             raise ValueError(
@@ -1113,15 +1078,8 @@ class JobManager:
         (``_cancelling`` flag checked per chunk); verification re-hashes
         the DESTINATION after the copy, so a truncated file always fails.
         """
-        import shutil
-
-        from .transfer import (
-            TRANSFERS_FILENAME,
-            copy_bundle_with_hashes,
-            export_metadata,
-            verify_transfer,
-            write_transfer_record,
-        )
+        from folder_transfer import transfer_bundle
+        from .transfer import TRANSFERS_FILENAME, write_transfer_record
 
         job = self._load(job_id)
         if job is None or job.get("state") != "running":
@@ -1132,79 +1090,6 @@ class JobManager:
         bundle_rel = str(job.get("bundle") or "")
         dest_bundle = Path(str(job.get("dest_bundle") or ""))
         force = bool(job.get("force"))
-        try:
-            src = safe_join(self.workspace, bundle_rel)
-        except ValueError as exc:
-            self._finish_failed(
-                {**job, "id": job_id},
-                folder,
-                exit_code=-1,
-                error={
-                    "file": bundle_rel,
-                    "rule": "path-traversal",
-                    "message": str(exc),
-                },
-            )
-            self._pump_queue()
-            return
-        # Re-validate the copy target on every run (the drive may have moved
-        # between queue and resume). A mismatch fails the job; nothing is
-        # deleted or copied over an unchecked path.
-        try:
-            dest_bundle = _checked_transfer_target(job, src, self.workspace)
-        except ValueError as exc:
-            self._finish_failed(
-                {**job, "id": job_id},
-                folder,
-                exit_code=-1,
-                error={
-                    "file": str(dest_bundle),
-                    "rule": "bad-destination",
-                    "message": str(exc),
-                },
-            )
-            self._pump_queue()
-            return
-        backup = dest_bundle.with_name(dest_bundle.name + TRANSFER_BACKUP_SUFFIX)
-        # Crash recovery: a previous run may have moved the old bundle to the
-        # backup and died before swapping the new one in. Put the old bundle
-        # back first so an overwrite never loses it and a non-force retry
-        # still sees it as existing.
-        try:
-            if not dest_bundle.exists() and backup.exists():
-                backup.replace(dest_bundle)
-            elif dest_bundle.exists() and backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
-        except OSError:
-            pass
-        had_existing = dest_bundle.exists()
-        if had_existing and not force:
-            current = self._load(job_id) or job
-            self._finish_failed(
-                current,
-                folder,
-                exit_code=-1,
-                error={
-                    "file": str(dest_bundle),
-                    "rule": "exists",
-                    "message": (
-                        f"{dest_bundle}: exists: destination bundle dir already "
-                        "exists (pass force=true to overwrite)"
-                    ),
-                },
-            )
-            self._pump_queue()
-            return
-        # Stage the copy next to the destination. The old bundle stays in
-        # place until the staged copy verifies, then swaps in; a cancel or a
-        # crash leaves the previous bundle untouched (or recoverable from
-        # the backup above).
-        staging = dest_bundle.with_name(dest_bundle.name + f".tmp-{job_id}")
-        try:
-            if staging.exists():
-                shutil.rmtree(staging, ignore_errors=True)
-        except OSError:
-            pass
 
         def _cancelled() -> bool:
             with self._mu:
@@ -1221,19 +1106,20 @@ class JobManager:
             except OSError:
                 pass
 
-        def _discard_staging() -> None:
-            try:
-                if staging.exists():
-                    shutil.rmtree(staging, ignore_errors=True)
-            except OSError:
-                pass
-
         try:
-            revision = export_metadata(src)["revision"]
-            copy_bundle_with_hashes(src, staging, progress_cb=_progress, cancel_cb=_cancelled)
+            dest_bundle, revision, verify_errors = transfer_bundle(
+                self.workspace, bundle_rel, job.get("destination"), force=force,
+                stored=dest_bundle, progress_cb=_progress, cancel_cb=_cancelled,
+            )
+        except ValueError as exc:
+            rule = "path-traversal" if ": path-traversal:" in str(exc) else "bad-destination"
+            self._finish_failed(job, folder, exit_code=-1, error={
+                "file": bundle_rel, "rule": rule, "message": str(exc),
+            })
+            self._pump_queue()
+            return
         except InterruptedError:
             current = self._load(job_id) or job
-            _discard_staging()
             with self._mu:
                 self._cancelling.discard(job_id)
             self._finish_cancelled(current, folder, -1)
@@ -1258,7 +1144,6 @@ class JobManager:
             return
         except OSError as exc:
             current = self._load(job_id) or job
-            _discard_staging()
             self._finish_failed(
                 current,
                 folder,
@@ -1271,62 +1156,8 @@ class JobManager:
             )
             self._pump_queue()
             return
-        ok, verify_errors = verify_transfer(src, staging)
         current = self._load(job_id) or job
-        # Cancel racing the verify still cancels; the old destination was
-        # never touched, so only the staged copy is discarded.
-        with self._mu:
-            was_cancelling = job_id in self._cancelling
-            if was_cancelling:
-                self._cancelling.discard(job_id)
-        if was_cancelling:
-            _discard_staging()
-            self._finish_cancelled(current, folder, -1)
-            self._pump_queue()
-            return
-        if ok:
-            # Swap: old bundle to the backup, staged copy into place, then
-            # drop the backup. Any failure restores the old bundle.
-            try:
-                if had_existing:
-                    if backup.exists():
-                        shutil.rmtree(backup, ignore_errors=True)
-                    dest_bundle.replace(backup)
-                staging.replace(dest_bundle)
-            except OSError as exc:
-                restored = True
-                if had_existing and not dest_bundle.exists() and backup.exists():
-                    try:
-                        backup.replace(dest_bundle)
-                    except OSError:
-                        restored = False
-                elif not had_existing and dest_bundle.exists() and not staging.exists():
-                    try:
-                        shutil.rmtree(dest_bundle, ignore_errors=True)
-                    except OSError:
-                        pass
-                _discard_staging()
-                self._finish_failed(
-                    current,
-                    folder,
-                    exit_code=-1,
-                    error={
-                        "file": str(dest_bundle),
-                        "rule": "unwritable",
-                        "message": (
-                            f"{dest_bundle}: unwritable: {exc}"
-                            if restored
-                            else f"{dest_bundle}: unwritable: {exc} "
-                            f"(previous bundle also unrestored at {backup})"
-                        ),
-                    },
-                )
-                self._pump_queue()
-                return
-            shutil.rmtree(backup, ignore_errors=True)
-        else:
-            _discard_staging()
-        current["bytes_total"] = current.get("bytes_total")
+        ok = not verify_errors
         verification: dict[str, Any] = {"ok": ok, "errors": verify_errors}
         current["verification"] = verification
         if ok:
