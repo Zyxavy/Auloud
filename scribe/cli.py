@@ -31,7 +31,8 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 
 import typer
@@ -511,7 +512,12 @@ def check_concurrency() -> CheckResult:
     return _check_resources("concurrency")
 
 
-def run_checks(models_dir: Path) -> list[CheckResult]:
+class DoctorProfile(str, Enum):
+    full = "full"
+    build = "build"
+
+
+def run_checks(models_dir: Path, profile: DoctorProfile = DoctorProfile.full) -> list[CheckResult]:
     """Run every `doctor` check in display order."""
     return [
         check_python(),
@@ -523,7 +529,7 @@ def run_checks(models_dir: Path) -> list[CheckResult]:
         check_piper_models(models_dir),
         check_spacy(),
         check_pymupdf(),
-        check_ui(),
+        *([check_ui()] if profile == DoctorProfile.full else []),
         check_gpu(),
         check_workers(),
         check_orchestrator(),
@@ -543,6 +549,7 @@ def format_table(results: list[CheckResult]) -> str:
 
 @app.command()
 def doctor(
+    profile: DoctorProfile = typer.Option(DoctorProfile.full, "--for"),
     models_dir: Path = typer.Option(
         Path("models"),
         "--models-dir",
@@ -551,7 +558,7 @@ def doctor(
 ) -> None:
     """Check Python, ffmpeg/ffprobe, espeak-ng, TTS engine, models, spaCy,
     PyMuPDF, UI extra, GPU."""
-    results = run_checks(models_dir)
+    results = run_checks(models_dir, profile)
     typer.echo(format_table(results))
     failures = [r for r in results if r.status == FAIL]
     if not failures:
@@ -1497,5 +1504,50 @@ def cache_prune(
     )
 
 
+def main() -> None:
+    args = sys.argv[1:]
+    end = args.index("--") if "--" in args else len(args)
+    if "--json" not in args[:end]:
+        app()
+        return
+
+    from cli_contract import capabilities, run
+
+    args.remove("--json")
+    machine = typer.Typer(add_completion=False, context_settings={"help_option_names": []})
+    machine.command()(capabilities)
+
+    @machine.command("version")
+    def json_version():
+        return {"version": __version__}
+
+    @machine.command("validate")
+    def json_validate(bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True)):
+        from bundle.validate import validate_bundle
+        from cli_contract import Failure
+
+        result = validate_bundle(bundle)
+        if not result.ok:
+            raise Failure("invalid-bundle", "Bundle validation failed", errors=result.errors)
+        return {"bundle": str(bundle)}
+
+    @machine.command("doctor")
+    def json_doctor(
+        profile: DoctorProfile = typer.Option(DoctorProfile.full, "--for"),
+        models_dir: Path = typer.Option(Path("models"), "--models-dir"),
+    ):
+        from cli_contract import Failure
+
+        results = run_checks(models_dir, profile)
+        data = {"profile": profile.value, "checks": [asdict(row) for row in results]}
+        failed = [row.name for row in results if row.status == FAIL]
+        if failed:
+            rule = "model-missing" if "models" in failed else "prerequisite-missing"
+            raise Failure(rule, "Failed checks: " + ", ".join(failed), data=data)
+        return data
+
+    raise SystemExit(run(machine, args))
+
+
 if __name__ == "__main__":
-    app()
+    main()

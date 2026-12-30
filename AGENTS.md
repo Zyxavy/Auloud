@@ -8,7 +8,7 @@ Before changing this repo, read the [agent workflow](docs/agent-workflow.md), th
 | --- | --- |
 | Trace a change across components | [System map](map/AGENTS.md) |
 | Work on the Android Player | [Player design](docs/06-PlayerDesign.md) and [Kotlin project](player/) |
-| Work on Scribe rendering or the CLI | [Scribe design](docs/05-ScribeDesign.md) and [Python project](scribe/) |
+| Work on Scribe rendering or the CLI | [Scribe JSON contract](docs/cli-agent-contract.md), [Scribe design](docs/05-ScribeDesign.md) and [Python project](scribe/) |
 | Work on the Scribe desktop app | [Tauri plan](docs/plans/V4-TauriShell.md), [helper API](docs/api.md), and [desktop project](scribe-rs/scribe-app/) |
 | Work on Windows installation | [Installer plan](docs/plans/V4-Installer.md) and [release checklist](docs/release.md) |
 | Work on casting or attribution | [Casting plan](docs/plans/V4-Casting.md) |

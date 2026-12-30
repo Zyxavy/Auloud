@@ -1,0 +1,79 @@
+# Auloud Scribe - turns ebooks into multi-voice audiobooks (PC tool).
+# Copyright (C) 2026 Zyxavy
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Scribe machine output and exit status contract."""
+
+import json
+import sys
+from contextlib import redirect_stdout
+
+import typer
+from typer._click.exceptions import UsageError
+
+from bundle.rules import ALLOWED_SPEC_VERSIONS
+
+
+def capabilities() -> dict:
+    return {
+        "commands": {
+            "capabilities": {"side_effects": []},
+            "version": {"side_effects": []},
+            "validate": {"side_effects": ["probe-audio"]},
+            "doctor": {"side_effects": ["probe-tools", "load-models"], "profiles": ["full", "build"]},
+        },
+        "bundle_versions": {"accepted": list(ALLOWED_SPEC_VERSIONS), "produced": ["1.1", "1.2", "1.3"]},
+        "exit_codes": {"0": "ok", "1": "failure", "2": "usage", "3": "speech-review-required", "130": "interrupted"},
+        "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted"],
+        "reserved_rules": ["work-lock-held", "conflict", "draft-missing", "speech-review-required"],
+    }
+
+
+class Failure(Exception):
+    def __init__(self, rule, message, *, data=None, errors=None):
+        super().__init__(message)
+        self.rule = rule
+        self.data = data
+        self.errors = errors
+
+
+def run(machine: typer.Typer, args: list[str]) -> int:
+    response = {
+        "schema_version": 1, "command": args[0] if args else None,
+        "error": None, "data": None, "warnings": [],
+    }
+    try:
+        with redirect_stdout(sys.stderr):
+            response["data"] = machine(args=args, standalone_mode=False)
+        code = 0
+    except UsageError as exc:
+        code = 2
+        response["error"] = {"rule": "usage", "message": exc.format_message()}
+    except (KeyboardInterrupt, typer.Abort):
+        code = 130
+        response["error"] = {"rule": "interrupted", "message": "Interrupted"}
+    except Failure as exc:
+        code = 1
+        response["error"] = {"rule": exc.rule, "message": str(exc)}
+        response["data"] = exc.data
+        if exc.errors:
+            response["errors"] = exc.errors
+    except Exception as exc:
+        code = 1
+        response["error"] = {"rule": "operational", "message": str(exc)}
+    response["ok"] = code == 0
+    payload = json.dumps(response, allow_nan=False, ensure_ascii=False)
+    sys.stdout.buffer.write(payload.encode("utf-8", "backslashreplace") + b"\n")
+    return code
