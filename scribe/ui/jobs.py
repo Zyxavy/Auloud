@@ -461,6 +461,8 @@ class JobManager:
             "pages": job.get("pages"),
             "device": job.get("device"),
             "render_backend": backend,
+            "codec": job.get("codec", "mp3"),
+            "omit_source": job.get("omit_source", False),
             "source_file": job.get("source_file"),
             # UI7 voices-sample fields (None for build/draft jobs).
             "voices": job.get("voices"),
@@ -535,11 +537,15 @@ class JobManager:
         pages: str | None = None,
         device: str = "cpu",
         render_speed: str = "balanced",
+        codec: str = "mp3",
+        omit_source: bool = False,
     ) -> dict[str, Any]:
         """Queue a build job (202 shape via the API; raises ``ValueError``)."""
         from audio.listening import playback_order
 
         playback_order([], mode, position)
+        if codec not in ("mp3", "opus") or not isinstance(omit_source, bool):
+            raise ValueError("build: bad-request: expected mp3 or opus and a boolean omit_source")
         normalized_device = str(device or "cpu").strip().lower()
         if normalized_device not in _VALID_DEVICES:
             raise ValueError(
@@ -576,6 +582,8 @@ class JobManager:
             "pages": pages,
             "device": normalized_device,
             "render_speed": normalized_speed,
+            "codec": codec,
+            "omit_source": omit_source,
             "source_file": source_file,
         }
         folder = job_dir(self.workspace, job_id)
@@ -1052,11 +1060,15 @@ class JobManager:
             str(folder / STOP_FILENAME),
             "--no-progress",
             "--review-speech",
-            "--preview-dir",
-            str(folder),
             "--mode",
             job.get("mode", "throughput"),
         )
+        if job.get("codec") == "opus":
+            cmd += ["--codec", "opus"]
+        else:
+            cmd += ["--preview-dir", str(folder)]
+        if job.get("omit_source") is True:
+            cmd.append("--omit-source")
         if job.get("position") is not None:
             cmd += ["--position", str(job["position"])]
         if job.get("chapters"):

@@ -13,6 +13,8 @@ export const BUILD_MODES: readonly { value: BuildMode; label: string }[] = [
 ];
 
 export interface Form {
+  compact: boolean;
+  omitSource: boolean;
   /** Checked chapter indexes, sorted. */
   picked: number[];
   rangeText: string;
@@ -28,6 +30,8 @@ export interface Form {
 }
 
 export const emptyForm = (): Form => ({
+  compact: false,
+  omitSource: false,
   picked: [],
   rangeText: "",
   pagesText: "",
@@ -61,6 +65,7 @@ export function toSelection(form: Form, appDevice: string): BuildRequest {
   const pages = form.pagesText.trim();
   const chapters = pages === "" ? chaptersArg(form) : null;
   const body: BuildRequest = { device: form.deviceOverride ?? appDevice };
+  if (form.compact) body.codec = "opus";
   if (chapters !== null) body.chapters = chapters;
   if (pages !== "") body.pages = pages;
   if (form.speedOverride) body.render_speed = form.speedOverride;
@@ -86,6 +91,7 @@ export function parsePosition(text: string): PositionParse {
 /** Build body: selection plus non-default mode and optional continue position. */
 export function toBuildRequest(form: Form, appDevice: string): BuildRequest {
   const body = toSelection(form, appDevice);
+  if (form.omitSource) body.omit_source = true;
   if (form.mode !== "throughput") body.mode = form.mode;
   if (form.mode === "continue") {
     const parsed = parsePosition(form.positionText);

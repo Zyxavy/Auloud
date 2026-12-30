@@ -219,6 +219,36 @@ def test_desktop_preflight_and_queue_contract(tmp_path, monkeypatch):
             assert job["book_id"] == book_id and job["kind"] == "build"
 
 
+@pytest.mark.parametrize("codec", ["mp3", "opus"])
+@pytest.mark.parametrize("omit_source", [False, True])
+def test_desktop_export_options(tmp_path, monkeypatch, codec, omit_source):
+    from ui import jobs
+
+    _, book_id = _draft_epub(tmp_path)
+    client, token = _api_client(tmp_path)
+    manager = client.app.state.jobs
+    monkeypatch.setattr(manager, "_pump_queue", lambda: None)
+    monkeypatch.setattr(jobs, "_detached_popen", lambda cmd, log: cmd)
+    url = f"/api/books/{book_id}"
+    headers = _auth(token)
+    for invalid in ({"codec": "aac"}, {"omit_source": "false"}):
+        assert client.post(url + "/build", json=invalid, headers=headers).status_code == 400
+    options = {"codec": codec, "omit_source": omit_source}
+    plan = client.post(url + "/plan", json=options, headers=headers)
+    assert plan.status_code == 200, plan.text
+    queued = client.post(url + "/build", json=options, headers=headers)
+    assert queued.status_code == 202, queued.text
+    folder = tmp_path / "jobs" / queued.json()["job_id"]
+    job = json.loads((folder / "job.json").read_bytes())
+    public = client.get(f"/api/jobs/{job['id']}", headers=headers).json()
+    assert public["codec"] == codec and public["omit_source"] == omit_source
+    cmd = manager._spawn_detached(job, folder)
+    assert ("--preview-dir" in cmd) == (codec == "mp3")
+    assert ("--omit-source" in cmd) == omit_source
+    assert (cmd[cmd.index("--codec") + 1] if "--codec" in cmd else "mp3") == codec
+    assert "--review-speech" in cmd
+
+
 def test_plan_fresh_book_all_to_render_no_estimate(tmp_path: Path) -> None:
     _needs_ffmpeg()
     _src, book_id = _draft_epub(tmp_path)

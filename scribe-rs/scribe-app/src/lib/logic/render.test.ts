@@ -17,6 +17,18 @@ import {
   toSelection,
 } from "./render.ts";
 
+test("compact audio and including the original are independent", () => {
+  for (const compact of [false, true]) {
+    for (const omitSource of [false, true]) {
+      const form = { ...emptyForm(), compact, omitSource };
+      const build = toBuildRequest(form, "auto");
+      assert.equal(build.codec ?? "mp3", compact ? "opus" : "mp3");
+      assert.equal(toSelection(form, "auto").codec, build.codec);
+      assert.equal(build.omit_source ?? false, omitSource);
+    }
+  }
+});
+
 test("boxes join sorted and clear texts", () => {
   let form = { ...emptyForm(), rangeText: "2-3", pagesText: "5-6" };
   form = toggle(toggle(form, 4), 1);

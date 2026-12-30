@@ -39,7 +39,7 @@
   let previewId = $state<string | null>(null);
   const active = $derived(activeBuildJob(jobs, bookId));
   $effect(() => {
-    if (active) previewId = active.id;
+    if (active) previewId = active.codec === "opus" ? null : active.id;
     else if (!jobs.some((job) => job.id === previewId && (job.state === "done" || job.state === "failed"))) {
       previewId = null;
     }
@@ -210,6 +210,26 @@
             placeholder="e.g. 5"
           />
         </label>
+      {/if}
+    </fieldset>
+    <fieldset>
+      <legend>Tablet storage</legend>
+      <label>
+        <input type="checkbox" checked={form.compact} onchange={() => edit({ ...form, compact: !form.compact })} />
+        Make compact audio (Opus)
+      </label>
+      {#if form.compact}
+        <p>Listen after the book is ready. Live chapter previews need MP3.</p>
+      {/if}
+      <label>
+        <input type="checkbox" checked={form.omitSource} onchange={() => edit({ ...form, omitSource: !form.omitSource })} />
+        Leave out the original ebook
+      </label>
+      {#if form.omitSource}
+        <p>Player cannot show the original PDF or EPUB or verify the source file.</p>
+      {/if}
+      {#if form.compact || form.omitSource}
+        <p>Requires a Player that can open version 1.3 books.</p>
       {/if}
     </fieldset>
     <NarrationPanel {base} scope={narrationScope} onsaved={invalidatePlan} />

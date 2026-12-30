@@ -124,6 +124,8 @@ export interface DeleteResult {
 export type BuildMode = "listen" | "continue" | "throughput";
 
 export interface BuildRequest {
+  codec?: "mp3" | "opus";
+  omit_source?: boolean;
   chapters?: string;
   pages?: string;
   device?: string;
@@ -165,6 +167,8 @@ export interface JobSummary {
 }
 
 export interface Job {
+  codec?: "mp3" | "opus";
+  omit_source?: boolean;
   id: string;
   book_id: string | null;
   kind: JobKind;

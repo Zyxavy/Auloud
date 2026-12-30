@@ -165,11 +165,16 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   Optional `mode` accepts `throughput` (default), `listen` or `continue`.
   Only `continue` uses the optional integer `position` (source chapter).
   The job keeps both values on resume. Planning and bundle order are unchanged.
+  Optional `codec` accepts `mp3` (default) or `opus` (32 kbps). Independent
+  `omit_source` is a boolean, default false. Either non-default choice requires
+  Player support for version 1.3. Omitting the ebook disables Original views
+  and source verification. Only MP3 jobs provide live chapter previews.
+  Speech review applies to both formats. Jobs retain both options on resume.
 - `DELETE /api/books/{book_id}` (token required; cancels live jobs first,
   then removes sources, work dir, bundles, job dirs, transfer record, and
   the in-memory draft entry) -> `200 {book_id, removed}`. `400
   path-traversal` on a bad id; `404 book-not-found` when nothing matched.
-- `POST /api/books/{book_id}/plan` (token required; same `chapters`/`pages`
+- `POST /api/books/{book_id}/plan` (token required; same `chapters`/`pages` and `codec`
   selection fields, and any `device`/`render_speed` is ignored: the estimate
   does not depend on the tier; pure, no lock, no writes) -> `200` preflight `{book_id (range-aware id when
   chapters/pages select a range, else the book id), title,

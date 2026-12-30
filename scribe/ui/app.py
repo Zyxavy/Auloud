@@ -864,6 +864,8 @@ def create_app(
                 pages=pages,
                 device=device,
                 render_speed=render_speed or "balanced",
+                codec=body.get("codec", "mp3"),
+                omit_source=body.get("omit_source", False),
             )
         except ValueError as exc:
             return _job_error_response(exc, book_id)
@@ -892,6 +894,11 @@ def create_app(
         body = payload or {}
         chapters = body.get("chapters")
         pages = body.get("pages")
+        codec = body.get("codec", "mp3")
+        if codec not in ("mp3", "opus"):
+            return JSONResponse(
+                _error_shape(book_id, "bad-request", "Choose mp3 or opus"), status_code=400
+            )
         for key in ("chapters", "pages"):
             value = body.get(key)
             if value is not None and not isinstance(value, str):
@@ -930,6 +937,7 @@ def create_app(
                 chapters=chapters,
                 pages=pages,
                 engine=app.state.plan_engine,
+                codec=codec,
                 models_dir=models_dir,
             )
         except DraftError as exc:

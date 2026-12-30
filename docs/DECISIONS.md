@@ -2191,3 +2191,11 @@ Keep a single private listening position separate from the PDF viewport. Save th
 On a technical page, an out-of-order footnote can make the entire page uncertain. Allow explicit selection and verified local speech matches. For ambiguous repeated text, keep excerpt speech available without changing the saved preview position. Resume still requires exact page and sentence digests, ranges and identity. Choose the top visible line for an uncertain horizontal page. Preserve imported chapter indices and sentence IDs while offering detected headings as navigation destinations.
 
 During a late-page playback test, overlapping PDFBox opens exhausted the 192 MiB app heap. Reuse the source and selection session across word updates, and serialize selection document opens across viewer replacements. A cancelled synchronous parse can still be finishing when a new viewer appears. See [PDF5](plans/PlayerPdfReader.md).
+
+### D-273: Keep live chapter preview on MP3 exports
+
+Desktop builds default to MP3 with the original ebook included. The live preview
+player reads MP3 chapters. When a user chooses compact Opus audio, explain that
+they can listen after export and omit the preview directory from the worker
+command. This avoids a second encode. Speech review stays enabled and the choice
+to include the original remains independent of the codec (D-268).

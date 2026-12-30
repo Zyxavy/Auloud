@@ -298,6 +298,15 @@ pub fn parse_send_response(status: u16, body: &str) -> SendOutcome {
             Err(_) => SendOutcome::Failed("tablet answered 200 with an unreadable body".to_owned()),
         },
         403 => SendOutcome::Failed("wrong pairing code (check the tablet screen)".to_owned()),
+        413 => SendOutcome::Failed(
+            "The book exceeds the tablet's 1 GiB Wi-Fi limit. Choose fewer chapters, make compact audio, or copy by USB.".to_owned(),
+        ),
+        429 => SendOutcome::Failed(
+            "Too many incorrect codes. Close and reopen Receive on the tablet, then enter the new code.".to_owned(),
+        ),
+        507 => SendOutcome::Failed(
+            "Free space on the tablet and in the books folder. You can also choose fewer chapters or make compact audio.".to_owned(),
+        ),
         409 => SendOutcome::Failed("hash mismatch in transit (resend the bundle)".to_owned()),
         400 => match serde_json::from_str::<SendReply>(body) {
             Ok(reply) => SendOutcome::Failed(
@@ -547,6 +556,13 @@ mod tests {
             parse_send_response(200, r#"{"ok":false,"error":"x: y: z"}"#),
             SendOutcome::Failed("x: y: z".to_owned())
         );
+        for (status, recovery) in [(413, "USB"), (429, "reopen Receive"), (507, "Free space")] {
+            let SendOutcome::Failed(message) = parse_send_response(status, "private") else {
+                panic!("expected a refused transfer")
+            };
+            assert!(message.contains(recovery));
+            assert!(!message.contains("private"));
+        }
         assert_eq!(
             parse_send_response(403, "{}"),
             SendOutcome::Failed("wrong pairing code (check the tablet screen)".to_owned())
