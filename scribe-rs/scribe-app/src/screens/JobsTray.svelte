@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { get, post } from "../lib/api/client.ts";
-  import type { BooksResponse, BookSummary, Job, JobsResponse } from "../lib/api/types.ts";
+  import { post } from "../lib/api/client.ts";
+  import type { BooksSnapshot } from "../lib/logic/books-refresh.ts";
+  import type { Job } from "../lib/api/types.ts";
   import { onCloseRequested, invoke } from "../lib/tauri.ts";
   import { jobBookTitle } from "../lib/logic/books.ts";
   import {
@@ -18,50 +19,21 @@
   } from "../lib/logic/progress.ts";
 
   /** Jobs screen: live rows plus the full history, no toggle. The tray (default) folds history away. */
-  let { expanded = false }: { expanded?: boolean } = $props();
+  let { expanded = false, library, refresh }: {
+    expanded?: boolean;
+    library: BooksSnapshot;
+    refresh: () => Promise<void>;
+  } = $props();
 
-  let jobs = $state<Job[]>([]);
-  let unavailable = $state(false);
+  let { jobs, books, unavailable } = $derived(library);
   let dialog = $state<HTMLDialogElement>();
-  let books = $state<BookSummary[]>([]);
   let showHistory = $state(false);
   let note = $state("");
   let quitOpen = $state(false);
   let acting = false;
-  let inflight = 0;
-  let scanning = false;
-  let generation = 0;
   let returnFocus: HTMLElement | null = null;
 
   const split = $derived(splitJobs(jobs));
-
-  async function refreshBooks() {
-    if (scanning) return;
-    scanning = true;
-    try {
-      books = (await get<BooksResponse>("/api/books")).books;
-    } catch {
-      books = [];
-    } finally {
-      scanning = false;
-    }
-  }
-
-  async function refresh() {
-    const mine = ++generation;
-    inflight++;
-    try {
-      void refreshBooks();
-      const j = await get<JobsResponse>("/api/jobs");
-      if (mine !== generation) return;
-      jobs = j.jobs;
-      unavailable = false;
-    } catch {
-      if (mine === generation) unavailable = true; // rows would be stale (the helper may be gone)
-    } finally {
-      inflight--;
-    }
-  }
 
   async function control(job: Job, verb: "pause" | "resume" | "cancel", done: string) {
     if (acting) return;
@@ -93,14 +65,6 @@
   $effect(() => {
     if (quitOpen && dialog && !dialog.open) dialog.showModal();
     else if (!quitOpen && dialog?.open) dialog.close();
-  });
-
-  $effect(() => {
-    refresh();
-    const timer = setInterval(() => {
-      if (inflight === 0) refresh();
-    }, 2000);
-    return () => clearInterval(timer);
   });
 
   // Quit never kills a render (jobs run detached and reattach on relaunch); a close with live jobs asks first.

@@ -329,6 +329,7 @@ test("reopen shows chapters in priority order, plays ready MP3 with play/pause/s
 
 test("stops obsolete playback on cancel, job change, and book change", async ({ page }) => {
   let jobsPayload = [makeBuildJob("job-a", "book-alice", "paused")];
+  let chapterReads = 0;
   const chaptersByJob: Record<string, { chapter: number; state: string }[]> = {
     "job-a": [{ chapter: 1, state: "ready" }],
     "job-b": [{ chapter: 2, state: "ready" }],
@@ -352,6 +353,7 @@ test("stops obsolete playback on cancel, job change, and book change", async ({ 
   await page.route(`${API}/api/jobs/*/chapters`, async (route) => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const id = new URL(route.request().url()).pathname.split("/")[3];
+    chapterReads++;
     await route.fulfill({
       status: 200,
       headers: CORS,
@@ -379,9 +381,17 @@ test("stops obsolete playback on cancel, job change, and book change", async ({ 
   await progress.getByRole("button", { name: "Listen to chapter 1" }).click();
   await expect(player).toBeVisible();
 
+  chaptersByJob["job-a"].push({ chapter: 3, state: "ready" });
   jobsPayload = [makeBuildJob("job-a", "book-alice", "done")];
   await page.waitForResponse((response) => response.url().endsWith("/api/jobs"));
   await expect(player).toBeVisible();
+  await expect(progress.getByRole("button", { name: "Listen to chapter 3" })).toBeVisible();
+  // A chapter read may have started before the terminal jobs response arrived.
+  const readsAtCompletion = chapterReads;
+  for (let i = 0; i < 3; i++) {
+    await page.waitForResponse((response) => response.url().endsWith("/api/jobs"));
+  }
+  expect(chapterReads).toBeLessThanOrEqual(readsAtCompletion + 1);
   jobsPayload = [makeBuildJob("job-b", "book-alice", "running"), makeBuildJob("job-a", "book-alice", "done")];
   await expect(player).toBeHidden({ timeout: 5000 });
   await expect(progress.getByRole("button", { name: "Listen to chapter 2" })).toBeVisible();

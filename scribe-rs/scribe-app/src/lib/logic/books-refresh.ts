@@ -4,6 +4,7 @@ import type { BookDetail, BooksResponse, BookSummary, Job, JobsResponse } from "
 export interface BooksSnapshot {
   books: BookSummary[];
   jobs: Job[];
+  unavailable: boolean;
   loaded: boolean;
   loadError: string;
   selected: string | null;
@@ -11,17 +12,23 @@ export interface BooksSnapshot {
   detailNote: string;
 }
 
+const emptyLibrary: BooksSnapshot = {
+  books: [], jobs: [], unavailable: false, loaded: false, loadError: "", selected: null, detail: null, detailNote: "",
+};
+
 export class BooksRefresh {
-  snapshot: BooksSnapshot = {
-    books: [], jobs: [], loaded: false, loadError: "", selected: null, detail: null, detailNote: "",
-  };
+  snapshot = emptyLibrary;
+  private jobsVersion = 0;
+  private jobsPending = false;
+  private readonly active: () => boolean;
   private listVersion = 0;
   private detailVersion = 0;
   private listPending = false;
   private detailPending = false;
   private readonly publish: (snapshot: BooksSnapshot) => void;
 
-  constructor(publish: (snapshot: BooksSnapshot) => void) {
+  constructor(publish: (snapshot: BooksSnapshot) => void, active: () => boolean) {
+    this.active = active;
     this.publish = publish;
   }
 
@@ -36,13 +43,26 @@ export class BooksRefresh {
     void this.refreshDetail();
   }
 
+  async refreshJobs() {
+    const version = ++this.jobsVersion;
+    this.jobsPending = true;
+    try {
+      const { jobs } = await get<JobsResponse>("/api/jobs");
+      if (version === this.jobsVersion) this.update({ jobs, unavailable: false });
+    } catch {
+      if (version === this.jobsVersion) this.update({ unavailable: true });
+    } finally {
+      if (version === this.jobsVersion) this.jobsPending = false;
+    }
+  }
+
   async refresh(forceDetail = true) {
+    if (forceDetail || !this.jobsPending) void this.refreshJobs();
+    if (!forceDetail && this.listPending) return false;
     const version = ++this.listVersion;
     this.listPending = true;
     try {
-      const [{ books }, { jobs }] = await Promise.all([
-        get<BooksResponse>("/api/books"), get<JobsResponse>("/api/jobs"),
-      ]);
+      const { books } = await get<BooksResponse>("/api/books");
       if (version !== this.listVersion) return false;
       const { selected } = this.snapshot;
       const removed = selected !== null && !books.some((book) => book.id === selected);
@@ -51,7 +71,7 @@ export class BooksRefresh {
         this.detailPending = false;
       }
       const clearDetail = removed ? { selected: null, detail: null, detailNote: "" } : {};
-      this.update({ books, jobs, loaded: true, loadError: "", ...clearDetail });
+      this.update({ books, loaded: true, loadError: "", ...clearDetail });
       if (forceDetail || !this.detailPending) void this.refreshDetail();
       return true;
     } catch (error) {
@@ -64,7 +84,7 @@ export class BooksRefresh {
 
   async refreshDetail() {
     const id = this.snapshot.selected;
-    if (!id) return false;
+    if (!id || !this.active()) return false;
     const version = ++this.detailVersion;
     this.detailPending = true;
     try {
@@ -82,14 +102,17 @@ export class BooksRefresh {
 
   poll() {
     // A slow detail read can finish while list polling keeps jobs current.
-    if (!this.listPending) void this.refresh(false);
+    void this.refresh(false);
   }
 
   stop() {
+    this.jobsVersion++;
+    this.jobsPending = false;
     this.listVersion++;
     this.detailVersion++;
     this.listPending = false;
     this.detailPending = false;
+    this.update(emptyLibrary);
   }
 }
 

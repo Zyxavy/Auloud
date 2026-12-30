@@ -37,8 +37,8 @@
   const finished = $derived(finishedLines(detail.bundles));
   const narrationScope = $derived(toSelectionScope(form));
   let previewId = $state<string | null>(null);
+  const active = $derived(activeBuildJob(jobs, bookId));
   $effect(() => {
-    const active = activeBuildJob(jobs, bookId);
     if (active) previewId = active.id;
     else if (!jobs.some((job) => job.id === previewId && (job.state === "done" || job.state === "failed"))) {
       previewId = null;
@@ -143,7 +143,7 @@
   {/if}
   {#if previewId}
     {#key previewId}
-      <BuildChapters jobId={previewId} chaptersMeta={detail.chapters} />
+      <BuildChapters jobId={previewId} terminal={!active} chaptersMeta={detail.chapters} />
     {/key}
   {/if}
   {#if finished.length > 0}

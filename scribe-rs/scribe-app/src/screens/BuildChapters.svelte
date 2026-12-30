@@ -7,7 +7,7 @@
   const POLL_MS = 2000;
 
   // Parent keys this component by jobId, so cancel, job change, and book change all unmount and stop playback.
-  let { jobId, chaptersMeta }: { jobId: string; chaptersMeta: ChapterEntry[] } = $props();
+  let { jobId, chaptersMeta, terminal }: { jobId: string; terminal: boolean; chaptersMeta: ChapterEntry[] } = $props();
 
   let chapters = $state<JobChapterStatus[]>([]);
   let loadedOnce = $state(false);
@@ -70,6 +70,7 @@
 
   async function pollChapters() {
     if (stopped) return;
+    const finalRead = terminal;
     pollController = new AbortController();
     try {
       const res = await authedFetch(`/api/jobs/${encodeURIComponent(jobId)}/chapters`, {
@@ -88,7 +89,7 @@
       pollError = err instanceof Error ? err.message : "Could not load chapter progress";
     } finally {
       pollController = null;
-      if (!stopped) {
+      if (!stopped && !finalRead) {
         pollTimer = setTimeout(() => void pollChapters(), POLL_MS);
       }
     }

@@ -743,3 +743,54 @@ def test_events_tail_skips_large_partial_and_bad_utf8_records(tmp_path):
     assert read_events_tail(tmp_path) == {"rendered": 3}
     path.write_bytes(b'{"rendered":3}\n' + b"x" * 500_000)
     assert read_events_tail(tmp_path) is None
+
+@pytest.mark.parametrize("operation", ["validate", "plan"])
+def test_job_controls_during_book_work(tmp_path, monkeypatch, operation):
+    import asyncio
+    import threading
+    from unittest.mock import Mock
+
+    pytest.importorskip("fastapi")
+    httpx = pytest.importorskip("httpx")
+    import build
+    from ui import app as helper
+
+    manager = Mock()
+    manager.list_jobs.return_value = []
+    manager.cancel.return_value = {"state": "cancelled"}
+    app = helper.create_app(tmp_path, token="test", job_manager=manager)
+    release = threading.Event()
+
+    async def exercise():
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+
+        def slow(*args, **kwargs):
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5), "event loop blocked during book work"
+            if operation == "plan":
+                raise ValueError("book: bad-range: test")
+            return {"valid": True}
+
+        monkeypatch.setattr(helper, "get_book_detail", slow)
+        monkeypatch.setattr(helper, "_source_rel_for_book", lambda *_: "book.epub")
+        monkeypatch.setattr(build, "plan_build", slow)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://localhost",
+            headers={"X-Auloud-Token": "test"},
+        ) as client:
+            work = asyncio.create_task(client.post(f"/api/books/book/{operation}"))
+            try:
+                await asyncio.wait_for(started.wait(), 5)
+                assert (await client.get("/api/health")).status_code == 200
+                assert (await client.get("/api/jobs")).status_code == 200
+                assert (await client.post("/api/jobs/j/cancel")).status_code == 200
+                manager.cancel.assert_called_once_with("j")
+                assert not work.done()
+            finally:
+                release.set()
+                response = await work
+            assert response.status_code == (400 if operation == "plan" else 200)
+
+    asyncio.run(exercise())

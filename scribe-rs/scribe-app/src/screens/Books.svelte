@@ -8,12 +8,14 @@
   import Render from "./Render.svelte";
   import Send from "./Send.svelte";
   import Validate from "./Validate.svelte";
-  import { BooksRefresh } from "../lib/logic/books-refresh.ts";
+  import type { BooksRefresh, BooksSnapshot } from "../lib/logic/books-refresh.ts";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, stepper } from "../lib/logic/books.ts";
 
-  let { device }: { device: ShellSettings["device"] } = $props();
-  const requests = new BooksRefresh((next) => (library = next));
-  let library = $state(requests.snapshot);
+  let { device, requests, library }: {
+    device: ShellSettings["device"];
+    requests: BooksRefresh;
+    library: BooksSnapshot;
+  } = $props();
   let { books, jobs, loaded, loadError, selected, detail, detailNote } = $derived(library);
   let note = $state("");
   let adding = $state(false);
@@ -114,15 +116,6 @@
       pendingRemove = null;
       void focusFirst("add-book");
     }
-  });
-
-  $effect(() => {
-    void requests.refresh();
-    const timer = setInterval(() => requests.poll(), 3000);
-    return () => {
-      clearInterval(timer);
-      requests.stop();
-    };
   });
 </script>
 

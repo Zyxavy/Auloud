@@ -185,8 +185,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.route("http://127.0.0.1:8137/api/books", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const n = ++gets;
-    // Both screens load once. The tray polls at 2 s, then Books polls at 3 s.
-    const stale = n === 4;
+    // Hold the shared refresh that follows the initial library load.
+    const stale = n === 2;
     if (stale) {
       held();
       await gate;
@@ -198,10 +198,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.goto("/");
   const alice = page.getByRole("listitem").filter({ hasText: "Alice's Adventures" });
   await alice.getByRole("button", { name: /^Remove/ }).click();
-  await expect.poll(() => gets).toBe(2);
+  await expect.poll(() => gets).toBe(1);
   await page.clock.runFor(2100);
-  await expect.poll(() => gets).toBe(3);
-  await page.clock.runFor(1000);
   await heldSeen;
   await alice.getByRole("button", { name: /^Confirm remove/ }).click();
   await expect.poll(() => deletes).toBe(1);

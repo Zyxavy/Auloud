@@ -3,6 +3,7 @@
   import { invoke, listen, type ShellSettings } from "./lib/tauri.ts";
   import { describeState, haltView, type Halt, type HelperConnection } from "./lib/helper.ts";
   import { configure } from "./lib/api/client.ts";
+  import { BooksRefresh } from "./lib/logic/books-refresh.ts";
   import Books from "./screens/Books.svelte";
   import JobsTray from "./screens/JobsTray.svelte";
   import HaltScreen from "./screens/Halt.svelte";
@@ -10,6 +11,19 @@
   import Settings from "./screens/Settings.svelte";
   import Voices from "./screens/Voices.svelte";
   import Licenses from "./screens/Licenses.svelte";
+
+  const requests = new BooksRefresh((next) => (library = next), () => screen === "Books");
+  let library = $state.raw(requests.snapshot);
+
+  $effect(() => {
+    if (!ready) return;
+    requests.poll();
+    const timer = setInterval(() => requests.poll(), 2000);
+    return () => {
+      clearInterval(timer);
+      requests.stop();
+    };
+  });
 
   let status = $state("Starting the helper");
   let ready = $state(false);
@@ -131,7 +145,7 @@
   {/if}
   <main id="workspace-content" tabindex="-1">
     {#if ready}
-      {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} /></div>{/if}
+      {#if booksVisited || screen === "Books"}<div hidden={screen !== "Books"}><Books {device} {requests} {library} /></div>{/if}
       {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
     {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
     {#if !ready && screen !== "Settings" && screen !== "Licenses"}
@@ -150,7 +164,7 @@
       <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device} helperOrigin={ready ? origin : null}
         onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
     {/key}
-    {#if ready}<JobsTray expanded={screen === "Jobs"} />{/if}
+    {#if ready}<JobsTray {library} refresh={() => requests.refreshJobs()} expanded={screen === "Jobs"} />{/if}
   </main>
 </div>
 

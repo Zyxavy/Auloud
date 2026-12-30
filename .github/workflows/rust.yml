@@ -51,6 +51,11 @@ jobs:
         with:
           workspaces: scribe-rs
 
+      - name: Check Rust dependencies
+        run: |
+          cargo install cargo-deny --locked --version 0.22.3
+          cargo deny check
+
       - name: Build
         run: cargo build --workspace --all-targets --locked
 

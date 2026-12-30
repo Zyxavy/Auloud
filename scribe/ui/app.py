@@ -873,7 +873,7 @@ def create_app(
         )
 
     @app.post("/api/books/{book_id}/plan")
-    async def _plan(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+    def _plan(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Preflight for the Render step: cached vs to-render plus estimate.
 
         Pure (renders no audio, writes no render files, takes no lock).
@@ -2179,7 +2179,8 @@ def create_app(
         except ValueError as exc:
             return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         try:
-            detail = get_book_detail(
+            detail = await asyncio.to_thread(
+                get_book_detail,
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
@@ -2320,7 +2321,8 @@ def create_app(
         except ValueError as exc:
             return JSONResponse(_split_shaped(str(exc), "dest", "bad-destination"), status_code=400)
         try:
-            detail = get_book_detail(
+            detail = await asyncio.to_thread(
+                get_book_detail,
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),

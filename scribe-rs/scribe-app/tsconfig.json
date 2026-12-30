@@ -23,7 +23,7 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.svelte",
+    "tests/**/*.ts",
     "vite.config.ts"
-  ],
-  "exclude": ["src/**/*.test.ts"]
+  ]
 }
