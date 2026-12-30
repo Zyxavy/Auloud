@@ -1527,7 +1527,9 @@ def main() -> None:
     args.remove("--json")
     machine = typer.Typer(add_completion=False, context_settings={"help_option_names": []})
     from cli_books import books, transfer
+    from cli_cast import cast
 
+    machine.add_typer(cast, name="cast")
     machine.add_typer(books, name="books")
     machine.command()(transfer)
     machine.command()(capabilities)

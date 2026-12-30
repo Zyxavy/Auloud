@@ -35,6 +35,9 @@ def capabilities() -> dict:
             "build": {"side_effects": ["write-work", "publish-bundle"], "plan": {"side_effects": ["write-work"]}},
             "inspect": {"side_effects": []},
             "review": {"side_effects": ["export-clip", "write-decision"], "actions": ["list", "clip", "accept", "retry"]},
+            "cast show": {"side_effects": []},
+            "cast quotes": {"side_effects": []},
+            "cast patch": {"side_effects": ["write-cast"]},
             "books list": {"side_effects": []},
             "books status": {"side_effects": []},
             "transfer": {"side_effects": ["write-destination"]},
@@ -51,8 +54,9 @@ def capabilities() -> dict:
         },
         "bundle_versions": {"accepted": list(ALLOWED_SPEC_VERSIONS), "produced": ["1.1", "1.2", "1.3"]},
         "exit_codes": {"0": "ok", "1": "failure", "2": "usage", "3": "speech-review-required", "130": "interrupted"},
-        "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted", "speech-review-required"],
-        "reserved_rules": ["work-lock-held", "conflict", "draft-missing"],
+        "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted", "speech-review-required",
+                        "work-lock-held", "conflict", "draft-missing"],
+        "reserved_rules": [],
     }
 
 

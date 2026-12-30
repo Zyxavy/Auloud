@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from bundle.models import BundleError, Sentence
+from bundle.models import ChapterFile
 from draft_store import IndexedChapters, chapter_counts
 from text.cast import ResolvedVoice, matching_override, resolve_speaker
 from text.speakers import gender_hint_for
@@ -107,3 +108,56 @@ def chapter_quotes(chapters: list[dict]) -> list[DraftQuote]:
                         sentence
                     )
     return [DraftQuote(key, tuple(sentences)) for key, sentences in sorted(grouped.items())]
+
+
+def context_quotes(
+    script: dict[str, Any],
+    cast: dict[str, Any],
+    eligible: bool,
+    target: tuple[int, int, int] | None,
+) -> Iterator[tuple[DraftQuote, dict[str, str], str]]:
+    for chapter_data in draft_chapters(
+        script, number=target[0] if target else None, dialogue_only=True
+    ):
+        chapter = ChapterFile.from_dict(chapter_data)
+        blocks = chapter.blocks or []
+        paragraphs = ["".join(sentence.text for sentence in block.sentences) for block in blocks]
+        for index, block in enumerate(blocks):
+            if target and block.id != target[1]:
+                continue
+            quotes: dict[int, list[Sentence]] = {}
+            for sentence in block.sentences:
+                if sentence.kind == "dialogue" and sentence.quote:
+                    number = sentence.quote.get("quote")
+                    if type(number) is int and number > 0:
+                        quotes.setdefault(number, []).append(sentence)
+            for number, sentences in quotes.items():
+                if eligible and any(sentence.confidence != "low" for sentence in sentences):
+                    continue
+                quote = DraftQuote((chapter.chapter, block.id, number), tuple(sentences))
+                if (target and quote.key != target) or (eligible and quote.overridden(cast)):
+                    continue
+                excerpt = "".join(sentence.text for sentence in sentences).strip()
+                if eligible and (not excerpt or len(excerpt) > 1200):
+                    continue
+                context = {
+                    "previous_paragraph": paragraphs[index - 1][-650:] if index > 0 else "",
+                    "target_paragraph": paragraphs[index][:1200],
+                    "target_quote": excerpt[:1200],
+                    "next_paragraph": paragraphs[index + 1][:650]
+                    if index + 1 < len(blocks)
+                    else "",
+                }
+                nearby = []
+                for pos in range(max(0, index - 1), min(len(blocks), index + 2)):
+                    narration = "".join(
+                        s.text if s.kind == "narration" else " " * len(s.text)
+                        for s in blocks[pos].sentences
+                    )
+                    limit = 1200 if pos == index else 650
+                    nearby.append(narration[-limit:] if pos < index else narration[:limit])
+                yield quote, context, "\n".join(nearby)
+
+
+def eligible_quotes(script, cast, target=None):
+    return context_quotes(script, cast, True, target)

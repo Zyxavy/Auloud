@@ -12,7 +12,8 @@ import numpy as np
 
 from audio.assemble import PAUSE_SENTENCE_MS, apply_loudness_gain, assemble_chapter, samples_for_ms
 from audio.narration import Narration
-from build import VOICE_PITCH, narrator_entry_fallback, resolve_chapter
+from build import VOICE_PITCH
+from cast_review import resolve_draft_chapter
 from bundle.models import ChapterFile, Sentence
 from text.cast import ResolvedVoice
 from tts.base import SAMPLE_RATE, TTSEngine
@@ -20,20 +21,6 @@ from tts.cache import get_or_synth
 
 MAX_SCENE_SENTENCES = 8
 MAX_SCENE_CHARS = 1200
-
-
-def resolve_draft_chapter(
-    cast: dict[str, Any],
-    chapter: ChapterFile,
-) -> dict[int, ResolvedVoice]:
-    voice, speed, engine = narrator_entry_fallback(cast)
-    return resolve_chapter(
-        cast,
-        chapter,
-        narrator_voice=voice,
-        narrator_speed=speed,
-        narrator_engine=engine,
-    )
 
 
 @dataclass(frozen=True)

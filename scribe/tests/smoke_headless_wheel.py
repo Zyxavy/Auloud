@@ -58,4 +58,12 @@ with tempfile.TemporaryDirectory() as temp:
     status = inspect(python, "-m", "scribe", "books", "status", "demo")
     assert listed["books"] == [status] and status["reserved"]
     assert job.stat().st_mtime_ns == before
-    print("Headless wheel passed books list and status")
+    work = workspace / ".scribe" / "demo"
+    (work / "cast.yaml").write_text("narrator: {voice: af_heart, speed: 1.0}")
+    (work / "script.json").write_text('{"chapters":[]}')
+    for action in ("show", "quotes"):
+        raw = subprocess.check_output(
+            [console, "cast", action, "demo", "--workspace", workspace, "--json"],
+            cwd=root, env=env,
+        )
+        assert json.loads(raw)["data"]["cast_revision"]

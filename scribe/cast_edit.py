@@ -394,7 +394,46 @@ def _apply_remove_override(cast: dict[str, Any], op: dict[str, Any]) -> None:
     )
 
 
+def _apply_add_character(cast, op):
+    from text.cast import RESERVED_NAMES, SUPPORTED_ENGINES
+    from text.speakers import normalize_name
+
+    name = op.get("character")
+    aliases = op.get("aliases", [])
+    if (
+        op.keys() - {"op", "character", "aliases", "voice", "engine", "speed"}
+        or not isinstance(aliases, list)
+        or ("engine" in op and op["engine"] not in tuple(SUPPORTED_ENGINES))
+    ):
+        raise CastPatchError(CAST_FILENAME, "bad-op", "Invalid add_character fields")
+    taken = {normalize_name(s) for s in _known_speakers(cast) | RESERVED_NAMES | {"i", "unknown"}}
+    for surface in [name, *aliases]:
+        key = normalize_name(surface) if isinstance(surface, str) else ""
+        if not key or key in taken or surface != surface.strip():
+            raise CastPatchError(
+                CAST_FILENAME, "bad-op", f"Invalid, reserved or duplicate name {surface!r}"
+            )
+        taken.add(key)
+    characters = cast.setdefault(CHARACTERS_KEY, {})
+    if not isinstance(characters, dict) or (
+        aliases and not isinstance(cast.get(ALIASES_KEY, {}), dict)
+    ):
+        raise CastPatchError(CAST_FILENAME, "bad-op", "Invalid characters or aliases mapping")
+    import re
+
+    if not isinstance(op.get("voice"), str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]*", op["voice"]
+    ):
+        raise CastPatchError(CAST_FILENAME, "bad-op", "Invalid voice ID")
+    characters[name] = {}
+    _apply_set_voice(cast, op)
+    _apply_set_speed(cast, {"character": name, "speed": op.get("speed", 1.0)})
+    if aliases:
+        cast.setdefault(ALIASES_KEY, {})[name] = aliases.copy()
+
+
 _OP_HANDLERS = {
+    "add_character": _apply_add_character,
     "set_voice": _apply_set_voice,
     "set_speed": _apply_set_speed,
     "set_first_person": _apply_set_first_person,
@@ -455,6 +494,35 @@ def validate_ops_atomic(
     return staged, []
 
 
+def _check_new_voice(workspace, op):
+    from tts.voices import engine_voice_names
+    from text.cast import (
+        CHARACTER_PALETTE,
+        DEFAULT_FEMALE_POOL,
+        DEFAULT_MALE_POOL,
+        DEFAULT_FEMALE_VOICE,
+        DEFAULT_MALE_VOICE,
+        NARRATOR_VOICE,
+        PALETTE_NARRATOR_VOICE,
+    )
+
+    engine = op.get("engine", "kokoro")
+    models = workspace / "models"
+    voices = engine_voice_names(models if models.is_dir() else Path("models"), engine)
+    if voices is None and engine == "kokoro":
+        voices = [
+            *CHARACTER_PALETTE,
+            *DEFAULT_FEMALE_POOL,
+            *DEFAULT_MALE_POOL,
+            DEFAULT_FEMALE_VOICE,
+            DEFAULT_MALE_VOICE,
+            NARRATOR_VOICE,
+            PALETTE_NARRATOR_VOICE,
+        ]
+    if op["voice"] not in (voices or []):
+        raise CastPatchError(CAST_FILENAME, "bad-op", f"Unknown {engine} voice {op['voice']!r}")
+
+
 def mutate_cast(
     workspace: Path,
     book_id: str,
@@ -464,6 +532,8 @@ def mutate_cast(
     expected_mtime: float | None = None,
     expected_revision: str | None = None,
     work_dir: Path | None = None,
+    dry_run: bool = False,
+    impact: dict | None = None,
 ) -> tuple[CastState, CastState]:
     """Read, check and commit under one exclusive lock. Return before and after."""
     work = book_dir(workspace, book_id, work_dir)
@@ -487,6 +557,10 @@ def mutate_cast(
         if replacement is not None and ops is not None:
             raise CastPatchError(CAST_FILENAME, "bad-op", "Choose replacement or ops")
         staged = replacement if replacement is not None else apply_ops(before.cast, ops)
+        if replacement is None:
+            for op in ops:
+                if op["op"] == "add_character":
+                    _check_new_voice(workspace, op)
         errors = shaped_validation_errors(staged)
         if errors:
             raise CastPatchError(**errors[0])
@@ -504,6 +578,12 @@ def mutate_cast(
             if anchors:
                 raise CastPatchError(CAST_FILENAME, "bad-op", f"Unknown draft quote {min(anchors)}")
         raw = yaml.safe_dump(staged, sort_keys=True, allow_unicode=True).encode("utf-8")
+        if impact is not None:
+            from cast_review import cast_impact
+
+            impact.update(cast_impact(before.cast, staged, read_script(work)))
+        if dry_run:
+            return before, CastState(staged, before.mtime, False, hashlib.sha256(raw).hexdigest())
         fd, name = tempfile.mkstemp(dir=work)
         tmp = Path(name)
         try:

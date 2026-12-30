@@ -72,6 +72,8 @@ packages = []
 
 [tool.hatch.build.targets.wheel.force-include]
 "cli_render.py" = "scribe/cli_render.py"
+"cli_cast.py" = "scribe/cli_cast.py"
+"cast_review.py" = "scribe/cast_review.py"
 "cli_books.py" = "scribe/cli_books.py"
 "cast_edit.py" = "scribe/cast_edit.py"
 "folder_transfer.py" = "scribe/folder_transfer.py"

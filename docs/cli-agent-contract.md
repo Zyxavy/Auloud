@@ -90,6 +90,37 @@ The destination must be outside W. Scribe stages a sibling copy and checks file
 sizes and SHA-256 hashes before publishing. Pass `--force` to replace an existing
 copy. A verified folder copy does not establish tablet receipt.
 
+## Offline casting
+
+Use `scribe cast ACTION BOOK --workspace DIR --json` after drafting.
+`show` returns the cast, stats (minutes exclude rendered audio), minor speakers,
+validation findings, quote counts and comment warnings. Both read commands
+return `cast_revision` and `draft_revision` (script SHA-256). Refresh anchors
+after redrafting.
+
+`quotes` returns `candidate_speaker_ids` and quotes with chapter, block,
+quote, text, resolved role and override state. Filter by `--speaker` (resolved
+ID), `--search` (case-insensitive substring), `--confidence all|low` (first
+sentence), `--page` (from 1) and `--per-page` (1 to 500, default 100).
+`--eligible` requires every sentence low, no override and 1 to 1200 trimmed
+quote characters. `--with-context` includes up to 650 characters on each
+side and 1200 each for target paragraph and quote. No provider is contacted.
+
+`patch --expected-revision REV --ops-file FILE` reads a JSON array from FILE
+or stdin (`-`). Use the cast revision. Add `--preview-impact` for changed
+quote count and chapter numbers in `impact`. Add `--dry-run` to return
+the staged cast while retaining the current revision and file. A stale
+revision returns conflict. Saving rewrites YAML and drops comments.
+Supported operations include set_voice, set_speed, set_first_person,
+remove_override and the two below. Character aliases and engine are optional,
+speed defaults to 1.0. Use installed voices or, without a Kokoro archive,
+the built-in Kokoro palette and default pools. Names and aliases must be unique after normalization.
+
+```
+[{"op":"add_character","character":"Mira","voice":"af_heart","aliases":["Miranda"]},
+ {"op":"add_override","chapter":1,"block":0,"quote":1,"speaker":"Mira"}]
+```
+
 ## Capabilities
 
 ```json
@@ -129,6 +160,9 @@ copy. A verified folder copy does not establish tablet receipt.
         "retry"
       ]
     },
+    "cast show": {"side_effects": []},
+    "cast quotes": {"side_effects": []},
+    "cast patch": {"side_effects": ["write-cast"]},
     "books list": {
       "side_effects": []
     },
@@ -223,12 +257,11 @@ copy. A verified folder copy does not establish tablet receipt.
     "model-missing",
     "operational",
     "interrupted",
-    "speech-review-required"
-  ],
-  "reserved_rules": [
+    "speech-review-required",
     "work-lock-held",
     "conflict",
     "draft-missing"
-  ]
+  ],
+  "reserved_rules": []
 }
 ```

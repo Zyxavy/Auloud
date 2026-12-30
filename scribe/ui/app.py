@@ -140,7 +140,7 @@ from fastapi.responses import (
 )
 from starlette.exceptions import HTTPException as _HTTPException
 
-from draft_store import IndexedChapters, chapter_counts
+from cast_review import narration_lines, quote_page
 from text.dialogue_cast import draft_chapters, iter_draft_quotes
 
 from .books import (
@@ -1361,24 +1361,6 @@ def create_app(
         except (ValueError, OSError) as exc:
             return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
 
-    def _narration_lines(script: dict[str, Any] | None) -> int:
-        chapters = (script or {}).get("chapters")
-        if isinstance(chapters, IndexedChapters):
-            return sum(chapter_counts(chapters, i)[0] for i in range(len(chapters)))
-        if not isinstance(chapters, list):
-            return 0
-        total = 0
-        for chapter in chapters:
-            if not isinstance(chapter, dict):
-                continue
-            for block in chapter.get("blocks") or []:
-                if not isinstance(block, dict):
-                    continue
-                for sentence in block.get("sentences") or []:
-                    if isinstance(sentence, dict) and sentence.get("kind") != "dialogue":
-                        total += 1
-        return total
-
     def _bundle_speaker_ms(book_id: str) -> tuple[dict[str, int], bool]:
         """``(speaker_ms, has_audio)`` from the first valid mapped bundle.
 
@@ -1414,7 +1396,7 @@ def create_app(
         quotes = iter_draft_quotes(script)
         speaker_ms, has_audio = _bundle_speaker_ms(book_id)
         rows, minor, quotes_total, low_total = _castmod.build_cast_stats(
-            cast, quotes, _narration_lines(script), speaker_ms
+            cast, quotes, narration_lines(script), speaker_ms
         )
         validation = _castmod.shaped_validation_errors(cast)
         payload: dict[str, Any] = {
@@ -1846,13 +1828,16 @@ def create_app(
                 ),
                 status_code=409,
             )
+        from .scene import load_preview_engine
+
+        models = _castmod.resolve_models_dir(root)
         impact = await asyncio.to_thread(
             _castmod.cast_impact,
             current,
             staged,
             read_draft(work_dir),
             work_dir=work_dir,
-            models=_castmod.resolve_models_dir(root),
+            load_engine=lambda name: load_preview_engine(name, models),
         )
         return JSONResponse(impact)
 
@@ -1961,41 +1946,7 @@ def create_app(
         except Exception:
             cast = None
         speaker = params.get("speaker", "")
-        total = 0
-        start = (page - 1) * per_page
-        items: list[dict[str, Any]] = []
-        for entry in iter_draft_quotes(script):
-            if confidence == "low" and entry.sentences[0].confidence != "low":
-                continue
-            if search and search not in entry.payload()["text"].casefold():
-                continue
-            if speaker and (
-                cast is None or not any(v.character == speaker for v in entry.voices(cast))
-            ):
-                continue
-            total += 1
-            if not start < total <= start + per_page:
-                continue
-            roles = (
-                list(dict.fromkeys(voice.character for voice in entry.voices(cast)))
-                if cast is not None
-                else []
-            )
-            item = {**entry.payload(), "rule": "", "resolved": roles[0] if roles else None}
-            item["overridden"] = cast is not None and entry.overridden(cast)
-            if len(roles) > 1:
-                item["resolved_roles"] = roles
-            items.append(item)
-        return JSONResponse(
-            {
-                "book_id": book_id,
-                "total": total,
-                "page": page,
-                "per_page": per_page,
-                "confidence": confidence,
-                "quotes": items,
-            }
-        )
+        return JSONResponse(quote_page(script,cast,book_id,confidence,page,per_page,speaker,search))
 
     @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest")
     async def _suggest_quote(
