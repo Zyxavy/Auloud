@@ -14,6 +14,15 @@ const MOCK_DETAIL: Record<string, string> = {
 
 let shellSettings: ShellSettings = { workspace: "Demo workspace", device: "auto", helper_path: "" };
 
+let sendCancelled = false;
+
+export async function mockSend(onProgress: (phase: string) => void) {
+  sendCancelled = false;
+  onProgress("Zipping bundle…");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  if (sendCancelled) throw "Wi-Fi send cancelled";
+}
+
 export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
     case "tablet_address": return "";
@@ -34,6 +43,9 @@ export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown
     case "save_shell_settings":
       shellSettings = { ...args?.input as ShellSettings };
       return shellSettings;
+    case "cancel_send":
+      sendCancelled = true;
+      return null;
     case "models_cancel":
       mockModelCancelled = true;
       return null;

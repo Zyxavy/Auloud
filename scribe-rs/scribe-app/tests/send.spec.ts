@@ -93,3 +93,38 @@ test("copy uses the selected bundle and reports verified completion", async ({ p
   state = "done";
   await expect(send).toContainText("Copy verified", { timeout: 7000 });
 });
+
+test("Wi-Fi progress and receipt follow the original book across selection changes", async ({ page }) => {
+  const send = await switchDuringSend(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("auloud:close-requested")));
+  await expect(page.getByRole("dialog")).toContainText("Wi-Fi send");
+  await page.getByRole("button", { name: "Stay" }).click();
+  await page.clock.fastForward(1000);
+  await expect(page.getByText(/Wi-Fi · .*Received demo bundle/)).toBeVisible();
+  await page.getByRole("radio", { name: /Alice's Adventures/ }).check();
+  await expect(send).toContainText("Received demo bundle");
+});
+
+async function switchDuringSend(page: Page) {
+  await page.clock.install();
+  const send = await open(page, {
+    "GET /api/books/book-moby": { body: { ...fixture("book-detail.json"), id: "book-moby", bundles: [bundle] } },
+  });
+  await send.getByLabel("Tablet address").fill("192.168.1.5");
+  await send.getByLabel("Pairing code").fill("012345");
+  await send.getByRole("checkbox", { name: /checked this address/ }).check();
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+  await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
+  await expect(send).toContainText("Zipping bundle");
+  await page.getByRole("radio", { name: /Moby-Dick/ }).check();
+  await expect(page.getByText(/Wi-Fi · .*Zipping bundle/)).toBeVisible();
+  return send;
+}
+
+test("cancel an active send from another book", async ({ page }) => {
+  await switchDuringSend(page);
+  await page.getByRole("button", { name: "Cancel Wi-Fi send" }).click();
+  await page.clock.fastForward(1000);
+  await expect(page.getByText(/Wi-Fi send cancelled/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel Wi-Fi send" })).toHaveCount(0);
+});

@@ -4,10 +4,7 @@
 //! A send runs on its own thread so the UI never blocks while zipping or
 //! uploading hundreds of megabytes: [`Sender::begin`] snapshots its inputs
 //! and spawns the worker, [`Sender::poll`] drains [`SendEvent`]s (call it
-//! every frame). Progress is phases, never percents: zipping, hashing and
-//! sending each report honestly, because ureq exposes no upload byte
-//! counter and a fake percent would lie.
-//!
+//! every frame).
 //! Wire shape (tablet contract, see the `receive` package on the Player):
 //! `POST http://<ip>:8089/bundle` as multipart with the zip in the file
 //! part named `bundle`, plus `X-Pairing-Code` and `X-Sha256` headers. The
@@ -17,6 +14,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
 /// Multipart file part name the tablet reads.
@@ -186,9 +184,13 @@ pub fn bundle_url(ip: &str, port: u16) -> Result<String, String> {
 ///
 /// Returns the `io` error when the walk, read or write fails.
 pub fn zip_bundle_dir(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    zip_bundle_dir_checked(src, dst, &AtomicBool::new(false))
+}
+
+fn zip_bundle_dir_checked(src: &Path, dst: &Path, cancel: &AtomicBool) -> std::io::Result<u64> {
     let src = src.canonicalize()?;
     let mut names = Vec::new();
-    collect_files(&src, &src, &mut names)?;
+    collect_files(&src, &src, &mut names, cancel)?;
     names.sort();
     let file = std::fs::File::create(dst)?;
     let mut zip = zip::ZipWriter::new(file);
@@ -200,6 +202,7 @@ pub fn zip_bundle_dir(src: &Path, dst: &Path) -> std::io::Result<u64> {
         zip.start_file(relative.replace('\\', "/"), options)?;
         let mut input = std::fs::File::open(&full)?;
         loop {
+            check_cancel(cancel)?;
             let read = input.read(&mut buffer)?;
             if read == 0 {
                 break;
@@ -211,8 +214,14 @@ pub fn zip_bundle_dir(src: &Path, dst: &Path) -> std::io::Result<u64> {
     Ok(std::fs::metadata(dst)?.len())
 }
 
-fn collect_files(base: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
+fn collect_files(
+    base: &Path,
+    dir: &Path,
+    out: &mut Vec<String>,
+    cancel: &AtomicBool,
+) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
+        check_cancel(cancel)?;
         let entry = entry?;
         let path = entry.path();
         // Windows junctions can redirect a directory without being symlinks.
@@ -223,7 +232,7 @@ fn collect_files(base: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Res
             ));
         }
         if path.is_dir() {
-            collect_files(base, &path, out)?;
+            collect_files(base, &path, out, cancel)?;
         } else if path.is_file() {
             let relative = path.strip_prefix(base).map_err(|_| {
                 std::io::Error::new(
@@ -262,11 +271,16 @@ fn collect_files(base: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Res
 ///
 /// Returns the `io` error when the file cannot be read.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
+    sha256_file_checked(path, &AtomicBool::new(false))
+}
+
+fn sha256_file_checked(path: &Path, cancel: &AtomicBool) -> std::io::Result<String> {
     use sha2::Digest as _;
     let mut digest = sha2::Sha256::new();
     let mut input = std::fs::File::open(path)?;
     let mut buffer = vec![0u8; 8192];
     loop {
+        check_cancel(cancel)?;
         let read = input.read(&mut buffer)?;
         if read == 0 {
             break;
@@ -332,6 +346,25 @@ pub fn send_bundle(
     code: &str,
     phase: impl Fn(String),
 ) -> SendOutcome {
+    send_cancellable(bundle_dir, ip, port, code, &AtomicBool::new(false), phase)
+}
+
+fn check_cancel(cancel: &AtomicBool) -> std::io::Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(std::io::Error::other("Wi-Fi send cancelled"));
+    }
+    Ok(())
+}
+
+/// Cancellation is cooperative until the upload finishes.
+pub fn send_cancellable(
+    bundle_dir: &Path,
+    ip: &str,
+    port: u16,
+    code: &str,
+    cancel: &AtomicBool,
+    phase: impl Fn(String),
+) -> SendOutcome {
     let url = match bundle_url(ip, port) {
         Ok(url) => url,
         Err(detail) => return SendOutcome::Failed(detail),
@@ -349,14 +382,18 @@ pub fn send_bundle(
     ));
     phase("Zipping bundle…".to_owned());
     let outcome = (|| {
-        let bytes = zip_bundle_dir(bundle_dir, &zip_path)
+        let bytes = zip_bundle_dir_checked(bundle_dir, &zip_path, cancel)
             .map_err(|err| format!("cannot zip bundle: {err}"))?;
         phase("Checking bundle hash…".to_owned());
-        let hex = sha256_file(&zip_path).map_err(|err| format!("cannot hash bundle: {err}"))?;
+        let hex = sha256_file_checked(&zip_path, cancel)
+            .map_err(|err| format!("cannot hash bundle: {err}"))?;
         phase(format!("Sending {}…", human_bytes(bytes)));
-        Ok(push_zip(&url, code, &hex, &zip_path))
+        Ok(push_zip(&url, code, &hex, &zip_path, bytes, cancel, &phase))
     })();
     std::fs::remove_file(&zip_path).ok();
+    if cancel.load(Ordering::Relaxed) && !matches!(outcome, Ok(SendOutcome::Sent { .. })) {
+        return SendOutcome::Failed("Wi-Fi send cancelled".into());
+    }
     redact_code(outcome.unwrap_or_else(SendOutcome::Failed), code)
 }
 
@@ -376,17 +413,71 @@ fn redact_code(outcome: SendOutcome, code: &str) -> SendOutcome {
     }
 }
 
-fn push_zip(url: &str, code: &str, hex: &str, zip_path: &Path) -> SendOutcome {
-    let form = match ureq::unversioned::multipart::Form::new().file(TABLET_PART, zip_path) {
-        Ok(form) => form,
+struct Upload<'a, R> {
+    body: R,
+    cancel: &'a AtomicBool,
+    phase: &'a dyn Fn(String),
+    sent: u64,
+    total: u64,
+    reported: u64,
+}
+
+impl<R: Read> Read for Upload<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        check_cancel(self.cancel)?;
+        let n = self.body.read(buf)?;
+        self.sent += n as u64;
+        if n > 0
+            && (self.sent == self.total
+                || self.sent - self.reported >= 262144
+                || self.reported == 0)
+        {
+            self.reported = self.sent;
+            (self.phase)(format!("Sending {} of {} bytes", self.sent, self.total));
+            if self.sent == self.total {
+                (self.phase)("Waiting for tablet confirmation".into());
+            }
+        }
+        Ok(n)
+    }
+}
+
+fn push_zip(
+    url: &str,
+    code: &str,
+    hex: &str,
+    zip_path: &Path,
+    bytes: u64,
+    cancel: &AtomicBool,
+    phase: &dyn Fn(String),
+) -> SendOutcome {
+    let file = match std::fs::File::open(zip_path) {
+        Ok(file) => file,
         Err(err) => return SendOutcome::Failed(format!("cannot stage upload: {err}")),
+    };
+    let boundary = format!("auloud-{}", &hex[..32]);
+    let head = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{TABLET_PART}\"; filename=\"bundle.zip\"\r\nContent-Type: application/zip\r\n\r\n");
+    let tail = format!("\r\n--{boundary}--\r\n");
+    let total = bytes + (head.len() + tail.len()) as u64;
+    let mut upload = Upload {
+        body: head.as_bytes().chain(file).chain(tail.as_bytes()),
+        cancel,
+        phase,
+        sent: 0,
+        total,
+        reported: 0,
     };
     let agent = make_http_agent(true);
     let response = agent
         .post(url)
         .header("X-Pairing-Code", code)
         .header("X-Sha256", hex)
-        .send(form);
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .header("Content-Length", total.to_string())
+        .send(ureq::SendBody::from_reader(&mut upload));
     match response {
         Ok(response) => {
             let status = response.status().as_u16();
@@ -409,9 +500,6 @@ fn make_http_agent(tablet: bool) -> ureq::Agent {
     let config = ureq::config::Config::builder()
         .http_status_as_error(false)
         .max_idle_age(std::time::Duration::from_secs(2))
-        // No per-byte progress exists, so a stalled connection would hang
-        // the send thread (and the Send button) forever. Generous ceiling:
-        // slow hotspots still finish, true stalls fail loudly instead.
         .timeout_global(Some(std::time::Duration::from_secs(30 * 60)));
     // Never forward the pairing header through an HTTP proxy or redirect.
     let config = if tablet {
@@ -606,6 +694,91 @@ mod tests {
             redact_code(SendOutcome::Failed("bad code 123456".to_owned()), "123456"),
             SendOutcome::Failed("bad code [redacted]".to_owned())
         );
+    }
+
+    #[test]
+    fn tablet_upload_has_exact_framing_and_can_stop_mid_body() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        let path = std::env::temp_dir().join(format!("wire-{}.zip", std::process::id()));
+        let payload = vec![0xab; 512 * 1024];
+        std::fs::write(&path, &payload).unwrap();
+        let hash = sha256_file(&path).unwrap();
+        for stop in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/bundle", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let mut socket = BufReader::new(listener.accept().unwrap().0);
+                socket
+                    .get_ref()
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut headers = String::new();
+                while !headers.ends_with("\r\n\r\n") {
+                    assert!(socket.read_line(&mut headers).unwrap() > 0);
+                }
+                let headers = headers.to_ascii_lowercase();
+                assert!(!headers.contains("transfer-encoding"));
+                let len = headers
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                let mut body = vec![0; len];
+                let result = socket.read_exact(&mut body);
+                if stop {
+                    assert!(result.is_err());
+                } else {
+                    result.unwrap();
+                    socket
+                        .get_mut()
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}")
+                        .unwrap();
+                }
+                (headers, body)
+            });
+            let cancel = AtomicBool::new(false);
+            let phases = std::cell::RefCell::new(Vec::new());
+            let outcome = push_zip(
+                &url,
+                "123456",
+                &hash,
+                &path,
+                payload.len() as u64,
+                &cancel,
+                &|phase| {
+                    if stop && phase.contains(" of ") {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                    phases.borrow_mut().push(phase);
+                },
+            );
+            let (headers, body) = server.join().unwrap();
+            if stop {
+                assert!(matches!(outcome, SendOutcome::Failed(_)));
+                continue;
+            }
+            assert!(matches!(outcome, SendOutcome::Sent { .. }));
+            let boundary = headers
+                .lines()
+                .find_map(|l| l.strip_prefix("content-type: multipart/form-data; boundary="))
+                .unwrap();
+            let prefix = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"bundle.zip\"\r\nContent-Type: application/zip\r\n\r\n");
+            let suffix = format!("\r\n--{boundary}--\r\n");
+            assert!(
+                body.strip_prefix(prefix.as_bytes())
+                    .unwrap()
+                    .strip_suffix(suffix.as_bytes())
+                    .unwrap()
+                    == payload
+            );
+            assert_eq!(
+                phases.borrow().last().unwrap(),
+                "Waiting for tablet confirmation"
+            );
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -201,6 +201,12 @@ fn bundle_dir(workspace: &Path, bundle: &str) -> Result<PathBuf, String> {
 }
 
 static WIFI_SEND: Mutex<()> = Mutex::new(());
+static WIFI_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn cancel_send() {
+    WIFI_CANCEL.store(true, Ordering::Relaxed);
+}
 
 #[tauri::command]
 pub fn tablet_address() -> String {
@@ -228,18 +234,34 @@ pub async fn send_bundle(
         let _send = WIFI_SEND
             .try_lock()
             .map_err(|_| "A Wi-Fi send is already in progress")?;
+        WIFI_CANCEL.store(false, Ordering::Relaxed);
         let dir = bundle_dir(&workspace, &bundle)?;
-        match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
-            progress.send(phase).ok();
-        }) {
-            SendOutcome::Sent { book_id, title, status } => {
+        match send::send_cancellable(
+            &dir,
+            &address,
+            send::DEFAULT_PORT,
+            &code,
+            &WIFI_CANCEL,
+            |phase| {
+                progress.send(phase).ok();
+            },
+        ) {
+            SendOutcome::Sent {
+                book_id,
+                title,
+                status,
+            } => {
                 if book_id != expected_id {
                     return Err("The tablet reported a different audiobook.".to_owned());
                 }
                 if !address.contains(&code) {
                     let _ = Settings::remember_tablet(&address);
                 }
-                Ok(TabletReceipt { book_id, title, status })
+                Ok(TabletReceipt {
+                    book_id,
+                    title,
+                    status,
+                })
             }
             SendOutcome::Failed(message) => Err(message),
         }

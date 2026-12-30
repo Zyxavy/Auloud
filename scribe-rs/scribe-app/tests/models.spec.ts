@@ -30,6 +30,10 @@ test("download stays cancellable after visiting another screen", async ({ page }
   const models = page.getByRole("region", { name: "Models" });
   await models.getByRole("button", { name: "Download kokoro-v1.0.onnx" }).click();
   await page.getByRole("button", { name: "Books", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("auloud:close-requested")));
+  const guard = page.getByRole("dialog");
+  await expect(guard).toContainText("Model download will stop");
+  await guard.getByRole("button", { name: "Stay" }).click();
   await tab.click();
   await models.getByRole("button", { name: "Cancel download" }).click();
   await expect(models).toContainText("Cancelling");

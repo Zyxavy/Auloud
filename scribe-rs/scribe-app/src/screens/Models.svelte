@@ -1,59 +1,23 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { invoke, runModels, type ModelProgress, type ModelReport, type ModelRequest } from "../lib/tauri.ts";
+  import type { ModelRequest } from "../lib/tauri.ts";
+  import { models } from "../lib/native.svelte.ts";
   import SetupSample from "./SetupSample.svelte";
 
   let { offerTestSample = false }: { offerTestSample?: boolean } = $props();
 
-  let report = $state<ModelReport | null>(null);
-  let operation = $state<ModelRequest | null>(null);
-  let progress = $state<ModelProgress | null>(null);
-  let cancelling = $state(false);
-  let error = $state("");
-  let note = $state("");
+  let { report, operation, progress, cancelling, error, note, downloading } = $derived(models);
   let pendingDelete = $state<number | null>(null);
   let keepModel = $state<HTMLButtonElement>();
-  const downloading = $derived(operation?.action === "download" || operation?.action === "download_missing");
   const missingBytes = $derived(report?.files.reduce(
     (sum, file) => sum + (file.status === "missing" ? file.size : 0), 0,
   ) ?? 0);
 
   const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 
-  async function run(request: ModelRequest) {
-    if (operation) return;
-    operation = request;
+  function run(request: ModelRequest) {
     pendingDelete = null;
-    progress = null;
-    error = "";
-    note = "";
-    try {
-      const result = await runModels(request, (value) => {
-        if (downloading) progress = value;
-      });
-      if (result) {
-        report = result;
-        error = result.error ?? "";
-        note = result.note;
-      }
-    } catch (err) {
-      error = typeof err === "string" ? err : "Could not run model operation";
-    } finally {
-      operation = null;
-      cancelling = false;
-      progress = null;
-    }
-  }
-
-  async function cancel() {
-    if (!downloading || cancelling) return;
-    cancelling = true;
-    try {
-      await invoke("models_cancel");
-    } catch {
-      error = "Could not cancel the download";
-      cancelling = false;
-    }
+    return models.run(request);
   }
 
   async function askDelete(index: number) {
@@ -123,7 +87,7 @@
       <progress aria-label="Model download progress" max={progress.total ?? undefined} value={progress.total ? progress.downloaded : undefined}></progress>
       <span>{mib(progress.downloaded)}{progress.total ? ` of ${mib(progress.total)}` : ""}</span>
     {/if}
-    <button type="button" aria-disabled={cancelling} onclick={cancel}>Cancel download</button>
+    <button type="button" aria-disabled={cancelling} onclick={() => models.cancel()}>Cancel download</button>
   {/if}
   <button type="button" aria-disabled={!!operation} onclick={() => run({ action: "verify" })}>Verify files</button>
   {#if offerTestSample && !operation && !error && report?.files.length === 2 && report.files.every((file) => file.status === "pinned")}

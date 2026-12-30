@@ -17,7 +17,7 @@ type TabletReceipt = { book_id: string; title: string; status: "received" | "upd
 
 export async function sendBundle(bundle: string, expectedId: string, address: string, code: string, onProgress: (phase: string) => void) {
   if (!inShell()) {
-    onProgress("Zipping bundle…");
+    await (await import("./tauri-mock.ts")).mockSend(onProgress);
     return { book_id: expectedId, title: "demo bundle", status: "received" } as const;
   }
   return tauriInvoke<TabletReceipt>("send_bundle", { bundle, expectedId, address, code, progress: new Channel(onProgress) });

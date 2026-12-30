@@ -21,7 +21,6 @@
   let adding = $state(false);
   let tabletAddress = $state("");
   void invoke<string>("tablet_address").then((saved) => { tabletAddress ||= saved; }).catch(() => {});
-  let wifiSending = $state(false);
   let validationRevision = $state(0);
   let pendingRemove = $state<string | null>(null);
   let selectedBook = $derived(books.find((book) => book.id === selected));
@@ -222,7 +221,7 @@
               isPdf={selectedBook?.source_type === "pdf"}
               onqueued={() => { validationRevision++; void requests.refresh(); }} />{/key}
             {#key [selected, validationRevision]}<Validate bookId={selected} {detail} onchecked={() => void requests.refresh()} />{/key}
-            {#key selected}<Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} bind:sending={wifiSending} />{/key}
+            {#key selected}<Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} />{/key}
           {/if}
         </section>
       {:else}

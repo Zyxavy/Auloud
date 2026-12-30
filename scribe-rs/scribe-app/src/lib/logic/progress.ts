@@ -1,18 +1,25 @@
 // Jobs tray math ported from scribe-ui/src/progress.rs: pure predicates and formatting over the
 // reported job shape. No totals and no estimates (the jobs list carries none); counts, RTF and cache hits only.
-import type { Job, JobSummary } from "../api/types.ts";
+import type { Job, JobKind, JobState, JobSummary } from "../api/types.ts";
 
 /** Terminal states stay visible under history; everything else is live. Unknown states count as live. */
 export const isTerminal = (state: string): boolean => ["done", "failed", "cancelled"].includes(state);
 
-/** Pause is graceful at a sentence boundary; only a running job takes it. */
-export const canPause = (state: string): boolean => state === "running";
+const controls: Record<JobKind, { pause: boolean; resume: boolean }> = {
+  build: { pause: true, resume: true },
+  draft: { pause: true, resume: true },
+  transfer: { pause: false, resume: true },
+  "voices-sample": { pause: false, resume: true },
+  "gpu-setup": { pause: false, resume: false },
+};
 
-/** Resume reuses cache; the helper owns which resumable states restart. */
-export const canResume = (state: string): boolean => ["paused", "interrupted", "failed", "cancelled"].includes(state);
-
-/** Cancel takes queued, paused and running; the server rejects the rest with 409. */
-export const canCancel = (state: string): boolean => ["queued", "running", "paused"].includes(state);
+export function jobControls(kind: JobKind, state: JobState) {
+  return {
+    pause: controls[kind]?.pause && state === "running",
+    resume: controls[kind]?.resume && ["paused", "interrupted", "failed", "cancelled"].includes(state),
+    cancel: ["queued", "running", "paused"].includes(state),
+  };
+}
 
 /** Sentences done this job (rendered plus cache hits). */
 export const doneSentences = (summary: JobSummary): number => summary.rendered + summary.cached;
@@ -45,7 +52,3 @@ export const jobLabel = (job: Job): string => {
   if (job.kind === "gpu-setup") return "GPU setup";
   return job.chapters ? `${job.kind} ch ${job.chapters}` : job.kind;
 };
-
-/** Quit-intercept decision: cancel only a fresh request with live jobs and no open panel (else the user is trapped). */
-export const shouldCancelClose = (closeRequested: boolean, hasLiveJobs: boolean, panelOpen: boolean): boolean =>
-  closeRequested && hasLiveJobs && !panelOpen;

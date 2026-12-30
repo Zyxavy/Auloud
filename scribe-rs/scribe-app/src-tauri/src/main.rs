@@ -34,6 +34,7 @@ fn main() {
             commands::pick_book,
             commands::take_dropped_book,
             commands::send_bundle,
+            commands::cancel_send,
             commands::tablet_address,
             commands::shell_settings,
             commands::save_shell_settings,

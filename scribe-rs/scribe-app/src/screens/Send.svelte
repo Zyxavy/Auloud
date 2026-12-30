@@ -1,10 +1,11 @@
 <script lang="ts">
   import { get, post } from "../lib/api/client.ts";
   import type { BookDetail, Job, ValidateResult } from "../lib/api/types.ts";
+  import { wifi as transfer } from "../lib/native.svelte.ts";
   import { sendBundle } from "../lib/tauri.ts";
 
-  let { detail, jobs, onreceived, address = $bindable(), sending = $bindable() }: {
-    detail: BookDetail; onreceived: () => void; jobs: Job[]; address: string; sending: boolean;
+  let { detail, jobs, onreceived, address = $bindable() }: {
+    detail: BookDetail; onreceived: () => void; jobs: Job[]; address: string;
   } = $props();
   let valid = $derived(detail.bundles.filter((bundle) => bundle.valid));
   let selection = $state("");
@@ -12,7 +13,7 @@
   let bookPath = $derived(`/api/books/${encodeURIComponent(detail.id)}`);
   let confirmed = $state(false);
   let code = $state("");
-  let wifiNote = $state("");
+  const sending = $derived(transfer.active);
   let destination = $state("");
   let force = $state(false);
   let copying = $state(false);
@@ -26,8 +27,10 @@
   async function wifi(event: SubmitEvent) {
     event.preventDefault();
     if (sending || !confirmed || !bundle || !address.trim() || address.includes(code) || !/^\d{6}$/.test(code)) return;
-    sending = true;
-    wifiNote = "Checking audio before sending…";
+    transfer.book = detail.id;
+    transfer.title = detail.title;
+    transfer.active = true;
+    transfer.note = "Checking audio before sending…";
     const { id, path, revision } = bundle;
     const source = bookPath;
     confirmed = false;
@@ -37,23 +40,29 @@
     try {
       const checked = await post<ValidateResult>(`${bookPath}/validate`);
       if (!checked.bundles.some((item) => item.id === id && item.path === path && revision && item.revision === revision && item.valid)) {
-        wifiNote = "Could not send. The selected audiobook did not pass its checks.";
+        transfer.note = "Could not send. The selected audiobook did not pass its checks.";
         return;
       }
-      const receipt = await sendBundle(path, id, target, pairingCode, (phase) => { wifiNote = phase; });
+      const receipt = await sendBundle(path, id, target, pairingCode, (phase) => {
+        transfer.cancellable = phase !== "Waiting for tablet confirmation";
+        transfer.note = phase;
+      });
+      transfer.cancellable = false;
       if (receipt.book_id !== id) throw "The tablet reported a different audiobook.";
       try {
         await post(`${source}/receipts`, { ...receipt, bundle: path, revision, destination: target });
         const action = { received: "Received", updated: "Updated", duplicate: "Already installed" };
-        wifiNote = `${action[receipt.status]} ${receipt.title}.`;
+        transfer.note = `${action[receipt.status]} ${receipt.title}.`;
         onreceived();
       } catch {
-        wifiNote = "Tablet responded, but the receipt could not be saved. Check the export again.";
+        transfer.note = "Tablet responded, but the receipt could not be saved. Check the export again.";
       }
     } catch (err) {
-      wifiNote = `Could not send: ${typeof err === "string" ? err : "Wi-Fi send failed"}`;
+      transfer.note = `Could not send: ${typeof err === "string" ? err : "Wi-Fi send failed"}`;
     } finally {
-      sending = false;
+      transfer.active = false;
+      transfer.cancelling = false;
+      transfer.cancellable = false;
     }
   }
 
@@ -94,14 +103,14 @@
 
 <section aria-labelledby="send-heading">
   <h3 id="send-heading" tabindex="-1">Send to tablet</h3>
-  <p role="status">{sending && !wifiNote ? "A Wi-Fi send is in progress…" : wifiNote}</p>
+  {#if transfer.book === detail.id}<p role="status">{transfer.note}</p>{/if}
   {#if !bundle && detail.validation_status === "needs_revalidation"}
     <p>Select Check audio to verify the audiobook before sending.</p>
   {:else if !bundle}
     <p>{detail.bundles.length ? "No audiobook passed its checks. Open Check audio for details." : "Make an audiobook first, then send it."}</p>
   {:else}
     <label>Audiobook
-      <select disabled={sending} value={bundle.path} onchange={(event) => { selection = event.currentTarget.value; wifiNote = ""; }}>
+      <select disabled={sending} value={bundle.path} onchange={(event) => { selection = event.currentTarget.value; }}>
         {#each valid as item (item.path)}
           <option value={item.path}>Chapters {item.source_start ?? 1} to {item.source_end ?? item.chapters}, {Math.ceil(item.duration_ms / 60000)} min{item.size_bytes != null ? `, ${(item.size_bytes / 1048576).toFixed(1)} MiB` : ""}</option>
         {/each}

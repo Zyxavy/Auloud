@@ -1,9 +1,12 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { invoke, listen, type ShellSettings } from "./lib/tauri.ts";
+  import { onCloseRequested, invoke, listen, type ShellSettings } from "./lib/tauri.ts";
   import { describeState, haltView, type Halt, type HelperConnection } from "./lib/helper.ts";
   import { configure } from "./lib/api/client.ts";
   import { BooksRefresh } from "./lib/logic/books-refresh.ts";
+  import { wifi, models } from "./lib/native.svelte.ts";
+  import { splitJobs, jobLabel } from "./lib/logic/progress.ts";
+  import { jobBookTitle } from "./lib/logic/books.ts";
   import Books from "./screens/Books.svelte";
   import JobsTray from "./screens/JobsTray.svelte";
   import HaltScreen from "./screens/Halt.svelte";
@@ -120,6 +123,42 @@
       voicesVisited = true;
     }
   });
+  let returnFocus: HTMLElement | null = null;
+  let quitOpen = $state(false);
+  let dialog = $state<HTMLDialogElement>();
+  async function stay() {
+    quitOpen = false;
+    await tick();
+    returnFocus?.focus();
+  }
+
+  const quit = () => invoke("quit_app");
+
+  // Native modal: focus stays inside and the browser keeps it on screen. Esc takes the safe choice (Stay).
+  $effect(() => {
+    if (quitOpen && dialog && !dialog.open) dialog.showModal();
+    else if (!quitOpen && dialog?.open) dialog.close();
+  });
+
+  const live = $derived(splitJobs(library.jobs).live);
+  const busy = $derived(live.length > 0 || wifi.active || models.downloading);
+  $effect(() => {
+    const off = onCloseRequested(() => {
+      if (quitOpen) return;
+      if (busy) {
+        returnFocus = document.activeElement as HTMLElement | null;
+        quitOpen = true;
+        tick().then(() => document.getElementById("quit-stay")?.focus());
+      } else {
+        quit();
+      }
+    });
+    off.catch(() => {}); // outside a working shell the guard is simply absent
+    return () => {
+      off.then((fn) => fn()).catch(() => {});
+    };
+  });
+
 </script>
 
 <a class="skip-link" href="#workspace-content">Skip to content</a>
@@ -164,9 +203,37 @@
       <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device} helperOrigin={ready ? origin : null}
         onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
     {/key}
+    {#if wifi.note && (screen !== "Books" || library.selected !== wifi.book)}
+      <p role="status">Wi-Fi · {wifi.title} · {wifi.note}</p>
+    {/if}
+    {#if wifi.active && wifi.cancellable}
+      <button type="button" disabled={wifi.cancelling} onclick={() => wifi.cancel()}>Cancel Wi-Fi send</button>
+    {/if}
     {#if ready}<JobsTray {library} refresh={() => requests.refreshJobs()} expanded={screen === "Jobs"} />{/if}
   </main>
 </div>
+
+  <dialog bind:this={dialog} aria-labelledby="quit-heading" aria-describedby="quit-body" oncancel={(e) => { e.preventDefault(); stay(); }}>
+    {#if quitOpen}
+      <h3 id="quit-heading">Quit with running jobs?</h3>
+      <div id="quit-body">
+        {#if !busy}
+          <p>No running jobs anymore. Quitting is safe.</p>
+        {:else}
+          <p>Audio jobs keep running after Scribe closes. Other jobs may stop.</p>
+          <ul>
+            {#if wifi.active}<li>Wi-Fi send for {wifi.title} will stop.</li>{/if}
+            {#if models.downloading}<li>Model download will stop.</li>{/if}
+            {#each live as job (job.id)}
+              <li>{jobLabel(job)}: {jobBookTitle(library.books, job)}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+      <button type="button" onclick={quit}>Quit</button>
+      <button type="button" id="quit-stay" onclick={stay}>Stay</button>
+    {/if}
+  </dialog>
 
 <style>
   .skip-link {

@@ -106,7 +106,7 @@ test("Cancel posts the cancel for a queued job", async ({ page }) => {
 const closeRequest = (page: import("@playwright/test").Page) => page.evaluate(() => window.dispatchEvent(new Event("auloud:close-requested")));
 const quits = (page: import("@playwright/test").Page) => page.evaluate(() => (globalThis as { __quitCalls?: number }).__quitCalls ?? 0);
 
-test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits", async ({ page }) => {
+test("quit guard: live jobs ask first; Esc stays; only Quit confirms", async ({ page }) => {
   await installApi(page, { "GET /api/jobs": jobsAnswer(job("job-run", "running")) });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
@@ -121,10 +121,10 @@ test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits
   expect(await quits(page)).toBe(0);
   await closeRequest(page);
   await expect(dialog).toBeVisible();
-  await closeRequest(page); // the panel's own close request must not trap the user
-  await expect.poll(() => quits(page)).toBe(1);
+  await closeRequest(page);
+  expect(await quits(page)).toBe(0);
   await dialog.getByRole("button", { name: "Quit" }).click();
-  await expect.poll(() => quits(page)).toBe(2);
+  await expect.poll(() => quits(page)).toBe(1);
 });
 
 test("quit guard: no live jobs quits at once", async ({ page }) => {
@@ -192,4 +192,16 @@ test("quit dialog is modal: Tab stays inside it", async ({ page }) => {
     // Focus may leave to the browser chrome (body), but never lands on a control behind the modal.
     expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("dialog"))).toBe(true);
   }
+});
+
+test("samples and transfers have cancel but no render controls or metrics", async ({ page }) => {
+  await installApi(page, { "GET /api/jobs": jobsAnswer(
+    job("sample", "running", { kind: "voices-sample" }),
+    job("copy", "running", { kind: "transfer" }),
+  ) });
+  await page.goto("/");
+  const rows = page.getByRole("list", { name: "Running jobs" });
+  await expect(rows.getByRole("button", { name: /^Cancel/ })).toHaveCount(2);
+  await expect(rows.getByRole("button", { name: /^Pause/ })).toHaveCount(0);
+  await expect(rows).not.toContainText("sentences");
 });
