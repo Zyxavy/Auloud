@@ -239,6 +239,13 @@ class BuildError(ValueError):
 class SpeechReviewRequired(BuildError):
     """The selected chapters are ready for review before publication."""
 
+    def __init__(self, message, *, source_book_id, bundle_id, selected, pending):
+        super().__init__(message)
+        self.source_book_id = source_book_id
+        self.bundle_id = bundle_id
+        self.selected = selected
+        self.pending = pending
+
 
 class BuildStoppedError(BuildError):
     """Cooperative stop at a sentence boundary (pause/cancel, UI1).
@@ -2573,7 +2580,11 @@ def _run_build_locked(
         log_lines.append(message)
         _log_now()
         if review_speech:
-            raise SpeechReviewRequired(message + ". Review the flagged sentences before export.")
+            raise SpeechReviewRequired(
+                message + ". Review the flagged sentences before export.",
+                source_book_id=script.book_id, bundle_id=bundle_id,
+                selected=selected, pending=len(pending_review),
+            )
         print(message, file=sys.stderr)
 
     if stopped_fn():

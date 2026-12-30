@@ -30,14 +30,18 @@ def capabilities() -> dict:
     return {
         "commands": {
             "capabilities": {"side_effects": []},
+            "draft": {"side_effects": ["write-draft"]},
+            "build": {"side_effects": ["write-work", "publish-bundle"], "plan": {"side_effects": ["write-work"]}},
+            "inspect": {"side_effects": []},
+            "review": {"side_effects": ["export-clip", "write-decision"], "actions": ["list", "clip", "accept", "retry"]},
             "version": {"side_effects": []},
             "validate": {"side_effects": ["probe-audio"]},
             "doctor": {"side_effects": ["probe-tools", "load-models"], "profiles": ["full", "build"]},
         },
         "bundle_versions": {"accepted": list(ALLOWED_SPEC_VERSIONS), "produced": ["1.1", "1.2", "1.3"]},
         "exit_codes": {"0": "ok", "1": "failure", "2": "usage", "3": "speech-review-required", "130": "interrupted"},
-        "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted"],
-        "reserved_rules": ["work-lock-held", "conflict", "draft-missing", "speech-review-required"],
+        "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted", "speech-review-required"],
+        "reserved_rules": ["work-lock-held", "conflict", "draft-missing"],
     }
 
 
@@ -56,7 +60,7 @@ def run(machine: typer.Typer, args: list[str]) -> int:
     }
     try:
         with redirect_stdout(sys.stderr):
-            response["data"] = machine(args=args, standalone_mode=False)
+            response["data"] = machine(args=args, standalone_mode=False, obj="json")
         code = 0
     except UsageError as exc:
         code = 2
@@ -65,7 +69,7 @@ def run(machine: typer.Typer, args: list[str]) -> int:
         code = 130
         response["error"] = {"rule": "interrupted", "message": "Interrupted"}
     except Failure as exc:
-        code = 1
+        code = 3 if exc.rule == "speech-review-required" else 1
         response["error"] = {"rule": exc.rule, "message": str(exc)}
         response["data"] = exc.data
         if exc.errors:

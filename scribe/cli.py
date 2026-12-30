@@ -44,6 +44,8 @@ import typer
 # the installed ``scribe/`` package. Harmless duplicate entry in dev.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import cli_render
+
 __version__ = "0.1.0"
 
 app = typer.Typer(
@@ -51,6 +53,8 @@ app = typer.Typer(
     help="Auloud Scribe: turn ebooks into multi-voice audiobooks.",
     no_args_is_help=True,
 )
+
+app.command("review")(cli_render.review)
 
 MIN_PYTHON: tuple[int, int] = (3, 11)
 
@@ -572,6 +576,7 @@ def doctor(
 
 @app.command()
 def draft(
+    ctx: typer.Context,
     book: Path = typer.Argument(
         ...,
         exists=True,
@@ -584,15 +589,16 @@ def draft(
         "--work-dir",
         help="Work folder root; writes <work-dir>/<book-id>/ under it.",
     ),
-) -> None:
+) -> dict | None:
     """Parse, split, and write the work folder (script, cast, report)."""
     from draft import DraftError, run_draft
 
     try:
         result = run_draft(book, work_root=work_dir)
     except DraftError as exc:
-        typer.echo(f"draft failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"draft failed: {exc}")
+    if ctx.obj == "json":
+        return cli_render.draft_data(result)
     typer.echo(f"book id: {result.book_id}")
     typer.echo(f"title: {result.title}")
     typer.echo(f"chapters: {len(result.chapters)}  sentences: {result.total_sentences}")
@@ -626,6 +632,7 @@ def suggest_speakers(
 
 @app.command()
 def build(
+    ctx: typer.Context,
     book: Path = typer.Argument(
         ...,
         exists=True,
@@ -756,7 +763,7 @@ def build(
         "--worker-threads",
         help="Threads per Rust worker process, 1..8 (rust only; default 4).",
     ),
-) -> None:
+) -> dict | None:
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
         BuildError,
@@ -771,8 +778,7 @@ def build(
     from draft import DraftError
 
     if codec not in ("mp3", "opus"):
-        typer.echo("build failed: --codec must be mp3 or opus", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, "build failed: --codec must be mp3 or opus")
     if codec == "opus" or omit_source:
         typer.echo("Warning: this export requires a Player that supports bundle 1.3.", err=True)
     if codec == "opus":
@@ -784,22 +790,17 @@ def build(
     try:
         tier_workers = workers_for_speed(render_speed)
     except BuildError as exc:
-        typer.echo(f"build failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: {exc}")
     render_speed = render_speed.strip().lower()
 
     if engine not in ("auto", "python", "rust"):
-        typer.echo(f"build failed: engine must be auto, python or rust (got {engine!r})", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: engine must be auto, python or rust (got {engine!r})")
     if worker_threads is not None and not 1 <= worker_threads <= 8:
-        typer.echo(f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: --worker-threads must be 1..8 (got {worker_threads})")
     if emotion not in ("off", "speed", "speed+gain"):
-        typer.echo(
-            f"build failed: emotion must be off, speed or speed+gain (got {emotion!r})",
-            err=True,
+        cli_render.fail(
+            ctx, f"build failed: emotion must be off, speed or speed+gain (got {emotion!r})",
         )
-        raise typer.Exit(code=1)
     if emotion == "speed+gain":
         # Task 6 (assembly gain) is deferred: per-voice peak leveling would
         # partly cancel it. Run speed-only and say so rather than silently
@@ -810,12 +811,10 @@ def build(
 
     binary = find_orchestrator_binary()
     if engine == "rust" and binary is None:
-        typer.echo(
-            "build failed: --engine rust requires scribe-orchestrator binary. "
+        cli_render.fail(
+            ctx, "build failed: --engine rust requires scribe-orchestrator binary. "
             "Set SCRIBE_ORCHESTRATOR or build with cargo in scribe-rs/.",
-            err=True,
         )
-        raise typer.Exit(code=1)
     asked_threads = worker_threads
     asked_device = str(device).strip().lower()
     engine_auto = engine == "auto"
@@ -863,8 +862,9 @@ def build(
                 emotion=emotion,
             )
         except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
-            typer.echo(f"build failed: {exc}", err=True)
-            raise typer.Exit(code=1)
+            cli_render.fail(ctx, f"build failed: {exc}")
+        if ctx.obj == "json":
+            return cli_render.plan_data(preflight)
         typer.echo(format_plan(preflight))
         return
     jsonl_writer = None
@@ -899,7 +899,7 @@ def build(
             mode=mode,
             position=position,
             preview_dir=preview_dir,
-            show_progress=not no_progress,
+            show_progress=not no_progress and ctx.obj != "json",
             chapters=chapters,
             pages=pages,
             device=device,
@@ -914,17 +914,25 @@ def build(
             emotion=emotion,
         )
     except SpeechReviewRequired as exc:
+        if ctx.obj == "json":
+            from cli_contract import Failure
+
+            raise Failure("speech-review-required", str(exc), data={
+                "source_book_id": exc.source_book_id, "bundle_id": exc.bundle_id,
+                "selected_chapters": exc.selected, "pending": exc.pending,
+            }) from exc
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=3)
     except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
-        typer.echo(f"build failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: {exc}")
     finally:
         if jsonl_writer is not None:
             try:
                 jsonl_writer.close()
             except Exception:
                 pass
+    if ctx.obj == "json":
+        return cli_render.build_data(result)
     typer.echo(f"book id: {result.book_id}")
     typer.echo(f"title: {result.title}")
     if result.page_resolution:
@@ -934,6 +942,7 @@ def build(
 
 @app.command()
 def inspect(
+    ctx: typer.Context,
     bundle: Path = typer.Argument(
         ...,
         exists=True,
@@ -947,15 +956,16 @@ def inspect(
         help="Per-speaker lines and spoken seconds (from timings), "
         "with low-confidence counts where present.",
     ),
-) -> None:
+) -> dict | None:
     """Print chapters, speakers and sample sentences of a bundle."""
     from bundle.inspect import InspectError, format_inspect, inspect_bundle
 
     try:
         result = inspect_bundle(bundle)
     except InspectError as exc:
-        typer.echo(f"inspect failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"inspect failed: {exc}")
+    if ctx.obj == "json":
+        return cli_render.inspect_data(result, speakers)
     typer.echo(format_inspect(result, speakers_detail=speakers))
 
 
@@ -1516,6 +1526,10 @@ def main() -> None:
     args.remove("--json")
     machine = typer.Typer(add_completion=False, context_settings={"help_option_names": []})
     machine.command()(capabilities)
+    machine.command()(draft)
+    machine.command()(build)
+    machine.command()(inspect)
+    machine.command()(cli_render.review)
 
     @machine.command("version")
     def json_version():
