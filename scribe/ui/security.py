@@ -37,8 +37,9 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
-import urllib.parse
-from pathlib import Path, PurePath, PureWindowsPath
+
+from workspace import safe_join as safe_join, strip_extended_prefix as strip_extended_prefix
+
 
 #: Fallback when a client-supplied name carries no usable basename.
 FALLBACK_FILENAME = "upload.bin"
@@ -81,22 +82,6 @@ _RESERVED_NAMES = frozenset(
     | {f"COM{i}" for i in range(1, 10)}
     | {f"LPT{i}" for i in range(1, 10)}
 )
-
-
-def strip_extended_prefix(text: str | Path) -> str:
-    """Drop a Win32 extended-length prefix (comparison helper, no FS touch).
-
-    ``Path.resolve()`` may return the ``\\\\?\\`` form from one call and
-    the plain form from the next depending on what exists at call time
-    (concurrent first-time directory creation), so prefix-sensitive
-    comparisons must strip it first. ``\\\\?\\UNC\\`` maps back to ``\\\\``.
-    """
-    raw = str(text)
-    if raw.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + raw[len("\\\\?\\UNC\\") :]
-    if raw.startswith("\\\\?\\"):
-        return raw[len("\\\\?\\") :]
-    return raw
 
 
 def generate_token(nbytes: int = 32) -> str:
@@ -168,54 +153,3 @@ def sanitize_filename(name: str | None) -> str:
     if stem in _RESERVED_NAMES:
         safe = "_" + safe
     return safe[:255]
-
-
-def safe_join(root: Path | str, *parts: str | Path) -> Path:
-    """Join ``parts`` onto ``root`` and refuse escapes (``path-traversal``).
-
-    Decodes one layer of URL-encoding first (so ``%2e%2e`` cannot smuggle
-    ``..`` past the checks when a caller passes a raw URL segment; the
-    framework already decodes once for route params), then rejects absolute
-    paths, Windows drive specs (``C:...``), UNC prefixes
-    (``\\\\\\\\server``) and ADS colons (``file:stream``) up front, then
-    resolves and requires the result to stay at or under the resolved root.
-    ``..`` segments that resolve back inside are allowed; anything escaping
-    raises ``ValueError`` shaped ``{file, rule, message}`` with rule
-    ``path-traversal`` (never a raw traceback at the API layer).
-    """
-    root_path = Path(root)
-    original = "/".join(str(p) for p in parts) if parts else "."
-    decoded: list[str] = []
-    for part in parts:
-        text = str(part).replace("\x00", "")
-        if not text:
-            continue
-        text = urllib.parse.unquote(text)
-        if not text:
-            continue
-        decoded.append(text)
-    for text in decoded:
-        if PurePath(text).is_absolute() or PureWindowsPath(text).is_absolute():
-            raise ValueError(f"{original}: path-traversal: absolute path rejected")
-        if PureWindowsPath(text).drive or text.startswith("\\\\"):
-            raise ValueError(f"{original}: path-traversal: drive/UNC path rejected")
-        if ":" in text:
-            raise ValueError(f"{original}: path-traversal: ADS/colon path rejected")
-    candidate = root_path
-    for text in decoded:
-        candidate = candidate / text
-    base = root_path.resolve()
-    resolved = candidate.resolve()
-    # Compare prefix-stripped forms: Windows resolve() can return the
-    # extended-length form for one call and the plain form for the next
-    # (concurrent first-time directory creation), which must never read
-    # as an escape.
-    try:
-        base_cmp = Path(strip_extended_prefix(base))
-        res_cmp = Path(strip_extended_prefix(resolved))
-        inside = res_cmp == base_cmp or res_cmp.is_relative_to(base_cmp)
-    except (OSError, ValueError):
-        inside = False
-    if not inside:
-        raise ValueError(f"{original}: path-traversal: escapes workspace root")
-    return resolved

@@ -23,7 +23,7 @@ from typer.testing import CliRunner
 
 from cli import app
 from text import speaker_suggestions as suggestions
-from ui.cast import read_cast_state, validate_ops_atomic, write_cast_guarded
+from cast_edit import read_cast_state, validate_ops_atomic, mutate_cast
 
 
 @pytest.fixture
@@ -126,7 +126,9 @@ def test_opt_in_skips_high_confidence_and_manual_overrides(draft, ollama):
     current, mtime, _ = read_cast_state(draft)
     accepted, errors = validate_ops_atomic(current, [proposal["override"]])
     assert errors == []
-    write_cast_guarded(draft, accepted, expected_mtime=mtime)
+    mutate_cast(
+        draft.parent, draft.name, work_dir=draft, replacement=accepted, expected_mtime=mtime
+    )
     cast, _, _ = read_cast_state(draft)
     assert cast["overrides"][:2] == current["overrides"]
     assert cast["overrides"][2] == {"chapter": 1, "block": 4, "quote": 1, "speaker": "Alice"}

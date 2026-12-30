@@ -77,7 +77,7 @@ from typing import Any, Callable
 
 from gpu_overlay import GpuOverlay
 
-from .security import safe_join
+from workspace import ACTIVE_STATES, read_job_file as _read_job_file, safe_join
 
 #: Job folders live directly under the workspace (skipped by the book scan).
 JOBS_DIRNAME = "jobs"
@@ -169,21 +169,6 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
             last = exc
             time.sleep(0.05)
     raise last if last is not None else OSError(f"cannot write {path}")
-
-
-def _read_job_file(path: Path) -> dict[str, Any] | None:
-    for _ in range(5):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            break
-        except OSError:
-            time.sleep(0.02)
-            continue
-        except ValueError:
-            return None
-    else:
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def _tail_event(job_events: Path) -> dict[str, Any] | None:
@@ -527,7 +512,7 @@ class JobManager:
             "verification": job.get("verification"),
         }
 
-    def _job_ids_for_book(self, book_id: str, states: set[str] | None = None) -> list[str]:
+    def _job_ids_for_book(self, book_id: str, states: set[str] | frozenset[str] | None = None) -> list[str]:
         out: list[str] = []
         for folder in self._all_job_dirs():
             data = _read_job_file(folder / JOB_FILENAME)
@@ -562,7 +547,7 @@ class JobManager:
         from .books import check_book_id
 
         check_book_id(book_id)
-        busy = self._job_ids_for_book(book_id, {"queued", "running", "paused"})
+        busy = self._job_ids_for_book(book_id, ACTIVE_STATES)
         if busy:
             raise ValueError(
                 f"{book_id}: work-lock-held: book already has job {busy[0]} "
@@ -1815,7 +1800,7 @@ class JobManager:
         book_id = str(job.get("book_id") or "")
         others = [
             j
-            for j in self._job_ids_for_book(book_id, {"queued", "running", "paused"})
+            for j in self._job_ids_for_book(book_id, ACTIVE_STATES)
             if j != job_id
         ]
         if others:

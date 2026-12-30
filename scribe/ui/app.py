@@ -1281,16 +1281,10 @@ def create_app(
 
     def _cast_work_dir(book_id: str) -> tuple[Path | None, JSONResponse | None]:
         """``.scribe/<book_id>`` confined, or the 400 for a bad id."""
-        from .books import WORK_DIRNAME, check_book_id
+        from workspace import book_dir
 
         try:
-            check_book_id(book_id)
-        except ValueError as exc:
-            return None, JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
-        try:
-            return safe_join(root, WORK_DIRNAME, book_id), None
+            return book_dir(root, book_id), None
         except ValueError as exc:
             return None, JSONResponse(
                 _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
@@ -1765,7 +1759,6 @@ def create_app(
     @app.put("/api/books/{book_id}/cast")
     async def _cast_put(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Full replace with the mtime guard (token-guarded via middleware)."""
-        from . import cast as _castmod
 
         work_dir, bad = _cast_work_dir(book_id)
         if bad is not None or work_dir is None:
@@ -1781,18 +1774,21 @@ def create_app(
                 ),
                 status_code=400,
             )
+        return _save_cast(book_id, work_dir, body, replacement=new_cast)
+
+    def _save_cast(book_id, work_dir, body, *, replacement=None, ops=None):
+        from lock import WorkLockError
+        from . import cast as _castmod
+
         try:
-            old_cast, _, _ = _castmod.read_cast_state(work_dir)
+            before, after = _castmod.mutate_cast(
+                root, book_id, replacement=replacement, ops=ops,
+                expected_mtime=body.get("expected_mtime"),
+            )
+        except WorkLockError as exc:
+            return JSONResponse(_error_shape("cast.yaml", "work-lock-held", str(exc)), status_code=409)
         except FileNotFoundError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404
-            )
-        except Exception as exc:
-            return _cast_patch_error(exc, "cast.yaml")
-        try:
-            mtime, had_comments = _castmod.write_cast_guarded(
-                work_dir, new_cast, expected_mtime=body.get("expected_mtime")
-            )
+            return JSONResponse(_split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404)
         except _castmod.CastConflictError as exc:
             return JSONResponse(
                 {
@@ -1806,9 +1802,11 @@ def create_app(
             )
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
-        response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(old_cast, new_cast, read_draft(work_dir))
-        response["saved_comments"] = had_comments
+        response = _cast_payload(book_id, work_dir, after.cast, after.mtime, after.has_comments)
+        response["affected"] = _castmod.cast_impact(before.cast, after.cast, read_draft(work_dir))
+        response["saved_comments"] = before.has_comments
+        if ops is not None:
+            response["applied"] = len(ops)
         return JSONResponse(response)
 
     @app.patch("/api/books/{book_id}/cast")
@@ -1823,6 +1821,8 @@ def create_app(
             return bad  # type: ignore[return-value]
         body = payload or {}
         ops = body.get("ops")
+        if not preview:
+            return _save_cast(book_id, work_dir, body, ops=ops)
         try:
             current, current_mtime, _ = _castmod.read_cast_state(work_dir)
         except FileNotFoundError as exc:
@@ -1839,45 +1839,22 @@ def create_app(
                 response["errors"] = errors
             status = 404 if first.get("rule") == "cast-not-found" else 400
             return JSONResponse(response, status_code=status)
-        if preview:
-            if body.get("expected_mtime") != current_mtime:
-                return JSONResponse(
-                    _error_shape(
-                        "cast.yaml", "conflict", "The cast changed. Reload before editing."
-                    ),
-                    status_code=409,
-                )
-            impact = await asyncio.to_thread(
-                _castmod.cast_impact,
-                current,
-                staged,
-                read_draft(work_dir),
-                work_dir=work_dir,
-                models=_castmod.resolve_models_dir(root),
-            )
-            return JSONResponse(impact)
-        try:
-            mtime, had_comments = _castmod.write_cast_guarded(
-                work_dir, staged, expected_mtime=body.get("expected_mtime")
-            )
-        except _castmod.CastConflictError as exc:
+        if body.get("expected_mtime") != current_mtime:
             return JSONResponse(
-                {
-                    "file": "cast.yaml",
-                    "rule": "conflict",
-                    "message": str(exc),
-                    "current_mtime": exc.current_mtime,
-                    "cast": exc.current_cast,
-                },
+                _error_shape(
+                    "cast.yaml", "conflict", "The cast changed. Reload before editing."
+                ),
                 status_code=409,
             )
-        except Exception as exc:
-            return _cast_patch_error(exc, "cast.yaml")
-        response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(current, staged, read_draft(work_dir))
-        response["applied"] = len(ops or [])
-        response["saved_comments"] = had_comments
-        return JSONResponse(response)
+        impact = await asyncio.to_thread(
+            _castmod.cast_impact,
+            current,
+            staged,
+            read_draft(work_dir),
+            work_dir=work_dir,
+            models=_castmod.resolve_models_dir(root),
+        )
+        return JSONResponse(impact)
 
     @app.get("/api/books/{book_id}/cast/report")
     async def _cast_report(book_id: str) -> JSONResponse:

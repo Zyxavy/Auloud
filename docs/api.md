@@ -236,6 +236,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   expected_mtime (required number)}`; full replace, validated verbatim) ->
   cast payload plus `{affected: {quotes, chapters}, saved_comments}`.
   `409 {rule: "conflict", current_mtime, cast}` on a stale mtime.
+  Both PUT and PATCH return `409 work-lock-held` for a locked book or a
+  queued, running or paused desktop job. Saved keyed overrides must refer
+  to quotes in the current draft. Invalid keys return 400.
 - When `impact_preview` is true, send the same authenticated PATCH to
   `/api/books/{book_id}/cast?preview=true` to review the edit without saving.
   The response includes `quotes`, source `chapters`, changed `sentences`,
@@ -249,7 +252,7 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `set_first_person {value}`, `add_override {chapter, block, quote, speaker}
   | {match (regex), speaker}`, `remove_override {index} | {chapter, block,
   quote} | {match}` -> cast payload plus `{affected, applied}`. First error
-  wins (`404` only for `cast-not-found`, else `400`).
+  wins (`404` for `cast-not-found`, `409` for conflict or lock, otherwise `400`).
   Reassigning a quote replaces its existing keyed override. Regex overrides
   retain their order and apply when the keyed override is cleared.
 - `GET /api/books/{book_id}/cast/report` -> `200 {book_id, mtime,
