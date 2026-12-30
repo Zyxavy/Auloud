@@ -1522,6 +1522,7 @@ def main() -> None:
         return
 
     from cli_contract import capabilities, run
+    from cli_reports import register_reports
 
     args.remove("--json")
     machine = typer.Typer(add_completion=False, context_settings={"help_option_names": []})
@@ -1530,6 +1531,7 @@ def main() -> None:
     machine.command()(build)
     machine.command()(inspect)
     machine.command()(cli_render.review)
+    register_reports(machine)
 
     @machine.command("version")
     def json_version():

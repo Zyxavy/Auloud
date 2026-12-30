@@ -73,6 +73,7 @@ packages = []
 [tool.hatch.build.targets.wheel.force-include]
 "cli_render.py" = "scribe/cli_render.py"
 "cli_contract.py" = "scribe/cli_contract.py"
+"cli_reports.py" = "scribe/cli_reports.py"
 "cli.py" = "scribe/cli.py"
 "__main__.py" = "scribe/__main__.py"
 "draft.py" = "scribe/draft.py"

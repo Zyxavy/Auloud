@@ -168,7 +168,8 @@ def test_render_wins_lock_after_inventory(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cache_management, "acquire_work_lock", start_render)
     try:
-        _cli(tmp_path, "prune", "--max-gb", "0")
+        output = _cli(tmp_path, "prune", "--max-gb", "0")
+        assert "0 locked books" in output and "Skipped locked book one" in output
         assert path.exists() and held[0].path.exists()
     finally:
         for lock in held:

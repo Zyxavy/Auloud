@@ -19,6 +19,7 @@
 import json
 import sys
 from contextlib import redirect_stdout
+from dataclasses import dataclass
 
 import typer
 from typer._click.exceptions import UsageError
@@ -36,6 +37,13 @@ def capabilities() -> dict:
             "review": {"side_effects": ["export-clip", "write-decision"], "actions": ["list", "clip", "accept", "retry"]},
             "version": {"side_effects": []},
             "validate": {"side_effects": ["probe-audio"]},
+            "qc": {"side_effects": ["load-models", "write-report"]},
+            "export m4b": {"side_effects": ["run-ffmpeg", "write-export"]},
+            "export-m4b": {"side_effects": ["run-ffmpeg", "write-export"]},
+            "export audacity": {"side_effects": ["run-ffmpeg", "write-export"]},
+            "export-audacity": {"side_effects": ["run-ffmpeg", "write-export"]},
+            "cache stats": {"side_effects": []},
+            "cache prune": {"side_effects": ["evict-cache"]},
             "doctor": {"side_effects": ["probe-tools", "load-models"], "profiles": ["full", "build"]},
         },
         "bundle_versions": {"accepted": list(ALLOWED_SPEC_VERSIONS), "produced": ["1.1", "1.2", "1.3"]},
@@ -43,6 +51,12 @@ def capabilities() -> dict:
         "error_rules": ["usage", "invalid-bundle", "prerequisite-missing", "model-missing", "operational", "interrupted", "speech-review-required"],
         "reserved_rules": ["work-lock-held", "conflict", "draft-missing"],
     }
+
+
+@dataclass
+class Result:
+    data: dict
+    warnings: list[str]
 
 
 class Failure(Exception):
@@ -60,7 +74,11 @@ def run(machine: typer.Typer, args: list[str]) -> int:
     }
     try:
         with redirect_stdout(sys.stderr):
-            response["data"] = machine(args=args, standalone_mode=False, obj="json")
+            result = machine(args=args, standalone_mode=False, obj="json")
+        if isinstance(result, Result):
+            response.update(data=result.data, warnings=result.warnings)
+        else:
+            response["data"] = result
         code = 0
     except UsageError as exc:
         code = 2

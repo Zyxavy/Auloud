@@ -161,7 +161,24 @@ def _limit(max_gb: float | None) -> int:
     return int(max_gb * _GIB)
 
 
-def report(
+@dataclass
+class CacheReport:
+    loose: int
+    packed: int
+    disk_bytes: int
+    limit_bytes: int
+    locked_books: list[str]
+    initially_locked: int
+    problems: list[str]
+    remaining_bytes: int
+    dry_run: bool
+    would_remove: int = 0
+    estimated_reclaim_bytes: int = 0
+    removed: int = 0
+    reclaimed_bytes: int = 0
+
+
+def inspect_cache(
     root: Path,
     *,
     prune: bool = False,
@@ -169,7 +186,7 @@ def report(
     older_than_days: float | None = None,
     dry_run: bool = False,
     packed_only: bool = False,
-) -> str:
+) -> CacheReport:
     age_only = older_than_days is not None and max_gb is None
     limit = _limit(max_gb)
     cutoff = math.inf
@@ -179,11 +196,12 @@ def report(
         cutoff = time.time() - older_than_days * 86400
     before = inventory(root)
     packed = sum(item.packed for item in before.entries)
-    lines = [
-        f"{len(before.entries) - packed} loose, {packed} packed, {before.disk_bytes} bytes, "
-        f"{len(before.locked)} locked books"
-    ]
-    lines.extend(before.errors)
+    result = CacheReport(
+        loose=len(before.entries) - packed, packed=packed, disk_bytes=before.disk_bytes,
+        limit_bytes=limit, locked_books=sorted(cache.parent.name for cache in before.locked),
+        initially_locked=len(before.locked),
+        problems=before.errors, remaining_bytes=before.disk_bytes, dry_run=dry_run,
+    )
     remaining = before.disk_bytes
     if prune:
         selected: dict[Path, list[Entry]] = defaultdict(list)
@@ -200,23 +218,44 @@ def report(
             selected[item.cache].append(item)
             remaining -= item.size
         if dry_run:
-            count = sum(map(len, selected.values()))
-            estimate = before.disk_bytes - remaining
-            lines.append(f"Would remove {count} entries, estimated reclaim {estimate} bytes")
+            result.would_remove = sum(map(len, selected.values()))
+            result.estimated_reclaim_bytes = before.disk_bytes - remaining
             remaining = max(0, remaining)
         else:
-            removed = 0
             for cache, items in selected.items():
                 try:
-                    removed += _evict(cache, items)
+                    result.removed += _evict(cache, items)
                 except WorkLockError:
-                    lines.append(f"Skipped locked book {cache.parent.name}")
+                    result.locked_books.append(cache.parent.name)
                 except (OSError, sqlite3.Error) as exc:
-                    lines.append(f"{cache}: {exc}")
-            remaining = inventory(root).disk_bytes if selected else before.disk_bytes
+                    result.problems.append(f"{cache}: {exc}")
+            after = inventory(root) if selected else before
+            remaining = after.disk_bytes
+            result.reclaimed_bytes = before.disk_bytes - remaining
+            result.problems.extend(error for error in after.errors if error not in result.problems)
+    result.remaining_bytes = remaining
+    return result
+
+
+def report(root: Path, *, prune: bool = False, **options) -> str:
+    result = inspect_cache(root, prune=prune, **options)
+    lines = [
+        f"{result.loose} loose, {result.packed} packed, {result.disk_bytes} bytes, "
+        f"{result.initially_locked} locked books",
+        *result.problems,
+        *(f"Skipped locked book {book}" for book in result.locked_books[result.initially_locked:]),
+    ]
+    if prune:
+        if result.dry_run:
             lines.append(
-                f"Removed {removed} entries, reclaimed {before.disk_bytes - remaining} bytes"
+                f"Would remove {result.would_remove} entries, estimated reclaim "
+                f"{result.estimated_reclaim_bytes} bytes"
             )
+        else:
+            lines.append(
+                f"Removed {result.removed} entries, reclaimed {result.reclaimed_bytes} bytes"
+            )
+    remaining, limit = result.remaining_bytes, result.limit_bytes
     lines.append(
         f"{remaining} bytes remaining, {max(0, remaining - limit)} bytes over {limit} byte limit"
     )

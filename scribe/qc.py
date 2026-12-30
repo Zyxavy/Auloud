@@ -89,6 +89,7 @@ def transcribe_audio(audio_path, model_name: str = "tiny") -> str:
 class QCResult:
     report: dict[str, Any]
     output_path: Path
+    warnings: list[str]
 
 
 def _read_bundle(bundle: Path) -> tuple[dict[str, Any], list[Any]]:
@@ -110,6 +111,7 @@ def run_qc(bundle, model: str = "tiny", threshold: float = 0.15, output_path=Non
     chapter_results: list[dict[str, Any]] = []
     all_wers: list[float] = []
     flagged_chapters = 0
+    warnings = []
     total_sentences = 0
     flagged_sentences = 0
 
@@ -125,6 +127,8 @@ def run_qc(bundle, model: str = "tiny", threshold: float = 0.15, output_path=Non
         if audio_path is not None and audio_path.is_file():
             transcript = transcribe(audio_path, model=whisper_model)
             wer = compute_wer(text, transcript)
+        else:
+            warnings.append(f"Chapter {idx}: missing audio")
 
         text_path = bundle / "text" / f"ch{int(idx):03d}.json" if idx is not None else None
         sentences_list: list[dict[str, Any]] = []
@@ -153,8 +157,10 @@ def run_qc(bundle, model: str = "tiny", threshold: float = 0.15, output_path=Non
                             "flagged": flagged,
                         }
                     )
-            except (OSError, ValueError, KeyError):
-                pass
+            except (OSError, ValueError, KeyError) as exc:
+                warnings.append(f"Chapter {idx}: {exc}")
+        else:
+            warnings.append(f"Chapter {idx}: missing sentence text")
 
         flagged = wer > threshold
         if flagged:
@@ -194,4 +200,4 @@ def run_qc(bundle, model: str = "tiny", threshold: float = 0.15, output_path=Non
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    return QCResult(report=report, output_path=output_path)
+    return QCResult(report=report, output_path=output_path, warnings=warnings)
