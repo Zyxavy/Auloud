@@ -121,6 +121,29 @@ the built-in Kokoro palette and default pools. Names and aliases must be unique 
  {"op":"add_override","chapter":1,"block":0,"quote":1,"speaker":"Mira"}]
 ```
 
+## Narration and voice metadata
+
+Use `scribe narration ACTION BOOK_ID --workspace W --json` with a drafted book.
+All three actions report command `narration`. JSON files accept UTF-8 or
+`-` for standard input.
+
+* `show` returns `profile`, ordered `rules` and an opaque `revision`.
+* `matches --rules-file FILE [--chapters RANGE] [--pages RANGE]` accepts a
+  settings object or a rule array such as `[{"match":"Alice","say":"Al iss"}]`.
+  It returns `first_chapter` and one `counts` row per rule with `inside` and
+  `outside` occurrence totals and `other_chapters` containing outside hits.
+* `set --input FILE --expected-revision REV` replaces settings under the work
+  lock and returns the same fields as show. Omitted profile and rules default
+  to `default` and `[]`. Pronunciation changes speech only. Missing drafts,
+  stale revisions and busy locks return exit 1 with `draft-missing`, `conflict`
+  and `work-lock-held` respectively.
+
+`scribe voices --json [--engine kokoro|piper] [--models-dir DIR] [--voice ID]`
+returns `voices` with `name`, inferred `locale` and `gender`, `engine` and
+`source`. Kokoro (default) uses `archive` or the built-in `palette` fallback.
+Piper uses `discovered` for local model pairs and otherwise returns an empty
+array. Listing loads no inference model. Use the text CLI for `--sample`.
+
 ## Capabilities
 
 ```json
@@ -227,6 +250,20 @@ the built-in Kokoro palette and default pools. Names and aliases must be unique 
         "full",
         "build"
       ]
+    },
+    "narration show": {
+      "side_effects": []
+    },
+    "narration matches": {
+      "side_effects": []
+    },
+    "narration set": {
+      "side_effects": [
+        "write-narration"
+      ]
+    },
+    "voices": {
+      "side_effects": []
     }
   },
   "bundle_versions": {

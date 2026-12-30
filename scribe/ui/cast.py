@@ -77,11 +77,11 @@ from cast_edit import (
     validate_ops_atomic as validate_ops_atomic,
     mutate_cast as mutate_cast,
 )
+from tts.voices import PALETTE_VOICES, describe_voice
 from text.cast import (
     DEFAULT_FEMALE_VOICE,
     DEFAULT_MALE_VOICE,
     PALETTE_NARRATOR_VOICE,
-    CHARACTER_PALETTE,
 )
 from cast_review import (
     build_cast_stats as build_cast_stats,
@@ -106,22 +106,6 @@ SAMPLES_DIRNAME = "voice-samples"
 #: Quote picker page size default / hard cap (full novels have thousands).
 QUOTES_DEFAULT_PER_PAGE = 100
 QUOTES_MAX_PER_PAGE = 500
-
-#: Voice dropdown source for UI6: the D-036 palette only (the voices draft
-#: ever assigns, plus the legacy Slice 2 narrator). No model is loaded, so
-#: this stays fast and offline; :func:`available_voices` extends it to the
-#: full engine list whenever a models dir holds the archive.
-PALETTE_VOICES: tuple[str, ...] = tuple(
-    sorted(
-        {
-            PALETTE_NARRATOR_VOICE,
-            "af_heart",  # legacy Slice 2 narrator default (SW5 casts)
-            DEFAULT_FEMALE_VOICE,
-            DEFAULT_MALE_VOICE,
-            *CHARACTER_PALETTE,
-        }
-    )
-)
 
 #: Audition-clip voice names are strict (same guard style as book/job ids).
 _VOICE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -281,45 +265,6 @@ def find_cached_clip(
     if legacy is not None:
         return legacy, False
     return None, False
-
-
-#: Kokoro voice-prefix locales (first id letter; heuristic, display only).
-_VOICE_LOCALES = {
-    "a": "American",
-    "b": "British",
-    "e": "Spanish",
-    "h": "Hindi",
-    "i": "Italian",
-    "j": "Japanese",
-    "p": "Portuguese",
-    "z": "Chinese",
-}
-
-#: Kokoro voice-prefix genders (second id letter; heuristic, display only).
-_VOICE_GENDERS = {"f": "female", "m": "male"}
-
-
-def describe_voice(voice: str) -> dict[str, str]:
-    """``{name, locale, gender}`` from the voice id (display only).
-
-    Kokoro ids read from the two-letter prefix: ``af_bella`` American
-    female, ``bm_lewis`` British male, ``jf_alpha`` Japanese female,
-    ``zf_xiaoxiao`` Chinese female, ``im_nicola`` Italian male. Piper
-    model stems carry ``language_REGION`` instead (``en_US-ryan-low``):
-    those report the raw ``en-US`` tag with gender ``unknown`` (voices
-    ship no gender metadata). Unknown prefixes stay ``unknown`` rather
-    than failing; the audition never depends on these hints.
-    """
-    import re as _re
-
-    name = str(voice or "")
-    piper = _re.match(r"^([A-Za-z]{2})_([A-Za-z]{2})-", name)
-    if piper is not None:
-        return {"name": name, "locale": f"{piper.group(1)}-{piper.group(2)}", "gender": "unknown"}
-    prefix = name.split("_", 1)[0].lower() if "_" in name else name[:2].lower()
-    locale = _VOICE_LOCALES.get(prefix[:1], "unknown") if prefix else "unknown"
-    gender = _VOICE_GENDERS.get(prefix[1:2], "unknown") if len(prefix) >= 2 else "unknown"
-    return {"name": name, "locale": locale, "gender": gender}
 
 
 def palette_details() -> list[dict[str, str]]:

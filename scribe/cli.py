@@ -1530,6 +1530,10 @@ def main() -> None:
     from cli_cast import cast
 
     machine.add_typer(cast, name="cast")
+    from cli_narration import narration, voices as voice_metadata
+
+    machine.add_typer(narration, name="narration")
+    machine.command("voices")(voice_metadata)
     machine.add_typer(books, name="books")
     machine.command()(transfer)
     machine.command()(capabilities)

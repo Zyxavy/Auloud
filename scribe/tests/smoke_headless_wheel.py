@@ -67,3 +67,17 @@ with tempfile.TemporaryDirectory() as temp:
             cwd=root, env=env,
         )
         assert json.loads(raw)["data"]["cast_revision"]
+    args = ["demo", "--workspace", str(workspace), "--json"]
+    settings = json.loads(subprocess.check_output(
+        [console, "narration", "show", *args], cwd=root, env=env
+    ))["data"]
+    saved = json.loads(subprocess.check_output(
+        [console, "narration", "set", *args, "--input", "-", "--expected-revision", settings["revision"]],
+        cwd=root, env=env, input=b'{"profile":"natural"}',
+    ))
+    assert saved["data"]["profile"] == "natural"
+    voices = json.loads(subprocess.check_output(
+        [python, "-m", "scribe", "voices", "--json"], cwd=root, env=env
+    ))
+    assert {row["source"] for row in voices["data"]["voices"]} == {"palette"}
+    print("Headless wheel passed books, narration and voice discovery")
