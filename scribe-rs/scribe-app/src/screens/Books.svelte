@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { authedFetch, del, parseError, post } from "../lib/api/client.ts";
   import type { Job, UploadResult } from "../lib/api/types.ts";
-  import { pickBook } from "../lib/dialog.ts";
+  import { onBookDrop, pickBook, takeDroppedBook } from "../lib/dialog.ts";
   import { invoke, type ShellSettings } from "../lib/tauri.ts";
   import Cast from "./Cast.svelte";
   import Render from "./Render.svelte";
@@ -47,12 +47,20 @@
     if (await requests.refreshDetail()) await focusFirst("detail-heading");
   }
 
-  async function addBook() {
+  let addButton: HTMLButtonElement;
+  onMount(() => {
+    const listener = onBookDrop(() => {
+      if (addButton?.getClientRects().length) void addBook(takeDroppedBook);
+    });
+    return () => { void listener.then((stop) => stop()); };
+  });
+
+  async function addBook(read = pickBook) {
     if (adding) return;
     adding = true;
     note = "";
     try {
-      const picked = await pickBook();
+      const picked = await read();
       if (!picked) return;
       const form = new FormData();
       form.append("file", new Blob([picked.bytes]), picked.name);
@@ -62,8 +70,9 @@
       const done = JSON.parse(text) as UploadResult;
       note = `Added ${done.filename}: drafting`;
       await requests.refresh();
+      requests.select(done.book_id);
     } catch (err) {
-      note = err instanceof Error ? `Could not add the book: ${err.message}` : "Could not add the book";
+      note = typeof err === "string" ? err : err instanceof Error ? `Could not add the book: ${err.message}` : "Could not add the book";
     } finally {
       adding = false;
     }
@@ -122,7 +131,8 @@
 <section class="books" aria-labelledby="books-heading">
   <header class="books-header">
     <h2 id="books-heading">Books</h2>
-    <button id="add-book" class="primary" type="button" onclick={addBook} aria-disabled={adding}>{adding ? "Adding book…" : "Add book"}</button>
+    <button bind:this={addButton} id="add-book" class="primary" type="button" onclick={() => addBook()} aria-disabled={adding}>{adding ? "Adding book…" : "Add book"}</button>
+    <span>Or drop an EPUB or PDF here</span>
   </header>
   {#if loadError}
     <div class="recovery">

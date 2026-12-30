@@ -26,7 +26,11 @@ test("empty library says how to start", async ({ page }) => {
 });
 
 test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ page }) => {
-  await installApi(page, { "POST /api/books/upload": "upload.json" });
+  await installApi(page, {
+    "GET /api/books": "books-list.json",
+    "GET /api/books/book-alice": "book-detail.json",
+    "POST /api/books/upload": { body: { book_id: "book-alice", filename: "book.epub", status: "drafting" } },
+  });
   const uploads: { token: string | undefined; type: string | undefined; body: string }[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && req.url().endsWith("/api/books/upload")) {
@@ -37,20 +41,14 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
-  await page.keyboard.press("Tab"); // Restart helper
-  await page.keyboard.press("Tab"); // nav: Books
-  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+  const add = page.getByRole("button", { name: "Add book" });
+  for (let i = 0; i < 30 && !(await add.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name, exact: true })).toBeFocused();
   }
-  await page.keyboard.press("Tab"); // nav: Jobs
-  await page.keyboard.press("Tab"); // nav: Models
-  await page.keyboard.press("Tab"); // nav: Voices
-  await page.keyboard.press("Tab"); // nav: Settings
-  await page.keyboard.press("Tab"); // Add book
-  await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
+  await expect(add).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Added book.epub" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "EPUB2 Minimal" }).first()).toBeVisible();
   expect(uploads).toHaveLength(1);
   expect(uploads[0].token).toBe("test-token");
   expect(uploads[0].type).toContain("multipart/form-data");

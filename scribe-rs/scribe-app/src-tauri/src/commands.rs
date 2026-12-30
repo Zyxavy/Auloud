@@ -372,6 +372,8 @@ const MAX_BOOK_BYTES: u64 = 100 * 1024 * 1024;
 /// Bytes of a picked book. Only .epub and .pdf files up to `cap` are read.
 /// Errors name no path.
 fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -379,13 +381,61 @@ fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
     if !matches!(ext.as_deref(), Some("epub" | "pdf")) {
         return Err("only .epub and .pdf files can be added".to_owned());
     }
-    let len = std::fs::metadata(path)
-        .map_err(|_| "could not read the file".to_owned())?
-        .len();
-    if len > cap {
+    let unreadable = || "could not read the file".to_owned();
+    let meta = path.symlink_metadata().map_err(|_| unreadable())?;
+    if !meta.is_file() {
+        return Err("Choose a regular book file".to_owned());
+    }
+    if meta.len() > cap {
         return Err("file is larger than 100 MiB".to_owned());
     }
-    std::fs::read(path).map_err(|_| "could not read the file".to_owned())
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(path)
+        .and_then(|file| file.take(cap + 1).read_to_end(&mut bytes))
+        .map_err(|_| unreadable())?;
+    if bytes.len() as u64 > cap {
+        return Err("file is larger than 100 MiB".to_owned());
+    }
+    Ok(bytes)
+}
+
+#[derive(Default)]
+pub struct BookDrop(Mutex<Option<(PathBuf, std::time::Instant)>>);
+
+impl BookDrop {
+    pub fn receive(&self, paths: &[PathBuf]) {
+        *self.0.lock().unwrap() = match paths {
+            [path] => Some((path.clone(), std::time::Instant::now())),
+            _ => None,
+        };
+    }
+
+    fn take(&self) -> Result<PathBuf, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|(_, when)| when.elapsed().as_secs() < 5)
+            .map(|(path, _)| path)
+            .ok_or_else(|| "Drop one EPUB or PDF at a time".to_owned())
+    }
+}
+
+fn framed_book(path: &Path) -> Result<Vec<u8>, String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("book");
+    read_book(path, MAX_BOOK_BYTES).map(|bytes| frame(name, bytes))
+}
+
+/// Only a native window event can supply the path. Webview events can be forged.
+#[tauri::command]
+pub async fn take_dropped_book(
+    pending: tauri::State<'_, BookDrop>,
+) -> Result<tauri::ipc::Response, String> {
+    let path = pending.take()?;
+    tauri::async_runtime::spawn_blocking(move || framed_book(&path))
+        .await
+        .map_err(|_| "could not read the file".to_owned())?
+        .map(tauri::ipc::Response::new)
 }
 
 /// Wire format of `pick_book`: 4-byte big-endian name length, the UTF-8 file
@@ -415,12 +465,7 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
         let path = picked
             .into_path()
             .map_err(|_| "could not read the file".to_owned())?;
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("book")
-            .to_owned();
-        read_book(&path, MAX_BOOK_BYTES).map(|bytes| frame(&name, bytes))
+        framed_book(&path)
     })
     .await
     .map_err(|_| "could not read the file".to_owned())?
@@ -495,6 +540,18 @@ mod tests {
     }
 
     #[test]
+    fn a_native_drop_authorizes_one_read_of_one_path() {
+        let pending = BookDrop::default();
+        assert!(pending.take().is_err());
+        let path = PathBuf::from("a.pdf");
+        pending.receive(std::slice::from_ref(&path));
+        assert_eq!(pending.take().unwrap(), path);
+        assert!(pending.take().is_err());
+        pending.receive(&[path.clone(), path]);
+        assert!(pending.take().is_err());
+    }
+
+    #[test]
     fn read_book_accepts_only_book_files() {
         let dir = std::env::temp_dir().join(format!("auloud-readbook-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -512,6 +569,15 @@ mod tests {
         let err = read_book(&epub, 4).unwrap_err();
         assert!(!err.contains("auloud-readbook"), "{err}");
         assert!(read_book(&epub, 5).is_ok());
+        let folder = dir.join("folder.pdf");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(framed_book(&folder).is_err());
+        let large = dir.join("large.pdf");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(MAX_BOOK_BYTES + 1)
+            .unwrap();
+        assert!(framed_book(&large).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
