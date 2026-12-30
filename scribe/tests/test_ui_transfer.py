@@ -327,6 +327,49 @@ def _make_valid_transfer_book(tmp_path: Path) -> tuple[Path, str]:
     return ws, book_id
 
 
+@pytest.mark.parametrize("force", [False, True])
+def test_interrupted_transfer_keeps_overwrite_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: bool
+) -> None:
+    from ui.jobs import JobManager, job_dir
+
+    ws, book_id = _make_valid_transfer_book(tmp_path)
+    dest = tmp_path / "usb"
+    dest.mkdir()
+    client, token = _api_client(ws)
+    headers = _auth(token)
+    with monkeypatch.context() as patch:
+        patch.setattr(JobManager, "_pump_queue", lambda self: None)
+        response = client.post(
+            f"/api/books/{book_id}/transfer",
+            json={"destination": str(dest), "force": force},
+            headers=headers,
+        )
+        job_id = response.json()["job_id"]
+    job_file = job_dir(ws, job_id) / "job.json"
+    job = json.loads(job_file.read_text(encoding="utf-8"))
+    job["state"] = "interrupted"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+
+    source = ws / "bundles" / "b1"
+    shutil.copytree(source, dest / "b1")
+    manifest = dest / "b1" / "manifest.json"
+    existing = json.loads(manifest.read_text(encoding="utf-8"))
+    existing["title"] = "Another copy"
+    manifest.write_text(json.dumps(existing), encoding="utf-8")
+    before = manifest.read_bytes()
+
+    client.post(f"/api/jobs/{job_id}/resume", headers=headers).raise_for_status()
+    final = _wait_job(client, job_id, headers, {"done", "failed"})
+    if force:
+        assert final["state"] == "done"
+        assert manifest.read_bytes() == (source / "manifest.json").read_bytes()
+    else:
+        assert manifest.read_bytes() == before
+        assert final["state"] == "failed"
+        assert final["error"]["rule"] == "exists"
+
+
 def test_transfer_destination_inside_workspace_rejected(tmp_path: Path) -> None:
     ws, book_id = _make_valid_transfer_book(tmp_path)
     client, token = _api_client(ws)

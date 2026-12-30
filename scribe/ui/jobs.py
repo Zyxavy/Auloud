@@ -1789,8 +1789,6 @@ class JobManager:
                 f"{job_id}: bad-state: only paused, interrupted, failed or cancelled resume"
             )
         if job.get("kind") == TRANSFER_KIND:
-            # Transfers take no book lock (read-only source, outside dest);
-            # a retry overwrites the partial copy, so force the rerun.
             # Re-validate first: a moved drive or edited job must refuse
             # here, before anything is queued that could delete it.
             try:
@@ -1807,7 +1805,6 @@ class JobManager:
             job["pid"] = None
             job["exit"] = None
             job["error"] = None
-            job["force"] = True
             self._save(job)
             self._pump_queue()
             loaded = self._load(job_id)
