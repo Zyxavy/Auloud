@@ -91,6 +91,12 @@ export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
   else if (detail.validation_status === "needs_revalidation") validate = ["pending", "audio needs checking"];
   else if (detail.valid) validate = ["done", "audio checks passed"];
   else validate = ["failed", "audio check failed"];
+  const receipts = detail.bundles.flatMap((bundle) => bundle.receipts ?? []);
+  let transfer = "not sent to tablet";
+  if (detail.on_tablet) transfer = "on tablet";
+  else if (receipts.some((r) => r.current && r.status !== "copied")) transfer = "some audiobooks received";
+  else if (receipts.some((r) => r.status !== "copied")) transfer = "previous version sent";
+  else if (receipts.some((r) => r.current)) transfer = "copied to folder";
   return [
     { label: "extract", status: ok(detail.total_sentences > 0), note: `${detail.total_sentences} sentences` },
     { label: "draft", status: draft[0], note: draft[1] },
@@ -101,6 +107,6 @@ export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
     },
     { label: "render", status: ok(!noBundles), note: noBundles ? "no audio yet" : `${detail.bundles.length} ${detail.bundles.length === 1 ? "audiobook" : "audiobooks"}` },
     { label: "validate", status: validate[0], note: validate[1] },
-    { label: "transfer", status: ok(detail.on_tablet), note: detail.on_tablet ? "on tablet" : "not transferred" },
+    { label: "transfer", status: ok(detail.on_tablet), note: transfer },
   ];
 }

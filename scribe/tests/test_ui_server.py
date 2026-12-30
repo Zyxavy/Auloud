@@ -288,6 +288,7 @@ def test_skeleton_routes_are_minimal(tmp_path: Path) -> None:
         "/api/books/{book_id}/quotes",
         "/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/scene",
         "/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest",
+        "/api/books/{book_id}/receipts",
         "/api/books/{book_id}/speech/{identity}/{action}",
         "/api/books/{book_id}/transfer",
         "/api/books/{book_id}/validate",

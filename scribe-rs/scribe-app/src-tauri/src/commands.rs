@@ -203,13 +203,26 @@ fn bundle_dir(workspace: &Path, bundle: &str) -> Result<PathBuf, String> {
 static WIFI_SEND: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
+pub fn tablet_address() -> String {
+    Settings::tablet_address()
+}
+
+#[derive(Serialize)]
+pub struct TabletReceipt {
+    book_id: String,
+    title: String,
+    status: send::ReceiveStatus,
+}
+
+#[tauri::command]
 pub async fn send_bundle(
     host: tauri::State<'_, Arc<Host>>,
     bundle: String,
+    expected_id: String,
     address: String,
     code: String,
     progress: tauri::ipc::Channel<String>,
-) -> Result<String, String> {
+) -> Result<TabletReceipt, String> {
     let workspace = host.workspace();
     tauri::async_runtime::spawn_blocking(move || {
         let _send = WIFI_SEND
@@ -219,7 +232,15 @@ pub async fn send_bundle(
         match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
             progress.send(phase).ok();
         }) {
-            SendOutcome::Sent { title, status, .. } => Ok(status.message(&title)),
+            SendOutcome::Sent { book_id, title, status } => {
+                if book_id != expected_id {
+                    return Err("The tablet reported a different audiobook.".to_owned());
+                }
+                if !address.contains(&code) {
+                    let _ = Settings::remember_tablet(&address);
+                }
+                Ok(TabletReceipt { book_id, title, status })
+            }
             SendOutcome::Failed(message) => Err(message),
         }
     })

@@ -2233,6 +2233,30 @@ def create_app(
             drives = []
         return {"drives": drives}
 
+    @app.post("/api/books/{book_id}/receipts")
+    def _receipt(book_id: str, payload: dict[str, Any]) -> JSONResponse:
+        from .transfer import TABLET_STATUSES, write_transfer_record
+
+        destination = payload.get("destination")
+        if (payload.get("status") not in TABLET_STATUSES
+                or not isinstance(destination, str) or not destination.strip()):
+            return JSONResponse(_error_shape(book_id, "bad-request", "Invalid receipt"), status_code=400)
+        try:
+            detail = get_book_detail(root, book_id)
+        except (KeyError, ValueError):
+            return JSONResponse(_error_shape(book_id, "book-not-found", "Unknown book"), status_code=404)
+        for bundle in detail["bundles"]:
+            if (bundle["valid"] and bundle["path"] == payload.get("bundle")
+                    and bundle["id"] == payload.get("book_id")
+                    and bundle["revision"] and bundle["revision"] == payload.get("revision")):
+                receipt = write_transfer_record(root, book_id, {
+                    "bundle_id": bundle["id"], "bundle_path": bundle["path"],
+                    "revision": bundle["revision"], "destination": destination.strip(),
+                    "status": payload["status"],
+                })
+                return JSONResponse({**receipt, "current": True})
+        return JSONResponse(_error_shape(book_id, "export-mismatch", "Check the export again"), status_code=409)
+
     @app.post("/api/books/{book_id}/transfer")
     async def _transfer(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Copy the book's valid bundle to an outside destination (202+job).
@@ -2245,7 +2269,7 @@ def create_app(
         ``exists`` unless ``force`` is true (explicit overwrite of that one
         dir only). Progress polls via ``GET /api/jobs/{job_id}``
         (``bytes_copied``/``bytes_total``); verification is size + sha256
-        per file and the record owns the On-tablet chip.
+        per file. A folder copy does not establish tablet delivery.
         """
         from .books import check_book_id
 

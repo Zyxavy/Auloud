@@ -351,6 +351,22 @@ the overlay manifest is valid and removal is clear.
   client pin).
 - `GET /api/drives` -> `200 {drives: [{path, removable}]}` (removable only;
   `[]` off Windows or on any failure, never an error).
+- Book detail and validation add `revision` (opaque file snapshot digest),
+  `size_bytes`, `source_start`, `source_end` (one-based), and `receipts` to
+  each bundle. A missing snapshot gives null revision and size and cannot
+  establish delivery. Each receipt has `bundle_path, bundle_id, revision,
+  destination, time, status, current`. Status is `copied` for a verified
+  folder copy or `received | updated | duplicate` for a tablet. Keep the
+  latest success per export path, ID, destination and transport. A stale
+  tablet revision means Previous version sent. Book `on_tablet` requires
+  a current tablet receipt for every mapped export. The existing `transfer`
+  stays the last folder record, including legacy records without revisions.
+- `POST /api/books/{book_id}/receipts` (token required) accepts
+  `{bundle, revision, destination, book_id, title, status}`. The URL names
+  the source book. The body combines the selected relative path, revision
+  and address with the tablet response. A mismatched tablet ID, changed
+  revision or invalid export returns 409. Unknown outcomes return 400.
+  Success returns the receipt. Never include the pairing code.
 - `POST /api/books/{book_id}/transfer` (token required; `{destination
   (required absolute path), force? default false, bundle?}`; copies to
   `<destination>/<bundle-dirname>` with per-file size+hash verify) ->

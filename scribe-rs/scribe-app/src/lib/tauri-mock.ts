@@ -16,6 +16,7 @@ let shellSettings: ShellSettings = { workspace: "Demo workspace", device: "auto"
 
 export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
+    case "tablet_address": return "";
     case "setup_needed":
       return query.get("setup") === "missing";
     case "licenses":

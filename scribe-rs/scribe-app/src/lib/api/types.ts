@@ -52,6 +52,11 @@ export interface ChapterEntry {
 }
 
 export interface BundleEntry {
+  revision?: string | null;
+  size_bytes?: number | null;
+  source_start?: number;
+  source_end?: number;
+  receipts?: { destination: string; status: "received" | "updated" | "duplicate" | "copied"; current: boolean }[];
   id: string;
   path: string;
   chapters: number;

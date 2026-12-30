@@ -32,9 +32,7 @@ metachars rejected). Copies run in a background thread as a ``transfer``
 job with the same ``job.json`` shape as builds (polled via
 ``GET /api/jobs/{id}`` for bytes progress), then verified size + sha256
 per file. A transfer record (destination, time, manifest id, verification
-outcome) lives in ``<workspace>/.scribe-transfers.json``; the On-tablet
-chip reads it and requires the recorded bundle id to still match a mapped
-bundle (a rebuild with a new id clears the chip).
+outcome) lives in ``<workspace>/.scribe-transfers.json``. Tablet receipts are separate from folder verification.
 
 Drives use stdlib ``ctypes`` only (``GetLogicalDrives`` +
 ``GetDriveTypeW`` on Windows; no ``wmic``, no subprocess, no new
@@ -47,6 +45,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from threading import Lock
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -359,78 +358,89 @@ def _save_records(root: Path, records: dict[str, Any]) -> None:
     path = root / TRANSFERS_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(records, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    try:
+        tmp.write_text(json.dumps(records, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        logger.warning("Could not save transfer records: %s", exc)
+        raise
+
+
+_record_lock = Lock()
+TABLET_STATUSES = ("received", "updated", "duplicate")
+
+
+def export_metadata(bundle: Path) -> dict[str, Any]:
+    from bundle.verdict import snapshot
+
+    state = snapshot(bundle)
+    if state is None:
+        return {"revision": None, "size_bytes": None}
+    return {
+        "revision": hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest(),
+        "size_bytes": sum(info[0] for info in state["files"].values()),
+    }
 
 
 def write_transfer_record(
-    workspace: Path | str,
-    book_id: str,
-    record: dict[str, Any],
+    workspace: Path | str, book_id: str, record: dict[str, Any]
 ) -> dict[str, Any]:
-    """Persist one book's transfer record (atomic tmp+replace).
-
-    Record shape: ``{destination, time, bundle_id, bundle_path, verified,
-    bytes_total}``. Returns the stored record. A write failure is logged and
-    re-raised as ``OSError``, so the caller can fail the job rather than
-    report a transfer whose On-tablet state was never saved.
-    """
-    root = Path(workspace).resolve()
-    try:
-        current = read_transfers(root)
-    except Exception:
-        current = {}
-    if not isinstance(current, dict):
-        current = {}
-    stored = dict(record)
-    stored["time"] = stored.get("time") or _now_iso()
-    current[str(book_id)] = stored
-    try:
-        _save_records(root, current)
-    except OSError as exc:
-        logger.warning("transfer record for %s not saved: %s", book_id, exc)
-        raise
-    return stored
+    stored = {**record, "time": record.get("time") or _now_iso()}
+    with _record_lock:
+        records = read_transfers(workspace)
+        previous = records.get(book_id)
+        if not isinstance(previous, dict):
+            previous = {}
+        receipts = previous.get("receipts", [])
+        tablet = stored.get("status") in TABLET_STATUSES
+        entry = previous if tablet else stored
+        if tablet or stored.get("verified"):
+            receipt = {key: stored.get(key) for key in (
+                "bundle_path", "bundle_id", "revision", "destination", "time"
+            )}
+            receipt["status"] = stored["status"] if tablet else "copied"
+            receipts = [r for r in receipts if not (
+                r["bundle_path"] == receipt["bundle_path"]
+                and r["bundle_id"] == receipt["bundle_id"]
+                and r["destination"] == receipt["destination"]
+                and (r["status"] in TABLET_STATUSES) == tablet
+            )]
+            receipts.append(receipt)
+        records[book_id] = {**entry, "receipts": receipts}
+        _save_records(Path(workspace), records)
+    return receipt if tablet else stored
 
 
 def delete_transfer_record(workspace: Path | str, book_id: str) -> bool:
-    """Drop one book's transfer record (atomic tmp+replace).
-
-    Returns True when a record existed. A failed write is logged and re-raised
-    as ``OSError``.
-    """
-    root = Path(workspace).resolve()
-    try:
-        current = read_transfers(root)
-    except Exception:
-        return False
-    if not isinstance(current, dict) or str(book_id) not in current:
-        return False
-    del current[str(book_id)]
-    try:
-        _save_records(root, current)
-    except OSError as exc:
-        logger.warning("transfer record for %s not removed: %s", book_id, exc)
-        raise
-    return True
+    with _record_lock:
+        records = read_transfers(workspace)
+        if book_id not in records:
+            return False
+        del records[book_id]
+        _save_records(Path(workspace), records)
+        return True
 
 
-def is_on_tablet(record: dict[str, Any] | None, mapped_bundle_ids: list[str]) -> bool:
-    """True when ``record`` marks this book On tablet (id-match required).
+def folder_record(record: dict[str, Any] | None) -> dict[str, Any] | None:
+    if isinstance(record, dict) and "destination" in record:
+        return {k: v for k, v in record.items() if k != "receipts"}
+    return None
 
-    The recorded ``bundle_id`` must equal one of the book's current mapped
-    bundle manifest ids and ``verified`` must be true. A rebuild writes a
-    new manifest id, so the stale record stops matching and the chip
-    clears (no silent carry-over).
-    """
-    if not isinstance(record, dict):
-        return False
-    if not record.get("verified"):
-        return False
-    bundle_id = record.get("bundle_id")
-    if not isinstance(bundle_id, str) or not bundle_id:
-        return False
-    return bundle_id in mapped_bundle_ids
+
+def is_on_tablet(record: dict[str, Any] | None, bundles: list[dict[str, Any]]) -> bool:
+    """Attach matching receipts and report whether all exports reached a tablet."""
+    receipts = record.get("receipts", []) if isinstance(record, dict) else []
+    delivered = []
+    for bundle in bundles:
+        bundle["receipts"] = [
+            {**r, "current": bool(bundle["revision"] and r["revision"] == bundle["revision"])}
+            for r in receipts
+            if r["bundle_id"] == bundle["id"] and r["bundle_path"] == bundle["path"]
+        ]
+        delivered.append(any(
+            r["current"] and r["status"] in TABLET_STATUSES for r in bundle["receipts"]
+        ))
+    return bool(delivered) and all(delivered)
 
 
 def open_folder(path_str: str, *, opener: Callable[[str], None] | None = None) -> str:

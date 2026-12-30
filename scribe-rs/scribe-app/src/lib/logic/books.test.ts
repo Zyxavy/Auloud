@@ -83,6 +83,19 @@ const detail = (over: Partial<BookDetail>): BookDetail =>
 const stateOf = (steps: ReturnType<typeof stepper>, label: string) => steps.find((s) => s.label === label)?.status;
 const bundle = (valid: boolean) => ({ id: "b1", path: "bundles/b1", chapters: 1, duration_ms: 60000, valid, errors: [] });
 
+test("the transfer step distinguishes partial, stale and folder receipts", () => {
+  for (const [status, current, note] of [
+    ["received", true, "some audiobooks received"],
+    ["updated", false, "previous version sent"],
+    ["copied", true, "copied to folder"],
+  ] as const) {
+    const receipts = [{ status, current, destination: "target" }];
+    const steps = stepper(detail({ bundles: [{ ...bundle(true), receipts }, bundle(true)] }), false);
+    assert.equal(steps.find((s) => s.label === "transfer")?.note, note);
+    assert.equal(stateOf(steps, "transfer"), "pending");
+  }
+});
+
 test("an unchecked bundle keeps the check pending even with another verified bundle", () => {
   const mixed = { valid: true, validation_status: "needs_revalidation" } as const;
   assert.equal(bookStatus(book({ ...mixed, bundles: 2 })), "Audio needs checking");

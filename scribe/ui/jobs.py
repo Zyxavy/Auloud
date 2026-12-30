@@ -1133,6 +1133,7 @@ class JobManager:
         from .transfer import (
             TRANSFERS_FILENAME,
             copy_bundle_with_hashes,
+            export_metadata,
             verify_transfer,
             write_transfer_record,
         )
@@ -1243,6 +1244,7 @@ class JobManager:
                 pass
 
         try:
+            revision = export_metadata(src)["revision"]
             copy_bundle_with_hashes(src, staging, progress_cb=_progress, cancel_cb=_cancelled)
         except InterruptedError:
             current = self._load(job_id) or job
@@ -1364,13 +1366,13 @@ class JobManager:
                         "bundle_path": bundle_rel,
                         "bundle_id": str(job.get("bundle_id") or ""),
                         "verified": True,
+                        "revision": revision,
                         "bytes_total": current.get("bytes_total"),
                         "job_id": job_id,
                     },
                 )
             except OSError as exc:
-                # The copy verified, but without the record the On-tablet chip
-                # can never light: fail the job so the reason is visible.
+                # A verified copy still needs a durable folder record.
                 self._finish_failed(
                     current,
                     folder,

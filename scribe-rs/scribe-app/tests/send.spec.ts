@@ -9,6 +9,7 @@ async function open(page: Page, extra: Record<string, Answer> = {}) {
   await installApi(page, {
     "GET /api/books": "books-list.json",
     "POST /api/books/book-alice/validate": "validate.json",
+    "POST /api/books/book-alice/receipts": { body: { current: true } },
     "GET /api/books/book-alice": { body: { ...fixture("book-detail.json"), id: "book-alice", bundles: [bundle] } },
     ...extra,
   });
@@ -23,11 +24,18 @@ test("send from the keyboard and clear the pairing code", async ({ page }) => {
   await send.getByLabel("Tablet address").focus();
   await page.keyboard.type("192.168.1.5");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
   await page.keyboard.type("012345");
   expect(await send.getByLabel("Pairing code").evaluate((input: HTMLInputElement) => input.validationMessage)).toBe("");
   await page.keyboard.press("Tab");
   await expect(send.getByRole("button", { name: "Send over Wi-Fi" })).toBeFocused();
+  const receipt = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/receipts"));
   await page.keyboard.press("Enter");
+  expect((await receipt).postDataJSON()).toEqual({
+    book_id: bundle.id, bundle: bundle.path, revision: bundle.revision,
+    destination: "192.168.1.5", status: "received", title: "demo bundle",
+  });
   await expect(send).toContainText("Received demo bundle");
   await expect(send.getByLabel("Pairing code")).toHaveValue("");
   await send.screenshot({ path: "tests/screenshots/send.png" });
@@ -42,6 +50,7 @@ test("Wi-Fi refuses a failed selection even when a different bundle passes", asy
   });
   await send.getByLabel("Tablet address").fill("192.168.1.5");
   await send.getByLabel("Pairing code").fill("012345");
+  await send.getByRole("checkbox", { name: /checked this address/ }).check();
   await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
   await expect(send).toContainText("The selected audiobook did not pass its checks");
   await expect(send.getByLabel("Pairing code")).toHaveValue("");

@@ -43,9 +43,7 @@ Status chips (all derived from files; this module never triggers work):
   ``events.jsonl`` tail when present (cached+rendered over the script
   sentence total, clamped 0-100); otherwise the chip is bare.
 - Valid: any mapped bundle passes :func:`bundle.validate.validate_bundle`.
-- On tablet (UI8): the ``.scribe-transfers.json`` record with a matching
-  bundle manifest id and ``verified`` true (a rebuild with a new id clears
-  the chip; no match means False).
+- On tablet: all mapped exports have current tablet receipts.
 
 Draft-as-job seam (UI4 owns the machinery): the upload route saves the file
 and creates a draft job; progress persists as ``events.jsonl`` in the work
@@ -513,17 +511,10 @@ def scan_books(
 
     books: dict[str, dict[str, Any]] = {}
     statuses: dict[str, list[str]] = {}
-    bundle_ids: dict[str, list[str]] = {}
-    try:
-        from .transfer import is_on_tablet as _is_on_tablet
-        from .transfer import read_transfers as _read_transfers
+    from .transfer import export_metadata, folder_record, is_on_tablet, read_transfers
 
-        transfer_records = _read_transfers(root)
-        if not isinstance(transfer_records, dict):
-            transfer_records = {}
-    except Exception:
-        transfer_records = {}
-        _is_on_tablet = None  # type: ignore[assignment]
+    exports = {}
+    transfer_records = read_transfers(root)
 
     def _ensure(book_id: str) -> dict[str, Any]:
         entry = books.get(book_id)
@@ -653,9 +644,11 @@ def scan_books(
             entry["bundles"] = int(entry["bundles"]) + 1
             if status == "verified":
                 entry["valid"] = True
-            bundle_ids.setdefault(target, [])
-            if manifest_id not in bundle_ids[target]:
-                bundle_ids[target].append(manifest_id)
+            if transfer_records.get(target):
+                exports.setdefault(target, []).append({
+                    "id": manifest_id, "path": child.relative_to(root).as_posix(),
+                    **export_metadata(child),
+                })
 
     # In-memory draft states for books with no work dir yet (just uploaded).
     for book_id, job in jobs.items():
@@ -671,23 +664,11 @@ def scan_books(
             entry["source_file"] = filename
             entry["title"] = Path(filename).stem
 
-    # UI8 transfer records: On tablet only with a matching bundle id.
     for book_id, entry in books.items():
         entry["validation_status"] = _book_status(statuses.get(book_id, []))
         record = transfer_records.get(book_id)
-        if not isinstance(record, dict):
-            entry["on_tablet"] = False
-            entry["transfer"] = None
-            continue
-        entry["transfer"] = dict(record)
-        try:
-            entry["on_tablet"] = bool(
-                _is_on_tablet(record, bundle_ids.get(book_id, []))
-                if _is_on_tablet is not None
-                else False
-            )
-        except Exception:
-            entry["on_tablet"] = False
+        entry["transfer"] = folder_record(record)
+        entry["on_tablet"] = is_on_tablet(record, exports.get(book_id, []))
 
     ordered = sorted(books.values(), key=lambda b: str(b["title"]).lower())
     # Drafting books without files sort with the rest; chips stay False.
@@ -731,6 +712,8 @@ def get_book_detail(
         or book_id in jobs
         or any((_book_id_for_source(p) or (None,))[0] == book_id for p in find_source_files(root))
     )
+    from .transfer import export_metadata, folder_record, get_transfer_record, is_on_tablet
+
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
@@ -764,12 +747,19 @@ def get_book_detail(
                 rel = child.relative_to(root).as_posix()
             except ValueError:
                 rel = child.name
+            indices = [
+                c.get("source_index", i) for i, c in enumerate(chapters_raw or [], 1)
+                if isinstance(c, dict)
+            ] if chapter_count else []
             mapped_bundles.append(
                 {
                     "id": manifest_id,
                     "path": rel,
                     "chapters": chapter_count,
                     "duration_ms": total_ms,
+                    "source_start": indices[0] if indices else None,
+                    "source_end": indices[-1] if indices else None,
+                    **export_metadata(child),
                     "valid": status == "verified",
                     "validation_status": status,
                     "errors": errors,
@@ -876,25 +866,8 @@ def get_book_detail(
         validation_errors.extend(bundle["errors"])
     valid = any(b["valid"] for b in mapped_bundles)
 
-    # UI8 transfer record: On tablet only when the recorded bundle id still
-    # matches one of the mapped bundles (a rebuild clears the chip).
-    try:
-        from .transfer import get_transfer_record as _get_record
-        from .transfer import is_on_tablet as _is_on_tablet_detail
-
-        record = _get_record(root, book_id)
-    except Exception:
-        record = None
-        _is_on_tablet_detail = None  # type: ignore[assignment]
-    mapped_ids = [
-        str(b.get("id")) for b in mapped_bundles if isinstance(b.get("id"), str) and b.get("id")
-    ]
-    try:
-        on_tablet = bool(
-            _is_on_tablet_detail(record, mapped_ids) if _is_on_tablet_detail is not None else False
-        )
-    except Exception:
-        on_tablet = False
+    record = get_transfer_record(root, book_id)
+    on_tablet = is_on_tablet(record, mapped_bundles)
 
     return {
         "id": book_id,
@@ -918,7 +891,7 @@ def get_book_detail(
         "validation_status": _book_status([b["validation_status"] for b in mapped_bundles]),
         "validation": validation_errors,
         "on_tablet": on_tablet,
-        "transfer": dict(record) if isinstance(record, dict) else None,
+        "transfer": folder_record(record),
     }
 
 

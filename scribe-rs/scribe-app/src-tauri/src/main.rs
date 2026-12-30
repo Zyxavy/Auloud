@@ -27,6 +27,7 @@ fn main() {
             commands::quit_app,
             commands::pick_book,
             commands::send_bundle,
+            commands::tablet_address,
             commands::shell_settings,
             commands::save_shell_settings,
             commands::setup_needed,
