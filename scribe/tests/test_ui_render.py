@@ -193,6 +193,32 @@ def _draft_epub(workspace: Path, name: str = "book.epub") -> tuple[Path, str]:
 # --- preflight numbers vs known caches ----------------------------------------
 
 
+def test_desktop_preflight_and_queue_contract(tmp_path, monkeypatch):
+    """Check the desktop fixtures against the real helper up to worker launch."""
+    _needs_ffmpeg()
+    _, book_id = _draft_epub(tmp_path)
+    client, token = _api_client(tmp_path)
+    monkeypatch.setattr(client.app.state.jobs, "_pump_queue", lambda: None)
+    fixtures = Path(__file__).resolve().parents[2] / "scribe-rs/scribe-app/tests/fixtures"
+    selection = {"device": "auto", "chapters": "1"}
+    for route, fixture, status in (("plan", "plan.json", 200), ("build", "build-queued.json", 202)):
+        response = client.post(
+            f"/api/books/{book_id}/{route}", json=selection, headers=_auth(token)
+        )
+        assert response.status_code == status, response.text
+        data = response.json()
+        for key, value in json.loads((fixtures / fixture).read_bytes()).items():
+            assert key in data
+            if value is not None:
+                assert type(data[key]) is type(value), key
+        if route == "plan":
+            assert data["selected_chapters"] == [1] and data["is_range"]
+        else:
+            assert data["state"] == "queued" and data["book_id"] == book_id
+            job = client.get(f"/api/jobs/{data['job_id']}", headers=_auth(token)).json()
+            assert job["book_id"] == book_id and job["kind"] == "build"
+
+
 def test_plan_fresh_book_all_to_render_no_estimate(tmp_path: Path) -> None:
     _needs_ffmpeg()
     _src, book_id = _draft_epub(tmp_path)
