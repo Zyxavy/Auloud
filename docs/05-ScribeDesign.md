@@ -4,6 +4,8 @@ Scribe turns an EPUB or PDF into a book bundle (see `03-BundleSpec.md`). Languag
 
 ## 1. Commands
 
+See the [Scribe JSON contract](cli-agent-contract.md) for automation.
+
 All flags verified against `scribe <cmd> --help` on Windows 11 (CP10). `<book>` accepts EPUB or PDF.
 
 | Command | What it does |

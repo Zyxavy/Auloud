@@ -17,9 +17,11 @@ test("tray lists live jobs with counts and RTF, history behind a toggle", async 
   await expect(tray.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
   const live = tray.getByRole("list", { name: "Running jobs" }).getByRole("listitem");
   await expect(live).toHaveCount(1);
-  await expect(live).toContainText("25 sentences (12 cached)");
-  await expect(live).toContainText("RTF 3.8x");
-  await expect(live).toContainText("wall 28s");
+  await expect(live).toContainText("25 sentences (12 reused)");
+  await expect(live.getByText("RTF 3.8x")).toBeHidden();
+  await live.getByText("Technical details").press("Enter");
+  await expect(live.getByText("RTF 3.8x")).toBeVisible();
+  await expect(live).toContainText("Elapsed 28s");
   await expect(tray.getByRole("list", { name: "Job history" })).toHaveCount(0);
   await tray.getByRole("button", { name: "History (2)" }).click();
   const hist = tray.getByRole("list", { name: "Job history" });
@@ -39,11 +41,13 @@ test("Jobs shows the active render backend and keeps the fallback reason after c
   await page.goto("/");
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   const live = page.getByRole("list", { name: "Running jobs" });
+  await live.getByText("Technical details").click();
   await expect(live).toContainText("Rust backend · 2 workers · 3 threads per worker");
 
   build.state = "done";
   build.render_backend = { engine: "python", workers: 1, threads: 1, reason: "Rust worker failed to start" };
   const history = page.getByRole("list", { name: "Job history" });
+  await history.getByText("Technical details").click();
   await expect(history).toContainText("Python backend · 1 worker · 1 thread per worker");
   await expect(history).toContainText("Rust worker failed to start");
   await expect(live.getByRole("listitem")).toHaveCount(0);
@@ -106,7 +110,7 @@ test("Cancel posts the cancel for a queued job", async ({ page }) => {
 const closeRequest = (page: import("@playwright/test").Page) => page.evaluate(() => window.dispatchEvent(new Event("auloud:close-requested")));
 const quits = (page: import("@playwright/test").Page) => page.evaluate(() => (globalThis as { __quitCalls?: number }).__quitCalls ?? 0);
 
-test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits", async ({ page }) => {
+test("quit guard: live jobs ask first; Esc stays; only Quit confirms", async ({ page }) => {
   await installApi(page, { "GET /api/jobs": jobsAnswer(job("job-run", "running")) });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Jobs (1)" })).toBeVisible();
@@ -121,10 +125,10 @@ test("quit guard: live jobs ask first; Esc stays; a second request or Quit quits
   expect(await quits(page)).toBe(0);
   await closeRequest(page);
   await expect(dialog).toBeVisible();
-  await closeRequest(page); // the panel's own close request must not trap the user
-  await expect.poll(() => quits(page)).toBe(1);
+  await closeRequest(page);
+  expect(await quits(page)).toBe(0);
   await dialog.getByRole("button", { name: "Quit" }).click();
-  await expect.poll(() => quits(page)).toBe(2);
+  await expect.poll(() => quits(page)).toBe(1);
 });
 
 test("quit guard: no live jobs quits at once", async ({ page }) => {
@@ -144,15 +148,12 @@ test("navigation: Tab order reaches Jobs, Enter opens the full list", async ({ p
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Screens" });
   await expect(nav.getByRole("button", { name: "Books" })).toHaveAttribute("aria-current", "page");
-  await page.getByRole("button", { name: "Restart helper" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("button", { name: "Books" })).toBeFocused();
-  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+  await nav.getByRole("button", { name: "Books" }).focus();
+  const jobs = nav.getByRole("button", { name: "Jobs" });
+  for (let i = 0; i < 15 && !(await jobs.evaluate(el => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab");
-    await expect(nav.getByRole("link", { name, exact: true })).toBeFocused();
   }
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("button", { name: "Jobs" })).toBeFocused();
+  await expect(jobs).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("button", { name: "Jobs" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("list", { name: "Books" })).toHaveCount(0);
@@ -192,4 +193,16 @@ test("quit dialog is modal: Tab stays inside it", async ({ page }) => {
     // Focus may leave to the browser chrome (body), but never lands on a control behind the modal.
     expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("dialog"))).toBe(true);
   }
+});
+
+test("samples and transfers have cancel but no render controls or metrics", async ({ page }) => {
+  await installApi(page, { "GET /api/jobs": jobsAnswer(
+    job("sample", "running", { kind: "voices-sample" }),
+    job("copy", "running", { kind: "transfer" }),
+  ) });
+  await page.goto("/");
+  const rows = page.getByRole("list", { name: "Running jobs" });
+  await expect(rows.getByRole("button", { name: /^Cancel/ })).toHaveCount(2);
+  await expect(rows.getByRole("button", { name: /^Pause/ })).toHaveCount(0);
+  await expect(rows).not.toContainText("sentences");
 });

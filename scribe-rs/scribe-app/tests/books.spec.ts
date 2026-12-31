@@ -26,7 +26,11 @@ test("empty library says how to start", async ({ page }) => {
 });
 
 test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ page }) => {
-  await installApi(page, { "POST /api/books/upload": "upload.json" });
+  await installApi(page, {
+    "GET /api/books": "books-list.json",
+    "GET /api/books/book-alice": "book-detail.json",
+    "POST /api/books/upload": { body: { book_id: "book-alice", filename: "book.epub", status: "drafting" } },
+  });
   const uploads: { token: string | undefined; type: string | undefined; body: string }[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && req.url().endsWith("/api/books/upload")) {
@@ -37,20 +41,14 @@ test("keyboard only: Tab to Add book, Enter uploads the picked file", async ({ p
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
-  await page.keyboard.press("Tab"); // Restart helper
-  await page.keyboard.press("Tab"); // nav: Books
-  for (const name of ["Cast", "Make audio", "Check audio", "Send to tablet"]) {
+  const add = page.getByRole("button", { name: "Add book" });
+  for (let i = 0; i < 30 && !(await add.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name, exact: true })).toBeFocused();
   }
-  await page.keyboard.press("Tab"); // nav: Jobs
-  await page.keyboard.press("Tab"); // nav: Models
-  await page.keyboard.press("Tab"); // nav: Voices
-  await page.keyboard.press("Tab"); // nav: Settings
-  await page.keyboard.press("Tab"); // Add book
-  await expect(page.getByRole("button", { name: "Add book" })).toBeFocused();
+  await expect(add).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Added book.epub" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "EPUB2 Minimal" }).first()).toBeVisible();
   expect(uploads).toHaveLength(1);
   expect(uploads[0].token).toBe("test-token");
   expect(uploads[0].type).toContain("multipart/form-data");
@@ -79,16 +77,16 @@ test("retrying a library error restores focus to Add book", async ({ page }) => 
 test("keyboard: arrow keys move the single selection between books", async ({ page }) => {
   await installApi(page, { "GET /api/books": "books-list.json" });
   await page.goto("/");
-  const alice = page.getByRole("radio", { name: "Alice's Adventures in Wonderland" });
-  const moby = page.getByRole("radio", { name: /Moby-Dick/ });
-  await expect(alice).not.toBeChecked();
+  const alice = page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true });
+  const moby = page.getByRole("button", { name: /^Moby-Dick/ });
+  await expect(alice).toHaveAttribute("aria-pressed", "false");
   await alice.focus();
   await page.keyboard.press("Space");
-  await expect(alice).toBeChecked();
+  await expect(alice).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("ArrowDown");
-  await expect(moby).toBeChecked();
+  await expect(moby).toHaveAttribute("aria-pressed", "true");
   await expect(moby).toBeFocused();
-  await expect(alice).not.toBeChecked();
+  await expect(alice).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("listitem").filter({ has: moby })).toHaveClass(/selected/);
 });
 
@@ -185,8 +183,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.route("http://127.0.0.1:8137/api/books", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const n = ++gets;
-    // Both screens load once. The tray polls at 2 s, then Books polls at 3 s.
-    const stale = n === 4;
+    // Hold the shared refresh that follows the initial library load.
+    const stale = n === 2;
     if (stale) {
       held();
       await gate;
@@ -198,10 +196,8 @@ test("a poll in flight during Remove cannot bring the removed row back", async (
   await page.goto("/");
   const alice = page.getByRole("listitem").filter({ hasText: "Alice's Adventures" });
   await alice.getByRole("button", { name: /^Remove/ }).click();
-  await expect.poll(() => gets).toBe(2);
+  await expect.poll(() => gets).toBe(1);
   await page.clock.runFor(2100);
-  await expect.poll(() => gets).toBe(3);
-  await page.clock.runFor(1000);
   await heldSeen;
   await alice.getByRole("button", { name: /^Confirm remove/ }).click();
   await expect.poll(() => deletes).toBe(1);
@@ -233,7 +229,7 @@ test("an older detail response cannot replace the latest retry for the same book
     });
   });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).click();
   const retry = page.getByRole("button", { name: "Retry loading book details" });
   await retry.click();
   await expect.poll(() => requests).toBe(2);
@@ -260,7 +256,7 @@ test("keyboard: selecting a book shows its detail stepper", async ({ page, color
   });
   await page.goto("/");
   await expect(page.getByRole("list", { name: "Book steps" })).toHaveCount(0);
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("heading", { name: "EPUB2 Minimal" })).toBeVisible();
   const steps = page.getByRole("list", { name: "Book steps" }).getByRole("listitem");
@@ -269,6 +265,7 @@ test("keyboard: selecting a book shows its detail stepper", async ({ page, color
   await expect(steps.nth(1)).toContainText("2 chapters");
   await expect(steps.nth(3)).toContainText("Pending");
   await expect(steps.nth(3)).toContainText("no audio yet");
+  await page.getByRole("navigation").getByRole("button", { name: "Cast", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Cast", exact: true })).toBeVisible();
   await page.screenshot({ path: `tests/screenshots/books-workspace-${colorScheme}.png` });
 });

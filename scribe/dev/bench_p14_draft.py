@@ -31,7 +31,8 @@ from text.cast import default_multivoice_cast, write_cast
 from text.dialogue_cast import read_draft_quotes
 from tts.base import TTSEngine
 from ui.books import get_book_detail
-from ui.cast import apply_ops, cast_impact, read_cast_state, write_cast_guarded
+from cast_edit import apply_ops, mutate_cast, read_cast_state
+from ui.cast import cast_impact
 
 PARAGRAPHS = 20
 SENTENCES = PARAGRAPHS * 6
@@ -140,7 +141,7 @@ def measure(work, task, count, first):
         old, mtime, _ = read_cast_state(work)
         new = apply_ops(old, [dict(op="set_voice", character="Alice", voice="jf_alpha")])
         impact = cast_impact(old, new, read_script(work), work_dir=work)
-        write_cast_guarded(work, new, expected_mtime=mtime)
+        mutate_cast(root, work.name, replacement=new, expected_mtime=mtime)
         saved, _, _ = read_cast_state(work)
         quotes = read_draft_quotes(read_script(work))
         elapsed = perf_counter() - start

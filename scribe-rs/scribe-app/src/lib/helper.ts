@@ -30,13 +30,13 @@ export function haltView(conn: HelperConnection): Halt | null {
   }
 }
 
-/** Text for the status line. Never includes the token. */
+/** Text for the status line. Never includes the token or loopback URL. */
 export function describeState(conn: HelperConnection): string {
   switch (conn.state) {
     case "starting":
-      return "Starting the helper";
+      return "Starting…";
     case "running":
-      return `Helper running at ${conn.base_url ?? "unknown address"}`;
+      return "Ready";
     case "missing":
       return `Helper not found: ${conn.detail ?? "unknown reason"}`;
     case "crashed":

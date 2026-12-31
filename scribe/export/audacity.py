@@ -22,6 +22,8 @@ class AudacityError(RuntimeError):
 @dataclass
 class AudacityResult:
     path: Path
+    chapter_count: int
+    skipped_chapters: int
 
 
 def _read_manifest(bundle: Path) -> dict:
@@ -164,7 +166,7 @@ def export_audacity(
             zf.write(lof, "project.lof")
             zf.write(labels, "labels.txt")
 
-    return AudacityResult(path=resolved_output)
+    return AudacityResult(resolved_output, len(rendered), len(chapters) - len(rendered))
 
 
 # aliases

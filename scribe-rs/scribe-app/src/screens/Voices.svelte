@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import { get } from "../lib/api/client.ts";
   import type { VoicesResponse } from "../lib/api/types.ts";
+  import { formatVoiceLabel, formatVoiceMeta, voiceDisplayName } from "../lib/logic/voices.ts";
   import { loadClip, playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
 
   let engine = $state("kokoro");
   let listing = $state<VoicesResponse | null>(null);
@@ -32,15 +34,15 @@
     }
   }
 
-  async function audition(name: string) {
+  async function audition(id: string, name: string) {
     const mine = ++auditionSeq;
     stop();
     note = `Loading sample for ${name}…`;
     try {
-      const clip = await loadClip(name, engine);
+      const clip = await loadClip(id, engine);
       if (mine !== auditionSeq) return;
       if (clip.kind === "queued") {
-        note = `Sample queued (${clip.jobId}). Press Play again when the tray shows it done.`;
+        note = `Sample queued. Select Play sample again when the job finishes.`;
         return;
       }
       note = "";
@@ -84,7 +86,7 @@
   {#if loadError}<p role="alert">{loadError}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
   {#if playing}
-    <p><span class="on-air">On air</span> Playing {playing.name} <button type="button" onclick={stop}>Stop</button></p>
+    <p><span class="on-air">On air</span> Playing {playing.name} <button type="button" onclick={stop}><SymbolIcon name="stop" />Stop</button></p>
   {/if}
   {#if listing}
     {#if listing.sample_text}<p>Sample: {listing.sample_text}</p>{/if}
@@ -92,9 +94,10 @@
     {#if listing.details.length}
       <ul aria-label="Available voices">
         {#each listing.details as voice (voice.name)}
+          {@const label = formatVoiceLabel(voice.name, voice)}
           <li>
-            <strong class="cue">{voice.name}</strong> <span>{voice.locale} {voice.gender}</span>
-            <button type="button" aria-label={`Play ${voice.name}`} onclick={() => audition(voice.name)}>Play sample</button>
+            <strong class="cue">{voiceDisplayName(voice.name)}</strong> <span>{formatVoiceMeta(voice.name, voice)}</span>
+            <button type="button" aria-label={`Play ${label}`} onclick={() => audition(voice.name, label)}><SymbolIcon name="play_arrow" />Play sample</button>
           </li>
         {/each}
       </ul>

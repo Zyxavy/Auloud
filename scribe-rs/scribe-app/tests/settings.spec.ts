@@ -7,6 +7,7 @@ test("desktop device feeds Render and keep-awake uses only the helper", async ({
     "GET /api/books/book-alice": "book-detail.json",
     "PUT /api/settings": { body: { keep_awake: false, device: "auto" } },
     "POST /api/books/book-alice/plan": "plan.json",
+    "POST /api/books/book-alice/build": "build-queued.json",
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Voices", exact: true }).focus();
@@ -27,11 +28,13 @@ test("desktop device feeds Render and keep-awake uses only the helper", async ({
   await settings.screenshot({ path: "tests/screenshots/settings.png" });
 
   await page.getByRole("button", { name: "Books", exact: true }).click();
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Make audio", exact: true }).click();
   const render = page.getByRole("region", { name: "Make audio" });
-  await expect(render.getByLabel("App default (cpu)")).toBeChecked();
+  await render.getByText("Customize", { exact: true }).click();
+  await expect(render.getByLabel("App default (CPU)")).toBeChecked();
   const plan = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/plan"));
-  await render.getByRole("button", { name: "Check plan" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
   expect((await plan).postDataJSON().device).toBe("cpu");
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SymbolIcon from "./Symbol.svelte";
   import { onDestroy } from "svelte";
   import { authedFetch, parseError } from "../lib/api/client.ts";
   import type { ChapterEntry, JobChaptersResponse, JobChapterStatus } from "../lib/api/types.ts";
@@ -7,7 +8,7 @@
   const POLL_MS = 2000;
 
   // Parent keys this component by jobId, so cancel, job change, and book change all unmount and stop playback.
-  let { jobId, chaptersMeta }: { jobId: string; chaptersMeta: ChapterEntry[] } = $props();
+  let { jobId, chaptersMeta, terminal }: { jobId: string; terminal: boolean; chaptersMeta: ChapterEntry[] } = $props();
 
   let chapters = $state<JobChapterStatus[]>([]);
   let loadedOnce = $state(false);
@@ -70,6 +71,7 @@
 
   async function pollChapters() {
     if (stopped) return;
+    const finalRead = terminal;
     pollController = new AbortController();
     try {
       const res = await authedFetch(`/api/jobs/${encodeURIComponent(jobId)}/chapters`, {
@@ -88,7 +90,7 @@
       pollError = err instanceof Error ? err.message : "Could not load chapter progress";
     } finally {
       pollController = null;
-      if (!stopped) {
+      if (!stopped && !finalRead) {
         pollTimer = setTimeout(() => void pollChapters(), POLL_MS);
       }
     }
@@ -216,6 +218,7 @@
       </div>
       <div class="player-controls">
         <button type="button" onclick={togglePlayPause}>
+          <SymbolIcon name={isPlaying ? "pause" : "play_arrow"} />
           {isPlaying ? "Pause" : "Play"}
         </button>
         <input
@@ -228,7 +231,7 @@
           disabled={duration <= 0}
           oninput={seek}
         />
-        <button type="button" onclick={() => releaseAudio()}>Stop</button>
+        <button type="button" onclick={() => releaseAudio()}><SymbolIcon name="stop" />Stop</button>
       </div>
     </div>
   {/if}
@@ -257,8 +260,10 @@
               {#if loading}
                 Loading…
               {:else if active}
+                <SymbolIcon name={isPlaying ? "pause" : "play_arrow"} />
                 {isPlaying ? "Pause" : "Play"}
               {:else}
+                <SymbolIcon name="play_arrow" />
                 Listen
               {/if}
             </button>

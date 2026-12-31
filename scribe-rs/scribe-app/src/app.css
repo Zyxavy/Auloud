@@ -43,6 +43,7 @@
   --radius: 0.25rem;
   --control-radius: 0.5rem;
   --motion-fast: 150ms;
+  --motion-screen: 250ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -68,8 +69,25 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root { --motion-fast: 0ms; }
+@keyframes auloud-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes auloud-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes auloud-view-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -96,7 +114,9 @@ button {
   border-radius: var(--control-radius);
   background: var(--surface);
   font: 500 0.875rem/1.25rem var(--body-font);
-  transition: background-color var(--motion-fast) var(--motion-ease);
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
 }
 button:not(:disabled):not([aria-disabled="true"]) { cursor: pointer; }
 button:not(:disabled):not([aria-disabled="true"]):hover { background: var(--surface-container-high); }
@@ -180,4 +200,67 @@ dialog {
   background: var(--surface);
   color: var(--on-surface);
 }
+dialog[open] {
+  animation: auloud-dialog-in var(--motion-fast) var(--motion-ease);
+}
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
+dialog[open]::backdrop {
+  animation: auloud-fade-in var(--motion-fast) var(--motion-ease);
+}
+
+.motion-select {
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
+}
+
+.view-panel:not([hidden]) {
+  animation: auloud-view-enter var(--motion-screen) var(--motion-ease);
+}
+
+details {
+  margin-block: var(--space-md);
+  border: 1px solid var(--surface-variant);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+details > summary {
+  cursor: pointer;
+  padding: var(--space) var(--space-md);
+  font: 500 0.9375rem/1.4 var(--body-font);
+  border-radius: var(--control-radius);
+  transition-property: background-color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
+}
+@media (hover: hover) {
+  details > summary:hover { background: var(--surface-container-high); }
+}
+details[open] > summary {
+  border-bottom: 1px solid var(--surface-variant);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+details[open] > :not(summary) {
+  animation: auloud-fade-in var(--motion-fast) var(--motion-ease);
+}
+details > :not(summary) {
+  margin-inline: var(--space-md);
+}
+details > :last-child {
+  margin-block-end: var(--space-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-screen: 0ms;
+  }
+  details[open] > :not(summary),
+  dialog[open],
+  dialog[open]::backdrop,
+  .view-panel:not([hidden]) {
+    animation-duration: 0s;
+    animation-name: none;
+  }
+}

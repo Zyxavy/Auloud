@@ -3,8 +3,9 @@
   import { authedFetch, post } from "../lib/api/client.ts";
   import type { SpeechFinding } from "../lib/api/types.ts";
   import { playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
 
-  let { base, findings }: { base: string; findings: SpeechFinding[] } = $props();
+  let { base, pending, ondecided }: { base: string; pending: SpeechFinding[]; ondecided: (id: string) => void } = $props();
   const reasons: Record<string, string> = {
     silence: "Nearly silent", clipping: "Clipping", too_short: "Unusually short",
     too_long: "Unusually long", gap: "Long gap", level_jump: "Sudden volume change",
@@ -13,8 +14,6 @@
   let busy = $state(false);
   let note = $state("");
   let playing = $state<{ id: string; stop: () => void } | null>(null);
-  let dismissed = $state<string[]>([]);
-  const pending = $derived(findings.filter((row) => !dismissed.includes(row.id)));
   let alive = true;
   onDestroy(() => {
     alive = false;
@@ -39,7 +38,7 @@
         playing = { id, stop: player.stop };
       } else {
         await post(url);
-        dismissed = [...dismissed, id];
+        ondecided(id);
         note = action === "retry" ? "Retry queued for the next render." : "Take accepted.";
       }
     } catch (error) {
@@ -60,9 +59,9 @@
       <p>{row.failure ? "Failure" : "Warning"} &middot; {row.reasons.map((r) => reasons[r] ?? r).join(", ")}</p>
       <p>{row.text}</p>
       {#if playing?.id === row.id}
-        <button onclick={playing.stop}>Stop</button>
+        <button onclick={playing.stop}><SymbolIcon name="stop" />Stop</button>
       {:else}
-        <button disabled={busy} onclick={() => act(row.id, "listen")}>Listen</button>
+        <button disabled={busy} onclick={() => act(row.id, "listen")}><SymbolIcon name="play_arrow" />Listen</button>
       {/if}
       <button disabled={busy} onclick={() => act(row.id, "accept")}>{row.failure ? "Accept silence" : "Accept take"}</button>
       {#if !row.retried}

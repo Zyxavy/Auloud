@@ -13,8 +13,9 @@ const overrides = {
 test("keyboard only: Load report, then Hide and Show it", async ({ page }) => {
   await installApi(page, overrides);
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
+  await page.getByText("Report", { exact: true }).press("Enter");
   const load = page.getByRole("button", { name: "Load report" });
   await load.focus();
   await page.keyboard.press("Enter");
@@ -30,8 +31,9 @@ test("keyboard only: Load report, then Hide and Show it", async ({ page }) => {
 test("a missing report shows the error and keeps Load report", async ({ page }) => {
   await installApi(page, { ...overrides, "GET /api/books/book-alice/cast/report": { status: 404, body: { file: "cast_report.md", rule: "report-not-found", message: "no report" } } });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
+  await page.getByText("Report", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Load report" }).click();
   await expect(page.getByRole("region", { name: "Report" }).getByRole("status")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load report" })).toBeVisible();
@@ -40,11 +42,14 @@ test("a missing report shows the error and keeps Load report", async ({ page }) 
 test("a saved cast change clears the old report", async ({ page }) => {
   await installApi(page, { ...overrides, "PATCH /api/books/book-alice/cast": "patch-result.json" });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
+  await page.getByText("Report", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Load report" }).click();
   await expect(page.getByLabel("Report text")).toBeVisible();
   await page.getByLabel("Voice for narrator").selectOption("am_adam");
   await expect(page.getByLabel("Report text")).toHaveCount(0);
+  await page.getByText("Report", { exact: true }).press("Enter");
   const fresh = page.waitForRequest((request) => request.url().endsWith("/cast/report"));
   await page.getByRole("button", { name: "Load report" }).click();
   await fresh;

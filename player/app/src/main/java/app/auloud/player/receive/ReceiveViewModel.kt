@@ -5,10 +5,6 @@ import app.auloud.player.storage.BundleStorage
 import app.auloud.player.tts.ModelPacks
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -25,7 +21,7 @@ data class ReceiveUiState(
     val busy: Boolean = false,
     val lastResult: String? = null,
     val error: String? = null,
-    /** True after an explicit Stop or leaving: the screen offers "Start again" instead of "Starting...". */
+    /** True after an explicit Stop: the screen offers "Start again" instead of "Starting...". */
     val stopped: Boolean = false,
     /** True when this build and device accept local voice packs on `POST /voice-pack`. */
     val voicePacksEnabled: Boolean = false
@@ -45,14 +41,26 @@ class ReceiveViewModel(
     private val voicePacksEnabled: Boolean = false,
     private val modelsRoot: String = File(booksRoot, ModelPacks.MODELS_DIR_NAME).path,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(ReceiveUiState(voicePacksEnabled = voicePacksEnabled))
     val state: StateFlow<ReceiveUiState> = _state
     private var server: ReceiveServer? = null
 
+    private val discovery = DiscoveryResponder(android.os.Build.MODEL)
+    private var foreground = false
+
+    fun resume() {
+        foreground = true
+        if (!state.value.stopped) start()
+    }
+
+    fun pause() {
+        foreground = false
+        closeListeners()
+    }
+
     /** Binds the receiver and shows a fresh pairing code (no-op when live). */
     fun start() {
-        if (server?.isAlive == true) return
+        if (!foreground || server?.isAlive == true) return
         val code = ReceiveServer.newPairingCode()
         val candidate = ReceiveServer(
             port = ReceiveServer.RECEIVE_PORT,
@@ -88,22 +96,31 @@ class ReceiveViewModel(
             return
         }
         server = candidate
+        try {
+            discovery.start()
+        } catch (_: IOException) {
+            // Manual pairing still works when the UDP port is busy.
+        }
         _state.update { it.afterListening(ReceiveAddresses.deviceIpv4(), code) }
     }
 
-    /** Stops the receiver; leaving the screen calls this (never background). */
     fun stop() {
+        closeListeners()
+        _state.update { it.afterStop() }
+    }
+
+    private fun closeListeners() {
+        discovery.stop()
         try {
             server?.stop()
         } catch (_: Exception) {
         }
         server = null
-        _state.update { it.afterStop() }
+        _state.update { it.copy(listening = false, busy = false, code = "") }
     }
 
     fun clear() {
-        stop()
-        scope.cancel()
+        pause()
     }
 
     private fun describe(outcome: ReceiveOutcome): String = when (outcome) {

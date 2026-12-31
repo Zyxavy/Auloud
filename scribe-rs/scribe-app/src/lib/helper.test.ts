@@ -4,9 +4,10 @@ import { describeState, haltView, type HelperConnection } from "./helper.ts";
 
 const base: HelperConnection = { state: "starting", base_url: null, token: null, detail: null };
 
-test("running shows the address and never the token", () => {
+test("running shows plain Ready status without URL or token", () => {
   const text = describeState({ ...base, state: "running", base_url: "http://127.0.0.1:8137", token: "test-token" });
-  assert.equal(text, "Helper running at http://127.0.0.1:8137");
+  assert.equal(text, "Ready");
+  assert.ok(!text.includes("127.0.0.1"));
   assert.ok(!text.includes("test-token"));
 });
 

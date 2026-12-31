@@ -21,16 +21,14 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Iterator
 from http.client import HTTPConnection, HTTPException
 from itertools import islice
 from pathlib import Path
 from typing import Any
 
-from bundle.models import ChapterFile, Sentence
 from draft_store import IndexedChapters, read_script
 from text.cast import ALIASES_KEY, CHARACTERS_KEY, read_cast, validate_cast
-from text.dialogue_cast import DraftQuote, draft_chapters
+from text.dialogue_cast import eligible_quotes
 
 _MAX_REPLY = 1024 * 1024
 _SYSTEM = (
@@ -95,54 +93,6 @@ def _check_model(model: str) -> None:
         raise ValueError("Choose a local model with installed weights.")
 
 
-def _low_confidence_quotes(
-    script: dict[str, Any],
-    cast: dict[str, Any],
-    target: tuple[int, int, int] | None,
-) -> Iterator[tuple[DraftQuote, dict[str, str], str]]:
-    for chapter_data in draft_chapters(
-        script, number=target[0] if target else None, dialogue_only=True
-    ):
-        chapter = ChapterFile.from_dict(chapter_data)
-        blocks = chapter.blocks or []
-        paragraphs = ["".join(sentence.text for sentence in block.sentences) for block in blocks]
-        for index, block in enumerate(blocks):
-            if target and block.id != target[1]:
-                continue
-            quotes: dict[int, list[Sentence]] = {}
-            for sentence in block.sentences:
-                if sentence.kind == "dialogue" and sentence.quote:
-                    number = sentence.quote.get("quote")
-                    if type(number) is int and number > 0:
-                        quotes.setdefault(number, []).append(sentence)
-            for number, sentences in quotes.items():
-                if any(sentence.confidence != "low" for sentence in sentences):
-                    continue
-                quote = DraftQuote((chapter.chapter, block.id, number), tuple(sentences))
-                if (target and quote.key != target) or quote.overridden(cast):
-                    continue
-                excerpt = "".join(sentence.text for sentence in sentences).strip()
-                if not excerpt or len(excerpt) > 1200:
-                    continue
-                context = {
-                    "previous_paragraph": paragraphs[index - 1][-650:] if index > 0 else "",
-                    "target_paragraph": paragraphs[index][:1200],
-                    "target_quote": excerpt,
-                    "next_paragraph": paragraphs[index + 1][:650]
-                    if index + 1 < len(blocks)
-                    else "",
-                }
-                nearby = []
-                for pos in range(max(0, index - 1), min(len(blocks), index + 2)):
-                    narration = "".join(
-                        s.text if s.kind == "narration" else " " * len(s.text)
-                        for s in blocks[pos].sentences
-                    )
-                    limit = 1200 if pos == index else 650
-                    nearby.append(narration[-limit:] if pos < index else narration[:limit])
-                yield quote, context, "\n".join(nearby)
-
-
 def suggest_speakers(work_dir: Path, *, model: str, limit: int = 20) -> list[dict[str, Any]]:
     """Return suggestions and explicit abstentions without changing the draft or cast."""
     if not 1 <= limit <= 1000:
@@ -172,7 +122,7 @@ def review_quotes(
     if not characters:
         return []
     proposals = []
-    for quote, context, narration in islice(_low_confidence_quotes(script, cast, target), limit):
+    for quote, context, narration in islice(eligible_quotes(script, cast, target), limit):
         if expected_text is not None and quote.payload()["text"] != expected_text:
             raise ValueError("This quote changed. Reload the book.")
         chapter, block, number = quote.key

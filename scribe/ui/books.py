@@ -43,9 +43,7 @@ Status chips (all derived from files; this module never triggers work):
   ``events.jsonl`` tail when present (cached+rendered over the script
   sentence total, clamped 0-100); otherwise the chip is bare.
 - Valid: any mapped bundle passes :func:`bundle.validate.validate_bundle`.
-- On tablet (UI8): the ``.scribe-transfers.json`` record with a matching
-  bundle manifest id and ``verified`` true (a rebuild with a new id clears
-  the chip; no match means False).
+- On tablet: all mapped exports have current tablet receipts.
 
 Draft-as-job seam (UI4 owns the machinery): the upload route saves the file
 and creates a draft job; progress persists as ``events.jsonl`` in the work
@@ -60,34 +58,20 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from workspace import (
+    _ID_RE, _book_id_for_source, check_book_id as check_book_id, find_source_files,
+    SOURCE_SUFFIXES as SOURCE_SUFFIXES, SKIP_DIR_PARTS as SKIP_DIR_PARTS,
+)
 from draft_store import IndexedChapters, chapter_counts, read_script
 
 #: Work-folder root name inside the workspace (mirrors the CLI default).
 WORK_DIRNAME = ".scribe"
 #: Bundle root name inside the workspace (mirrors the build default).
 BUNDLES_DIRNAME = "bundles"
-#: Source suffixes listed as books (lowercase compare).
-SOURCE_SUFFIXES = frozenset({".epub", ".pdf"})
-#: Directory parts never descended into for source scan.
-SKIP_DIR_PARTS = frozenset(
-    {
-        ".scribe",
-        "bundles",
-        "jobs",
-        "models",
-        "logs",
-        ".git",
-        ".venv",
-        "__pycache__",
-        "node_modules",
-        "source",
-    }
-)
 #: Draft seam file inside each work dir (UI1 key contract, draft event names).
 EVENTS_FILENAME = "events.jsonl"
 #: Filenames inside each work dir (mirror draft.py constants by name).
@@ -96,10 +80,6 @@ CAST_FILENAME = "cast.yaml"
 CAST_REPORT_FILENAME = "cast_report.md"
 #: mtime slack so a fresh draft (two writes in one second) is not "edited".
 CAST_EDIT_TOLERANCE_S = 1.0
-#: Book-id path guard (UUIDs pass; traversal/absolute/drive shapes never do).
-_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
 def work_root(workspace: Path | str) -> Path:
     """``<workspace>/.scribe`` (created on demand by callers that write)."""
     return Path(workspace) / WORK_DIRNAME
@@ -108,67 +88,6 @@ def work_root(workspace: Path | str) -> Path:
 def bundles_root(workspace: Path | str) -> Path:
     """``<workspace>/bundles`` (may be absent; scan treats it as empty)."""
     return Path(workspace) / BUNDLES_DIRNAME
-
-
-def check_book_id(book_id: str) -> str:
-    """Validate a book id path segment (raises ``path-traversal`` when bad).
-
-    Shape is ``{file, rule, message}`` with rule ``path-traversal`` (never
-    a raw traceback at the API layer). Dots alone, slashes, backslashes,
-    colons and drive specs are all rejected; UUIDs and similar tokens pass.
-    """
-    text = str(book_id or "")
-    if not text or text in (".", ".."):
-        raise ValueError(f"{text}: path-traversal: bad book id")
-    if "/" in text or "\\" in text or ":" in text:
-        raise ValueError(f"{text}: path-traversal: bad book id")
-    if _ID_RE.fullmatch(text) is None:
-        raise ValueError(f"{text}: path-traversal: bad book id")
-    return text
-
-
-def _scan_directory(folder: str, name: str) -> bool:
-    if name.startswith(".") or name.lower() in SKIP_DIR_PARTS:
-        return False
-    if os.name == "nt":
-        try:
-            attributes = os.lstat(os.path.join(folder, name)).st_file_attributes
-            return not (attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        except OSError:
-            return False
-    return True
-
-
-def find_source_files(workspace: Path | str) -> list[Path]:
-    """Source EPUB/PDF files under ``workspace`` (sorted, confined skips).
-
-    Recursive, but never descends into :data:`SKIP_DIR_PARTS` or hidden
-    dirs, so bundle-internal ``source/book.epub`` copies and the work
-    folders themselves never appear as books.
-    """
-    found = set()
-    for folder, dirs, files in os.walk(workspace):
-        dirs[:] = [d for d in dirs if _scan_directory(folder, d)]
-        for name in files:
-            path = Path(folder) / name
-            if path.suffix.lower() in SOURCE_SUFFIXES and path.is_file():
-                found.add(path.resolve())
-    return sorted(found)
-
-
-@lru_cache(maxsize=4096)
-def _source_identity(path: Path, size: int, mtime_ns: int) -> tuple[str, str]:
-    from draft import book_id_for_file
-
-    return book_id_for_file(path)
-
-
-def _book_id_for_source(path: Path) -> tuple[str, str] | None:
-    try:
-        stat = path.stat()
-        return _source_identity(path, stat.st_size, stat.st_mtime_ns)
-    except (ImportError, OSError):
-        return None
 
 
 @lru_cache(maxsize=4096)
@@ -513,17 +432,10 @@ def scan_books(
 
     books: dict[str, dict[str, Any]] = {}
     statuses: dict[str, list[str]] = {}
-    bundle_ids: dict[str, list[str]] = {}
-    try:
-        from .transfer import is_on_tablet as _is_on_tablet
-        from .transfer import read_transfers as _read_transfers
+    from .transfer import export_metadata, folder_record, is_on_tablet, read_transfers
 
-        transfer_records = _read_transfers(root)
-        if not isinstance(transfer_records, dict):
-            transfer_records = {}
-    except Exception:
-        transfer_records = {}
-        _is_on_tablet = None  # type: ignore[assignment]
+    exports = {}
+    transfer_records = read_transfers(root)
 
     def _ensure(book_id: str) -> dict[str, Any]:
         entry = books.get(book_id)
@@ -653,9 +565,11 @@ def scan_books(
             entry["bundles"] = int(entry["bundles"]) + 1
             if status == "verified":
                 entry["valid"] = True
-            bundle_ids.setdefault(target, [])
-            if manifest_id not in bundle_ids[target]:
-                bundle_ids[target].append(manifest_id)
+            if transfer_records.get(target):
+                exports.setdefault(target, []).append({
+                    "id": manifest_id, "path": child.relative_to(root).as_posix(),
+                    **export_metadata(child),
+                })
 
     # In-memory draft states for books with no work dir yet (just uploaded).
     for book_id, job in jobs.items():
@@ -671,23 +585,11 @@ def scan_books(
             entry["source_file"] = filename
             entry["title"] = Path(filename).stem
 
-    # UI8 transfer records: On tablet only with a matching bundle id.
     for book_id, entry in books.items():
         entry["validation_status"] = _book_status(statuses.get(book_id, []))
         record = transfer_records.get(book_id)
-        if not isinstance(record, dict):
-            entry["on_tablet"] = False
-            entry["transfer"] = None
-            continue
-        entry["transfer"] = dict(record)
-        try:
-            entry["on_tablet"] = bool(
-                _is_on_tablet(record, bundle_ids.get(book_id, []))
-                if _is_on_tablet is not None
-                else False
-            )
-        except Exception:
-            entry["on_tablet"] = False
+        entry["transfer"] = folder_record(record)
+        entry["on_tablet"] = is_on_tablet(record, exports.get(book_id, []))
 
     ordered = sorted(books.values(), key=lambda b: str(b["title"]).lower())
     # Drafting books without files sort with the rest; chips stay False.
@@ -731,6 +633,8 @@ def get_book_detail(
         or book_id in jobs
         or any((_book_id_for_source(p) or (None,))[0] == book_id for p in find_source_files(root))
     )
+    from .transfer import export_metadata, folder_record, get_transfer_record, is_on_tablet
+
     mapped_bundles: list[dict[str, Any]] = []
     if bundles.is_dir():
         for child in sorted(bundles.iterdir()):
@@ -764,12 +668,19 @@ def get_book_detail(
                 rel = child.relative_to(root).as_posix()
             except ValueError:
                 rel = child.name
+            indices = [
+                c.get("source_index", i) for i, c in enumerate(chapters_raw or [], 1)
+                if isinstance(c, dict)
+            ] if chapter_count else []
             mapped_bundles.append(
                 {
                     "id": manifest_id,
                     "path": rel,
                     "chapters": chapter_count,
                     "duration_ms": total_ms,
+                    "source_start": indices[0] if indices else None,
+                    "source_end": indices[-1] if indices else None,
+                    **export_metadata(child),
                     "valid": status == "verified",
                     "validation_status": status,
                     "errors": errors,
@@ -876,25 +787,8 @@ def get_book_detail(
         validation_errors.extend(bundle["errors"])
     valid = any(b["valid"] for b in mapped_bundles)
 
-    # UI8 transfer record: On tablet only when the recorded bundle id still
-    # matches one of the mapped bundles (a rebuild clears the chip).
-    try:
-        from .transfer import get_transfer_record as _get_record
-        from .transfer import is_on_tablet as _is_on_tablet_detail
-
-        record = _get_record(root, book_id)
-    except Exception:
-        record = None
-        _is_on_tablet_detail = None  # type: ignore[assignment]
-    mapped_ids = [
-        str(b.get("id")) for b in mapped_bundles if isinstance(b.get("id"), str) and b.get("id")
-    ]
-    try:
-        on_tablet = bool(
-            _is_on_tablet_detail(record, mapped_ids) if _is_on_tablet_detail is not None else False
-        )
-    except Exception:
-        on_tablet = False
+    record = get_transfer_record(root, book_id)
+    on_tablet = is_on_tablet(record, mapped_bundles)
 
     return {
         "id": book_id,
@@ -918,7 +812,7 @@ def get_book_detail(
         "validation_status": _book_status([b["validation_status"] for b in mapped_bundles]),
         "validation": validation_errors,
         "on_tablet": on_tablet,
-        "transfer": dict(record) if isinstance(record, dict) else None,
+        "transfer": folder_record(record),
     }
 
 

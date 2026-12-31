@@ -2,6 +2,7 @@
   import { authedFetch, parseError } from "../lib/api/client.ts";
   import type { QuoteEntry, ScenePassage } from "../lib/api/types.ts";
   import { playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
 
   let { bookId, mtime, quote }: { bookId: string; mtime: number; quote: QuoteEntry } = $props();
   const path = $derived(
@@ -88,7 +89,7 @@
   {#if scene}
     <p>Chapter {quote.chapter} · {scene.title}</p>
     <ol>
-      {#each scene.lines as line}
+      {#each scene.lines as line (line)}
         <li>
           <strong>{line.speaker}</strong>{#if line.selected} <span class="selected">Selected quote</span>{/if}
           <div>{line.text}</div>
@@ -98,7 +99,7 @@
     <button
       type="button"
       onclick={() => playback === "idle" ? scene && play(scene.mtime) : cancelPreview()}
-    >{playback === "idle" ? "Play preview" : "Stop preview"}</button>
+    ><SymbolIcon name={playback === "idle" ? "play_arrow" : "stop"} />{playback === "idle" ? "Play preview" : "Stop preview"}</button>
   {/if}
   <p class="status" role="status">{note}</p>
 </div>

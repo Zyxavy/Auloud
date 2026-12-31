@@ -14,7 +14,7 @@ test("reach Models by keyboard, download, and report verification", async ({ pag
   await expect(models).toContainText("Present, does not match the pinned release");
   await download.focus();
   await page.keyboard.press("Enter");
-  await expect(models.getByRole("progressbar", { name: "Model download progress" })).toBeVisible();
+  await expect(models.getByRole("progressbar", { name: "Model download progress" })).toHaveAttribute("max", /\d+/);
   await page.clock.fastForward(6000);
   await expect(models).toContainText("kokoro-v1.0.onnx ready (pinned)");
   await expect(models.getByRole("list", { name: "Kokoro model files" })).toContainText("Verified");
@@ -29,7 +29,12 @@ test("download stays cancellable after visiting another screen", async ({ page }
   await tab.click();
   const models = page.getByRole("region", { name: "Models" });
   await models.getByRole("button", { name: "Download kokoro-v1.0.onnx" }).click();
+  await expect(models.getByRole("progressbar", { name: "Model download progress" })).toHaveAttribute("max", /\d+/);
   await page.getByRole("button", { name: "Books", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("auloud:close-requested")));
+  const guard = page.getByRole("dialog");
+  await expect(guard).toContainText("Model download will stop");
+  await guard.getByRole("button", { name: "Stay" }).click();
   await tab.click();
   await models.getByRole("button", { name: "Cancel download" }).click();
   await expect(models).toContainText("Cancelling");

@@ -19,6 +19,12 @@ fn main() {
     #[cfg(debug_assertions)]
     std::env::set_var("AULOUD_DEV_ORIGIN", "http://localhost:1420");
     tauri::Builder::default()
+        .manage(commands::BookDrop::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<commands::BookDrop>().receive(paths);
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::helper_connection,
@@ -26,7 +32,11 @@ fn main() {
             commands::restart_gpu_helper,
             commands::quit_app,
             commands::pick_book,
+            commands::take_dropped_book,
+            commands::discover_tablets,
             commands::send_bundle,
+            commands::cancel_send,
+            commands::tablet_address,
             commands::shell_settings,
             commands::save_shell_settings,
             commands::setup_needed,

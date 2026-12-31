@@ -201,25 +201,78 @@ fn bundle_dir(workspace: &Path, bundle: &str) -> Result<PathBuf, String> {
 }
 
 static WIFI_SEND: Mutex<()> = Mutex::new(());
+static WIFI_CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn cancel_send() {
+    WIFI_CANCEL.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn tablet_address() -> String {
+    Settings::tablet_address()
+}
+
+#[derive(Serialize)]
+pub struct TabletReceipt {
+    book_id: String,
+    title: String,
+    status: send::ReceiveStatus,
+}
+
+#[tauri::command]
+pub async fn discover_tablets() -> Result<Vec<send::Tablet>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        send::discover_tablets(std::time::Duration::from_secs(2))
+    })
+    .await
+    .map_err(|_| "Tablet discovery stopped unexpectedly.".to_owned())?
+    .map_err(|e| format!("Could not search for tablets: {e}"))
+}
 
 #[tauri::command]
 pub async fn send_bundle(
     host: tauri::State<'_, Arc<Host>>,
     bundle: String,
+    expected_id: String,
     address: String,
     code: String,
     progress: tauri::ipc::Channel<String>,
-) -> Result<String, String> {
+) -> Result<TabletReceipt, String> {
     let workspace = host.workspace();
     tauri::async_runtime::spawn_blocking(move || {
         let _send = WIFI_SEND
             .try_lock()
             .map_err(|_| "A Wi-Fi send is already in progress")?;
+        WIFI_CANCEL.store(false, Ordering::Relaxed);
         let dir = bundle_dir(&workspace, &bundle)?;
-        match send::send_bundle(&dir, &address, send::DEFAULT_PORT, &code, |phase| {
-            progress.send(phase).ok();
-        }) {
-            SendOutcome::Sent { title, status, .. } => Ok(status.message(&title)),
+        match send::send_cancellable(
+            &dir,
+            &address,
+            send::DEFAULT_PORT,
+            &code,
+            &WIFI_CANCEL,
+            |phase| {
+                progress.send(phase).ok();
+            },
+        ) {
+            SendOutcome::Sent {
+                book_id,
+                title,
+                status,
+            } => {
+                if book_id != expected_id {
+                    return Err("The tablet reported a different audiobook.".to_owned());
+                }
+                if !address.contains(&code) {
+                    let _ = Settings::remember_tablet(&address);
+                }
+                Ok(TabletReceipt {
+                    book_id,
+                    title,
+                    status,
+                })
+            }
             SendOutcome::Failed(message) => Err(message),
         }
     })
@@ -351,6 +404,8 @@ const MAX_BOOK_BYTES: u64 = 100 * 1024 * 1024;
 /// Bytes of a picked book. Only .epub and .pdf files up to `cap` are read.
 /// Errors name no path.
 fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -358,13 +413,61 @@ fn read_book(path: &std::path::Path, cap: u64) -> Result<Vec<u8>, String> {
     if !matches!(ext.as_deref(), Some("epub" | "pdf")) {
         return Err("only .epub and .pdf files can be added".to_owned());
     }
-    let len = std::fs::metadata(path)
-        .map_err(|_| "could not read the file".to_owned())?
-        .len();
-    if len > cap {
+    let unreadable = || "could not read the file".to_owned();
+    let meta = path.symlink_metadata().map_err(|_| unreadable())?;
+    if !meta.is_file() {
+        return Err("Choose a regular book file".to_owned());
+    }
+    if meta.len() > cap {
         return Err("file is larger than 100 MiB".to_owned());
     }
-    std::fs::read(path).map_err(|_| "could not read the file".to_owned())
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(path)
+        .and_then(|file| file.take(cap + 1).read_to_end(&mut bytes))
+        .map_err(|_| unreadable())?;
+    if bytes.len() as u64 > cap {
+        return Err("file is larger than 100 MiB".to_owned());
+    }
+    Ok(bytes)
+}
+
+#[derive(Default)]
+pub struct BookDrop(Mutex<Option<(PathBuf, std::time::Instant)>>);
+
+impl BookDrop {
+    pub fn receive(&self, paths: &[PathBuf]) {
+        *self.0.lock().unwrap() = match paths {
+            [path] => Some((path.clone(), std::time::Instant::now())),
+            _ => None,
+        };
+    }
+
+    fn take(&self) -> Result<PathBuf, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|(_, when)| when.elapsed().as_secs() < 5)
+            .map(|(path, _)| path)
+            .ok_or_else(|| "Drop one EPUB or PDF at a time".to_owned())
+    }
+}
+
+fn framed_book(path: &Path) -> Result<Vec<u8>, String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("book");
+    read_book(path, MAX_BOOK_BYTES).map(|bytes| frame(name, bytes))
+}
+
+/// Only a native window event can supply the path. Webview events can be forged.
+#[tauri::command]
+pub async fn take_dropped_book(
+    pending: tauri::State<'_, BookDrop>,
+) -> Result<tauri::ipc::Response, String> {
+    let path = pending.take()?;
+    tauri::async_runtime::spawn_blocking(move || framed_book(&path))
+        .await
+        .map_err(|_| "could not read the file".to_owned())?
+        .map(tauri::ipc::Response::new)
 }
 
 /// Wire format of `pick_book`: 4-byte big-endian name length, the UTF-8 file
@@ -394,12 +497,7 @@ pub async fn pick_book(app: AppHandle) -> Result<tauri::ipc::Response, String> {
         let path = picked
             .into_path()
             .map_err(|_| "could not read the file".to_owned())?;
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("book")
-            .to_owned();
-        read_book(&path, MAX_BOOK_BYTES).map(|bytes| frame(&name, bytes))
+        framed_book(&path)
     })
     .await
     .map_err(|_| "could not read the file".to_owned())?
@@ -474,6 +572,18 @@ mod tests {
     }
 
     #[test]
+    fn a_native_drop_authorizes_one_read_of_one_path() {
+        let pending = BookDrop::default();
+        assert!(pending.take().is_err());
+        let path = PathBuf::from("a.pdf");
+        pending.receive(std::slice::from_ref(&path));
+        assert_eq!(pending.take().unwrap(), path);
+        assert!(pending.take().is_err());
+        pending.receive(&[path.clone(), path]);
+        assert!(pending.take().is_err());
+    }
+
+    #[test]
     fn read_book_accepts_only_book_files() {
         let dir = std::env::temp_dir().join(format!("auloud-readbook-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -491,6 +601,15 @@ mod tests {
         let err = read_book(&epub, 4).unwrap_err();
         assert!(!err.contains("auloud-readbook"), "{err}");
         assert!(read_book(&epub, 5).is_ok());
+        let folder = dir.join("folder.pdf");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(framed_book(&folder).is_err());
+        let large = dir.join("large.pdf");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(MAX_BOOK_BYTES + 1)
+            .unwrap();
+        assert!(framed_book(&large).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 

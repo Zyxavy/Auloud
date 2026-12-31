@@ -5,17 +5,34 @@ import type { BundleEntry, Job, PlanResult } from "../api/types.ts";
 import {
   activeBuildJob,
   chaptersArg,
+  deviceLabel,
   emptyForm,
   finishedLines,
   formatAudioTime,
+  formatDurationEstimate,
   isChapterReady,
   parsePosition,
+  selectionSummary,
   setPages,
   setRange,
+  speedLabel,
+  summarizePlan,
   toBuildRequest,
   toggle,
   toSelection,
 } from "./render.ts";
+
+test("compact audio and including the original are independent", () => {
+  for (const compact of [false, true]) {
+    for (const omitSource of [false, true]) {
+      const form = { ...emptyForm(), compact, omitSource };
+      const build = toBuildRequest(form, "auto");
+      assert.equal(build.codec ?? "mp3", compact ? "opus" : "mp3");
+      assert.equal(toSelection(form, "auto").codec, build.codec);
+      assert.equal(build.omit_source ?? false, omitSource);
+    }
+  }
+});
 
 test("boxes join sorted and clear texts", () => {
   let form = { ...emptyForm(), rangeText: "2-3", pagesText: "5-6" };
@@ -62,22 +79,48 @@ test("speed override serializes only when set", () => {
 
 const bundle = (id: string, chapters: number, valid: boolean): BundleEntry => ({ id, path: `bundles/${id}`, chapters, duration_ms: 1000, valid, errors: [] });
 
-test("finished lines name bundles and the next step", () => {
+test("finished lines name audiobooks in plain language and the next step", () => {
   assert.deepEqual(finishedLines([]), []);
   assert.deepEqual(finishedLines([bundle("b1", 3, true), bundle("b2", 1, false)]), [
-    "b1: 3 chapters, valid (bundles/b1)",
-    "b2: 1 chapters, invalid (bundles/b2)",
-    "Next: send the audiobook to the tablet",
+    "3 chapters, 1 min, ready",
+    "1 chapter, 1 min, check failed",
+    "Next: open Send to tablet to transfer the audiobook",
   ]);
-  assert.deepEqual(finishedLines([bundle("b9", 2, false)]), ["b9: 2 chapters, invalid (bundles/b9)", "Next: fix the errors and make audio again"]);
+  assert.deepEqual(finishedLines([bundle("b9", 2, false)]), [
+    "2 chapters, 1 min, check failed",
+    "Next: open Check audio to review errors",
+  ]);
 });
 
-test("recorded plan pins the preflight shape", () => {
+test("recorded plan summarizes into plain language", () => {
   const plan = JSON.parse(readFileSync(new URL("../../../tests/fixtures/plan.json", import.meta.url), "utf8")) as PlanResult;
   assert.deepEqual(plan.selected_chapters, [1]);
   assert.equal(plan.is_range, true);
   assert.equal(plan.to_render_sentences, 25);
   assert.notEqual(plan.message, "");
+  assert.deepEqual(summarizePlan(plan), {
+    scope: "1 of 2 chapters (1)",
+    chapters: "1 chapter to make",
+    sentences: "25 sentences to make",
+    estimate: "Estimate available after your first audiobook",
+    pages: null,
+    rangeNote: "Range audiobook: chapters are numbered in order and saved separately from the full book.",
+  });
+});
+
+test("selectionSummary, deviceLabel, speedLabel, and formatDurationEstimate cover edge cases", () => {
+  assert.equal(selectionSummary(emptyForm(), 5), "Whole book (5 chapters)");
+  assert.equal(selectionSummary(toggle(emptyForm(), 2), 5), "Custom selection: chapter 2");
+  assert.equal(selectionSummary(setRange(emptyForm(), "1-3"), 5), "Custom selection: chapters 1-3");
+  assert.equal(selectionSummary(setPages(emptyForm(), "5-6"), 5), "Custom selection: pages 5-6");
+  assert.equal(deviceLabel("auto"), "Automatic");
+  assert.equal(deviceLabel("cpu"), "CPU");
+  assert.equal(deviceLabel("cuda"), "GPU (CUDA)");
+  assert.equal(speedLabel("balanced"), "Balanced");
+  assert.equal(formatDurationEstimate(null), "Estimate available after your first audiobook");
+  assert.equal(formatDurationEstimate(45), "About 45 seconds");
+  assert.equal(formatDurationEstimate(125), "About 3 minutes");
+  assert.equal(formatDurationEstimate(3720), "About 1h 2m");
 });
 
 test("build modes omit default throughput and keep plan selection unchanged", () => {

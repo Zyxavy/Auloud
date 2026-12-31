@@ -22,10 +22,10 @@ for (const [state, title, reason] of cases) {
 test("keyboard only: Tab to Retry, Enter recovers the helper", async ({ page }) => {
   await installApi(page);
   await page.goto("/?helper=crashed");
-  await page.getByRole("button", { name: "Restart helper" }).focus();
+  await page.getByRole("link", { name: "Skip to content" }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Retry" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("banner").getByRole("status")).toHaveText("Helper running at http://127.0.0.1:8137");
+  await expect(page.getByRole("banner").getByRole("status")).toHaveText("Ready");
   await expect(page.getByRole("heading", { name: "Helper crashed." })).toHaveCount(0);
 });

@@ -1,67 +1,34 @@
 <script lang="ts">
+  import { formatVoiceLabel } from "../lib/logic/voices.ts";
   import { tick } from "svelte";
-  import { get, post } from "../lib/api/client.ts";
-  import type { BooksResponse, BookSummary, Job, JobsResponse } from "../lib/api/types.ts";
-  import { onCloseRequested, invoke } from "../lib/tauri.ts";
+  import { post } from "../lib/api/client.ts";
+  import type { BooksSnapshot } from "../lib/logic/books-refresh.ts";
+  import type { Job } from "../lib/api/types.ts";
   import { jobBookTitle } from "../lib/logic/books.ts";
   import {
-    canCancel,
-    canPause,
-    canResume,
+    jobControls,
     doneSentences,
     formatRtf,
     formatWall,
     jobLabel,
+    jobStateLabel,
     rtf,
-    shouldCancelClose,
     splitJobs,
   } from "../lib/logic/progress.ts";
 
   /** Jobs screen: live rows plus the full history, no toggle. The tray (default) folds history away. */
-  let { expanded = false }: { expanded?: boolean } = $props();
+  let { expanded = false, library, refresh }: {
+    expanded?: boolean;
+    library: BooksSnapshot;
+    refresh: () => Promise<void>;
+  } = $props();
 
-  let jobs = $state<Job[]>([]);
-  let unavailable = $state(false);
-  let dialog = $state<HTMLDialogElement>();
-  let books = $state<BookSummary[]>([]);
+  let { jobs, books, unavailable } = $derived(library);
   let showHistory = $state(false);
   let note = $state("");
-  let quitOpen = $state(false);
   let acting = false;
-  let inflight = 0;
-  let scanning = false;
-  let generation = 0;
-  let returnFocus: HTMLElement | null = null;
 
   const split = $derived(splitJobs(jobs));
-
-  async function refreshBooks() {
-    if (scanning) return;
-    scanning = true;
-    try {
-      books = (await get<BooksResponse>("/api/books")).books;
-    } catch {
-      books = [];
-    } finally {
-      scanning = false;
-    }
-  }
-
-  async function refresh() {
-    const mine = ++generation;
-    inflight++;
-    try {
-      void refreshBooks();
-      const j = await get<JobsResponse>("/api/jobs");
-      if (mine !== generation) return;
-      jobs = j.jobs;
-      unavailable = false;
-    } catch {
-      if (mine === generation) unavailable = true; // rows would be stale (the helper may be gone)
-    } finally {
-      inflight--;
-    }
-  }
 
   async function control(job: Job, verb: "pause" | "resume" | "cancel", done: string) {
     if (acting) return;
@@ -81,45 +48,6 @@
     (document.getElementById(`job-${verb}-${job.id}`) ?? document.getElementById("jobs-tray"))?.focus();
   }
 
-  async function stay() {
-    quitOpen = false;
-    await tick();
-    returnFocus?.focus();
-  }
-
-  const quit = () => invoke("quit_app");
-
-  // Native modal: focus stays inside and the browser keeps it on screen. Esc takes the safe choice (Stay).
-  $effect(() => {
-    if (quitOpen && dialog && !dialog.open) dialog.showModal();
-    else if (!quitOpen && dialog?.open) dialog.close();
-  });
-
-  $effect(() => {
-    refresh();
-    const timer = setInterval(() => {
-      if (inflight === 0) refresh();
-    }, 2000);
-    return () => clearInterval(timer);
-  });
-
-  // Quit never kills a render (jobs run detached and reattach on relaunch); a close with live jobs asks first.
-  $effect(() => {
-    const off = onCloseRequested(() => {
-      if (shouldCancelClose(true, split.live.length > 0, quitOpen)) {
-        returnFocus = document.activeElement as HTMLElement | null;
-        quitOpen = true;
-        tick().then(() => document.getElementById("quit-stay")?.focus());
-      } else {
-        quit();
-      }
-    });
-    off.catch(() => {}); // outside a working shell the guard is simply absent
-    return () => {
-      off.then((fn) => fn()).catch(() => {});
-    };
-  });
-
 </script>
 
 <section id="jobs-tray" tabindex="-1" aria-labelledby="jobs-heading" class:expanded>
@@ -135,45 +63,57 @@
   {#snippet row(job: Job)}
     {@const title = jobBookTitle(books, job)}
     {@const label = jobLabel(job)}
+    {@const controls = jobControls(job.kind, job.state)}
     {@const gpu = job.kind === "gpu-setup"}
     {@const backend = job.render_backend}
     {@const speed = rtf(job.summary)}
     {@const scan = books.find((b) => b.id === job.book_id)?.rendering_percent ?? null}
     <li>
       <div class="line">
+        {#if job.kind === "draft" && job.pages}<span>Pages {job.pages}</span>{/if}
+        {#if job.kind === "transfer" && job.bytes_copied != null}
+          <span>{job.bytes_copied.toLocaleString()}{job.bytes_total != null ? " of " + job.bytes_total.toLocaleString() : ""} bytes copied</span>
+        {:else if job.kind === "voices-sample" && job.voices?.length}
+          <span>{job.voices.map(id => formatVoiceLabel(id)).join(", ")}</span>
+        {/if}
         <strong>{gpu ? label : `${label}: ${title}`}</strong>
-        <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{job.state}</span>
-        {#if !gpu}<span>{doneSentences(job.summary)} sentences ({job.summary.cached} cached)</span>{/if}
+        <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{jobStateLabel(job.state)}</span>
+        {#if job.kind === "build"}<span>{doneSentences(job.summary)} sentences ({job.summary.cached} reused)</span>{/if}
       </div>
-      {#if !gpu}<div class="line">
-        {#if speed !== null}<span>RTF {formatRtf(speed)}</span>{/if}
-        <span>wall {formatWall(job.summary.wall_s)}</span>
+      {#if job.kind === "build"}<div class="line">
+        <span>Elapsed {formatWall(job.summary.wall_s)}</span>
         {#if scan !== null}
           <!-- The book scan's number, never the job's own percent: the jobs feed carries no totals. -->
           <progress max="100" value={scan} aria-label={`Book scan of ${title}`}></progress>
           <span>scan {scan}%</span>
         {/if}
       </div>{/if}
-      {#if backend}
-        <div class="backend">
-          {backend.engine === "rust" ? "Rust" : "Python"} backend ·
-          {backend.workers} {backend.workers === 1 ? "worker" : "workers"} ·
-          {backend.threads} {backend.threads === 1 ? "thread" : "threads"} per worker
-          {#if backend.reason}<div>{backend.reason}</div>{/if}
-        </div>
+      {#if job.kind === "build" && (backend || speed !== null)}
+        <details>
+          <summary>Technical details</summary>
+          {#if speed !== null}<span>RTF {formatRtf(speed)}</span>{/if}
+          {#if backend}
+            <div class="backend">
+              {backend.engine === "rust" ? "Rust" : "Python"} backend ·
+              {backend.workers} {backend.workers === 1 ? "worker" : "workers"} ·
+              {backend.threads} {backend.threads === 1 ? "thread" : "threads"} per worker
+              {#if backend.reason}<div>{backend.reason}</div>{/if}
+            </div>
+          {/if}
+        </details>
       {/if}
       {#if job.kind === "build" && job.state === "paused" && job.exit === 3}
         <p>Review flagged sentences in Make audio, then resume this job.</p>
       {/if}
       {#if job.error}<p role="alert">Error {job.error.rule}: {job.error.message}</p>{/if}
       <div class="line">
-        {#if !gpu && canPause(job.state)}
+        {#if controls.pause}
           <button type="button" id={`job-pause-${job.id}`} aria-label={`Pause job ${label} of ${title}`} onclick={() => control(job, "pause", "Pausing at the next sentence")}>Pause</button>
         {/if}
-        {#if !gpu && canResume(job.state)}
+        {#if controls.resume}
           <button type="button" id={`job-resume-${job.id}`} aria-label={`Resume job ${label} of ${title}`} onclick={() => control(job, "resume", "Resumed the job")}>Resume</button>
         {/if}
-        {#if canCancel(job.state)}
+        {#if controls.cancel}
           <button type="button" id={`job-cancel-${job.id}`} aria-label={`Cancel job ${label} of ${title}`} onclick={() => control(job, "cancel", "Cancelled the job")}>Cancel</button>
         {/if}
       </div>
@@ -193,25 +133,6 @@
     {/if}
   {/if}
 
-  <dialog bind:this={dialog} aria-labelledby="quit-heading" aria-describedby="quit-body" oncancel={(e) => { e.preventDefault(); stay(); }}>
-    {#if quitOpen}
-      <h3 id="quit-heading">Quit with running jobs?</h3>
-      <div id="quit-body">
-        {#if split.live.length === 0}
-          <p>No running jobs anymore. Quitting is safe.</p>
-        {:else}
-          <p>Audio jobs keep running after Scribe closes. Other jobs may stop.</p>
-          <ul>
-            {#each split.live as job (job.id)}
-              <li>{jobLabel(job)}: {jobBookTitle(books, job)} ({doneSentences(job.summary)} sentences)</li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-      <button type="button" onclick={quit}>Quit</button>
-      <button type="button" id="quit-stay" onclick={stay}>Stay</button>
-    {/if}
-  </dialog>
 </section>
 
 <style>

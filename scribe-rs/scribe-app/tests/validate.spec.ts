@@ -18,8 +18,9 @@ const overrides: Record<string, Answer> = {
 async function open(page: import("@playwright/test").Page, extra: Record<string, Answer> = {}) {
   await installApi(page, { ...overrides, ...extra });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).focus();
   await page.keyboard.press("Space");
+  await page.getByRole("navigation").getByRole("button", { name: "Check audio", exact: true }).click();
   await expect(page.getByRole("region", { name: "Check audio" })).toBeVisible();
 }
 
@@ -37,13 +38,17 @@ test("unverified audio waits for Check audio before enabling transfer", async ({
   const section = page.getByRole("region", { name: "Check audio" });
   await expect(section).toContainText("unverified");
   const send = page.getByRole("button", { name: "Send over Wi-Fi" });
+  await page.getByRole("navigation").getByRole("button", { name: "Send to tablet", exact: true }).click();
   await expect(send).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Check audio", exact: true }).click();
+
   expect(checks).toBe(0);
   await page.route("**/api/books/book-alice", (route) => route.fulfill({
     headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "X-Auloud-Token" },
     json: { ...withBundle, id: "book-alice", valid: true, validation_status: "verified" },
   }));
   await section.getByRole("button", { name: "Check audio" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Send to tablet", exact: true }).click();
   await expect(send).toBeVisible();
   expect(checks).toBe(1);
 });
@@ -82,10 +87,12 @@ test("queueing another render clears validation from the earlier bundle", async 
   const section = page.getByRole("region", { name: "Check audio" });
   await section.getByRole("button", { name: "Check audio" }).click();
   await expect(section.getByRole("list", { name: "Validation results" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Make audio", exact: true }).click();
   const render = page.getByRole("region", { name: "Make audio" });
-  await render.getByRole("button", { name: "Check plan" }).click();
-  await expect(render.getByLabel("Plan")).toBeVisible();
+  const queued = page.waitForResponse("**/build");
   await render.getByRole("button", { name: "Make audio" }).click();
+  await queued;
+  await page.getByRole("navigation").getByRole("button", { name: "Check audio", exact: true }).click();
   await expect(section.getByRole("list", { name: "Validation results" })).toHaveCount(0);
   await expect(section.getByRole("button", { name: "Check audio", exact: true })).toBeVisible();
 });

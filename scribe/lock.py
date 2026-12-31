@@ -37,6 +37,7 @@ import hashlib
 import json
 import os
 import stat
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -48,6 +49,7 @@ from typing import Any
 
 #: Lock file name inside ``<work_root>/<book-id>/``.
 LOCK_FILENAME = ".scribe.lock"
+CAST_COMMAND = "cast edit"
 PRUNE_COMMAND = "cache prune"
 #: Legacy UI server singleton policy only. Book locks have no age limit.
 STALE_AFTER_S = 24 * 3600
@@ -292,7 +294,7 @@ def acquire_work_lock(work_dir: Path | str, *, cmd: str = "") -> WorkLock:
     folder = Path(work_dir)
     path = folder / LOCK_FILENAME
     pid = os.getpid()
-    if cmd != PRUNE_COMMAND:
+    if cmd not in (PRUNE_COMMAND, CAST_COMMAND):
         folder.mkdir(parents=True, exist_ok=True)
     try:
         with _guard(folder):
@@ -304,8 +306,9 @@ def acquire_work_lock(work_dir: Path | str, *, cmd: str = "") -> WorkLock:
                 if holder is not None:
                     if (
                         holder["pid"] == pid
-                        and cmd != PRUNE_COMMAND
-                        and holder.get("cmd") != PRUNE_COMMAND
+                        and holder.get("thread") == threading.get_ident()
+                        and cmd not in (PRUNE_COMMAND, CAST_COMMAND)
+                        and holder.get("cmd") not in (PRUNE_COMMAND, CAST_COMMAND)
                     ):
                         return WorkLock(folder, path, pid, owned=False)
                     raise WorkLockError(
@@ -316,6 +319,7 @@ def acquire_work_lock(work_dir: Path | str, *, cmd: str = "") -> WorkLock:
             token = uuid.uuid4().hex
             mine = {
                 "pid": pid,
+                "thread": threading.get_ident(),
                 "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                 "cmd": cmd,
                 "token": token,

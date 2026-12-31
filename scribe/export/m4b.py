@@ -29,6 +29,7 @@ class M4BError(RuntimeError):
 @dataclass
 class M4BResult:
     path: Path
+    skipped_chapters: int
     chapter_count: int
     title: str
     author: str | None
@@ -189,6 +190,7 @@ def export_m4b(
     return M4BResult(
         path=resolved_output,
         chapter_count=len(rendered),
+        skipped_chapters=len(chapters) - len(rendered),
         title=str(title),
         author=author,
         narrator=narrator,

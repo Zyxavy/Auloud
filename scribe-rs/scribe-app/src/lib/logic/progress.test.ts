@@ -3,16 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Job, JobSummary } from "../api/types.ts";
 import {
-  canCancel,
-  canPause,
-  canResume,
+  jobControls,
   doneSentences,
   formatRtf,
   formatWall,
   isTerminal,
   jobLabel,
+  jobStateLabel,
   rtf,
-  shouldCancelClose,
   splitJobs,
 } from "./progress.ts";
 
@@ -43,15 +41,15 @@ test("unknown_states_stay_visible_as_live", () => {
 });
 
 test("control_matrix_matches_the_contract", () => {
-  assert.ok(canPause("running"));
-  assert.ok(!canPause("paused"));
-  assert.ok(!canPause("done"));
-  for (const state of ["paused", "interrupted", "failed", "cancelled"]) assert.ok(canResume(state), state);
-  assert.ok(!canResume("running"));
-  assert.ok(!canResume("done"));
-  for (const state of ["queued", "running", "paused"]) assert.ok(canCancel(state), state);
-  assert.ok(!canCancel("done"));
-  assert.ok(!canCancel("interrupted"));
+  for (const kind of ["build", "draft", "transfer", "voices-sample", "gpu-setup"] as const) {
+    for (const state of ["queued", "running", "paused", "interrupted", "failed", "cancelled", "done"] as const) {
+      assert.deepEqual(jobControls(kind, state), {
+        pause: state === "running" && (kind === "build" || kind === "draft"),
+        resume: kind !== "gpu-setup" && ["paused", "interrupted", "failed", "cancelled"].includes(state),
+        cancel: ["queued", "running", "paused"].includes(state),
+      }, kind + " " + state);
+    }
+  }
 });
 
 test("rtf_needs_both_counters_moving", () => {
@@ -73,18 +71,15 @@ test("wall_formats_without_decimals", () => {
   assert.equal(formatWall(NaN), "0s");
 });
 
-test("quit_cancel_needs_fresh_request_live_jobs_and_closed_panel", () => {
-  assert.ok(shouldCancelClose(true, true, false));
-  assert.ok(!shouldCancelClose(true, true, true));
-  assert.ok(!shouldCancelClose(true, false, false));
-  assert.ok(!shouldCancelClose(false, true, false));
-});
-
 test("labels_carry_chapters_when_present", () => {
   const j = job("a", "build", "running");
-  assert.equal(jobLabel(j), "build");
+  assert.equal(jobLabel(j), "Make audio");
   j.chapters = "1-3";
-  assert.equal(jobLabel(j), "build ch 1-3");
+  assert.equal(jobLabel(j), "Make audio (chapters 1-3)");
+  assert.equal(jobLabel(job("b", "draft", "running")), "Draft");
+  assert.equal(jobLabel(job("c", "transfer", "running")), "Copy audiobook");
+  assert.equal(jobStateLabel("running"), "Running");
+  assert.equal(jobStateLabel("done"), "Done");
 });
 
 test("recorded_build_job_marks_done_with_cache_hits", () => {

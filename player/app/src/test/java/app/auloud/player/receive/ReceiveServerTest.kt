@@ -336,6 +336,42 @@ class ReceiveServerTest {
     }
 
     @Test
+    fun nativeSenderImportsAndRecognizesDuplicate() {
+        val binary = System.getenv("AULOUD_TEST_SCRIBE_RS")
+        org.junit.Assume.assumeNotNull(binary)
+        val bundle = temp.newFolder("export")
+        for ((name, bytes) in validEntries()) {
+            bundle.resolve(name).apply {
+                parentFile?.mkdirs()
+                writeBytes(bytes)
+            }
+        }
+        val server = ReceiveServer(0, code, booksRoot(), storage, library)
+        server.start()
+        try {
+            for (status in listOf("received", "duplicate")) {
+                val sender = ProcessBuilder(
+                    binary, "send", "--bundle", bundle.absolutePath,
+                    "--address", "127.0.0.1:${server.listeningPort}", "--pairing-code-stdin", "--json"
+                ).redirectErrorStream(true).start()
+                sender.outputStream.use { it.write(code.toByteArray()) }
+                try {
+                    assertTrue(sender.waitFor(20, TimeUnit.SECONDS))
+                    val reply = sender.inputStream.bufferedReader().readText()
+                    assertTrue(!reply.contains(code))
+                    assertEquals(0, sender.exitValue())
+                    assertTrue(reply.contains("\"status\":\"$status\""))
+                } finally {
+                    sender.destroy()
+                }
+            }
+            assertEquals("wifi-book-1", library.imported.single().second.id)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun validBundleImportsAndResendIsDuplicate() {
         val root = booksRoot()
         val body = zipBytes(validEntries())

@@ -81,6 +81,18 @@ impl Settings {
         version_ok.then_some(settings)
     }
 
+    pub fn tablet_address() -> String {
+        std::fs::read_to_string(Self::config_path().with_extension("tablet")).unwrap_or_default()
+    }
+
+    pub fn remember_tablet(address: &str) -> io::Result<()> {
+        let path = Self::config_path().with_extension("tablet");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, address)
+    }
+
     /// Atomic save (temp file + rename) to the fixed path.
     pub fn save(&self) -> io::Result<()> {
         self.save_to(&Self::config_path())

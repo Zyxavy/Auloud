@@ -2191,3 +2191,35 @@ Keep a single private listening position separate from the PDF viewport. Save th
 On a technical page, an out-of-order footnote can make the entire page uncertain. Allow explicit selection and verified local speech matches. For ambiguous repeated text, keep excerpt speech available without changing the saved preview position. Resume still requires exact page and sentence digests, ranges and identity. Choose the top visible line for an uncertain horizontal page. Preserve imported chapter indices and sentence IDs while offering detected headings as navigation destinations.
 
 During a late-page playback test, overlapping PDFBox opens exhausted the 192 MiB app heap. Reuse the source and selection session across word updates, and serialize selection document opens across viewer replacements. A cancelled synchronous parse can still be finishing when a new viewer appears. See [PDF5](plans/PlayerPdfReader.md).
+
+### D-273: Keep live chapter preview on MP3 exports
+
+Desktop builds default to MP3 with the original ebook included. The live preview
+player reads MP3 chapters. When a user chooses compact Opus audio, explain that
+they can listen after export and omit the preview directory from the worker
+command. This avoids a second encode. Speech review stays enabled and the choice
+to include the original remains independent of the codec (D-268).
+
+### D-274: Keep one LAN sender for desktop and headless Scribe
+
+Distribute `scribe-rs` separately from the Python wheel. The Python CLI
+validates a workspace export and records delivery using the desktop receipt
+format. It pipes the six-digit code to the native command on stdin only.
+The native command reuses the host ZIP, SHA-256 and HTTP sender with proxies
+and redirects disabled. Return only a known status or a fixed failure so
+receiver text cannot disclose credentials. Use a trusted LAN because the
+receiver uses plain HTTP. Physical Wi-Fi checks remain with the owner.
+
+### D-275: Treat discovered tablets as address suggestions
+
+Find tablet broadcasts `AULOUD-DISCOVER-V1` over IPv4 UDP port 8089 on
+request. Only an open, listening Receive screen answers. Its JSON reply
+contains `service` (`AULOUD-RECEIVE-V1`), TCP `port` and `device_name`.
+Use the packet source address. The label and address are untrusted. Choosing
+a result clears confirmation and the pairing code. If broadcast is blocked,
+enter the address manually or copy the export by USB.
+
+Open Send when ready follows one queued build. Require its published ID and
+revision, fresh validation and an empty speech review before selecting the
+export. Sending still requires a separate action. No usage measurements or
+physical Wi-Fi results are implied by these opt-in controls.

@@ -27,13 +27,15 @@
 </script>
 
 <section aria-labelledby="report-heading">
-  <h3 id="report-heading">Report</h3>
-  {#if note}<p role="status">{note}</p>{/if}
-  <!-- One button for all states so keyboard focus survives the load. -->
-  <button type="button" aria-expanded={markdown === null ? undefined : shown} onclick={() => (markdown === null ? load() : (shown = !shown))}>
-    {markdown === null ? "Load report" : shown ? "Hide report" : "Show report"}
-  </button>
-  {#if markdown !== null && shown}<pre aria-label="Report text">{markdown}</pre>{/if}
+  <details>
+    <summary id="report-heading">Report</summary>
+    {#if note}<p role="status">{note}</p>{/if}
+    <!-- One button for all states so keyboard focus survives the load. -->
+    <button type="button" aria-expanded={markdown === null ? undefined : shown} onclick={() => (markdown === null ? load() : (shown = !shown))}>
+      {markdown === null ? "Load report" : shown ? "Hide report" : "Show report"}
+    </button>
+    {#if markdown !== null && shown}<pre aria-label="Report text">{markdown}</pre>{/if}
+  </details>
 </section>
 
 <style>

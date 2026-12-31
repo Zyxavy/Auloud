@@ -52,6 +52,11 @@ export interface ChapterEntry {
 }
 
 export interface BundleEntry {
+  revision?: string | null;
+  size_bytes?: number | null;
+  source_start?: number;
+  source_end?: number;
+  receipts?: { destination: string; status: "received" | "updated" | "duplicate" | "copied"; current: boolean }[];
   id: string;
   path: string;
   chapters: number;
@@ -119,6 +124,8 @@ export interface DeleteResult {
 export type BuildMode = "listen" | "continue" | "throughput";
 
 export interface BuildRequest {
+  codec?: "mp3" | "opus";
+  omit_source?: boolean;
   chapters?: string;
   pages?: string;
   device?: string;
@@ -160,6 +167,8 @@ export interface JobSummary {
 }
 
 export interface Job {
+  codec?: "mp3" | "opus";
+  omit_source?: boolean;
   id: string;
   book_id: string | null;
   kind: JobKind;
@@ -188,6 +197,7 @@ export interface Job {
   destination: string | null;
   dest_bundle: string | null;
   bundle_id: string | null;
+  bundle_revision?: string | null;
   bytes_total: number | null;
   bytes_copied: number | null;
   verification: unknown;

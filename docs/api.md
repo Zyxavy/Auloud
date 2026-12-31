@@ -86,7 +86,11 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   created, updated, pid, exit, summary: {cached, rendered, audio_ms, wall_s},
   error: {file, rule, message} | null, chapters, pages, device, render_backend, source_file,
   voices, engine, engine_version, text_hash, bundle, destination,
-  dest_bundle, bundle_id, bytes_total, bytes_copied, verification}`.
+  dest_bundle, bundle_id, bundle_revision, bytes_total, bytes_copied, verification}`.
+- Completed builds carry the published `bundle_id` and `bundle_revision` from
+  the worker's `build_done` event. Older jobs can lack either value. Only open
+  Send automatically when a fresh validation matches both fields and the
+  book has no pending speech findings.
 - Build jobs report `render_backend` as `{engine, workers, threads, reason}`.
   The engine is `rust` or `python`. Counts describe the selected workers and
   threads per worker. A fully cached run can skip launching workers.
@@ -165,11 +169,16 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   Optional `mode` accepts `throughput` (default), `listen` or `continue`.
   Only `continue` uses the optional integer `position` (source chapter).
   The job keeps both values on resume. Planning and bundle order are unchanged.
+  Optional `codec` accepts `mp3` (default) or `opus` (32 kbps). Independent
+  `omit_source` is a boolean, default false. Either non-default choice requires
+  Player support for version 1.3. Omitting the ebook disables Original views
+  and source verification. Only MP3 jobs provide live chapter previews.
+  Speech review applies to both formats. Jobs retain both options on resume.
 - `DELETE /api/books/{book_id}` (token required; cancels live jobs first,
   then removes sources, work dir, bundles, job dirs, transfer record, and
   the in-memory draft entry) -> `200 {book_id, removed}`. `400
   path-traversal` on a bad id; `404 book-not-found` when nothing matched.
-- `POST /api/books/{book_id}/plan` (token required; same `chapters`/`pages`
+- `POST /api/books/{book_id}/plan` (token required; same `chapters`/`pages` and `codec`
   selection fields, and any `device`/`render_speed` is ignored: the estimate
   does not depend on the tier; pure, no lock, no writes) -> `200` preflight `{book_id (range-aware id when
   chapters/pages select a range, else the book id), title,
@@ -236,6 +245,9 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   expected_mtime (required number)}`; full replace, validated verbatim) ->
   cast payload plus `{affected: {quotes, chapters}, saved_comments}`.
   `409 {rule: "conflict", current_mtime, cast}` on a stale mtime.
+  Both PUT and PATCH return `409 work-lock-held` for a locked book or a
+  queued, running or paused desktop job. Saved keyed overrides must refer
+  to quotes in the current draft. Invalid keys return 400.
 - When `impact_preview` is true, send the same authenticated PATCH to
   `/api/books/{book_id}/cast?preview=true` to review the edit without saving.
   The response includes `quotes`, source `chapters`, changed `sentences`,
@@ -249,7 +261,7 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   `set_first_person {value}`, `add_override {chapter, block, quote, speaker}
   | {match (regex), speaker}`, `remove_override {index} | {chapter, block,
   quote} | {match}` -> cast payload plus `{affected, applied}`. First error
-  wins (`404` only for `cast-not-found`, else `400`).
+  wins (`404` for `cast-not-found`, `409` for conflict or lock, otherwise `400`).
   Reassigning a quote replaces its existing keyed override. Regex overrides
   retain their order and apply when the keyed override is cleared.
 - `GET /api/books/{book_id}/cast/report` -> `200 {book_id, mtime,
@@ -351,6 +363,22 @@ the overlay manifest is valid and removal is clear.
   client pin).
 - `GET /api/drives` -> `200 {drives: [{path, removable}]}` (removable only;
   `[]` off Windows or on any failure, never an error).
+- Book detail and validation add `revision` (opaque file snapshot digest),
+  `size_bytes`, `source_start`, `source_end` (one-based), and `receipts` to
+  each bundle. A missing snapshot gives null revision and size and cannot
+  establish delivery. Each receipt has `bundle_path, bundle_id, revision,
+  destination, time, status, current`. Status is `copied` for a verified
+  folder copy or `received | updated | duplicate` for a tablet. Keep the
+  latest success per export path, ID, destination and transport. A stale
+  tablet revision means Previous version sent. Book `on_tablet` requires
+  a current tablet receipt for every mapped export. The existing `transfer`
+  stays the last folder record, including legacy records without revisions.
+- `POST /api/books/{book_id}/receipts` (token required) accepts
+  `{bundle, revision, destination, book_id, title, status}`. The URL names
+  the source book. The body combines the selected relative path, revision
+  and address with the tablet response. A mismatched tablet ID, changed
+  revision or invalid export returns 409. Unknown outcomes return 400.
+  Success returns the receipt. Never include the pairing code.
 - `POST /api/books/{book_id}/transfer` (token required; `{destination
   (required absolute path), force? default false, bundle?}`; copies to
   `<destination>/<bundle-dirname>` with per-file size+hash verify) ->

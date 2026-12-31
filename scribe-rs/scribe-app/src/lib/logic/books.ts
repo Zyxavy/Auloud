@@ -1,6 +1,6 @@
 // Book list helpers and the detail stepper, ported from scribe-ui/src/books.rs.
 import type { BookDetail, BookSummary, Job } from "../api/types.ts";
-import { canCancel, isTerminal } from "./progress.ts";
+import { jobControls, isTerminal } from "./progress.ts";
 
 export type Tone = "neutral" | "warn";
 
@@ -23,7 +23,7 @@ export function draftJob(jobs: Job[], bookId: string): Job | null {
 /** The draft job Cancel draft would act on, or null (an interrupted draft offers Resume instead). */
 export function cancellableDraft(jobs: Job[], bookId: string): Job | null {
   const job = draftJob(jobs, bookId);
-  return job && canCancel(job.state) ? job : null;
+  return job && jobControls(job.kind, job.state).cancel ? job : null;
 }
 
 /** Draft progress line, or null when no draft runs. */
@@ -91,6 +91,12 @@ export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
   else if (detail.validation_status === "needs_revalidation") validate = ["pending", "audio needs checking"];
   else if (detail.valid) validate = ["done", "audio checks passed"];
   else validate = ["failed", "audio check failed"];
+  const receipts = detail.bundles.flatMap((bundle) => bundle.receipts ?? []);
+  let transfer = "not sent to tablet";
+  if (detail.on_tablet) transfer = "on tablet";
+  else if (receipts.some((r) => r.current && r.status !== "copied")) transfer = "some audiobooks received";
+  else if (receipts.some((r) => r.status !== "copied")) transfer = "previous version sent";
+  else if (receipts.some((r) => r.current)) transfer = "copied to folder";
   return [
     { label: "extract", status: ok(detail.total_sentences > 0), note: `${detail.total_sentences} sentences` },
     { label: "draft", status: draft[0], note: draft[1] },
@@ -101,6 +107,6 @@ export function stepper(detail: BookDetail, castEdited: boolean): StepState[] {
     },
     { label: "render", status: ok(!noBundles), note: noBundles ? "no audio yet" : `${detail.bundles.length} ${detail.bundles.length === 1 ? "audiobook" : "audiobooks"}` },
     { label: "validate", status: validate[0], note: validate[1] },
-    { label: "transfer", status: ok(detail.on_tablet), note: detail.on_tablet ? "on tablet" : "not transferred" },
+    { label: "transfer", status: ok(detail.on_tablet), note: transfer },
   ];
 }

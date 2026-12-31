@@ -140,7 +140,7 @@ from fastapi.responses import (
 )
 from starlette.exceptions import HTTPException as _HTTPException
 
-from draft_store import IndexedChapters, chapter_counts
+from cast_review import narration_lines, quote_page
 from text.dialogue_cast import draft_chapters, iter_draft_quotes
 
 from .books import (
@@ -864,6 +864,8 @@ def create_app(
                 pages=pages,
                 device=device,
                 render_speed=render_speed or "balanced",
+                codec=body.get("codec", "mp3"),
+                omit_source=body.get("omit_source", False),
             )
         except ValueError as exc:
             return _job_error_response(exc, book_id)
@@ -873,7 +875,7 @@ def create_app(
         )
 
     @app.post("/api/books/{book_id}/plan")
-    async def _plan(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
+    def _plan(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Preflight for the Render step: cached vs to-render plus estimate.
 
         Pure (renders no audio, writes no render files, takes no lock).
@@ -892,6 +894,11 @@ def create_app(
         body = payload or {}
         chapters = body.get("chapters")
         pages = body.get("pages")
+        codec = body.get("codec", "mp3")
+        if codec not in ("mp3", "opus"):
+            return JSONResponse(
+                _error_shape(book_id, "bad-request", "Choose mp3 or opus"), status_code=400
+            )
         for key in ("chapters", "pages"):
             value = body.get(key)
             if value is not None and not isinstance(value, str):
@@ -930,6 +937,7 @@ def create_app(
                 chapters=chapters,
                 pages=pages,
                 engine=app.state.plan_engine,
+                codec=codec,
                 models_dir=models_dir,
             )
         except DraftError as exc:
@@ -1281,16 +1289,10 @@ def create_app(
 
     def _cast_work_dir(book_id: str) -> tuple[Path | None, JSONResponse | None]:
         """``.scribe/<book_id>`` confined, or the 400 for a bad id."""
-        from .books import WORK_DIRNAME, check_book_id
+        from workspace import book_dir
 
         try:
-            check_book_id(book_id)
-        except ValueError as exc:
-            return None, JSONResponse(
-                _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
-            )
-        try:
-            return safe_join(root, WORK_DIRNAME, book_id), None
+            return book_dir(root, book_id), None
         except ValueError as exc:
             return None, JSONResponse(
                 _split_shaped(str(exc), book_id, "path-traversal"), status_code=400
@@ -1367,24 +1369,6 @@ def create_app(
         except (ValueError, OSError) as exc:
             return JSONResponse(_error_shape(book_id, "speech-review", str(exc)), status_code=409)
 
-    def _narration_lines(script: dict[str, Any] | None) -> int:
-        chapters = (script or {}).get("chapters")
-        if isinstance(chapters, IndexedChapters):
-            return sum(chapter_counts(chapters, i)[0] for i in range(len(chapters)))
-        if not isinstance(chapters, list):
-            return 0
-        total = 0
-        for chapter in chapters:
-            if not isinstance(chapter, dict):
-                continue
-            for block in chapter.get("blocks") or []:
-                if not isinstance(block, dict):
-                    continue
-                for sentence in block.get("sentences") or []:
-                    if isinstance(sentence, dict) and sentence.get("kind") != "dialogue":
-                        total += 1
-        return total
-
     def _bundle_speaker_ms(book_id: str) -> tuple[dict[str, int], bool]:
         """``(speaker_ms, has_audio)`` from the first valid mapped bundle.
 
@@ -1420,7 +1404,7 @@ def create_app(
         quotes = iter_draft_quotes(script)
         speaker_ms, has_audio = _bundle_speaker_ms(book_id)
         rows, minor, quotes_total, low_total = _castmod.build_cast_stats(
-            cast, quotes, _narration_lines(script), speaker_ms
+            cast, quotes, narration_lines(script), speaker_ms
         )
         validation = _castmod.shaped_validation_errors(cast)
         payload: dict[str, Any] = {
@@ -1765,7 +1749,6 @@ def create_app(
     @app.put("/api/books/{book_id}/cast")
     async def _cast_put(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Full replace with the mtime guard (token-guarded via middleware)."""
-        from . import cast as _castmod
 
         work_dir, bad = _cast_work_dir(book_id)
         if bad is not None or work_dir is None:
@@ -1781,18 +1764,21 @@ def create_app(
                 ),
                 status_code=400,
             )
+        return _save_cast(book_id, work_dir, body, replacement=new_cast)
+
+    def _save_cast(book_id, work_dir, body, *, replacement=None, ops=None):
+        from lock import WorkLockError
+        from . import cast as _castmod
+
         try:
-            old_cast, _, _ = _castmod.read_cast_state(work_dir)
+            before, after = _castmod.mutate_cast(
+                root, book_id, replacement=replacement, ops=ops,
+                expected_mtime=body.get("expected_mtime"),
+            )
+        except WorkLockError as exc:
+            return JSONResponse(_error_shape("cast.yaml", "work-lock-held", str(exc)), status_code=409)
         except FileNotFoundError as exc:
-            return JSONResponse(
-                _split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404
-            )
-        except Exception as exc:
-            return _cast_patch_error(exc, "cast.yaml")
-        try:
-            mtime, had_comments = _castmod.write_cast_guarded(
-                work_dir, new_cast, expected_mtime=body.get("expected_mtime")
-            )
+            return JSONResponse(_split_shaped(str(exc), "cast.yaml", "cast-not-found"), status_code=404)
         except _castmod.CastConflictError as exc:
             return JSONResponse(
                 {
@@ -1806,9 +1792,11 @@ def create_app(
             )
         except Exception as exc:
             return _cast_patch_error(exc, "cast.yaml")
-        response = _cast_payload(book_id, work_dir, new_cast, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(old_cast, new_cast, read_draft(work_dir))
-        response["saved_comments"] = had_comments
+        response = _cast_payload(book_id, work_dir, after.cast, after.mtime, after.has_comments)
+        response["affected"] = _castmod.cast_impact(before.cast, after.cast, read_draft(work_dir))
+        response["saved_comments"] = before.has_comments
+        if ops is not None:
+            response["applied"] = len(ops)
         return JSONResponse(response)
 
     @app.patch("/api/books/{book_id}/cast")
@@ -1823,6 +1811,8 @@ def create_app(
             return bad  # type: ignore[return-value]
         body = payload or {}
         ops = body.get("ops")
+        if not preview:
+            return _save_cast(book_id, work_dir, body, ops=ops)
         try:
             current, current_mtime, _ = _castmod.read_cast_state(work_dir)
         except FileNotFoundError as exc:
@@ -1839,45 +1829,25 @@ def create_app(
                 response["errors"] = errors
             status = 404 if first.get("rule") == "cast-not-found" else 400
             return JSONResponse(response, status_code=status)
-        if preview:
-            if body.get("expected_mtime") != current_mtime:
-                return JSONResponse(
-                    _error_shape(
-                        "cast.yaml", "conflict", "The cast changed. Reload before editing."
-                    ),
-                    status_code=409,
-                )
-            impact = await asyncio.to_thread(
-                _castmod.cast_impact,
-                current,
-                staged,
-                read_draft(work_dir),
-                work_dir=work_dir,
-                models=_castmod.resolve_models_dir(root),
-            )
-            return JSONResponse(impact)
-        try:
-            mtime, had_comments = _castmod.write_cast_guarded(
-                work_dir, staged, expected_mtime=body.get("expected_mtime")
-            )
-        except _castmod.CastConflictError as exc:
+        if body.get("expected_mtime") != current_mtime:
             return JSONResponse(
-                {
-                    "file": "cast.yaml",
-                    "rule": "conflict",
-                    "message": str(exc),
-                    "current_mtime": exc.current_mtime,
-                    "cast": exc.current_cast,
-                },
+                _error_shape(
+                    "cast.yaml", "conflict", "The cast changed. Reload before editing."
+                ),
                 status_code=409,
             )
-        except Exception as exc:
-            return _cast_patch_error(exc, "cast.yaml")
-        response = _cast_payload(book_id, work_dir, staged, mtime, had_comments)
-        response["affected"] = _castmod.cast_impact(current, staged, read_draft(work_dir))
-        response["applied"] = len(ops or [])
-        response["saved_comments"] = had_comments
-        return JSONResponse(response)
+        from .scene import load_preview_engine
+
+        models = _castmod.resolve_models_dir(root)
+        impact = await asyncio.to_thread(
+            _castmod.cast_impact,
+            current,
+            staged,
+            read_draft(work_dir),
+            work_dir=work_dir,
+            load_engine=lambda name: load_preview_engine(name, models),
+        )
+        return JSONResponse(impact)
 
     @app.get("/api/books/{book_id}/cast/report")
     async def _cast_report(book_id: str) -> JSONResponse:
@@ -1984,41 +1954,7 @@ def create_app(
         except Exception:
             cast = None
         speaker = params.get("speaker", "")
-        total = 0
-        start = (page - 1) * per_page
-        items: list[dict[str, Any]] = []
-        for entry in iter_draft_quotes(script):
-            if confidence == "low" and entry.sentences[0].confidence != "low":
-                continue
-            if search and search not in entry.payload()["text"].casefold():
-                continue
-            if speaker and (
-                cast is None or not any(v.character == speaker for v in entry.voices(cast))
-            ):
-                continue
-            total += 1
-            if not start < total <= start + per_page:
-                continue
-            roles = (
-                list(dict.fromkeys(voice.character for voice in entry.voices(cast)))
-                if cast is not None
-                else []
-            )
-            item = {**entry.payload(), "rule": "", "resolved": roles[0] if roles else None}
-            item["overridden"] = cast is not None and entry.overridden(cast)
-            if len(roles) > 1:
-                item["resolved_roles"] = roles
-            items.append(item)
-        return JSONResponse(
-            {
-                "book_id": book_id,
-                "total": total,
-                "page": page,
-                "per_page": per_page,
-                "confidence": confidence,
-                "quotes": items,
-            }
-        )
+        return JSONResponse(quote_page(script,cast,book_id,confidence,page,per_page,speaker,search))
 
     @app.post("/api/books/{book_id}/quotes/{chapter}/{block}/{quote}/suggest")
     async def _suggest_quote(
@@ -2179,7 +2115,8 @@ def create_app(
         except ValueError as exc:
             return JSONResponse(_split_shaped(str(exc), book_id, "path-traversal"), status_code=400)
         try:
-            detail = get_book_detail(
+            detail = await asyncio.to_thread(
+                get_book_detail,
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),
@@ -2233,6 +2170,30 @@ def create_app(
             drives = []
         return {"drives": drives}
 
+    @app.post("/api/books/{book_id}/receipts")
+    def _receipt(book_id: str, payload: dict[str, Any]) -> JSONResponse:
+        from .transfer import TABLET_STATUSES, write_transfer_record
+
+        destination = payload.get("destination")
+        if (payload.get("status") not in TABLET_STATUSES
+                or not isinstance(destination, str) or not destination.strip()):
+            return JSONResponse(_error_shape(book_id, "bad-request", "Invalid receipt"), status_code=400)
+        try:
+            detail = get_book_detail(root, book_id)
+        except (KeyError, ValueError):
+            return JSONResponse(_error_shape(book_id, "book-not-found", "Unknown book"), status_code=404)
+        for bundle in detail["bundles"]:
+            if (bundle["valid"] and bundle["path"] == payload.get("bundle")
+                    and bundle["id"] == payload.get("book_id")
+                    and bundle["revision"] and bundle["revision"] == payload.get("revision")):
+                receipt = write_transfer_record(root, book_id, {
+                    "bundle_id": bundle["id"], "bundle_path": bundle["path"],
+                    "revision": bundle["revision"], "destination": destination.strip(),
+                    "status": payload["status"],
+                })
+                return JSONResponse({**receipt, "current": True})
+        return JSONResponse(_error_shape(book_id, "export-mismatch", "Check the export again"), status_code=409)
+
     @app.post("/api/books/{book_id}/transfer")
     async def _transfer(book_id: str, payload: dict[str, Any] | None = None) -> JSONResponse:
         """Copy the book's valid bundle to an outside destination (202+job).
@@ -2245,7 +2206,7 @@ def create_app(
         ``exists`` unless ``force`` is true (explicit overwrite of that one
         dir only). Progress polls via ``GET /api/jobs/{job_id}``
         (``bytes_copied``/``bytes_total``); verification is size + sha256
-        per file and the record owns the On-tablet chip.
+        per file. A folder copy does not establish tablet delivery.
         """
         from .books import check_book_id
 
@@ -2296,7 +2257,8 @@ def create_app(
         except ValueError as exc:
             return JSONResponse(_split_shaped(str(exc), "dest", "bad-destination"), status_code=400)
         try:
-            detail = get_book_detail(
+            detail = await asyncio.to_thread(
+                get_book_detail,
                 root,
                 book_id,
                 draft_jobs=_effective_draft_jobs(app),

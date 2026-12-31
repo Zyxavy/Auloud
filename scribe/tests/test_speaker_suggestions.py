@@ -23,7 +23,7 @@ from typer.testing import CliRunner
 
 from cli import app
 from text import speaker_suggestions as suggestions
-from ui.cast import read_cast_state, validate_ops_atomic, write_cast_guarded
+from cast_edit import read_cast_state, validate_ops_atomic, mutate_cast
 
 
 @pytest.fixture
@@ -126,7 +126,9 @@ def test_opt_in_skips_high_confidence_and_manual_overrides(draft, ollama):
     current, mtime, _ = read_cast_state(draft)
     accepted, errors = validate_ops_atomic(current, [proposal["override"]])
     assert errors == []
-    write_cast_guarded(draft, accepted, expected_mtime=mtime)
+    mutate_cast(
+        draft.parent, draft.name, work_dir=draft, replacement=accepted, expected_mtime=mtime
+    )
     cast, _, _ = read_cast_state(draft)
     assert cast["overrides"][:2] == current["overrides"]
     assert cast["overrides"][2] == {"chapter": 1, "block": 4, "quote": 1, "speaker": "Alice"}
@@ -204,3 +206,78 @@ def test_cancelled_review_leaves_cast_untouched(draft, monkeypatch):
     assert result.exit_code == 130
     assert "cancelled" in result.output
     assert (draft / "cast.yaml").read_bytes() == before
+
+
+def test_offline_cast_workflow(draft, monkeypatch):
+    from cli_cast import patch, quotes, show
+    from cli_contract import Failure
+
+    monkeypatch.setattr(suggestions, "_request", lambda *_: pytest.fail("network"))
+    book = draft / ".scribe" / "demo"
+    book.mkdir(parents=True)
+    for name in ("script.json", "cast.yaml"):
+        (draft / name).rename(book / name)
+    path = book / "cast.yaml"
+    saved = b"# hand notes\n" + path.read_bytes()
+    path.write_bytes(saved)
+    initial = show("demo", draft)
+    assert initial.warnings and initial.data["low_confidence_total"] == 3
+    rev = initial.data["cast_revision"]
+
+    def listing(eligible=False, speaker=""):
+        return quotes("demo", draft, "low", eligible, speaker, "", True, 1, 10)
+
+    assert listing()["total"] == 3
+    page = listing(True)
+    assert page["candidate_speaker_ids"] == ["Alice"]
+    (item,) = page["quotes"]
+    assert item["context"]["target_quote"] == "Who said this?"
+    add = dict(op="add_character", character="Mira", aliases=["Miranda"], voice="af_bella")
+    override = dict(op="add_override", chapter=1, block=4, quote=1, speaker="Mira")
+    ops = draft / "ops.json"
+
+    def apply(batch, dry=False):
+        ops.write_text(json.dumps(batch))
+        return patch("demo", draft, ops, rev, dry, True).data
+
+    for bad in (
+        dict(character="ALICE"),
+        dict(character="Narrator"),
+        dict(aliases=["Alice"]),
+        dict(voice="bad-voice"),
+        dict(aliases=["Mira"]),
+        dict(engine="unknown"),
+    ):
+        with pytest.raises(Failure):
+            apply([add | bad, override])
+        assert path.read_bytes() == saved
+    preview = apply([add, override], True)
+    assert path.read_bytes() == saved
+    assert preview["impact"]["chapters"] == [1]
+    result = apply([add, override])
+    assert result["cast"]["characters"]["Mira"]["speed"] == 1.0
+    assert result["impact"] == preview["impact"]
+    assert listing(speaker="Mira")["quotes"][0]["resolved"] == "Mira"
+    assert listing(True)["total"] == 0
+    committed = path.read_bytes()
+    with pytest.raises(Failure, match="conflict"):
+        apply([add, override])
+    assert path.read_bytes() == committed
+
+
+def test_context_bounds_and_eligibility(draft):
+    from cast_review import quote_page
+
+    script = json.loads((draft / "script.json").read_bytes())
+    blocks = script["chapters"][0]["blocks"]
+    blocks[2]["sentences"][0]["text"] = "Keep this regex" + "x" * 2000
+    blocks[3]["sentences"][1]["text"] = "n" * 2000
+    cast, _, _ = read_cast_state(draft)
+    page = quote_page(script, cast, "demo", "low", 1, 10, "", "", with_context=True)
+    long_quote, target = page["quotes"][-2:]
+    assert len(long_quote["context"]["target_quote"]) == 1200
+    assert len(long_quote["context"]["next_paragraph"]) == 650
+    assert len(target["context"]["previous_paragraph"]) == 650
+    assert len(target["context"]["target_paragraph"]) == 1200
+    eligible = quote_page(script, cast, "demo", "low", 1, 10, "", "", eligible=True)
+    assert [item["block"] for item in eligible["quotes"]] == [4]

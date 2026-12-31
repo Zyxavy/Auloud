@@ -211,17 +211,17 @@ def test_transfer_copy_verifies_and_records(tmp_path: Path) -> None:
     assert final["bytes_copied"] == final["bytes_total"]
     copied = dest / "b1"
     assert (copied / "manifest.json").is_file()
-    # Record owns the chip: destination + time + manifest id + outcome.
+    # Folder verification is independent of tablet delivery.
     record = json.loads((ws / ".scribe-transfers.json").read_text(encoding="utf-8"))[book_id]
     assert record["destination"] == str(dest)
     assert record["bundle_id"] == manifest["id"]
     assert record["verified"] is True
     assert record["time"]
     detail = client.get(f"/api/books/{book_id}", headers=headers).json()
-    assert detail["on_tablet"] is True
+    assert detail["on_tablet"] is False
     assert detail["transfer"]["destination"] == str(dest)
     listed = client.get("/api/books", headers=headers).json()["books"]
-    assert next(b for b in listed if b["id"] == book_id)["on_tablet"] is True
+    assert next(b for b in listed if b["id"] == book_id)["on_tablet"] is False
 
 
 def test_transfer_verification_catches_truncation(tmp_path: Path) -> None:
@@ -244,19 +244,10 @@ def test_transfer_verification_catches_truncation(tmp_path: Path) -> None:
     assert errors[0]["rule"] == "verify-failed"
 
 
-def test_transfer_record_id_mismatch_clears_chip(tmp_path: Path) -> None:
-    ws, book_id = _make_book_with_bundle(tmp_path)
-    (ws / "bundles" / "b1" / "source").mkdir(parents=True, exist_ok=True)
-    (ws / "bundles" / "b1" / "source" / "book.epub").write_bytes(b"")
-    from draft import sha256_of_file
-
+def test_tablet_receipts_follow_each_export_after_reload(tmp_path: Path) -> None:
+    ws, book_id = _make_valid_transfer_book(tmp_path)
     manifest_path = ws / "bundles" / "b1" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["source"] = {
-        "file": "source/book.epub",
-        "sha256": sha256_of_file(ws / "bundles" / "b1" / "source" / "book.epub"),
-    }
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     client, token = _api_client(ws)
     headers = _auth(token)
     dest = tmp_path / "usb2"
@@ -266,12 +257,58 @@ def test_transfer_record_id_mismatch_clears_chip(tmp_path: Path) -> None:
     )
     assert resp.status_code == 202, resp.text
     _wait_job(client, resp.json()["job_id"], headers, {"done"})
-    assert client.get(f"/api/books/{book_id}", headers=headers).json()["on_tablet"] is True
-    # Rebuild with a new manifest id: the stale record must not match.
-    manifest["id"] = "00000000-0000-0000-0000-000000000099"
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    detail = client.get(f"/api/books/{book_id}", headers=headers).json()
-    assert detail["on_tablet"] is False
+    url = f"/api/books/{book_id}"
+    export = client.get(url, headers=headers).json()["bundles"][0]
+    assert export["receipts"][0]["status"] == "copied"
+    assert export["receipts"][0]["current"]
+    body = {"book_id": export["id"], "bundle": export["path"], "revision": export["revision"],
+            "destination": "192.168.1.2", "status": "received", "title": "Test"}
+    for change, expected in [({"book_id": "wrong"}, 409), ({"revision": "old"}, 409),
+                             ({"status": "failed"}, 400)]:
+        assert client.post(url + "/receipts", json={**body, **change}, headers=headers).status_code == expected
+    for status in ("received", "updated", "duplicate"):
+        body["status"] = status
+        result = client.post(url + "/receipts", json=body, headers=headers)
+        assert result.status_code == 200, result.text
+        client, token = _api_client(ws)
+        headers = _auth(token)
+        detail = client.get(url, headers=headers).json()
+        assert detail["transfer"]["destination"] == str(dest)
+        assert detail["on_tablet"]
+        assert detail["bundles"][0]["receipts"][-1]["status"] == status
+    other = ws / "bundles" / "b2"
+    shutil.copytree(manifest_path.parent, other)
+    manifest["id"] = "00000000-0000-0000-0000-000000000098"
+    (other / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    detail = client.post(url + "/validate", headers=headers).json()
+    second = next(b for b in detail["bundles"] if b["path"] == "bundles/b2")
+    assert not second["receipts"]
+    assert not client.get(url, headers=headers).json()["on_tablet"]
+    second_body = {**body, "book_id": second["id"], "bundle": second["path"],
+                   "revision": second["revision"]}
+    assert client.post(url + "/receipts", json=second_body, headers=headers).status_code == 200
+    assert client.get(url, headers=headers).json()["on_tablet"]
+    audio = next(manifest_path.parent.rglob("*.mp3"))
+    audio.write_bytes(audio.read_bytes() + b"changed")
+    client, token = _api_client(ws)
+    headers = _auth(token)
+    detail = client.get(url, headers=headers).json()
+    assert not detail["on_tablet"]
+    assert {b["path"]: b["receipts"][-1]["current"] for b in detail["bundles"]} == {
+        "bundles/b1": False, "bundles/b2": True,
+    }
+    assert client.post(url + "/receipts", json=body, headers=headers).status_code == 409
+
+
+def test_legacy_folder_record_remains_available(tmp_path: Path) -> None:
+    ws, book_id = _make_valid_transfer_book(tmp_path)
+    record = {"destination": "D:/Books", "verified": True, "bundle_path": "bundles/b1"}
+    (ws / ".scribe-transfers.json").write_text(json.dumps({book_id: record}), encoding="utf-8")
+    client, token = _api_client(ws)
+    detail = client.get(f"/api/books/{book_id}", headers=_auth(token)).json()
+    assert detail["transfer"] == record
+    assert not detail["on_tablet"]
+    assert not detail["bundles"][0]["receipts"]
 
 
 def test_transfer_exists_needs_force(tmp_path: Path) -> None:
@@ -327,6 +364,49 @@ def _make_valid_transfer_book(tmp_path: Path) -> tuple[Path, str]:
     return ws, book_id
 
 
+@pytest.mark.parametrize("force", [False, True])
+def test_interrupted_transfer_keeps_overwrite_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: bool
+) -> None:
+    from ui.jobs import JobManager, job_dir
+
+    ws, book_id = _make_valid_transfer_book(tmp_path)
+    dest = tmp_path / "usb"
+    dest.mkdir()
+    client, token = _api_client(ws)
+    headers = _auth(token)
+    with monkeypatch.context() as patch:
+        patch.setattr(JobManager, "_pump_queue", lambda self: None)
+        response = client.post(
+            f"/api/books/{book_id}/transfer",
+            json={"destination": str(dest), "force": force},
+            headers=headers,
+        )
+        job_id = response.json()["job_id"]
+    job_file = job_dir(ws, job_id) / "job.json"
+    job = json.loads(job_file.read_text(encoding="utf-8"))
+    job["state"] = "interrupted"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+
+    source = ws / "bundles" / "b1"
+    shutil.copytree(source, dest / "b1")
+    manifest = dest / "b1" / "manifest.json"
+    existing = json.loads(manifest.read_text(encoding="utf-8"))
+    existing["title"] = "Another copy"
+    manifest.write_text(json.dumps(existing), encoding="utf-8")
+    before = manifest.read_bytes()
+
+    client.post(f"/api/jobs/{job_id}/resume", headers=headers).raise_for_status()
+    final = _wait_job(client, job_id, headers, {"done", "failed"})
+    if force:
+        assert final["state"] == "done"
+        assert manifest.read_bytes() == (source / "manifest.json").read_bytes()
+    else:
+        assert manifest.read_bytes() == before
+        assert final["state"] == "failed"
+        assert final["error"]["rule"] == "exists"
+
+
 def test_transfer_destination_inside_workspace_rejected(tmp_path: Path) -> None:
     ws, book_id = _make_valid_transfer_book(tmp_path)
     client, token = _api_client(ws)
@@ -363,7 +443,7 @@ def test_forced_transfer_failure_keeps_old_destination(
     manifest["title"] = "Changed Title"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    from ui import transfer as transfer_mod
+    import folder_transfer as transfer_mod
 
     def _boom(*_args: object, **_kwargs: object) -> object:
         raise OSError("simulated disk full")

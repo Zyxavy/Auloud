@@ -9,6 +9,7 @@
     NarrationSettings,
   } from "../lib/api/types.ts";
   import { playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
   import {
     cloneDraft,
     formatMatchCount,
@@ -327,10 +328,10 @@
           </div>
           <div class="actions">
             {#if playing}
-              <button type="button" onclick={() => playing?.stop()}>Stop preview</button>
+              <button type="button" onclick={() => playing?.stop()}><SymbolIcon name="stop" />Stop preview</button>
             {:else}
               <button type="button" disabled={previewing} onclick={previewExcerpt}>
-                {previewing ? "Previewing…" : "Preview excerpt"}
+                <SymbolIcon name="play_arrow" />{previewing ? "Previewing…" : "Preview excerpt"}
               </button>
             {/if}
           </div>

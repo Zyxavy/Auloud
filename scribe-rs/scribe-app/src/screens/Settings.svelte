@@ -94,9 +94,9 @@
         <label>Workspace <input bind:value={form.workspace} required /></label>
         <label>Default device
           <select bind:value={form.device}>
-            <option value="auto">auto</option>
-            <option value="cpu">cpu</option>
-            <option value="cuda">cuda</option>
+            <option value="auto">Automatic</option>
+            <option value="cpu">CPU</option>
+            <option value="cuda">GPU (CUDA)</option>
           </select>
         </label>
         <label>Helper path <input bind:value={form.helper_path} placeholder="Discover automatically" /></label>
@@ -124,6 +124,10 @@
     {#if helperError && helperOrigin}<p role="alert">{helperError}</p>{/if}
   </fieldset>
   <GpuPanel {helperOrigin} />
+  <details class="technical">
+    <summary>Technical details</summary>
+    <p>{helperOrigin ? `Local helper address: ${helperOrigin}` : "Local helper is not running."}</p>
+  </details>
   <button type="button" disabled={!helperOrigin} onclick={onwizard}>First-run wizard</button>
   <button type="button" onclick={onlicenses}>Licenses</button>
 </section>

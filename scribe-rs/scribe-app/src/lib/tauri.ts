@@ -7,18 +7,21 @@ const inShell = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in 
 
 export type ShellSettings = { workspace: string; device: "auto" | "cpu" | "cuda"; helper_path: string };
 export type LicenseReport = { folder: string; texts: string[]; documents: { title: string; body: string }[] };
+export type DiscoveredTablet = { address: string; port: number; device_name: string };
 
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (inShell()) return tauriInvoke<T>(cmd, args);
   return (await import("./tauri-mock.ts")).mockInvoke(cmd, args) as T;
 }
 
-export async function sendBundle(bundle: string, address: string, code: string, onProgress: (phase: string) => void) {
+type TabletReceipt = { book_id: string; title: string; status: "received" | "updated" | "duplicate" };
+
+export async function sendBundle(bundle: string, expectedId: string, address: string, code: string, onProgress: (phase: string) => void) {
   if (!inShell()) {
-    onProgress("Zipping bundle…");
-    return "Received demo bundle. Open it in the tablet library.";
+    await (await import("./tauri-mock.ts")).mockSend(onProgress);
+    return { book_id: expectedId, title: "demo bundle", status: "received" } as const;
   }
-  return tauriInvoke<string>("send_bundle", { bundle, address, code, progress: new Channel(onProgress) });
+  return tauriInvoke<TabletReceipt>("send_bundle", { bundle, expectedId, address, code, progress: new Channel(onProgress) });
 }
 
 export type ModelRequest = { action: "verify" } | { action: "download_missing" }

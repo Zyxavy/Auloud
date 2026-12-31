@@ -275,6 +275,8 @@ class FakeProcess:
             return
         done = {
             "event": "build_done",
+            "bundle_id": "range-export",
+            "bundle_revision": "published-revision",
             "chapter": 0,
             "sid": None,
             "cached": cached,
@@ -399,6 +401,8 @@ def test_build_runs_to_done_with_events_and_log(tmp_path: Path) -> None:
     job_id = resp.json()["job_id"]
     final = _wait_job(client, job_id, headers, {"done"})
     assert final["summary"]["rendered"] == 4
+    assert final["bundle_id"] == "range-export"
+    assert final["bundle_revision"] == "published-revision"
     job_dir = tmp_path / "jobs" / job_id
     assert (job_dir / "job.json").is_file()
     assert (job_dir / "events.jsonl").is_file()
@@ -407,7 +411,8 @@ def test_build_runs_to_done_with_events_and_log(tmp_path: Path) -> None:
     assert lines
     want_keys = {"event", "chapter", "sid", "cached", "rendered", "audio_ms", "wall_s"}
     for line in lines:
-        assert set(json.loads(line)) == want_keys
+        event = json.loads(line)
+        assert set(event) == (want_keys | {"bundle_id", "bundle_revision"} if event["event"] == "build_done" else want_keys)
     assert json.loads(lines[-1])["event"] == "build_done"
 
 

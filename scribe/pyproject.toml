@@ -35,7 +35,7 @@ dependencies = [
 ]
 
 [project.scripts]
-scribe = "scribe.cli:app"
+scribe = "scribe.cli:main"
 
 [project.optional-dependencies]
 # Slice 6 UI2 (D2): localhost web UI. Optional so the plain CLI install stays
@@ -71,6 +71,19 @@ build-backend = "hatchling.build"
 packages = []
 
 [tool.hatch.build.targets.wheel.force-include]
+"cli_render.py" = "scribe/cli_render.py"
+"cli_cast.py" = "scribe/cli_cast.py"
+"cast_review.py" = "scribe/cast_review.py"
+"cli_narration.py" = "scribe/cli_narration.py"
+"book_narration.py" = "scribe/book_narration.py"
+"transfer_records.py" = "scribe/transfer_records.py"
+"cli_send.py" = "scribe/cli_send.py"
+"cli_books.py" = "scribe/cli_books.py"
+"cast_edit.py" = "scribe/cast_edit.py"
+"folder_transfer.py" = "scribe/folder_transfer.py"
+"workspace.py" = "scribe/workspace.py"
+"cli_contract.py" = "scribe/cli_contract.py"
+"cli_reports.py" = "scribe/cli_reports.py"
 "cli.py" = "scribe/cli.py"
 "__main__.py" = "scribe/__main__.py"
 "draft.py" = "scribe/draft.py"

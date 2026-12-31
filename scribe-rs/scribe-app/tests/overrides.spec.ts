@@ -15,8 +15,9 @@ const overrides = {
 
 async function openOverrides(page: Page) {
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
+  await page.getByText("Overrides", { exact: true }).press("Enter");
   await expect(page.getByRole("region", { name: "Overrides" })).toBeVisible();
 }
 
@@ -24,9 +25,9 @@ test("lists quotes with the window label and speaker choices", async ({ page }) 
   await installApi(page, overrides);
   await openOverrides(page);
   await expect(page.getByText("1-2 of 2")).toBeVisible();
-  await expect(page.getByText("1.8.1: Run!")).toBeVisible();
-  await expect(page.getByText("was default_female").first()).toBeVisible();
-  await expect(page.getByLabel("Speaker for 1.8.1").locator("option")).toHaveText(["default_female", "narrator"]);
+  await expect(page.getByText("Chapter 1, paragraph 8, quote 1: Run!")).toBeVisible();
+  await expect(page.getByText("was Default female").first()).toBeVisible();
+  await expect(page.getByLabel("Speaker for Chapter 1, paragraph 8, quote 1").locator("option")).toHaveText(["Default female", "Narrator"]);
   await page.getByRole("region", { name: "Overrides" }).screenshot({ path: "tests/screenshots/overrides.png" });
 });
 
@@ -54,7 +55,7 @@ test("searches across pages and accepts only a reviewed local suggestion", async
   const filtered = page.waitForRequest((req) => new URL(req.url()).searchParams.get("speaker") === "default_female");
   await page.getByLabel("Current speaker").selectOption("default_female");
   expect(new URL((await filtered).url()).searchParams.get("page")).toBe("1");
-  const ask = page.getByRole("button", { name: "Suggest speaker for 1.8.1" });
+  const ask = page.getByRole("button", { name: "Suggest speaker for Chapter 1, paragraph 8, quote 1" });
   await expect(ask).toHaveCount(0);
   await page.getByLabel("Local speaker suggestions (experimental)").check();
   expect(suggestions).toEqual([]);
@@ -78,7 +79,7 @@ test("keyboard only: pick a speaker, Override, Clear, Add match", async ({ page 
   const ops: unknown[] = [];
   page.on("request", (req) => req.method() === "PATCH" && ops.push(req.postDataJSON().ops));
   await openOverrides(page);
-  await page.getByLabel("Speaker for 1.8.1").focus();
+  await page.getByLabel("Speaker for Chapter 1, paragraph 8, quote 1").focus();
   await page.keyboard.type("Alice");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter"); // Override
@@ -87,6 +88,7 @@ test("keyboard only: pick a speaker, Override, Clear, Add match", async ({ page 
   await page.keyboard.press("Enter"); // Clear
   await expect.poll(() => ops.length).toBe(2);
   expect(ops[1]).toEqual([{ op: "remove_override", chapter: 1, block: 8, quote: 1 }]);
+  await page.getByText("Match quotes with a regular expression").press("Enter");
   await page.getByLabel("Match", { exact: true }).fill(" ^Run ");
   await page.getByRole("button", { name: "Add match" }).click();
   await expect.poll(() => ops.length).toBe(3);
@@ -129,10 +131,10 @@ test("a generic role needs a valid speaker before Override", async ({ page }) =>
   const ops: unknown[] = [];
   page.on("request", (req) => req.method() === "PATCH" && ops.push(req.postDataJSON().ops));
   await openOverrides(page);
-  await expect(page.getByLabel("Speaker for 1.8.1")).toHaveValue("default_female");
-  await expect(page.getByRole("button", { name: "Override 1.8.1" })).toBeDisabled();
-  await page.getByLabel("Speaker for 1.8.1").selectOption("narrator");
-  await page.getByRole("button", { name: "Override 1.8.1" }).click();
+  await expect(page.getByLabel("Speaker for Chapter 1, paragraph 8, quote 1")).toHaveValue("default_female");
+  await expect(page.getByRole("button", { name: "Override Chapter 1, paragraph 8, quote 1" })).toBeDisabled();
+  await page.getByLabel("Speaker for Chapter 1, paragraph 8, quote 1").selectOption("narrator");
+  await page.getByRole("button", { name: "Override Chapter 1, paragraph 8, quote 1" }).click();
   await expect.poll(() => ops).toEqual([[{ op: "add_override", chapter: 1, block: 8, quote: 1, speaker: "narrator" }]]);
 });
 
@@ -162,7 +164,7 @@ test("reviews a quote in context, plays the saved cast and shows affected chapte
     } });
   });
   await openOverrides(page);
-  const review = page.getByRole("button", { name: "Review scene for quote 1.8.1" });
+  const review = page.getByRole("button", { name: "Review scene for quote Chapter 1, paragraph 8, quote 1" });
   await review.focus();
   await page.keyboard.press("Enter");
   await expect(review).toHaveAttribute("aria-expanded", "true");
@@ -171,8 +173,8 @@ test("reviews a quote in context, plays the saved cast and shows affected chapte
   await page.getByRole("button", { name: "Play preview" }).click();
   await expect.poll(() => played).toEqual([{ expected_mtime: cast.mtime }]);
   await expect(page.getByText("Playing preview.")).toBeVisible();
-  await page.getByLabel("Speaker for 1.8.1").selectOption("narrator");
-  await page.getByRole("button", { name: "Override 1.8.1" }).click();
+  await page.getByLabel("Speaker for Chapter 1, paragraph 8, quote 1").selectOption("narrator");
+  await page.getByRole("button", { name: "Override Chapter 1, paragraph 8, quote 1" }).click();
   await expect(page.getByText("Cast changes saved. Make audio again for chapters 1, 3.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Play preview" })).toBeVisible();
   await review.click();
@@ -187,7 +189,7 @@ test("a failed refetch keeps the old page and offers Retry", async ({ page }) =>
   );
   await page.getByLabel("Low confidence only").uncheck();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-  await expect(page.getByText("1.8.1: Run!")).toBeVisible();
+  await expect(page.getByText("Chapter 1, paragraph 8, quote 1: Run!")).toBeVisible();
 });
 
 test("a Clear that empties the last page steps back to the last non-empty page", async ({ page }) => {
@@ -203,6 +205,6 @@ test("a Clear that empties the last page steps back to the last non-empty page",
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("101-101 of 101")).toBeVisible();
   total = 100; // the Clear drops the only quote on page 2
-  await page.getByRole("button", { name: "Clear 1.8.1" }).click();
+  await page.getByRole("button", { name: "Clear Chapter 1, paragraph 8, quote 1" }).click();
   await expect(page.getByText("1-100 of 100")).toBeVisible();
 });

@@ -31,7 +31,8 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 
 import typer
@@ -43,6 +44,9 @@ import typer
 # the installed ``scribe/`` package. Harmless duplicate entry in dev.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import cli_render
+from cli_send import send
+
 __version__ = "0.1.0"
 
 app = typer.Typer(
@@ -50,6 +54,9 @@ app = typer.Typer(
     help="Auloud Scribe: turn ebooks into multi-voice audiobooks.",
     no_args_is_help=True,
 )
+
+app.command("review")(cli_render.review)
+app.command()(send)
 
 MIN_PYTHON: tuple[int, int] = (3, 11)
 
@@ -511,7 +518,12 @@ def check_concurrency() -> CheckResult:
     return _check_resources("concurrency")
 
 
-def run_checks(models_dir: Path) -> list[CheckResult]:
+class DoctorProfile(str, Enum):
+    full = "full"
+    build = "build"
+
+
+def run_checks(models_dir: Path, profile: DoctorProfile = DoctorProfile.full) -> list[CheckResult]:
     """Run every `doctor` check in display order."""
     return [
         check_python(),
@@ -523,7 +535,7 @@ def run_checks(models_dir: Path) -> list[CheckResult]:
         check_piper_models(models_dir),
         check_spacy(),
         check_pymupdf(),
-        check_ui(),
+        *([check_ui()] if profile == DoctorProfile.full else []),
         check_gpu(),
         check_workers(),
         check_orchestrator(),
@@ -543,6 +555,7 @@ def format_table(results: list[CheckResult]) -> str:
 
 @app.command()
 def doctor(
+    profile: DoctorProfile = typer.Option(DoctorProfile.full, "--for"),
     models_dir: Path = typer.Option(
         Path("models"),
         "--models-dir",
@@ -551,7 +564,7 @@ def doctor(
 ) -> None:
     """Check Python, ffmpeg/ffprobe, espeak-ng, TTS engine, models, spaCy,
     PyMuPDF, UI extra, GPU."""
-    results = run_checks(models_dir)
+    results = run_checks(models_dir, profile)
     typer.echo(format_table(results))
     failures = [r for r in results if r.status == FAIL]
     if not failures:
@@ -565,6 +578,7 @@ def doctor(
 
 @app.command()
 def draft(
+    ctx: typer.Context,
     book: Path = typer.Argument(
         ...,
         exists=True,
@@ -577,15 +591,16 @@ def draft(
         "--work-dir",
         help="Work folder root; writes <work-dir>/<book-id>/ under it.",
     ),
-) -> None:
+) -> dict | None:
     """Parse, split, and write the work folder (script, cast, report)."""
     from draft import DraftError, run_draft
 
     try:
         result = run_draft(book, work_root=work_dir)
     except DraftError as exc:
-        typer.echo(f"draft failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"draft failed: {exc}")
+    if ctx.obj == "json":
+        return cli_render.draft_data(result)
     typer.echo(f"book id: {result.book_id}")
     typer.echo(f"title: {result.title}")
     typer.echo(f"chapters: {len(result.chapters)}  sentences: {result.total_sentences}")
@@ -619,6 +634,7 @@ def suggest_speakers(
 
 @app.command()
 def build(
+    ctx: typer.Context,
     book: Path = typer.Argument(
         ...,
         exists=True,
@@ -749,7 +765,7 @@ def build(
         "--worker-threads",
         help="Threads per Rust worker process, 1..8 (rust only; default 4).",
     ),
-) -> None:
+) -> dict | None:
     """Render audio chapter by chapter (resumable) and write the bundle."""
     from build import (
         BuildError,
@@ -764,8 +780,7 @@ def build(
     from draft import DraftError
 
     if codec not in ("mp3", "opus"):
-        typer.echo("build failed: --codec must be mp3 or opus", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, "build failed: --codec must be mp3 or opus")
     if codec == "opus" or omit_source:
         typer.echo("Warning: this export requires a Player that supports bundle 1.3.", err=True)
     if codec == "opus":
@@ -777,22 +792,17 @@ def build(
     try:
         tier_workers = workers_for_speed(render_speed)
     except BuildError as exc:
-        typer.echo(f"build failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: {exc}")
     render_speed = render_speed.strip().lower()
 
     if engine not in ("auto", "python", "rust"):
-        typer.echo(f"build failed: engine must be auto, python or rust (got {engine!r})", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: engine must be auto, python or rust (got {engine!r})")
     if worker_threads is not None and not 1 <= worker_threads <= 8:
-        typer.echo(f"build failed: --worker-threads must be 1..8 (got {worker_threads})", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: --worker-threads must be 1..8 (got {worker_threads})")
     if emotion not in ("off", "speed", "speed+gain"):
-        typer.echo(
-            f"build failed: emotion must be off, speed or speed+gain (got {emotion!r})",
-            err=True,
+        cli_render.fail(
+            ctx, f"build failed: emotion must be off, speed or speed+gain (got {emotion!r})",
         )
-        raise typer.Exit(code=1)
     if emotion == "speed+gain":
         # Task 6 (assembly gain) is deferred: per-voice peak leveling would
         # partly cancel it. Run speed-only and say so rather than silently
@@ -803,12 +813,10 @@ def build(
 
     binary = find_orchestrator_binary()
     if engine == "rust" and binary is None:
-        typer.echo(
-            "build failed: --engine rust requires scribe-orchestrator binary. "
+        cli_render.fail(
+            ctx, "build failed: --engine rust requires scribe-orchestrator binary. "
             "Set SCRIBE_ORCHESTRATOR or build with cargo in scribe-rs/.",
-            err=True,
         )
-        raise typer.Exit(code=1)
     asked_threads = worker_threads
     asked_device = str(device).strip().lower()
     engine_auto = engine == "auto"
@@ -856,8 +864,9 @@ def build(
                 emotion=emotion,
             )
         except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
-            typer.echo(f"build failed: {exc}", err=True)
-            raise typer.Exit(code=1)
+            cli_render.fail(ctx, f"build failed: {exc}")
+        if ctx.obj == "json":
+            return cli_render.plan_data(preflight)
         typer.echo(format_plan(preflight))
         return
     jsonl_writer = None
@@ -877,6 +886,11 @@ def build(
                     fallback = RenderBackend("python", workers, 1, event["reason"])
                     _atomic_write_json(backend_json, fallback._asdict())
             elif jsonl_writer is not None:
+                if event["event"] == "build_done":
+                    from folder_transfer import export_metadata
+
+                    published = out_dir or bundle_root / event["bundle_id"]
+                    event = {**event, "bundle_revision": export_metadata(published)["revision"]}
                 jsonl_writer(event)
 
         result = run_build(
@@ -892,7 +906,7 @@ def build(
             mode=mode,
             position=position,
             preview_dir=preview_dir,
-            show_progress=not no_progress,
+            show_progress=not no_progress and ctx.obj != "json",
             chapters=chapters,
             pages=pages,
             device=device,
@@ -907,17 +921,25 @@ def build(
             emotion=emotion,
         )
     except SpeechReviewRequired as exc:
+        if ctx.obj == "json":
+            from cli_contract import Failure
+
+            raise Failure("speech-review-required", str(exc), data={
+                "source_book_id": exc.source_book_id, "bundle_id": exc.bundle_id,
+                "selected_chapters": exc.selected, "pending": exc.pending,
+            }) from exc
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=3)
     except (BuildError, DraftError, BundleWriteError, ValueError) as exc:
-        typer.echo(f"build failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"build failed: {exc}")
     finally:
         if jsonl_writer is not None:
             try:
                 jsonl_writer.close()
             except Exception:
                 pass
+    if ctx.obj == "json":
+        return cli_render.build_data(result)
     typer.echo(f"book id: {result.book_id}")
     typer.echo(f"title: {result.title}")
     if result.page_resolution:
@@ -927,6 +949,7 @@ def build(
 
 @app.command()
 def inspect(
+    ctx: typer.Context,
     bundle: Path = typer.Argument(
         ...,
         exists=True,
@@ -940,15 +963,16 @@ def inspect(
         help="Per-speaker lines and spoken seconds (from timings), "
         "with low-confidence counts where present.",
     ),
-) -> None:
+) -> dict | None:
     """Print chapters, speakers and sample sentences of a bundle."""
     from bundle.inspect import InspectError, format_inspect, inspect_bundle
 
     try:
         result = inspect_bundle(bundle)
     except InspectError as exc:
-        typer.echo(f"inspect failed: {exc}", err=True)
-        raise typer.Exit(code=1)
+        cli_render.fail(ctx, f"inspect failed: {exc}")
+    if ctx.obj == "json":
+        return cli_render.inspect_data(result, speakers)
     typer.echo(format_inspect(result, speakers_detail=speakers))
 
 
@@ -1497,5 +1521,87 @@ def cache_prune(
     )
 
 
+def main() -> None:
+    args = sys.argv[1:]
+    end = args.index("--") if "--" in args else len(args)
+    if "--json" not in args[:end]:
+        if args[:1] == ["send"]:
+            from cli_contract import Failure
+            from typer._click.exceptions import UsageError
+
+            try:
+                receipt = app(standalone_mode=False)
+                if isinstance(receipt, dict):
+                    typer.echo(f"Tablet delivery: {receipt['status']}")
+                elif isinstance(receipt, int):
+                    raise SystemExit(receipt)
+            except UsageError:
+                typer.echo("Invalid send arguments", err=True)
+                raise SystemExit(2) from None
+            except Failure as exc:
+                typer.echo(str(exc), err=True)
+                raise SystemExit(1) from None
+            except Exception:
+                typer.echo("Send failed", err=True)
+                raise SystemExit(1) from None
+        else:
+            app()
+        return
+
+    from cli_contract import capabilities, run
+    from cli_reports import register_reports
+
+    args.remove("--json")
+    machine = typer.Typer(add_completion=False, context_settings={"help_option_names": []})
+    from cli_books import books, transfer
+    from cli_cast import cast
+
+    machine.add_typer(cast, name="cast")
+    from cli_narration import narration, voices as voice_metadata
+
+    machine.add_typer(narration, name="narration")
+    machine.command("voices")(voice_metadata)
+    machine.add_typer(books, name="books")
+    machine.command()(transfer)
+    machine.command()(send)
+    machine.command()(capabilities)
+    machine.command()(draft)
+    machine.command()(build)
+    machine.command()(inspect)
+    machine.command()(cli_render.review)
+    register_reports(machine)
+
+    @machine.command("version")
+    def json_version():
+        return {"version": __version__}
+
+    @machine.command("validate")
+    def json_validate(bundle: Path = typer.Argument(..., exists=True, file_okay=False, readable=True)):
+        from bundle.validate import validate_bundle
+        from cli_contract import Failure
+
+        result = validate_bundle(bundle)
+        if not result.ok:
+            raise Failure("invalid-bundle", "Bundle validation failed", errors=result.errors)
+        return {"bundle": str(bundle)}
+
+    @machine.command("doctor")
+    def json_doctor(
+        profile: DoctorProfile = typer.Option(DoctorProfile.full, "--for"),
+        models_dir: Path = typer.Option(Path("models"), "--models-dir"),
+    ):
+        from cli_contract import Failure
+
+        results = run_checks(models_dir, profile)
+        data = {"profile": profile.value, "checks": [asdict(row) for row in results]}
+        failed = [row.name for row in results if row.status == FAIL]
+        if failed:
+            rule = "model-missing" if "models" in failed else "prerequisite-missing"
+            raise Failure(rule, "Failed checks: " + ", ".join(failed), data=data)
+        return data
+
+    raise SystemExit(run(machine, args))
+
+
 if __name__ == "__main__":
-    app()
+    main()
