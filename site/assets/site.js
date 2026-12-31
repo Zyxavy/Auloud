@@ -31,16 +31,79 @@ toggle.onclick = () => {
 };
 
 if (reader) {
-  for (const line of reader.children) {
-    line.onclick = () => {
-      reader.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed", false);
-      line.setAttribute("aria-pressed", true);
-    };
+  const chapters = [...reader.children];
+  const lines = [...reader.querySelectorAll("button")];
+  const segments = document.querySelectorAll(".rail span");
+  const previous = document.querySelector("#previous");
+  const next = document.querySelector("#next");
+  const position = document.querySelector("#position");
+  let current = lines.findIndex(line => line.matches('[aria-pressed="true"]'));
+
+  function selectSentence(index) {
+    if (!lines[index]) return;
+    lines[current].setAttribute("aria-pressed", false);
+    current = index;
+    const line = lines[index];
+    line.setAttribute("aria-pressed", true);
+    const chapter = chapters.indexOf(line.parentElement);
+    chapters.forEach((group, i) => {
+      group.hidden = i !== chapter;
+      segments[i].className = i < chapter ? "heard" : i === chapter ? "current" : "";
+    });
+    const excerpt = [...line.parentElement.children];
+    position.textContent = `Chapter ${chapter + 1} of ${chapters.length} \u00b7 ${excerpt.indexOf(line) + 1}/${excerpt.length}`;
+    previous.setAttribute("aria-disabled", index === 0);
+    next.setAttribute("aria-disabled", index === lines.length - 1);
   }
+
+  chapters.forEach((group, i) => {
+    const sentences = [...group.children].map(line => line.lastElementChild.textContent);
+    segments[i].style.flexGrow = sentences.join(" ").length;
+  });
+  lines.forEach((line, i) => line.onclick = () => selectSentence(i));
+  previous.onclick = () => selectSentence(current - 1);
+  next.onclick = () => selectSentence(current + 1);
+  selectSentence(current);
+  document.querySelector(".transport").hidden = false;
   modes.forEach(button => button.onclick = () => setPaper(button.dataset.mode));
   document.querySelector("#cues").onchange = event => {
     reader.classList.toggle("no-cues", !event.target.checked);
   };
+}
+
+const gallery = document.querySelector("#gallery");
+if (gallery?.showModal) {
+  for (const link of document.querySelectorAll("figure a")) {
+    link.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const image = gallery.querySelector("img");
+      image.src = link.href;
+      image.alt = link.querySelector("img").alt;
+      gallery.querySelector("#original").href = link.href;
+      gallery.querySelector("#caption").textContent = link.nextElementSibling.textContent;
+      gallery.showModal();
+    };
+  }
+}
+
+const topics = [...document.querySelectorAll(".guides nav a")];
+if (topics.length) {
+  const sections = topics.map(link => document.querySelector(link.hash));
+  let activeTopic;
+  function updateTopic() {
+    const atEnd = window.scrollY + innerHeight >= root.scrollHeight - 1;
+    const index = atEnd ? topics.length - 1 : sections.findLastIndex(section =>
+      section.getBoundingClientRect().top <= innerHeight * 0.35);
+    const topic = topics[Math.max(0, index)];
+    if (topic === activeTopic) return;
+    activeTopic?.removeAttribute("aria-current");
+    activeTopic = topic;
+    activeTopic.setAttribute("aria-current", "location");
+  }
+  updateTopic();
+  window.addEventListener("scroll", updateTopic, { passive: true });
+  window.addEventListener("resize", updateTopic);
 }
 
 const api = "https://api.github.com/repos/Zyxavy/Auloud/releases";
@@ -55,6 +118,7 @@ async function load(path) {
 }
 
 function downloads(release) {
+  if (!Array.isArray(release?.assets) || !release.published_at) return;
   latest.textContent = release.tag_name + " · " + release.published_at.slice(0, 10);
   latest.href = release.html_url;
   const files = {
@@ -68,15 +132,20 @@ function downloads(release) {
     const asset = release.assets.find(file => pattern.test(file.name) && !/testsigned/i.test(file.name));
     if (!asset) {
       link.href = release.html_url;
-      if (id !== "sums") link.textContent = "Check release for " + (id === "windows" ? "Windows" : "Player " + id);
+      if (id === "sums") link.textContent = "Check release notes for hashes";
+      else link.textContent = "Check release for " + (id === "windows" ? "Windows" : "Player " + id);
       continue;
     }
     link.href = asset.browser_download_url;
     if (id === "sums") link.textContent = asset.name;
     const size = asset.size < 1048576 ? Math.ceil(asset.size / 1024) + " KB" : (asset.size / 1048576).toFixed(1) + " MB";
-    link.textContent += " · " + size;
+    if (id === "windows") link.textContent = "Download Windows installer";
+    const sizeCell = document.getElementById(id + "-size");
+    if (sizeCell) sizeCell.textContent = size;
+    else link.textContent += " · " + size;
     if (id === "windows") {
-      command.textContent = "Get-FileHash -Algorithm SHA256 -LiteralPath '.\\" + asset.name.replaceAll("'", "''") + "'";
+      document.querySelector("#feedback").textContent = "";
+      command.textContent = "Get-FileHash -LiteralPath '.\\" + asset.name.replaceAll("'", "''") + "' -Algorithm SHA256";
     }
   }
 }
@@ -98,13 +167,16 @@ function historyCards(items) {
       title.textContent = item.tag_name;
       const summary = document.createElement("p");
       const first = item.body?.split(/\r?\n\s*\r?\n/).find(block => !/^[#|]/.test(block.trim()));
-      summary.textContent = (first || item.name || "Published release").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/[*\x60]/g, "").replace(/->|[\u2013\u2014\u2192]/g, " ").slice(0, 420);
+      summary.textContent = (first || item.name || "Published release")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*\x60]|\p{Extended_Pictographic}|\uFE0F/gu, "")
+        .replace(/\u002D>|[\u2013\u2014\u2190-\u21FF]|:\s+/g, " ").slice(0, 420);
       card.append(title, summary);
     }
     const link = card.querySelector("a") || document.createElement("a");
     link.href = item.html_url;
     link.textContent = "Full release notes";
+    link.setAttribute("aria-label", "Full release notes for " + item.tag_name);
     card.append(link);
     published.append(card);
   }

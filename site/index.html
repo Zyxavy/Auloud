@@ -27,8 +27,8 @@
   <div class="hero">
     <section>
       <span class="label">Windows 11 · Android 7.0+</span>
-      <h1>Turn your own EPUBs and PDFs into offline multi-voice audiobooks</h1>
-      <p>Give each character a voice on your PC. Listen on your tablet and follow the words as each speaker takes a turn.</p>
+      <h1>Turn your EPUBs and PDFs into audiobooks</h1>
+      <p>Give each character a voice on your PC. Listen offline on your tablet and follow the words as each speaker takes a turn.</p>
       <div class="actions">
         <a class="button primary" href="downloads.html">Download Auloud</a>
         <a class="button" href="https://github.com/Zyxavy/Auloud">View on GitHub</a>
@@ -37,16 +37,34 @@
     <section class="panel demo" aria-label="Interactive reader preview">
       <div class="book">
         <div class="cover" aria-hidden="true">Pride and Prejudice<small>Jane Austen</small></div>
-        <div><span class="air">On air</span>
+        <div><span class="label">Silent reader preview</span>
           <h2>Pride and Prejudice</h2>
-          Jane Austen · 1813 · Chapter 1
+          Jane Austen · 1813
+        </div>
+      </div>
+      <div class="transport" hidden>
+        <div class="rail" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="steps">
+          <button id="previous" aria-label="Previous sentence">Previous</button>
+          <span id="position" role="status" aria-atomic="true"></span>
+          <button id="next" aria-label="Next sentence">Next</button>
         </div>
       </div>
       <div id="reader">
-        <button aria-pressed="false"><span aria-hidden="true"></span><span>Mr. Bennet made no answer.</span></button>
-        <button aria-pressed="true"><span>Mrs. Bennet</span><span>"Do you not want to know who has taken it?" cried his wife impatiently.</span></button>
-        <button aria-pressed="false"><span>Mr. Bennet</span><span>"<i>You</i> want to tell me, and I have no objection to hearing it."</span></button>
-        <button aria-pressed="false"><span aria-hidden="true"></span><span>This was invitation enough.</span></button>
+        <div>
+          <button aria-pressed="false"><span aria-hidden="true"></span><span>Mr. Bennet made no answer.</span></button>
+          <button aria-pressed="true"><span>Mrs. Bennet</span><span>"Do you not want to know who has taken it?" cried his wife impatiently.</span></button>
+          <button aria-pressed="false"><span>Mr. Bennet</span><span>"<i>You</i> want to tell me, and I have no objection to hearing it."</span></button>
+          <button aria-pressed="false"><span aria-hidden="true"></span><span>This was invitation enough.</span></button>
+        </div>
+        <div hidden>
+          <button aria-pressed="false"><span>Mrs. Bennet</span><span>"I am sick of Mr. Bingley," cried his wife.</span></button>
+          <button aria-pressed="false"><span>Mr. Bennet</span><span>"I am sorry to hear that, but why did not you tell me that before?"</span></button>
+        </div>
+        <div hidden>
+          <button aria-pressed="false"><span aria-hidden="true"></span><span>In a few days Mr. Bingley returned Mr. Bennet's visit, and sat about ten minutes with him in his library.</span></button>
+          <button aria-pressed="false"><span aria-hidden="true"></span><span>He had entertained hopes of being admitted to a sight of the young ladies, of whose beauty he had heard much, but he saw only the father.</span></button>
+        </div>
       </div>
       <div class="tools">
         <div role="group" aria-label="Reader theme">
@@ -56,12 +74,12 @@
         </div>
         <label><input type="checkbox" checked id="cues"> Show speaker cues</label>
       </div>
-      <p class="hint">Select a sentence to move the highlight. This preview is silent.</p>
+      <p class="hint">Select a sentence or step through adapted excerpts from the first three chapters.</p>
     </section>
   </div>
   <ul class="promise"><li>100% offline after setup</li><li>No account</li><li>No telemetry</li><li>Open source</li></ul>
   <section class="section">
-    <h2>From bookshelf to headphones</h2>
+    <h2>Make a book and listen</h2>
     <div class="columns">
       <div>
         <h3>Scribe for Windows</h3>
@@ -84,6 +102,14 @@
       <figure><a href="assets/img/player-on-air.png"><img src="assets/img/player-on-air.png" alt="Auloud Player On Air tablet reader layout with Pride and Prejudice speaker cues and highlighted sentence"></a><figcaption>Player On Air reader layout study with Pride and Prejudice (public domain)</figcaption></figure>
     </div>
   </section>
+  <dialog id="gallery" aria-labelledby="caption">
+    <div class="gallery-bar">
+      <span id="caption"></span>
+      <a id="original">Full size</a>
+      <form method="dialog"><button autofocus>Close</button></form>
+    </div>
+    <img alt="">
+  </dialog>
 </main>
 <footer class="wrap"><span>Auloud for Windows and Android</span>
   <a href="guides.html#help">Get help</a>

@@ -36,6 +36,7 @@
   --on-container: #3A0A02;
   --brass: #6B5A33;
   --brass-container: #F3E1B6;
+  --on-brass-container: #251A00;
   --lamp: #F6D9A8;
 }
 [data-theme="dark"] {
@@ -52,9 +53,11 @@
   --on-container: #FFDAD0;
   --brass: #DCC497;
   --brass-container: #53452A;
+  --on-brass-container: #F8E1B2;
   --lamp: #4A3420;
 }
 [data-theme="sepia"] {
+  color-scheme: light;
   --ground: #F1E4CC;
   --text: #3B2E22;
   --muted: #6A5642;
@@ -63,22 +66,25 @@
 }
 
 * { box-sizing: border-box }
+[hidden] { display: none !important }
+html { scrollbar-gutter: stable }
+html:has(dialog[open]) { overflow: hidden }
 body {
   margin: 0;
   background: var(--ground);
   color: var(--text);
   font: 1rem/1.55 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 3px }
 :target, :focus { scroll-margin-top: 8rem }
 .wrap { width: min(72rem, 92%); margin-inline: auto }
 a { color: var(--primary); text-underline-offset: 4px }
-a:hover { text-decoration-thickness: 2px }
 .skip { position: fixed; top: -8rem; padding: 12px; background: var(--surface); z-index: 3 }
 .skip:focus { top: 8px; left: 8px }
 header { background: var(--ground); position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--variant) }
-.bar, .brand, .bar nav, .actions, .book, .tools, footer, .promise, label, .air {
+.bar, .brand, .bar nav, .actions, .book, .tools, footer, .promise, label {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -86,7 +92,7 @@ header { background: var(--ground); position: sticky; top: 0; z-index: 2; border
 .bar, .bar nav, footer { gap: 24px; flex-wrap: wrap }
 .bar { min-height: 64px; font-size: .9375rem; font-weight: 500 }
 .bar a { text-decoration: none; color: inherit; padding-block: 10px }
-.bar a:hover, .bar [aria-current] { color: var(--primary); text-decoration: underline; text-underline-offset: 8px }
+.bar [aria-current] { color: var(--primary); text-decoration: underline; text-underline-offset: 8px }
 .brand { margin-right: auto; font: 600 1.5rem "Source Serif 4", Georgia, serif; gap: 8px }
 footer { border-top: 1px solid var(--variant); padding-block: 32px; font-size: .875rem; color: var(--muted) }
 footer span { margin-right: auto }
@@ -112,20 +118,18 @@ button, .button {
   padding: 12px 16px;
   min-height: 44px;
 }
-button:hover, .button:hover { background: var(--variant) }
-#theme { padding: 8px 12px }
+#theme { padding: 8px 12px; min-width: 7rem }
 .primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary) }
-.primary:hover { color: var(--on-container); background: var(--container) }
 .actions, .tools { flex-wrap: wrap; gap: 12px }
-.actions { margin: 20px 0 20px }
+.actions { margin: 24px 0 }
 .hero, .columns, .guides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px }
 .hero { grid-template-columns: 43% 1fr; align-items: center; gap: 5%; padding-block: 16px 48px }
-.hero h1 { margin-block: 16px 24px; line-height: 1.1; text-wrap: pretty }
+.hero h1 { margin-block: 16px 24px; line-height: 1.1; text-wrap: balance }
 .hero section:first-child p { font-size: 1.125rem }
 .panel, figure img { border: 1px solid var(--variant); border-radius: 4px; background: var(--surface) }
 .panel { padding: 24px; min-width: 0 }
 .panel h2 { margin-top: 8px; font-size: 1.75rem }
-.label, .air, .cover small, #reader span:first-child, .promise {
+.label, .cover small, #reader span:first-child, .promise {
   font: 700 .8125rem/1.25 "Roboto Condensed", sans-serif;
   letter-spacing: .06em;
   text-transform: uppercase;
@@ -143,13 +147,20 @@ button:hover, .button:hover { background: var(--variant) }
   justify-content: space-between;
   font: 600 .8125rem/1.15 "Source Serif 4", Georgia, serif;
   background: var(--brass-container);
-  color: var(--text);
+  color: var(--on-brass-container);
   border: 1px solid var(--outline);
   border-radius: 4px;
 }
-.cover small { font-size: .5625rem; letter-spacing: .03em }
-.air { display: inline-flex; gap: 6px; background: var(--container); color: var(--on-container); padding: 4px 10px; border-radius: 12px }
-.air::before { content: ""; width: 8px; height: 8px; background: var(--primary); border-radius: 50% }
+.cover small { font-size: .6875rem; letter-spacing: .03em; color: inherit }
+.transport { padding: 0 24px 16px }
+.rail { display: flex; gap: 2px; height: 8px; margin-bottom: 16px }
+.rail span { background: var(--variant); border-radius: 4px }
+.rail .heard { background: var(--brass) }
+.rail .current { background: var(--primary) }
+.steps, .gallery-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.steps button { width: 6rem; min-height: 48px; padding: 8px }
+.steps [aria-disabled="true"] { cursor: default; color: var(--muted); border-color: var(--variant) }
+#position { text-align: center }
 #reader { background: var(--ground); padding: 20px 24px; border-block: 1px solid var(--variant) }
 #reader button {
   display: grid;
@@ -168,13 +179,12 @@ button:hover, .button:hover { background: var(--variant) }
 #reader span:last-child { padding: 4px 8px; border-radius: 4px; max-width: 34em }
 #reader [aria-pressed="true"] span:first-child { color: var(--primary) }
 #reader [aria-pressed="true"] span:last-child { background: var(--lamp) }
-#reader button:hover span:last-child { outline: 1px solid var(--muted) }
 #reader.no-cues button { display: block }
 #reader.no-cues span:first-child { display: none }
 #reader.no-cues span:last-child { display: block }
 .tools { padding: 16px 24px 8px; justify-content: space-between }
 .tools button { padding: 8px 12px }
-.tools [aria-pressed="true"] { background: var(--brass-container); border-color: var(--brass) }
+.tools [aria-pressed="true"] { color: var(--on-brass-container); text-decoration: underline; text-underline-offset: 4px; background: var(--brass-container); border-color: var(--brass) }
 label { gap: 8px; min-height: 44px; cursor: pointer }
 input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0 }
 .hint { padding-inline: 24px }
@@ -183,20 +193,37 @@ input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0 }
 .section { margin-top: 48px }
 .section h3 { margin-top: 0 }
 figure { margin: 0; color: var(--muted); font-size: .875rem }
-figure img { width: 100%; display: block; margin-bottom: 8px }
+figure a { display: block; border-radius: 4px; cursor: zoom-in; margin-bottom: 8px }
+figure img { width: 100%; display: block; aspect-ratio: 16 / 10; object-fit: contain }
+dialog { width: fit-content; max-width: 96vw; max-height: 96dvh; padding: 16px; border-radius: 8px;
+  border: 1px solid var(--outline); background: var(--surface); color: var(--text); overscroll-behavior: contain }
+dialog::backdrop { background: var(--ground) }
+.gallery-bar { margin-bottom: 16px; font-size: .875rem }
+.gallery-bar a { margin-left: auto; white-space: nowrap }
+dialog img { display: block; width: 100%; max-height: 74dvh; object-fit: contain }
+#releases article { display: flex; flex-direction: column; align-items: start }
+#releases article a { margin-top: auto }
+#latest, #sums { display: inline-block; padding-block: 8px }
 table { width: 100%; border-collapse: collapse; font-size: .9375rem }
-td, th { text-align: left; vertical-align: top; border-bottom: 1px solid var(--variant); padding: 12px 10px 12px 0 }
-th:first-child { white-space: nowrap; padding-right: 16px }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border-radius: 4px; background: var(--ground) }
+td, th { text-align: left; vertical-align: top; border-bottom: 1px solid var(--variant); padding: 12px 8px }
+thead { background: var(--variant) }
+th, td:last-child { overflow-wrap: normal }
+.panel table td:last-child { white-space: nowrap }
+th small { display: block; font-weight: 400; color: var(--muted); white-space: nowrap }
+.verification { padding: 16px; background: var(--ground); border: 1px solid var(--variant); border-radius: 4px }
+#feedback { display: inline-block; margin-left: 8px; color: var(--muted) }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; font-size: .875rem; line-height: 1.6 }
 .guides { grid-template-columns: 16rem minmax(0, 42rem); gap: 48px }
-.guides nav { position: sticky; top: 6rem; align-self: start }
-.guides nav a { display: block; padding-block: 10px; border-bottom: 1px solid var(--variant) }
+.guides nav { position: sticky; top: 6rem; align-self: start; max-height: calc(100dvh - 7rem); overflow: auto; padding: 8px }
+.guides nav a { display: block; padding: 12px 8px; text-decoration: none; color: var(--muted); border-radius: 4px }
+.guides nav [aria-current] { background: var(--variant); font-weight: 600; color: var(--primary); text-decoration: underline }
 .guides section + section { border-top: 1px solid var(--variant); margin-top: 32px; padding-top: 32px }
 @media (max-width: 60rem) {
   .hero, .columns, .guides { grid-template-columns: minmax(0, 1fr); gap: 32px }
-  .guides nav { position: static }
+  .guides nav { position: static; max-height: none; padding: 0; overflow: visible }
   .wrap { max-width: 44rem }
   .bar, .bar nav { gap: 12px }
+  .guides nav a { border-bottom: 1px solid var(--variant) }
 }
 @media (max-width: 46rem) {
   .bar { row-gap: 0; font-size: .875rem }
@@ -204,7 +231,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border-radi
   .bar nav a { padding: 8px 0 14px }
   main { padding-block: 24px 40px }
   .panel:not(.demo), .book, #reader { padding: 16px }
-  .tools { padding: 12px 16px 4px }
+  .transport { padding-inline: 16px }
+  .tools { padding: 12px 16px 4px; gap: 4px }
   .hint { padding-inline: 16px }
   footer { gap: 12px }
   footer span { width: 100% }
@@ -213,8 +241,32 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border-radi
 }
 @media (max-width: 37.5rem) {
   #reader button { grid-template-columns: 1fr; gap: 0 }
+  #reader span:empty { display: none }
   #reader span:first-child { text-align: left; padding: 4px 8px 0 }
 }
+@media (max-width: 24rem) {
+  .bar { column-gap: 8px }
+  .brand { font-size: 1.25rem }
+  #theme { min-width: 6rem; padding-inline: 8px }
+  .steps button { width: 5rem; flex-shrink: 0 }
+  .tools button { padding-inline: 8px }
+  td, th { padding-inline: 4px }
+  .actions .button { width: 100% }
+  .verification { padding: 12px }
+  pre { font-size: .8125rem }
+  .gallery-bar { flex-wrap: wrap }
+  #caption { width: 100% }
+}
+@media (hover: hover) and (pointer: fine) {
+  a:hover { text-decoration-thickness: 2px }
+  .bar a:hover, .guides nav a:hover { color: var(--primary); text-decoration: underline }
+  button:not([aria-disabled="true"], [aria-pressed="true"]):hover, .button:hover { background: var(--variant) }
+  .button.primary:hover { color: var(--on-container); background: var(--container) }
+  #reader button:hover { background: transparent }
+  #reader button:hover span:last-child { outline: 1px solid var(--muted) }
+  figure a:hover img { border-color: var(--primary) }
+}
 @media (prefers-reduced-motion: no-preference) {
-  button, .button { transition: background-color 150ms ease }
+  :where(button, .button):not(#reader button) { transition: transform 150ms cubic-bezier(.2, 0, 0, 1) }
+  :where(button, .button):not(#reader button, [aria-disabled="true"]):active { transform: scale(.97) }
 }
