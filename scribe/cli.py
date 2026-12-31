@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cli_render
 from cli_send import send
 
-__version__ = "0.1.0"
+__version__ = "4.1.0"
 
 app = typer.Typer(
     name="scribe",

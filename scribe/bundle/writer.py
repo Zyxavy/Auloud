@@ -123,7 +123,7 @@ def _scribe_version() -> str:
 
         return str(__version__)
     except ImportError:
-        return "0.1.0"
+        return "4.1.0"
 
 
 def _utc_now_iso() -> str:
