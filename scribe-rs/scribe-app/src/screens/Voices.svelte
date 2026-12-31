@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { get } from "../lib/api/client.ts";
   import type { VoicesResponse } from "../lib/api/types.ts";
+  import { formatVoiceLabel, formatVoiceMeta, voiceDisplayName } from "../lib/logic/voices.ts";
   import { loadClip, playBlob } from "../lib/audition.ts";
 
   let engine = $state("kokoro");
@@ -32,15 +33,15 @@
     }
   }
 
-  async function audition(name: string) {
+  async function audition(id: string, name: string) {
     const mine = ++auditionSeq;
     stop();
     note = `Loading sample for ${name}…`;
     try {
-      const clip = await loadClip(name, engine);
+      const clip = await loadClip(id, engine);
       if (mine !== auditionSeq) return;
       if (clip.kind === "queued") {
-        note = `Sample queued (${clip.jobId}). Press Play again when the tray shows it done.`;
+        note = `Sample queued. Select Play sample again when the job finishes.`;
         return;
       }
       note = "";
@@ -92,9 +93,10 @@
     {#if listing.details.length}
       <ul aria-label="Available voices">
         {#each listing.details as voice (voice.name)}
+          {@const label = formatVoiceLabel(voice.name, voice)}
           <li>
-            <strong class="cue">{voice.name}</strong> <span>{voice.locale} {voice.gender}</span>
-            <button type="button" aria-label={`Play ${voice.name}`} onclick={() => audition(voice.name)}>Play sample</button>
+            <strong class="cue">{voiceDisplayName(voice.name)}</strong> <span>{formatVoiceMeta(voice.name, voice)}</span>
+            <button type="button" aria-label={`Play ${label}`} onclick={() => audition(voice.name, label)}>Play sample</button>
           </li>
         {/each}
       </ul>

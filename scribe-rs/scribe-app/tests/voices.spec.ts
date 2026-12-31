@@ -22,15 +22,15 @@ test("keyboard access, engine changes, and queued samples", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Voices", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   const voices = page.getByRole("region", { name: "Voices" });
-  await expect(voices.getByRole("button", { name: "Play af_heart" })).toBeVisible();
+  await expect(voices.getByRole("button", { name: "Play Heart · American English · Female" })).toBeVisible();
   await voices.getByLabel("Engine").selectOption("piper");
-  await expect(voices.getByRole("list")).toContainText("en_US female");
-  await expect(voices.getByRole("button", { name: "Play af_heart" })).toHaveCount(0);
+  await expect(voices.getByRole("list")).toContainText("en-US · Female");
+  await expect(voices.getByRole("button", { name: "Play Heart · American English · Female" })).toHaveCount(0);
   const request = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/piper_demo/sample"));
   await voices.getByRole("button", { name: "Play piper_demo" }).focus();
   await page.keyboard.press("Enter");
   expect((await request).postDataJSON()).toEqual({ engine: "piper" });
-  await expect(voices).toContainText("Sample queued (sample-1)");
+  await expect(voices).toContainText("Sample queued.");
   await voices.screenshot({ path: "tests/screenshots/voices.png" });
 });
 
@@ -45,9 +45,9 @@ test("play a cached WAV and stop the sample", async ({ page }) => {
   await page.getByRole("button", { name: "Voices", exact: true }).click();
   const voices = page.getByRole("region", { name: "Voices" });
   const wav = page.waitForRequest((request) => request.url().endsWith("/af_heart.wav"));
-  await voices.getByRole("button", { name: "Play af_heart" }).click();
+  await voices.getByRole("button", { name: "Play Heart · American English · Female" }).click();
   expect((await wav).headers()["x-auloud-token"]).toBe("test-token");
-  await expect(voices).toContainText("Playing af_heart");
+  await expect(voices).toContainText("Playing Heart · American English · Female");
   await voices.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(voices.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await expect(voices.getByRole("alert")).toHaveCount(0);
