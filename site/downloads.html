@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads | Auloud</title>
+  <link rel="icon" href="assets/img/auloud-icon.svg">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="index.html"><img src="assets/img/auloud-icon.svg" alt="" width="36" height="36">Auloud</a>
+    <nav aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="downloads.html" aria-current="page">Downloads</a>
+      <a href="guides.html">Guides</a>
+      <a href="changelog.html">Changelog</a>
+    </nav>
+    <a href="https://github.com/Zyxavy/Auloud">GitHub</a>
+    <button id="theme" hidden>Dark mode</button>
+  </div>
+</header>
+<main class="wrap" id="main">
+  <h1>Downloads</h1>
+  <p><a id="latest" href="https://github.com/Zyxavy/Auloud/releases/latest">Latest release on GitHub</a> · <a id="sums" href="https://github.com/Zyxavy/Auloud/releases/latest">Check release notes for SHA-256 hashes</a></p>
+  <div class="columns">
+    <section class="panel">
+      <span class="label">Windows 11 (x64)</span>
+      <h2>Auloud Scribe</h2>
+      <p>Make audio on your CPU. On compatible NVIDIA PCs, you can add <a href="guides.html#gpu">CUDA support in Settings</a>.</p>
+      <div class="actions">
+        <a class="button primary" id="windows" href="https://github.com/Zyxavy/Auloud/releases/latest/download/Auloud.Scribe_0.1.0_x64-setup.exe">Download Windows installer (.exe)</a>
+      </div>
+      <p>The NSIS installer installs Scribe for your user account. Its bootstrapper downloads Microsoft Edge WebView2 if needed.</p>
+      <h3>Verify before installing</h3>
+      <p>Windows may warn that the publisher is unknown because this build is currently unsigned. Check the SHA-256 hash before running, then choose More info and Run anyway.</p>
+      <p>Open PowerShell in your Downloads folder and run this command. Compare the result with the published hash for the same file. Stop if the hash differs or is unavailable.</p>
+      <pre><code id="command">Get-FileHash -Algorithm SHA256 -LiteralPath '.\Auloud.Scribe_0.1.0_x64-setup.exe'</code></pre>
+      <button id="copy" hidden>Copy command</button>
+      <span role="status" id="feedback"></span>
+    </section>
+    <section class="panel">
+      <span class="label">Android 7.0+</span>
+      <h2>Auloud Player</h2>
+      <p>Both editions play books from Scribe. Choose Full to add offline neural voices for books you open on Android.</p>
+      <table>
+        <thead><tr><th>Edition</th><th>Voices</th><th>License</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Core<br>~11 MB</th><td>Android system voices</td><td>Apache-2.0, no GPL runtime</td></tr>
+          <tr><th scope="row">Full<br>~65 MB</th><td>System voices plus optional Piper Lessac, Piper Joe and Kitten Nano FP32</td><td>GPL-3.0</td></tr>
+        </tbody>
+      </table>
+      <div class="actions">
+        <a class="button primary" id="core" href="https://github.com/Zyxavy/Auloud/releases/latest/download/app-core-release.apk">Download Core (.apk)</a>
+        <a class="button" id="full" href="https://github.com/Zyxavy/Auloud/releases/latest/download/app-full-release.apk">Download Full (.apk)</a>
+      </div>
+      <h3>Install on Android</h3>
+      <ol>
+        <li>Download the APK for your edition.</li>
+        <li>Compare its SHA-256 hash with the release hash. Use the PowerShell command on a PC with the APK filename. Proceed only if they match.</li>
+        <li>Open the APK in Files. If prompted, allow Files to install unknown apps for this installation.</li>
+        <li>Tap Install. For updates, install over the existing app to keep your reading history. Turn off the permission for Files afterward.</li>
+      </ol>
+    </section>
+  </div>
+  <section class="section">
+    <h2>Licenses and privacy</h2>
+    <p>Scribe uses AGPL-3.0-or-later. Player Core uses Apache-2.0 and Full uses GPL-3.0. Your books stay on your devices. No account or telemetry is required. Download voices once, then listen offline.</p>
+    <a href="https://github.com/Zyxavy/Auloud#code-signing-policy">Code signing policy</a> ·
+    <a href="https://github.com/Zyxavy/Auloud/blob/main/docs/08-Licenses.md">License details</a> ·
+    <a href="https://github.com/Zyxavy/Auloud/releases/latest">All release files</a>
+  </section>
+</main>
+<footer class="wrap"><span>Auloud for Windows and Android</span>
+  <a href="guides.html#help">Get help</a>
+  <a href="https://github.com/Zyxavy/Auloud/blob/main/docs/08-Licenses.md">Licenses</a>
+  <a href="https://github.com/Zyxavy/Auloud/issues">Report an issue</a>
+</footer>
+</body>
+</html>
