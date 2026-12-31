@@ -180,9 +180,7 @@ function historyCards(items) {
     card.append(link);
     published.append(card);
   }
-  const upcoming = releases.querySelector('[data-tag="v4.1.0"]');
-  if (upcoming) upcoming.after(published);
-  else releases.prepend(published);
+  releases.prepend(published);
 }
 
 // The HTML includes the last known links and notes for offline and rate-limited visits.
