@@ -2199,3 +2199,13 @@ player reads MP3 chapters. When a user chooses compact Opus audio, explain that
 they can listen after export and omit the preview directory from the worker
 command. This avoids a second encode. Speech review stays enabled and the choice
 to include the original remains independent of the codec (D-268).
+
+### D-274: Keep one LAN sender for desktop and headless Scribe
+
+Distribute `scribe-rs` separately from the Python wheel. The Python CLI
+validates a workspace export and records delivery using the desktop receipt
+format. It pipes the six-digit code to the native command on stdin only.
+The native command reuses the host ZIP, SHA-256 and HTTP sender with proxies
+and redirects disabled. Return only a known status or a fixed failure so
+receiver text cannot disclose credentials. Use a trusted LAN because the
+receiver uses plain HTTP. Physical Wi-Fi checks remain with the owner.

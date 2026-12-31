@@ -40,6 +40,7 @@ def capabilities() -> dict:
             "cast patch": {"side_effects": ["write-cast"]},
             "books list": {"side_effects": []},
             "books status": {"side_effects": []},
+            "send": {"side_effects": ["send-bundle", "write-receipt"]},
             "transfer": {"side_effects": ["write-destination"]},
             "narration show": {"side_effects": []},
             "narration matches": {"side_effects": []},
@@ -96,7 +97,7 @@ def run(machine: typer.Typer, args: list[str]) -> int:
         code = 0
     except UsageError as exc:
         code = 2
-        response["error"] = {"rule": "usage", "message": exc.format_message()}
+        response["error"] = {"rule": "usage", "message": "Invalid send arguments" if response["command"] == "send" else exc.format_message()}
     except (KeyboardInterrupt, typer.Abort):
         code = 130
         response["error"] = {"rule": "interrupted", "message": "Interrupted"}
@@ -108,7 +109,7 @@ def run(machine: typer.Typer, args: list[str]) -> int:
             response["errors"] = exc.errors
     except Exception as exc:
         code = 1
-        response["error"] = {"rule": "operational", "message": str(exc)}
+        response["error"] = {"rule": "operational", "message": "Send failed" if response["command"] == "send" else str(exc)}
     response["ok"] = code == 0
     payload = json.dumps(response, allow_nan=False, ensure_ascii=False)
     sys.stdout.buffer.write(payload.encode("utf-8", "backslashreplace") + b"\n")

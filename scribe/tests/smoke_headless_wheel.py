@@ -81,3 +81,19 @@ with tempfile.TemporaryDirectory() as temp:
     ))
     assert {row["source"] for row in voices["data"]["voices"]} == {"palette"}
     print("Headless wheel passed books, narration and voice discovery")
+    import shutil
+
+    golden = project.parent / "spec" / "fixtures" / "scribe-golden"
+    book = json.loads((golden / "manifest.json").read_bytes())["id"]
+    shutil.copytree(golden, workspace / "bundles" / book)
+    (root / "send").write_text(
+        'import sys\nassert sys.stdin.buffer.read() == b"012345\\n"\n'
+        """print('{"ok":true,"status":"received"}')"""
+    )
+    sent = json.loads(subprocess.check_output(
+        [console, "send", book, "--workspace", workspace, "--address", "127.0.0.1",
+         "--pairing-code-stdin", "--native-bin", python, "--json"],
+        cwd=root, env=env, input=b"012345",
+    ))
+    assert sent["data"]["status"] == "received"
+    print("Headless wheel passed tablet send with a stub helper")

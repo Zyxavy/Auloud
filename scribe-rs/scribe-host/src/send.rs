@@ -787,4 +787,38 @@ mod tests {
         assert!(agent.config().proxy().is_none());
         assert_eq!(agent.config().max_redirects(), 0);
     }
+
+    #[test]
+    fn tablet_redirect_is_returned_without_contacting_the_target() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/bundle", listener.local_addr().unwrap());
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let location = target.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut socket = BufReader::new(listener.accept().unwrap().0);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(socket.read_line(&mut headers).unwrap() > 0);
+            }
+            write!(socket.get_mut(), "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{location}/other\r\nContent-Length: 0\r\n\r\n").unwrap();
+        });
+        let response = make_http_agent(true)
+            .post(url)
+            .header("X-Pairing-Code", "012345")
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(3)))
+            .build()
+            .send_empty()
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(response.status(), 307);
+        target.set_nonblocking(true).unwrap();
+        assert_eq!(
+            target.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
 }

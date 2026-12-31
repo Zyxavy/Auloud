@@ -45,6 +45,7 @@ import typer
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cli_render
+from cli_send import send
 
 __version__ = "0.1.0"
 
@@ -55,6 +56,7 @@ app = typer.Typer(
 )
 
 app.command("review")(cli_render.review)
+app.command()(send)
 
 MIN_PYTHON: tuple[int, int] = (3, 11)
 
@@ -1518,7 +1520,27 @@ def main() -> None:
     args = sys.argv[1:]
     end = args.index("--") if "--" in args else len(args)
     if "--json" not in args[:end]:
-        app()
+        if args[:1] == ["send"]:
+            from cli_contract import Failure
+            from typer._click.exceptions import UsageError
+
+            try:
+                receipt = app(standalone_mode=False)
+                if isinstance(receipt, dict):
+                    typer.echo(f"Tablet delivery: {receipt['status']}")
+                elif isinstance(receipt, int):
+                    raise SystemExit(receipt)
+            except UsageError:
+                typer.echo("Invalid send arguments", err=True)
+                raise SystemExit(2) from None
+            except Failure as exc:
+                typer.echo(str(exc), err=True)
+                raise SystemExit(1) from None
+            except Exception:
+                typer.echo("Send failed", err=True)
+                raise SystemExit(1) from None
+        else:
+            app()
         return
 
     from cli_contract import capabilities, run
@@ -1536,6 +1558,7 @@ def main() -> None:
     machine.command("voices")(voice_metadata)
     machine.add_typer(books, name="books")
     machine.command()(transfer)
+    machine.command()(send)
     machine.command()(capabilities)
     machine.command()(draft)
     machine.command()(build)

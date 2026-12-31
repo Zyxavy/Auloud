@@ -43,26 +43,13 @@ fails cleanly elsewhere; it is always behind a token-guarded POST.
 from __future__ import annotations
 
 from folder_transfer import copy_bundle_with_hashes, export_metadata, validate_destination, verify_transfer
-import json
-import logging
-from threading import Lock
+from transfer_records import (
+    TABLET_STATUSES, TRANSFERS_FILENAME, delete_transfer_record, get_transfer_record,
+    read_transfers, transfers_path, write_transfer_record,
+)
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-
-#: Workspace transfer-record filename (next to ``jobs/``, never committed).
-TRANSFERS_FILENAME = ".scribe-transfers.json"
-
-logger = logging.getLogger(__name__)
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def transfers_path(workspace: Path | str) -> Path:
-    """``<workspace>/.scribe-transfers.json`` (may be absent)."""
-    return Path(workspace).resolve() / TRANSFERS_FILENAME
 
 
 def list_drives() -> list[dict[str, Any]]:
@@ -99,79 +86,6 @@ def list_drives() -> list[dict[str, Any]]:
     except Exception:
         return drives
     return sorted(drives, key=lambda d: str(d.get("path", "")))
-
-
-def read_transfers(workspace: Path | str) -> dict[str, Any]:
-    """All transfer records (never raises; corrupt means ``{}``)."""
-    path = transfers_path(workspace)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def get_transfer_record(workspace: Path | str, book_id: str) -> dict[str, Any] | None:
-    """Record for ``book_id``, or None (never raises)."""
-    records = read_transfers(workspace)
-    entry = records.get(str(book_id))
-    return dict(entry) if isinstance(entry, dict) else None
-
-
-def _save_records(root: Path, records: dict[str, Any]) -> None:
-    """Write every transfer record atomically (tmp + replace); raises OSError."""
-    path = root / TRANSFERS_FILENAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    try:
-        tmp.write_text(json.dumps(records, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
-    except OSError as exc:
-        logger.warning("Could not save transfer records: %s", exc)
-        raise
-
-
-_record_lock = Lock()
-TABLET_STATUSES = ("received", "updated", "duplicate")
-
-
-def write_transfer_record(
-    workspace: Path | str, book_id: str, record: dict[str, Any]
-) -> dict[str, Any]:
-    stored = {**record, "time": record.get("time") or _now_iso()}
-    with _record_lock:
-        records = read_transfers(workspace)
-        previous = records.get(book_id)
-        if not isinstance(previous, dict):
-            previous = {}
-        receipts = previous.get("receipts", [])
-        tablet = stored.get("status") in TABLET_STATUSES
-        entry = previous if tablet else stored
-        if tablet or stored.get("verified"):
-            receipt = {key: stored.get(key) for key in (
-                "bundle_path", "bundle_id", "revision", "destination", "time"
-            )}
-            receipt["status"] = stored["status"] if tablet else "copied"
-            receipts = [r for r in receipts if not (
-                r["bundle_path"] == receipt["bundle_path"]
-                and r["bundle_id"] == receipt["bundle_id"]
-                and r["destination"] == receipt["destination"]
-                and (r["status"] in TABLET_STATUSES) == tablet
-            )]
-            receipts.append(receipt)
-        records[book_id] = {**entry, "receipts": receipts}
-        _save_records(Path(workspace), records)
-    return receipt if tablet else stored
-
-
-def delete_transfer_record(workspace: Path | str, book_id: str) -> bool:
-    with _record_lock:
-        records = read_transfers(workspace)
-        if book_id not in records:
-            return False
-        del records[book_id]
-        _save_records(Path(workspace), records)
-        return True
 
 
 def folder_record(record: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -226,6 +140,7 @@ def open_folder(path_str: str, *, opener: Callable[[str], None] | None = None) -
 
 __all__ = [
     "TRANSFERS_FILENAME",
+    "delete_transfer_record",
     "copy_bundle_with_hashes",
     "get_transfer_record",
     "is_on_tablet",

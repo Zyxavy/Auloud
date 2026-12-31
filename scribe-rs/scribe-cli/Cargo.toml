@@ -12,3 +12,5 @@ path = "src/main.rs"
 scribe-core = { path = "../scribe-core" }
 scribe-spec = { path = "../scribe-spec" }
 clap = { version = "4", features = ["derive"] }
+scribe-host = { path = "../scribe-host" }
+serde_json = "1"

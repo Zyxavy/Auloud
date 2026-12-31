@@ -90,6 +90,30 @@ The destination must be outside W. Scribe stages a sibling copy and checks file
 sizes and SHA-256 hashes before publishing. Pass `--force` to replace an existing
 copy. A verified folder copy does not establish tablet receipt.
 
+## Send to an open tablet
+
+Open Receive on the tablet. Check its address on a trusted LAN. Run
+`scribe send BOOK_ID --workspace W --address IP[:PORT] --pairing-code-stdin --json`
+with the six ASCII digits from Receive on standard input. Use a private pipe.
+Keep the code out of command lines, environment variables, files and logs.
+The default port is 8089. Use `--bundle PATH` for a specific export inside W.
+Scribe checks the export against the book and validates it before sending.
+
+The Python wheel needs a separate native executable. Build it from
+`scribe-rs/` with `cargo build --locked --release -p scribe-cli`. Use
+`--native-bin PATH` or set `AULOUD_SCRIBE_RS` to the executable path.
+Without either override Scribe looks beside the installed command and on
+PATH. A missing executable returns `prerequisite-missing`.
+
+The native command is
+`scribe-rs send --bundle DIR --address IP[:PORT] --pairing-code-stdin [--port PORT] [--json]`.
+It uses the desktop HTTP transport. The pairing code authorizes an upload
+and the hash checks integrity. Neither provides encryption. Native JSON
+reports `ok` and a status or a fixed error. Use the Python command for
+workspace checks, the v1 envelope and a desktop-compatible tablet receipt.
+On success, `data` includes `book_id`, `bundle_path`, `bundle_id`, `revision`,
+`destination`, `time`, `current` and `status` (received, duplicate or updated).
+
 ## Offline casting
 
 Use `scribe cast ACTION BOOK --workspace DIR --json` after drafting.
@@ -194,6 +218,9 @@ array. Listing loads no inference model. Use the text CLI for `--sample`.
     },
     "transfer": {
       "side_effects": ["write-destination"]
+    },
+    "send": {
+      "side_effects": ["send-bundle", "write-receipt"]
     },
     "version": {
       "side_effects": []
