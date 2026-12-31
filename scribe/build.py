@@ -2692,7 +2692,7 @@ def _run_build_locked(
             rendered=totals["rendered"],
             audio_ms=total_audio_ms,
             wall_s=wall_seconds,
-        )
+        ) | {"bundle_id": bundle_id}
     )
 
     event(

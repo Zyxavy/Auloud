@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -188,6 +190,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("receiveStopped") == true) receiveViewModel.stop()
         libraryViewModel = ViewModelProvider(
             this,
             LibraryFactory(
@@ -403,14 +406,24 @@ class MainActivity : ComponentActivity() {
                                         }
                                     )
                                 }
-                                composable(ROUTE_RECEIVE) {
-                                    // Slice 20 TR1: leaving by any path (Back, app bar
-                                    // Back, tab switch) stops the receiver.
-                                    DisposableEffect(Unit) { onDispose { receiveViewModel.stop() } }
+                                composable(ROUTE_RECEIVE) { entry ->
+                                    DisposableEffect(entry) {
+                                        val observer = LifecycleEventObserver { _, event ->
+                                            when (event) {
+                                                Lifecycle.Event.ON_RESUME -> receiveViewModel.resume()
+                                                Lifecycle.Event.ON_PAUSE -> receiveViewModel.pause()
+                                                else -> Unit
+                                            }
+                                        }
+                                        entry.lifecycle.addObserver(observer)
+                                        onDispose {
+                                            entry.lifecycle.removeObserver(observer)
+                                            receiveViewModel.pause()
+                                        }
+                                    }
                                     val receiveState by receiveViewModel.state.collectAsState()
                                     ReceiveScreen(
                                         state = receiveState,
-                                        onOpen = receiveViewModel::start,
                                         onStop = receiveViewModel::stop,
                                         onRetry = receiveViewModel::start,
                                         onBack = { navController.popBackStack() }
@@ -449,6 +462,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (receiveVmDelegate.isInitialized()) {
+            outState.putBoolean("receiveStopped", receiveViewModel.state.value.stopped)
         }
     }
 

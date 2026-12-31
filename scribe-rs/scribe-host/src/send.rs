@@ -13,14 +13,100 @@
 //! would burn CPU for nothing.
 
 use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 /// Multipart file part name the tablet reads.
 pub const TABLET_PART: &str = "bundle";
 /// Fixed LAN port the tablet listens on (shown on its Receive screen).
 pub const DEFAULT_PORT: u16 = 8089;
+
+#[derive(Debug, serde::Serialize)]
+pub struct Tablet {
+    pub address: String,
+    pub port: u16,
+    pub device_name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Advertisement {
+    service: String,
+    port: u16,
+    device_name: String,
+}
+
+fn advertisement(bytes: &[u8]) -> Option<Advertisement> {
+    // Serde also accepts positional arrays for structs.
+    if bytes.len() > 1024 || !bytes.trim_ascii_start().starts_with(b"{") {
+        return None;
+    }
+    let reply: Advertisement = serde_json::from_slice(bytes).ok()?;
+    let name = &reply.device_name;
+    (reply.service == "AULOUD-RECEIVE-V1"
+        && reply.port != 0
+        && name.len() <= 64
+        && name.trim() == name
+        && name.chars().any(char::is_alphanumeric)
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._-+()".contains(c)))
+    .then_some(reply)
+}
+
+pub fn discover_tablets(timeout: Duration) -> std::io::Result<Vec<Tablet>> {
+    discover_at(
+        SocketAddrV4::new(Ipv4Addr::BROADCAST, DEFAULT_PORT),
+        timeout,
+    )
+}
+
+fn discover_at(target: SocketAddrV4, timeout: Duration) -> std::io::Result<Vec<Tablet>> {
+    use std::io::ErrorKind;
+
+    let mut tablets: Vec<Tablet> = Vec::new();
+    if timeout.is_zero() {
+        return Ok(tablets);
+    }
+    let timeout = timeout.min(Duration::from_secs(5));
+    let deadline = Instant::now() + timeout;
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    socket.set_broadcast(true)?;
+    socket.set_write_timeout(Some(timeout))?;
+    socket.send_to(b"AULOUD-DISCOVER-V1", target)?;
+    // Receive whole datagrams so oversized packets don't abort the scan on Windows.
+    let mut buffer = vec![0; 65535];
+    while tablets.len() < 32 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        socket.set_read_timeout(Some(remaining))?;
+        let (len, sender) = match socket.recv_from(&mut buffer) {
+            Ok(packet) => packet,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
+            Err(e) => return Err(e),
+        };
+        let Some(reply) = advertisement(&buffer[..len]) else {
+            continue;
+        };
+        let address = sender.ip().to_string();
+        if !tablets
+            .iter()
+            .any(|t| t.address == address && t.port == reply.port)
+        {
+            tablets.push(Tablet {
+                address,
+                port: reply.port,
+                device_name: reply.device_name,
+            });
+        }
+    }
+    Ok(tablets)
+}
 
 /// Events from the send thread (drained by [`Sender::poll`]).
 pub enum SendEvent {
@@ -529,6 +615,67 @@ pub fn human_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scan_loopback(replies: Vec<String>) -> Vec<Tablet> {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, socket.local_addr().unwrap().port());
+        let worker = std::thread::spawn(move || {
+            let mut probe = [0; 128];
+            let (len, peer) = socket.recv_from(&mut probe).unwrap();
+            assert_eq!(&probe[..len], b"AULOUD-DISCOVER-V1");
+            for reply in replies {
+                socket.send_to(reply.as_bytes(), peer).unwrap();
+            }
+        });
+        let tablets = discover_at(target, Duration::from_millis(300)).unwrap();
+        worker.join().unwrap();
+        tablets
+    }
+
+    #[test]
+    fn discovery_uses_sender_ip_and_distinct_advertised_ports() {
+        let valid = r#"{"service":"AULOUD-RECEIVE-V1","port":8089,"device_name":"Tab S9+"}"#;
+        let tablets = scan_loopback(vec![
+            "x".repeat(4096),
+            "bad json".into(),
+            valid.replace("V1", "V2"),
+            valid.replace("8089", "0"),
+            valid.replace("8089", "65536"),
+            valid.replace("{", r#"{"address":"example.org","#),
+            valid.replace("Tab S9+", "<script>"),
+            valid.replace("Tab S9+", "Tab\u{202e}"),
+            valid.replace("Tab S9+", "   "),
+            valid.replace("Tab S9+", &"a".repeat(65)),
+            r#"["AULOUD-RECEIVE-V1",8089,"Tab"]"#.into(),
+            valid.into(),
+            valid.replace("Tab S9+", "Other"),
+            valid.replace("8089", "8090"),
+        ]);
+        assert_eq!(
+            serde_json::to_value(tablets).unwrap(),
+            serde_json::json!([
+                {"address":"127.0.0.1","port":8089,"device_name":"Tab S9+"},
+                {"address":"127.0.0.1","port":8090,"device_name":"Tab S9+"}
+            ])
+        );
+    }
+
+    #[test]
+    fn discovery_limits_results_and_handles_silence() {
+        assert!(scan_loopback(vec![]).is_empty());
+        let replies = (1..=40)
+            .map(|port| {
+                serde_json::json!({
+                    "service":"AULOUD-RECEIVE-V1","port":port,"device_name":"Tab"
+                })
+                .to_string()
+            })
+            .collect();
+        assert_eq!(scan_loopback(replies).len(), 32);
+    }
 
     #[test]
     fn urls_from_bare_addresses() {

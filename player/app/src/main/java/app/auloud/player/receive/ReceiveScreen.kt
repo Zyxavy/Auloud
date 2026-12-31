@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -34,13 +33,11 @@ import app.auloud.player.ui.AuloudTopAppBar
 @Composable
 fun ReceiveScreen(
     state: ReceiveUiState,
-    onOpen: () -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LaunchedEffect(Unit) { onOpen() }
     // Transfers run minutes: hold the screen on while receiving (same
     // pattern as the reader; screen-off kills the server mid-transfer).
     val view = LocalView.current

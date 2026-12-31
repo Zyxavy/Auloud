@@ -197,6 +197,7 @@ export interface Job {
   destination: string | null;
   dest_bundle: string | null;
   bundle_id: string | null;
+  bundle_revision?: string | null;
   bytes_total: number | null;
   bytes_copied: number | null;
   verification: unknown;

@@ -129,3 +129,67 @@ test("cancel an active send from another book", async ({ page }) => {
   await expect(page.getByText(/Wi-Fi send cancelled/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel Wi-Fi send" })).toHaveCount(0);
 });
+
+test("Find tablet is opt-in, fills IP:port, and clears pairing code and confirmation", async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__discoverTablets = [
+      { address: "192.168.1.42", port: 8765, device_name: "Galaxy Tab A7" },
+      { address: "192.168.1.50", port: 8766, device_name: "Tab E" },
+    ];
+  });
+  const send = await open(page);
+  expect(await page.evaluate(() => (globalThis as { __discoverTabletsCalls?: number }).__discoverTabletsCalls ?? 0)).toBe(0);
+
+  await send.getByLabel("Tablet address").fill("192.168.1.5");
+  await send.getByRole("checkbox", { name: /checked this address/ }).check();
+  await send.getByLabel("Pairing code").fill("012345");
+
+  await send.getByRole("button", { name: "Find tablet" }).click();
+
+  const list = send.getByRole("list", { name: "Found tablets" });
+  await expect(list.getByRole("button", { name: "Galaxy Tab A7 (192.168.1.42:8765)" })).toBeVisible();
+  await expect(list.getByRole("button", { name: "Tab E (192.168.1.50:8766)" })).toBeVisible();
+  expect(await page.evaluate(() => (globalThis as { __discoverTabletsCalls?: number }).__discoverTabletsCalls ?? 0)).toBe(1);
+
+  await list.getByRole("button", { name: "Galaxy Tab A7 (192.168.1.42:8765)" }).click();
+  await expect(send.getByLabel("Tablet address")).toHaveValue("192.168.1.42:8765");
+  await expect(send.getByLabel("Pairing code")).toHaveValue("");
+  await expect(send.getByRole("checkbox", { name: /checked this address/ })).not.toBeChecked();
+  expect(await page.evaluate(() => (globalThis as { __sendCalls?: number }).__sendCalls ?? 0)).toBe(0);
+
+  await send.getByRole("checkbox", { name: /checked this address/ }).check();
+  await send.getByLabel("Pairing code").fill("654321");
+  const receipt = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/receipts"));
+  await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
+  expect((await receipt).postDataJSON()).toEqual({
+    book_id: bundle.id,
+    bundle: bundle.path,
+    revision: bundle.revision,
+    destination: "192.168.1.42:8765",
+    status: "received",
+    title: "demo bundle",
+  });
+});
+
+test("Find tablet keeps manual address entry working on empty results and errors", async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as Record<string, unknown>).__discoverTablets = [];
+  });
+  const send = await open(page);
+  await send.getByRole("button", { name: "Find tablet" }).click();
+  await expect(send).toContainText("No tablets found on this network");
+  await expect(send.getByLabel("Tablet address")).toBeEditable();
+
+  await page.evaluate(() => {
+    (globalThis as Record<string, unknown>).__discoverTablets = "mDNS unavailable";
+  });
+  await send.getByRole("button", { name: "Find tablet" }).click();
+  await expect(send).toContainText("Could not look for tablets. Enter the tablet address manually.");
+
+  await send.getByLabel("Tablet address").fill("192.168.1.77:8765");
+  await send.getByRole("checkbox", { name: /checked this address/ }).check();
+  await send.getByLabel("Pairing code").fill("112233");
+  const receipt = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/receipts"));
+  await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
+  expect((await receipt).postDataJSON().destination).toBe("192.168.1.77:8765");
+});

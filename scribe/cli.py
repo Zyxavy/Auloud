@@ -886,6 +886,11 @@ def build(
                     fallback = RenderBackend("python", workers, 1, event["reason"])
                     _atomic_write_json(backend_json, fallback._asdict())
             elif jsonl_writer is not None:
+                if event["event"] == "build_done":
+                    from folder_transfer import export_metadata
+
+                    published = out_dir or bundle_root / event["bundle_id"]
+                    event = {**event, "bundle_revision": export_metadata(published)["revision"]}
                 jsonl_writer(event)
 
         result = run_build(

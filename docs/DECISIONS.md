@@ -2209,3 +2209,17 @@ The native command reuses the host ZIP, SHA-256 and HTTP sender with proxies
 and redirects disabled. Return only a known status or a fixed failure so
 receiver text cannot disclose credentials. Use a trusted LAN because the
 receiver uses plain HTTP. Physical Wi-Fi checks remain with the owner.
+
+### D-275: Treat discovered tablets as address suggestions
+
+Find tablet broadcasts `AULOUD-DISCOVER-V1` over IPv4 UDP port 8089 on
+request. Only an open, listening Receive screen answers. Its JSON reply
+contains `service` (`AULOUD-RECEIVE-V1`), TCP `port` and `device_name`.
+Use the packet source address. The label and address are untrusted. Choosing
+a result clears confirmation and the pairing code. If broadcast is blocked,
+enter the address manually or copy the export by USB.
+
+Open Send when ready follows one queued build. Require its published ID and
+revision, fresh validation and an empty speech review before selecting the
+export. Sending still requires a separate action. No usage measurements or
+physical Wi-Fi results are implied by these opt-in controls.

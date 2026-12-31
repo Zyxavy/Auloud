@@ -43,6 +43,15 @@ export class BooksRefresh {
     return this.refreshDetail();
   }
 
+  /** Apply an already-fetched fresh detail for the active book and supersede in-flight detail polls. */
+  applyDetail(bookId: string, detail: BookDetail): boolean {
+    if (this.snapshot.selected !== bookId || detail.id !== bookId) return false;
+    this.detailVersion++;
+    this.detailPending = false;
+    this.update({ detail, detailNote: "" });
+    return true;
+  }
+
   async refreshJobs() {
     const version = ++this.jobsVersion;
     this.jobsPending = true;

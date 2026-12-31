@@ -302,6 +302,34 @@ Copy `words.json` to Downloads. In the recorded chapter, turn on **Read along** 
 
 Check the first and last words, a backward seek, a rate change, and a chapter change in Scroll and Pages. Check that a mismatched file leaves working timings intact. A sentence without verified words keeps the sentence highlight.
 
+## Tablet discovery and delivery
+
+For a controlled Windows loopback check, build the native CLI and point the
+Player JVM tests at it. The receiver imports a synthetic book, then checks
+that sending it again reports a duplicate. No tablet is involved.
+
+```powershell
+cargo build --manifest-path scribe-rs/Cargo.toml --locked -p scribe-cli
+$env:AULOUD_TEST_SCRIBE_RS = (Resolve-Path scribe-rs/target/debug/scribe-rs.exe).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 player
+```
+
+Repeat these owner checks on Galaxy Tab E and Galaxy Tab A7 on trusted Wi-Fi.
+
+1. Keep Receive closed. Find tablet should return no entry for that tablet.
+   Open Receive and compare the discovered address and port with the screen.
+2. Select a result after entering a code and checking the address. Both must
+   clear. Check the address, enter the displayed code and send a short book.
+   Confirm it plays and a second send reports a duplicate.
+3. Stop, leave and background Receive separately. Repeat discovery after each
+   and check that the old code fails after reopening. Try manual IP entry
+   with discovery unavailable and verify folder transfer still works.
+4. Send from the CLI using private stdin. Check the receipt in Scribe and
+   playback on the tablet. Verify a wrong code leaves the receipt unchanged.
+5. Enable Open Send when ready and build a range alongside an older export.
+   Verify the range is selected with no upload. Repeat with a speech finding
+   and a failed audio check. Both must block the handoff.
+
 ## Review local speaker suggestions
 
 Run Scribe draft first. In Ollama, install a local model and disable cloud features. Restart the server so `/api/status` reports that cloud features are disabled. [Ollama local settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)

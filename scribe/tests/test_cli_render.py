@@ -64,7 +64,12 @@ def test_headless_speech_review(tmp_path, monkeypatch, capsysbinary):
     review("retry", retried["id"], code=1)
     review("accept", retried["id"])
     assert review("list")["findings"] == []
-    result = run(*build)["data"]
+    result = run(*build, "--events-jsonl", "events.jsonl")["data"]
+    published = json.loads((workspace / "events.jsonl").read_bytes().splitlines()[-1])
+    from folder_transfer import export_metadata
+    assert published["bundle_id"] == plan["bundle_id"]
+    assert published["bundle_revision"]
+    assert published["bundle_revision"] == export_metadata(workspace / result["bundle"])["revision"]
     assert result["source_book_id"] == book
     assert result["bundle_id"] == plan["bundle_id"]
     assert run("inspect", result["bundle"], "--speakers")["data"]["bundle_id"] == plan["bundle_id"]

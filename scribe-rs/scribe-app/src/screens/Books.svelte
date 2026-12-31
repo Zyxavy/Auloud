@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { authedFetch, del, parseError, post } from "../lib/api/client.ts";
-  import type { Job, UploadResult } from "../lib/api/types.ts";
+  import { onDestroy, onMount, tick } from "svelte";
+  import { authedFetch, del, get, parseError, post } from "../lib/api/client.ts";
+  import type { BookDetail, Job, UploadResult, ValidateResult } from "../lib/api/types.ts";
   import { onBookDrop, pickBook, takeDroppedBook } from "../lib/dialog.ts";
   import { invoke, type ShellSettings } from "../lib/tauri.ts";
+  import { wifi as transfer } from "../lib/native.svelte.ts";
   import Cast from "./Cast.svelte";
   import Render from "./Render.svelte";
   import Send from "./Send.svelte";
@@ -13,6 +14,12 @@
   import type { SymbolName } from "../lib/symbols.ts";
   import type { BooksRefresh, BooksSnapshot } from "../lib/logic/books-refresh.ts";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, stepper } from "../lib/logic/books.ts";
+  import {
+    evaluateTrackedJob,
+    verifyHandoffExport,
+    type SendHandoffTarget,
+    type TrackedHandoff,
+  } from "../lib/logic/send.ts";
 
   type BookView = "Books" | "Cast" | "Render" | "Validate" | "Send";
   type SubView = Exclude<BookView, "Books">;
@@ -34,6 +41,146 @@
   let pendingRemove = $state<string | null>(null);
   let selectedBook = $derived(books.find((book) => book.id === selected));
   let acting = false;
+
+  let trackedHandoff = $state<TrackedHandoff | null>(null);
+  let handoffVerifying = $state(false);
+  let handoffNote = $state("");
+  let handoffNoteBookId = $state<string | null>(null);
+  let sendHandoff = $state<SendHandoffTarget | null>(null);
+  let handoffVerifySeq = 0;
+  let handoffTargetSeq = 0;
+
+  onDestroy(() => {
+    handoffVerifySeq++;
+  });
+
+  function clearHandoffNote() {
+    handoffNote = "";
+    handoffNoteBookId = null;
+  }
+
+  function cancelTrackedHandoff(bookId: string) {
+    if (!trackedHandoff || trackedHandoff.bookId !== bookId) return;
+    trackedHandoff = null;
+    handoffVerifying = false;
+    handoffVerifySeq++;
+    clearHandoffNote();
+  }
+
+  function handleBuildQueued(bookId: string, jobId: string, openSendWhenReady: boolean) {
+    validationRevision++;
+    handoffVerifySeq++;
+    handoffVerifying = false;
+    if (sendHandoff?.bookId === bookId) sendHandoff = null;
+    if (openSendWhenReady && jobId) {
+      trackedHandoff = { bookId, jobId };
+      handoffNote = "Audio queued. Send to tablet will open when this job finishes.";
+      handoffNoteBookId = bookId;
+    } else {
+      if (trackedHandoff?.bookId === bookId) trackedHandoff = null;
+      clearHandoffNote();
+    }
+    void requests.refresh();
+  }
+
+  async function verifyAndOpenSend(
+    current: TrackedHandoff,
+    bundleId: string,
+    bundleRevision: string,
+    seq: number,
+  ) {
+    const encoded = encodeURIComponent(current.bookId);
+    try {
+      const validated = await post<ValidateResult>(`/api/books/${encoded}/validate`);
+      if (seq !== handoffVerifySeq) return;
+      if (selected !== current.bookId) {
+        trackedHandoff = null;
+        handoffVerifying = false;
+        handoffNote = "Did not open Send to tablet because the active book changed.";
+        handoffNoteBookId = null;
+        return;
+      }
+
+      const freshDetail = await get<BookDetail>(`/api/books/${encoded}`);
+      if (seq !== handoffVerifySeq) return;
+
+      const check = verifyHandoffExport({
+        trackedBookId: current.bookId,
+        selectedBookId: selected,
+        bundleId,
+        bundleRevision,
+        validated,
+        freshDetail,
+      });
+
+      trackedHandoff = null;
+      handoffVerifying = false;
+
+      if (selected === current.bookId && freshDetail.id === current.bookId) {
+        requests.applyDetail(current.bookId, freshDetail);
+      }
+
+      if (!check.ok) {
+        handoffNote = check.reason;
+        handoffNoteBookId = selected === current.bookId ? current.bookId : null;
+        return;
+      }
+
+      clearHandoffNote();
+      if (!transfer.active && transfer.book === current.bookId) transfer.note = "";
+      sendHandoff = {
+        token: ++handoffTargetSeq,
+        bookId: current.bookId,
+        bundleId,
+        bundleRevision,
+        bundlePath: check.bundle.path,
+      };
+      onnavigate("Send");
+    } catch (err) {
+      if (seq !== handoffVerifySeq) return;
+      trackedHandoff = null;
+      handoffVerifying = false;
+      const detailMsg = err instanceof Error && err.message ? err.message : "verification failed";
+      handoffNote = `Did not open Send to tablet: ${detailMsg}`;
+      handoffNoteBookId = selected === current.bookId ? current.bookId : null;
+    }
+  }
+
+  $effect(() => {
+    const current = trackedHandoff;
+    if (!current) return;
+
+    if (selected !== current.bookId) {
+      trackedHandoff = null;
+      handoffVerifying = false;
+      handoffVerifySeq++;
+      handoffNote = "Did not open Send to tablet because the active book changed.";
+      handoffNoteBookId = null;
+      return;
+    }
+
+    if (handoffVerifying) return;
+
+    const decision = evaluateTrackedJob(current, jobs, selected);
+    if (decision.kind === "wait") return;
+
+    if (decision.kind === "block") {
+      const pausedForReview = jobs.some(
+        (job) => job.id === current.jobId && job.state === "paused" && job.exit === 3,
+      );
+      trackedHandoff = null;
+      handoffNote = decision.reason;
+      handoffNoteBookId = current.bookId;
+      if (pausedForReview) void requests.refreshDetail();
+      return;
+    }
+
+    handoffVerifying = true;
+    handoffNote = "Checking finished export before opening Send to tablet...";
+    handoffNoteBookId = current.bookId;
+    const seq = ++handoffVerifySeq;
+    void verifyAndOpenSend(current, decision.bundleId, decision.bundleRevision, seq);
+  });
 
   let visitedFor = $state<string | null>(null);
   let visited = $state<Record<SubView, boolean>>({
@@ -190,6 +337,9 @@
 </script>
 
 <div class="books-shell">
+  {#if handoffNote && !(view === "Render" && handoffNoteBookId === selected)}
+    <p class="handoff-banner" role="status">{handoffNote}</p>
+  {/if}
   <section class="books view-panel" aria-labelledby="books-heading" hidden={view !== "Books"}>
     <header class="books-header">
       <h2 id="books-heading" tabindex="-1">Books</h2>
@@ -382,7 +532,11 @@
             {device}
             {jobs}
             isPdf={selectedBook?.source_type === "pdf"}
-            onqueued={() => { validationRevision++; void requests.refresh(); }}
+            handoffNote={handoffNoteBookId === selected ? handoffNote : ""}
+            handoffActive={trackedHandoff?.bookId === selected}
+            onqueued={(jobId, openSendWhenReady) => handleBuildQueued(selected, jobId, openSendWhenReady)}
+            oncancelhandoff={() => cancelTrackedHandoff(selected)}
+            onclearhandoffnote={clearHandoffNote}
           />
         </div>
       {/if}
@@ -395,7 +549,15 @@
       {/if}
       {#if visited.Send || view === "Send"}
         <div class="view-panel" hidden={view !== "Send"}>
-          <Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} />
+          {#key sendHandoff?.bookId === selected ? sendHandoff.token : 0}
+            <Send
+              {detail}
+              {jobs}
+              onreceived={() => void requests.refresh()}
+              bind:address={tabletAddress}
+              handoff={sendHandoff?.bookId === selected ? sendHandoff : null}
+            />
+          {/key}
         </div>
       {/if}
     {/key}

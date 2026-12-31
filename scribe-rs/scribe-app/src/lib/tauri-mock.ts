@@ -1,6 +1,17 @@
 // Browser stand-in for the Tauri commands (Playwright and `npm run dev` without the shell).
 import type { HelperConnection } from "./helper.ts";
-import type { ModelFile, ModelProgress, ModelReport, ModelRequest, ShellSettings } from "./tauri.ts";
+import type { DiscoveredTablet, ModelFile, ModelProgress, ModelReport, ModelRequest, ShellSettings } from "./tauri.ts";
+
+type MockGlobals = {
+  __quitCalls?: number;
+  __sendCalls?: number;
+  __discoverTabletsCalls?: number;
+  __discoverTablets?:
+    | DiscoveredTablet[]
+    | string
+    | Error
+    | (() => DiscoveredTablet[] | Promise<DiscoveredTablet[]>);
+};
 
 // `?helper=missing|crashed|version_mismatch` starts halted; restart_helper then recovers.
 const query = new URLSearchParams(globalThis.location?.search);
@@ -12,20 +23,40 @@ const MOCK_DETAIL: Record<string, string> = {
   version_mismatch: "helper speaks api 2, app needs 1",
 };
 
+const DEFAULT_TABLETS: DiscoveredTablet[] = [
+  { address: "192.168.1.42", port: 8765, device_name: "Galaxy Tab A7" },
+];
+
 let shellSettings: ShellSettings = { workspace: "Demo workspace", device: "auto", helper_path: "" };
 
 let sendCancelled = false;
 
 export async function mockSend(onProgress: (phase: string) => void) {
+  const globals = globalThis as MockGlobals;
+  globals.__sendCalls = (globals.__sendCalls ?? 0) + 1;
   sendCancelled = false;
   onProgress("Zipping bundle…");
   await new Promise((resolve) => setTimeout(resolve, 500));
   if (sendCancelled) throw "Wi-Fi send cancelled";
 }
 
+function mockDiscoverTablets(): DiscoveredTablet[] | Promise<DiscoveredTablet[]> {
+  const globals = globalThis as MockGlobals;
+  globals.__discoverTabletsCalls = (globals.__discoverTabletsCalls ?? 0) + 1;
+  const override = globals.__discoverTablets;
+  if (typeof override === "function") return override();
+  if (Array.isArray(override)) return override;
+  if (typeof override === "string" || override instanceof Error) return Promise.reject(override);
+  const mode = query.get("tablets");
+  if (mode === "empty") return [];
+  if (mode === "error") return Promise.reject("Could not scan the local network");
+  return DEFAULT_TABLETS;
+}
+
 export function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
     case "tablet_address": return "";
+    case "discover_tablets": return mockDiscoverTablets();
     case "setup_needed":
       return query.get("setup") === "missing";
     case "licenses":

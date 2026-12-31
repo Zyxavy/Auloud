@@ -112,6 +112,8 @@ class JsonlProgressWriter:
                 "audio_ms": event.get("audio_ms"),
                 "wall_s": event.get("wall_s"),
             }
+            if event["event"] == "build_done" and "bundle_revision" in event:
+                line.update(bundle_id=event["bundle_id"], bundle_revision=event["bundle_revision"])
         self._handle.write(json.dumps(line, sort_keys=True) + "\n")
         self._handle.flush()
 

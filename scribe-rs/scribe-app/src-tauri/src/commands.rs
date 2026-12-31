@@ -221,6 +221,16 @@ pub struct TabletReceipt {
 }
 
 #[tauri::command]
+pub async fn discover_tablets() -> Result<Vec<send::Tablet>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        send::discover_tablets(std::time::Duration::from_secs(2))
+    })
+    .await
+    .map_err(|_| "Tablet discovery stopped unexpectedly.".to_owned())?
+    .map_err(|e| format!("Could not search for tablets: {e}"))
+}
+
+#[tauri::command]
 pub async fn send_bundle(
     host: tauri::State<'_, Arc<Host>>,
     bundle: String,

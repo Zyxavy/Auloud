@@ -86,7 +86,11 @@ one of the two is wrong (contract-first rule, Slice16 decision 1).
   created, updated, pid, exit, summary: {cached, rendered, audio_ms, wall_s},
   error: {file, rule, message} | null, chapters, pages, device, render_backend, source_file,
   voices, engine, engine_version, text_hash, bundle, destination,
-  dest_bundle, bundle_id, bytes_total, bytes_copied, verification}`.
+  dest_bundle, bundle_id, bundle_revision, bytes_total, bytes_copied, verification}`.
+- Completed builds carry the published `bundle_id` and `bundle_revision` from
+  the worker's `build_done` event. Older jobs can lack either value. Only open
+  Send automatically when a fresh validation matches both fields and the
+  book has no pending speech findings.
 - Build jobs report `render_backend` as `{engine, workers, threads, reason}`.
   The engine is `rust` or `python`. Counts describe the selected workers and
   threads per worker. A fully cached run can skip launching workers.

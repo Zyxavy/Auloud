@@ -33,6 +33,7 @@ fn main() {
             commands::quit_app,
             commands::pick_book,
             commands::take_dropped_book,
+            commands::discover_tablets,
             commands::send_bundle,
             commands::cancel_send,
             commands::tablet_address,

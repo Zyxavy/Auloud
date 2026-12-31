@@ -469,7 +469,7 @@ class JobManager:
             "engine": job.get("engine"),
             "engine_version": job.get("engine_version"),
             "text_hash": job.get("text_hash"),
-            # UI8 transfer fields (None for build/draft/voices jobs).
+            "bundle_revision": job.get("bundle_revision"),
             "bundle": job.get("bundle"),
             "destination": job.get("destination"),
             "dest_bundle": job.get("dest_bundle"),
@@ -1491,6 +1491,9 @@ class JobManager:
         self._pump_queue()
 
     def _finish_done(self, job: dict[str, Any], folder: Path, tail: dict[str, Any] | None) -> None:
+        if job["kind"] == "build" and tail and tail.get("event") == "build_done":
+            job["bundle_id"] = tail.get("bundle_id")
+            job["bundle_revision"] = tail.get("bundle_revision")
         job["state"] = "done"
         job["pid"] = None
         job["exit"] = 0

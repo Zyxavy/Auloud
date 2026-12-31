@@ -24,17 +24,39 @@
   } from "../lib/logic/render.ts";
 
   // Parent keys this component by book, so the form resets on book switch.
-  let { bookId, detail, isPdf, device, jobs = [], onqueued }: {
-    bookId: string; detail: BookDetail; isPdf: boolean; device: Settings["device"]; jobs?: Job[]; onqueued: () => void;
+  let {
+    bookId,
+    detail,
+    isPdf,
+    device,
+    jobs = [],
+    handoffNote = "",
+    handoffActive = false,
+    onqueued,
+    oncancelhandoff,
+    onclearhandoffnote,
+  }: {
+    bookId: string;
+    detail: BookDetail;
+    isPdf: boolean;
+    device: Settings["device"];
+    jobs?: Job[];
+    handoffNote?: string;
+    handoffActive?: boolean;
+    onqueued: (jobId: string, openSendWhenReady: boolean) => void;
+    oncancelhandoff?: () => void;
+    onclearhandoffnote?: () => void;
   } = $props();
 
   const DEVICES = ["auto", "cpu", "cuda"];
   let form = $state(emptyForm());
   let plan = $state<PlanResult | null>(null);
   let note = $state("");
+  let openSendWhenReady = $state(false);
   let settings = $state<Settings | null>(null);
   let decided = $state<string[]>([]);
   const pending = $derived((detail.speech_review ?? []).filter((row) => !decided.includes(row.id)));
+  const statusNote = $derived(handoffNote || note);
   let starting = $state(false);
   let alive = true;
   let seq = 0;
@@ -82,15 +104,26 @@
   function setMode(mode: BuildMode) {
     form = { ...form, mode };
     note = "";
+    onclearhandoffnote?.();
   }
 
   function setPosition(positionText: string) {
     form = { ...form, positionText };
     note = "";
+    onclearhandoffnote?.();
+  }
+
+  function toggleOpenSend(event: Event) {
+    openSendWhenReady = (event.currentTarget as HTMLInputElement).checked;
+    if (!openSendWhenReady && handoffActive) {
+      oncancelhandoff?.();
+      note = "Staying on Make audio when this job finishes.";
+    }
   }
 
   async function start(event: MouseEvent) {
     if (pending.length || starting || event.detail > 1) return;
+    onclearhandoffnote?.();
     if (form.mode === "continue") {
       const parsed = parsePosition(form.positionText);
       if (!parsed.ok) {
@@ -106,10 +139,10 @@
       const result = await post<PlanResult>(`${base}/plan`, toSelection(form, device));
       if (!alive || mine !== seq || pending.length) return;
       plan = result;
-      await post<BuildResult>(`${base}/build`, toBuildRequest(form, device));
+      const built = await post<BuildResult>(`${base}/build`, toBuildRequest(form, device));
       if (!alive) return;
-      note = "Audio queued. Watch Jobs for progress.";
-      onqueued();
+      note = openSendWhenReady ? "" : "Audio queued. Watch Jobs for progress.";
+      onqueued(built.job_id, openSendWhenReady);
     } catch (err) {
       if (alive) note = err instanceof Error ? err.message : "Could not start making audio";
     } finally {
@@ -132,7 +165,7 @@
 
 <section aria-labelledby="render-heading">
   <h3 id="render-heading" tabindex="-1">Make audio</h3>
-  {#if note}<p role="status">{note}</p>{/if}
+  {#if statusNote}<p role="status">{statusNote}</p>{/if}
   {#if detail.speech_review?.length}
     <SpeechReview {base} {pending} ondecided={(id) => decided.push(id)} />
   {/if}
@@ -239,6 +272,12 @@
         {/if}
       </fieldset>
     </details>
+    <p>
+      <label class="handoff-option">
+        <input type="checkbox" checked={openSendWhenReady} disabled={starting} onchange={toggleOpenSend} />
+        Open Send when ready
+      </label>
+    </p>
     <p><button type="button" class="primary" disabled={pending.length > 0} aria-disabled={starting || pending.length > 0} onclick={start}>Make audio</button></p>
     {#if starting}<p role="status">{plan ? "Starting audio..." : "Checking chapters..."}</p>{/if}
     {#if plan}
