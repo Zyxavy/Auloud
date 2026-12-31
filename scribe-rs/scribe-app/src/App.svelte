@@ -200,8 +200,9 @@
       <Licenses onback={() => (screen = "Settings")} />
     {/if}
     {#key setupKey}
-      <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null} {device} helperOrigin={ready ? origin : null}
-        onsaved={(saved) => (device = saved.device)} onclose={() => { if (screen === "Wizard") screen = "Books"; }} />
+      <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null}
+        showRecovery={ready && screen === "Books"} onresume={() => (screen = "Wizard")}
+        onclose={() => (screen = "Books")} />
     {/key}
     {#if wifi.note && (screen !== "Books" || library.selected !== wifi.book)}
       <p role="status">Wi-Fi · {wifi.title} · {wifi.note}</p>

@@ -2,9 +2,8 @@
   import { onMount, tick } from "svelte";
   import type { ModelRequest } from "../lib/tauri.ts";
   import { models } from "../lib/native.svelte.ts";
-  import SetupSample from "./SetupSample.svelte";
 
-  let { offerTestSample = false }: { offerTestSample?: boolean } = $props();
+  let { onboarding = false }: { onboarding?: boolean } = $props();
 
   let { report, operation, progress, cancelling, error, note, downloading } = $derived(models);
   let pendingDelete = $state<number | null>(null);
@@ -27,19 +26,35 @@
     keepModel?.focus();
   }
 
-  onMount(() => { run({ action: "verify" }); });
+  onMount(() => { if (!onboarding || !report) run({ action: "verify" }); });
 </script>
 
-<section aria-labelledby="models-heading">
-  <h2 id="models-heading">Models</h2>
+<section aria-labelledby={onboarding ? undefined : "models-heading"}>
+  {#if !onboarding}<h2 id="models-heading">Models</h2>{/if}
   {#if report}
+    {#if onboarding}
+      {#if missingBytes}
+        <p>Download {mib(missingBytes)} to use voices offline.</p>
+        {#if !operation}
+          <button type="button" class="primary" onclick={() => run({ action: "download_missing" })}>
+            {error || note ? "Retry download" : "Download voices"}
+          </button>
+        {/if}
+      {:else if report.files.some((file) => file.status === "unpinned")}
+        <p>A local file differs from the verified version. Open the file list below to replace it.</p>
+      {/if}
+      <details>
+        <summary>Already have the files?</summary>
+        {@render files()}
+      </details>
+    {:else}
+      {@render files()}
+    {/if}
+  {/if}
+  {#snippet files()}
+    {#if report}
     <p>Folder: {report.folder}</p>
     <p>{report.license}</p>
-    {#if offerTestSample && missingBytes}
-      <button type="button" class="primary" aria-disabled={!!operation}
-        onclick={() => run({ action: "download_missing" })}>Download missing files ({mib(missingBytes)})</button>
-      <p>Scribe downloads missing files from GitHub and keeps existing copies.</p>
-    {/if}
     <ul aria-label="Kokoro model files">
       {#each report.files as file, index (file.name)}
         <li>
@@ -52,7 +67,7 @@
             <span>Present, does not match the pinned release ({file.actual_size.toLocaleString()} bytes)</span>
           {/if}
           <div class="actions">
-            <button type="button" class:primary={!offerTestSample && file.status === "missing"} aria-label={`Download ${file.name}`} aria-disabled={!!operation}
+            <button type="button" class:primary={!onboarding && file.status === "missing"} aria-label={`Download ${file.name}`} aria-disabled={!!operation}
               onclick={() => run({ action: "download", index })}>Download</button>
             {#if file.status === "missing"}
               <button type="button" aria-label={`Sideload ${file.name}`} aria-disabled={!!operation}
@@ -70,7 +85,9 @@
         </li>
       {/each}
     </ul>
-  {/if}
+    {/if}
+    <button type="button" aria-disabled={!!operation} onclick={() => run({ action: "verify" })}>Verify files</button>
+  {/snippet}
   {#if error}<p role="alert">{error}</p>{/if}
   <p role="status">
     {#if cancelling}Cancelling after the current read…
@@ -86,12 +103,13 @@
     {#if progress}
       <progress aria-label="Model download progress" max={progress.total ?? undefined} value={progress.total ? progress.downloaded : undefined}></progress>
       <span>{mib(progress.downloaded)}{progress.total ? ` of ${mib(progress.total)}` : ""}</span>
+    {:else}
+      <progress aria-label="Model download progress"></progress>
     {/if}
     <button type="button" aria-disabled={cancelling} onclick={() => models.cancel()}>Cancel download</button>
   {/if}
-  <button type="button" aria-disabled={!!operation} onclick={() => run({ action: "verify" })}>Verify files</button>
-  {#if offerTestSample && !operation && !error && report?.files.length === 2 && report.files.every((file) => file.status === "pinned")}
-    <SetupSample />
+  {#if !report && error}
+    <button type="button" onclick={() => run({ action: "verify" })}>Retry</button>
   {/if}
 </section>
 

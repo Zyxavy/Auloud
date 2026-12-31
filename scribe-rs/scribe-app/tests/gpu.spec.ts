@@ -91,13 +91,12 @@ test("broken overlay can be removed and the helper can return to CPU", async ({ 
   await expect(panel.getByText("Restart the helper to return to CPU rendering.")).toBeVisible();
 });
 
-test("the wizard offers the same license gate on the device step", async ({ page }) => {
+test("GPU opt-in stays out of first-run setup", async ({ page }) => {
   await installApi(page, { "GET /api/gpu": { body: base } });
   await page.goto("/?setup=missing");
   const wizard = page.getByRole("region", { name: "First-run setup" });
   await wizard.getByRole("button", { name: "Continue" }).click();
-  await wizard.getByRole("button", { name: "Next", exact: true }).click();
-  const panel = wizard.getByRole("group", { name: "GPU rendering" });
-  await expect(panel.getByText(base.name!)).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Install GPU support" })).toBeDisabled();
+  await expect(wizard.getByRole("heading", { name: "Set up voices" })).toBeVisible();
+  await expect(wizard.getByRole("group", { name: "GPU rendering" })).toHaveCount(0);
+  await expect(wizard.getByLabel("Default device")).toHaveCount(0);
 });

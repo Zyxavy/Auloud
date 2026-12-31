@@ -1,101 +1,81 @@
-<script lang="ts">
+﻿<script lang="ts">
   import { tick } from "svelte";
-  import { invoke, type ShellSettings } from "../lib/tauri.ts";
+  import { models } from "../lib/native.svelte.ts";
   import Models from "./Models.svelte";
-  import GpuPanel from "./GpuPanel.svelte";
+  import SetupSample from "./SetupSample.svelte";
 
-  let { page, device, helperOrigin, onsaved, onclose }: {
+  let { page, onclose, onresume, showRecovery }: {
     page: "Wizard" | "Models" | null;
-    device: ShellSettings["device"];
-    helperOrigin: string | null;
-    onsaved: (settings: ShellSettings) => void;
     onclose: () => void;
+    onresume: () => void;
+    showRecovery: boolean;
   } = $props();
-  let step = $state<"welcome" | "models" | "device">("welcome");
-  let choice = $state<ShellSettings["device"]>("auto");
-  let saving = $state(false);
-  let error = $state("");
+
+  let step = $state<"welcome" | "voices" | "book">("welcome");
+  let skipped = $state(false);
   let heading = $state<HTMLHeadingElement>();
-  let modelsVisited = $state(false);
-  const showModels = $derived(page === "Models" || (page === "Wizard" && step === "models"));
+  const verified = $derived(!models.error && models.report?.files.length === 2 &&
+    models.report.files.every((file) => file.status === "pinned"));
+  const ready = $derived(verified && !models.operation);
+  const title = $derived(step === "welcome" ? "Welcome to Auloud Scribe"
+    : step === "book" && verified ? "Add your first book"
+    : ready ? "Play a sample" : "Set up voices");
 
   $effect(() => {
-    if (showModels) modelsVisited = true;
+    if (page === "Wizard") heading?.focus();
   });
 
-  $effect(() => {
-    if (page !== "Wizard") {
-      step = "welcome";
-      error = "";
-    } else {
-      choice = device;
-    }
-  });
-
-  async function go(next: typeof step) {
-    if (saving) return;
-    step = next;
-    await tick();
-    heading?.focus();
+  function close(skip: boolean) {
+    skipped = skip;
+    step = "welcome";
+    onclose();
   }
 
-  async function finish() {
-    if (saving) return;
-    saving = true;
-    error = "";
-    try {
-      const settings = await invoke<ShellSettings>("shell_settings");
-      onsaved(await invoke<ShellSettings>("save_shell_settings", { input: { ...settings, device: choice } }));
-      onclose();
-    } catch (err) {
-      error = typeof err === "string" ? err : "Could not save the default device";
-    } finally {
-      saving = false;
-    }
+  async function addBook() {
+    if (!ready) return;
+    await models.run({ action: "verify" });
+    if (!ready || page !== "Wizard" || step !== "book") return;
+    close(false);
+    await tick();
+    document.getElementById("add-book")?.click();
   }
 </script>
 
-<div hidden={page === null} role={page === "Wizard" ? "region" : undefined} aria-label={page === "Wizard" ? "First-run setup" : undefined}>
-  {#if page === "Wizard"}
-    {#key step}
-      <h2 bind:this={heading} tabindex="-1">
-        {step === "welcome" ? "Welcome to Auloud Scribe" : step === "models" ? "Set up Kokoro models" : "Choose a device"}
-      </h2>
+{#if page === "Models"}
+  <Models />
+{:else if page === "Wizard"}
+  <section aria-label="First-run setup">
+    {#key title}
+      <h2 bind:this={heading} tabindex="-1">{title}</h2>
     {/key}
     {#if step === "welcome"}
-      <p>Add an ebook, draft it, make audio, then send it to your tablet.</p>
-    {:else if step === "models"}
-      <p>Download both Kokoro files or select local copies. Scribe verifies each file before installing it.</p>
+      <p>Turn an EPUB or PDF into an audiobook with voices that run on your computer.</p>
+    {:else if step === "book" && verified}
+      <p>Choose an EPUB or PDF to start your audiobook.</p>
+    {:else if ready}
+      <SetupSample />
     {:else}
-      <label>Default device
-        <select bind:value={choice} disabled={saving}>
-          <option value="auto">auto</option>
-          <option value="cpu">cpu</option>
-          <option value="cuda">cuda</option>
-        </select>
-      </label>
-      <GpuPanel {helperOrigin} />
-      {#if error}<p role="alert">{error}</p>{/if}
+      <Models onboarding />
     {/if}
-  {/if}
-  {#if modelsVisited}
-    <div hidden={!showModels}><Models offerTestSample={page === "Wizard" && step === "models"} /></div>
-  {/if}
-  {#if page === "Wizard"}
     <div class="actions">
       {#if step === "welcome"}
-        <button type="button" class="primary" onclick={() => go("models")}>Continue</button>
-      {:else if step === "models"}
-        <button type="button" onclick={() => go("welcome")}>Back</button>
-        <button type="button" class="primary" onclick={() => go("device")}>Next</button>
+        <button type="button" class="primary" onclick={() => (step = "voices")}>Continue</button>
+      {:else if step === "book" && verified}
+        <button type="button" onclick={() => (step = "voices")}>Back</button>
+        <button type="button" class="primary" disabled={!ready} onclick={addBook}>Add book</button>
       {:else}
-        <button type="button" disabled={saving} onclick={() => go("models")}>Back</button>
-        <button type="button" class="primary" disabled={saving} onclick={finish}>Finish</button>
+        <button type="button" onclick={() => (step = "welcome")}>Back</button>
+        <button type="button" class="primary" disabled={!ready} onclick={() => (step = "book")}>Next</button>
       {/if}
-      <button type="button" disabled={saving} onclick={onclose}>Skip</button>
+      <button type="button" onclick={() => close(true)}>Skip for now</button>
     </div>
-  {/if}
-</div>
+  </section>
+{:else if showRecovery && skipped && !verified}
+  <aside>
+    Set up voices before making audio.
+    <button type="button" onclick={onresume}>Resume setup</button>
+  </aside>
+{/if}
 
 <style>
   .actions { display: flex; flex-wrap: wrap; gap: var(--space); margin-block: var(--space); }

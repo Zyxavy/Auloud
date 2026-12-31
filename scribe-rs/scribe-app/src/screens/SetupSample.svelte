@@ -23,7 +23,7 @@
   async function play() {
     const current = ++request;
     playback = "preparing";
-    note = "Preparing test sample…";
+    note = "Preparing sample…";
     try {
       let clip = await loadClip(voice, "kokoro");
       if (current !== request) return;
@@ -45,12 +45,12 @@
       }
       if (clip.kind !== "clip") throw new Error("Scribe could not load the sample audio.");
       playback = "playing";
-      note = "Playing test sample.";
+      note = "Playing sample.";
       const player = playBlob(clip.blob, (failed) => {
         if (current !== request) return;
         stopAudio = undefined;
         playback = "idle";
-        note = failed ? "Could not play the sample. Try again." : "Test sample finished.";
+        note = failed ? "Could not play the sample. Try again." : "Sample finished.";
       });
       stopAudio = player.stop;
       await player.started;
@@ -62,7 +62,7 @@
   }
 </script>
 
-<button type="button" onclick={() => playback === "idle" ? play() : stop()}>
-  {playback === "idle" ? "Play test sample" : playback === "preparing" ? "Stop waiting" : "Stop test sample"}
+<button type="button" class="primary" onclick={() => playback === "idle" ? play() : stop()}>
+  {playback === "idle" ? "Play sample" : playback === "preparing" ? "Stop waiting" : "Stop sample"}
 </button>
 <p role="status">{note}</p>
