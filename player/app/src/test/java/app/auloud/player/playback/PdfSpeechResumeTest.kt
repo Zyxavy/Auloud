@@ -641,7 +641,7 @@ class PdfSpeechResumeTest {
             scope = scope,
             host = host,
             saver = saver,
-            streamGap = StreamGapLock({}, {}),
+            streamGap = fakeGapLock(),
             buildChapter = { _, _, _, _ -> error("unexpected bundle build") },
             voiceFactory = { _, _, cb ->
                 callbacks += cb
@@ -661,7 +661,7 @@ class PdfSpeechResumeTest {
             buildPdfPage = { page, pageNumber, pageCount, startSid ->
                 val resolvedSid = page.sentences.firstOrNull { it.sid == startSid }?.sid
                     ?: page.sentences.first().sid
-                PdfStreamBuildResult.Ready(
+                StreamBuildResult.Ready(
                     BuiltStream(
                         mockk<StreamTtsDriver>(relaxed = true),
                         StreamChapterInput(

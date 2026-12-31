@@ -32,6 +32,21 @@ class StreamCoreTest {
         plan.filterIsInstance<SpeakUtterance>()
 
     @Test
+    fun speechRetiresEarlierSilenceEvenWithoutAnyPauseCallbacks() {
+        for (pauseStarted in listOf(false, true)) {
+            val core = StreamCore(sentences().take(2), pausesAfterSid = pauses())
+            val (first, pause, last) = core.start(1)
+            core.onStart(first.id)
+            core.onDone(first.id)
+            if (pauseStarted) core.onStart(pause.id)
+            core.onStart(last.id)
+            core.onDone(last.id)
+            assertEquals(StreamCore.Status.Done, core.status)
+            assertTrue(core.onDone(pause.id).isEmpty())
+        }
+    }
+
+    @Test
     fun startPlansAheadInOrderWithRolesVolumesAndPauses() {
         val plan = core().start(1)
         // 4 sentences ahead: s1 + pause, s2, s3 + pause, s4.

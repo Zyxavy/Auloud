@@ -1,26 +1,27 @@
 package app.auloud.player.playback
 
-/**
- * A2: holds the CPU awake between one streamed chapter ending and the next
- * one speaking (text load, TTS engine connect), when no player lock is held.
- * Idempotent; the timeout bounds a build that never reaches speech.
- */
+import android.util.Log
+
+/** The platform lock is authoritative even when it expires during blocking IO. */
 class StreamGapLock(
     private val acquire: (timeoutMs: Long) -> Unit,
     private val release: () -> Unit,
+    private val isHeld: () -> Boolean,
 ) {
-    private var held = false
-
     fun begin() {
-        if (held) return
-        held = true
-        acquire(TIMEOUT_MS)
+        try {
+            if (!isHeld()) acquire(TIMEOUT_MS)
+        } catch (error: RuntimeException) {
+            Log.w("AuloudPlayback", "gap lock acquire failed: ${error.message}")
+        }
     }
 
     fun end() {
-        if (!held) return
-        held = false
-        release()
+        try {
+            if (isHeld()) release()
+        } catch (error: RuntimeException) {
+            Log.w("AuloudPlayback", "gap lock release failed: ${error.message}")
+        }
     }
 
     companion object {

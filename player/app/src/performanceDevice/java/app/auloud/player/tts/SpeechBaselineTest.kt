@@ -40,7 +40,7 @@ class SpeechBaselineTest {
             driver.setListener(object : StreamTtsListener {
                 override fun onStart(utteranceId: String) { events.add(Event(utteranceId, "start")) }
                 override fun onDone(utteranceId: String) { events.add(Event(utteranceId, "done")) }
-                override fun onError(utteranceId: String) { events.add(Event(utteranceId, "error")) }
+                override fun onError(utteranceId: String, failure: StreamFailure) { events.add(Event(utteranceId, "error")) }
             })
 
             fun expect(id: String, type: String): Long {

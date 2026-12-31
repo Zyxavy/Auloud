@@ -1,5 +1,6 @@
 package app.auloud.player.playback
 
+import app.auloud.player.tts.StreamFailure
 import app.auloud.player.tts.StreamTtsListener
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -11,7 +12,7 @@ class PostedStreamListenerTest {
     private val delegate = object : StreamTtsListener {
         override fun onStart(utteranceId: String) { seen += "start:$utteranceId" }
         override fun onDone(utteranceId: String) { seen += "done:$utteranceId" }
-        override fun onError(utteranceId: String) { seen += "error:$utteranceId" }
+        override fun onError(utteranceId: String, failure: StreamFailure) { seen += "error:$utteranceId:$failure" }
     }
     private val listener = PostedStreamListener({ queue.addLast(it) }, delegate)
 
@@ -19,7 +20,7 @@ class PostedStreamListenerTest {
     fun callbacksDoNotRunOnTheCallingThreadUntilPosted() {
         listener.onStart("a")
         listener.onDone("a")
-        listener.onError("b")
+        listener.onError("b", StreamFailure.Allocation)
         assertEquals(emptyList<String>(), seen)
     }
 
@@ -27,8 +28,8 @@ class PostedStreamListenerTest {
     fun postedCallbacksRunInArrivalOrder() {
         listener.onStart("a")
         listener.onDone("a")
-        listener.onError("b")
+        listener.onError("b", StreamFailure.Allocation)
         while (queue.isNotEmpty()) queue.removeFirst().run()
-        assertEquals(listOf("start:a", "done:a", "error:b"), seen)
+        assertEquals(listOf("start:a", "done:a", "error:b:Allocation"), seen)
     }
 }

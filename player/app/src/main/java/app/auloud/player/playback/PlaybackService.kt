@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -103,7 +102,7 @@ internal const val STEP_LIVE_SENTENCE = "app.auloud.player.STEP_LIVE_SENTENCE"
  *
  * ST4/ST5: the service hosts the live-stream path through the stable
  * [StreamVoice] facade, whose implementation drives media3's unstable
- * player surface — so the whole service carries media3's `UnstableApi`
+ * player surface, so the whole service carries media3's `UnstableApi`
  * marker (one annotation; per-function markers would propagate to every
  * caller anyway). Nothing else changes about the rendered path.
  */
@@ -166,7 +165,8 @@ class PlaybackService : MediaSessionService() {
     }
     private val streamGap = StreamGapLock(
         acquire = { gapWakeLock.acquire(it) },
-        release = { if (gapWakeLock.isHeld) gapWakeLock.release() },
+        isHeld = { gapWakeLock.isHeld },
+        release = { gapWakeLock.release() },
     )
 
     // Hand-built graph (no DI framework in Slice 1), mirroring MainActivity.
@@ -247,8 +247,8 @@ class PlaybackService : MediaSessionService() {
         }
         override fun attachRenderedPaused() {
             exoPlayer?.let { exo ->
+                rendered.pauseForFallback(loadedBookId)
                 setSessionPlayer(exo)
-                exo.pause()
             }
         }
         override fun loadBook(bookId: String) = this@PlaybackService.loadBook(bookId)
@@ -268,7 +268,7 @@ class PlaybackService : MediaSessionService() {
                 // The reader can save new voices while rendered audio is still attached.
                 val latest = BundleParser.parseFrom(storage, path.trimEnd('/') + "/manifest.json").getOrNull()
                 if (latest == null || latest.id != manifest.id) {
-                    refuseStream("stream unavailable (book changed)")
+                    StreamBuildResult.Refused("stream unavailable (book changed)")
                 } else {
                     streamBuilder.build(path, latest, pos, sid)
                 }
@@ -289,7 +289,7 @@ class PlaybackService : MediaSessionService() {
             saver = saver,
             currentPlayer = { session?.player },
             saveStream = { player, reason -> stream.saveAttached(player, reason) },
-            loadedBookId = { loadedBookId },
+            loadedBookId = { rendered.saveBookId(session?.player, loadedBookId) },
             currentMap = { currentMap },
             chapterDurations = { chapterDurations },
             advanceChapter = stream::advanceChapter,
@@ -323,7 +323,7 @@ class PlaybackService : MediaSessionService() {
      * [loadBook], cleared on every use.
      */
     private var pendingStreamChapter: ChapterPlayRequest? = null
-    private var pendingRenderedItems: List<MediaItem> = emptyList()
+    private lateinit var rendered: RenderedPlaylist
     private var currentManifest: Manifest? = null
     private var currentBundlePath: String? = null
     /** RA8: sleep countdown (service-owned, survives UI closes). */
@@ -368,6 +368,8 @@ class PlaybackService : MediaSessionService() {
         // notification code.
         // v3: notification-channel setup for API 26+ goes here; API 24 has
         // no channels and the default provider handles both.
+        rendered = RenderedPlaylist(player)
+        player.addListener(rendered)
         player.addListener(listener)
         exoPlayer = player
         session = buildSession(player)
@@ -411,7 +413,6 @@ class PlaybackService : MediaSessionService() {
             if (bookId != null && bookId == currentBookId && bookId == loadedBookId) {
                 saveDetachedPosition("bundle-updated")
                 ++loadGeneration
-                streamHost.attachRenderedPaused()
                 stream.stopStreamPath(resumeRender = false)
                 streamHost.abandonLoadedBook()
             }
@@ -489,7 +490,7 @@ class PlaybackService : MediaSessionService() {
         val player = session?.player
         val streamSave = stream.attachedSaveOrNull(player)
         val finalPoint = destroySavePointOrNull(
-            loadedBookId ?: currentBookId,
+            rendered.saveBookId(player, loadedBookId),
             player?.currentMediaItemIndex ?: C.INDEX_UNSET,
             (player?.currentPosition ?: 0L).coerceAtLeast(0L),
             currentMap
@@ -566,7 +567,6 @@ class PlaybackService : MediaSessionService() {
         // The new load owns any pending chapter jump; until its prepare
         // succeeds the attached manifest is still the previous book's.
         pendingStreamChapter = null
-        pendingRenderedItems = emptyList()
         val generation = ++loadGeneration
         currentBookId = bookId
         serviceScope.launch {
@@ -584,12 +584,7 @@ class PlaybackService : MediaSessionService() {
             if (generation != loadGeneration) return@launch
             val player = session?.player ?: return@launch
             if (prepared == null) {
-                currentBookId = null
-                loadedBookId = null
-                pendingStreamChapter = null
-                currentMap = null
-                currentManifest = null
-                currentBundlePath = null
+                clearLoadedBook()
                 stopSelf()
                 return@launch
             }
@@ -600,6 +595,7 @@ class PlaybackService : MediaSessionService() {
             // ST4: stream-only books (no playable audio) start on the
             // stream path when the gate allows it.
             if (prepared.mediaItems.isEmpty()) {
+                rendered.stage(bookId, prepared.mediaItems)
                 commitLoadedBook(bookId, prepared)
                 val pos = requested?.chapterPos ?: savedPos?.coerceIn(0, (count - 1).coerceAtLeast(0)) ?: 0
                 val sid = if (requested == null) prepared.savedSid else requested.streamSid(savedPos, prepared.savedSid)
@@ -613,7 +609,7 @@ class PlaybackService : MediaSessionService() {
             if (streamPos != null &&
                 !isRenderedAt(prepared.manifest, streamPos)
             ) {
-                pendingRenderedItems = prepared.mediaItems
+                rendered.stage(bookId, prepared.mediaItems)
                 commitLoadedBook(bookId, prepared)
                 val sid = if (requested == null) prepared.savedSid else requested.streamSid(savedPos, prepared.savedSid)
                 stream.startStreamChapter(bookId, streamPos, sid, generation, stopOnRefusal = true)
@@ -626,14 +622,7 @@ class PlaybackService : MediaSessionService() {
             val target = requested?.renderedStart(prepared.map)
             val start = target ?: prepared.start
             setSessionPlayer(exo)
-            exo.setMediaItems(
-                prepared.mediaItems,
-                start.chapterIndex,
-                start.positionMs
-            )
-            // Commit identity only now that the player holds the new book:
-            // a progress callback between the media swap and this line still
-            // maps to the old book, never the new one.
+            rendered.load(bookId, prepared.mediaItems, start)
             commitLoadedBook(bookId, prepared)
             exo.prepare()
             exo.playWhenReady = target != null
@@ -665,9 +654,7 @@ class PlaybackService : MediaSessionService() {
         currentManifest = null
         currentBundlePath = null
         chapterDurations = emptyList()
-        pendingRenderedItems = emptyList()
-        exoPlayer?.pause()
-        exoPlayer?.clearMediaItems()
+        rendered.clear()
     }
 
     /**
@@ -727,6 +714,7 @@ class PlaybackService : MediaSessionService() {
                 Intent(this, RenderService::class.java)
                     .setAction(action)
                     .putExtra(RenderService.EXTRA_BOOK_ID, bookId)
+                    .putExtra(RenderService.EXTRA_STREAM, true)
             )
         } catch (e: Exception) {
             Log.w(TAG, "render action $action: ${e.message}")
@@ -737,13 +725,8 @@ class PlaybackService : MediaSessionService() {
     private fun playRenderedChapter(chapterPos: Int, startMs: Long): Boolean {
         val media = currentMap?.mediaIndexOf(chapterPos) ?: return false
         val exo = exoPlayer ?: return false
+        if (!rendered.select(loadedBookId, media, startMs)) return false
         setSessionPlayer(exo)
-        if (pendingRenderedItems.isEmpty()) {
-            exo.seekTo(media, startMs)
-        } else {
-            exo.setMediaItems(pendingRenderedItems, media, startMs)
-            pendingRenderedItems = emptyList()
-        }
         exo.prepare()
         exo.play()
         return true

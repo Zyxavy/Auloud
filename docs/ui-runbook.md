@@ -172,6 +172,33 @@ setup, device requirements, and how to add a journey.
     playback continues. Reopen the result and choose **Play from here**.
     Check the selected sentence in both a recorded chapter and a live chapter.
 
+## Live speech with the screen locked (needs device test)
+
+Use a self-made book with numbered sentences and at least three unrendered chapters. Record build, model, Android version, offline engine, voice, rate, battery settings, charge and timestamps. Set `$serial` to the approved tablet serial. These commands only read diagnostics. Use the installed application ID for an isolated build.
+
+```powershell
+$package = "app.auloud.player"
+adb -s $serial shell dumpsys activity exit-info $package
+adb -s $serial logcat -b main -b system -b crash -d -v threadtime
+adb -s $serial shell dumpsys meminfo $package
+adb -s $serial shell dumpsys media_session
+adb -s $serial shell dumpsys power
+```
+
+Exit history requires Android 11 or later. On older devices use logcat. Capture before playback, at transitions and immediately after a stop, before relaunch. Match timestamps and PID to distinguish Java exceptions, native crashes, ANRs, low-memory kills and a live but stalled session. Compare session state and the two Auloud wake locks. Redact unrelated logs and book text before sharing. Missing exit history alone cannot identify the cause.
+
+Run System TTS and Full neural voices separately. Sample total PSS, Java and native heap before and after long sentences and across chapter changes. Check for retained growth and peak memory on the low-RAM tablet. Profile separately from the unplugged endurance run.
+
+On battery, lock the screen for two continuous hours across at least two automatic chapter changes. Require uninterrupted numbered speech in order, no process restart, skip or repeat, and matching highlight on unlock. Record final charge and memory. Separately test slow long sentences, pause beyond the watchdog deadline, resume, focus loss, unavailable next chapter and retry. Check that pause, failure and final stop leave neither lock held after cleanup and that playback resumes at the expected sentence. Repeat PDF6 across two 20-page boundaries.
+
+The following checks need a device test. Record the voice, book, chapter or page, last audible sentence, notification state and both wake locks for each run.
+
+- Pause or take audio focus immediately after Play, before the first callback. Check that neither lock remains held. Refuse focus on a PDF advance and check that Play resumes on the new page without moving the saved audible position early.
+- Stall System speech before its first callback. In a preview, **Preparing speech** must clear and Play must retry without a false highlight. In a library book, Play must retry at the saved sentence.
+- Switch from a recorded book to a stream-only book. Fail the next chapter and try notification Play. The earlier audio must stay absent. Reopen and check the saved sentence. Repeat using a manual jump, Previous and a partially recorded book.
+- Cross a chapter while the stream has paused a running render. Fail the next handoff and check that only that render resumes. Repeat with a user pause and a guard pause. Neither may be overridden.
+- On Full, check memory and engine starts after a neural failure. An allocation or native linkage failure must wait for manual retry, including after a successful sentence.
+
 ## Books and documents
 
 Check the shelf at phone width and on a tablet. It should switch from one to two columns at 600 dp. Change the app theme through **Open menu > Settings**. Check the shelf, details, PDF controls and saved marks in both themes. Search by title or author. Use **Library options** for **Recent** and **Favorites**.

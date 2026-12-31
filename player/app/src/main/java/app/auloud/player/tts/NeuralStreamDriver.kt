@@ -1,6 +1,5 @@
 package app.auloud.player.tts
 
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.Condition
 import java.util.concurrent.locks.ReentrantLock
@@ -9,67 +8,6 @@ import kotlin.concurrent.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-
-/**
- * Monotonic clock and condition-wait seam for [NeuralStreamDriver].
- *
- * Production uses [SystemStreamClock] (`System.nanoTime`, API 1+ safe).
- * JVM tests inject a fake clock for deterministic playback-head and timeout tests.
- */
-internal interface StreamClock {
-    fun nowMs(): Long
-
-    /**
-     * Release [lock] and wait on [condition] until signaled or [timeoutMs]
-     * elapses on this clock. Caller must hold [lock].
-     */
-    fun await(lock: ReentrantLock, condition: Condition, timeoutMs: Long)
-}
-
-internal object SystemStreamClock : StreamClock {
-    override fun nowMs(): Long = System.nanoTime() / 1_000_000L
-
-    override fun await(lock: ReentrantLock, condition: Condition, timeoutMs: Long) {
-        if (timeoutMs > 0L) {
-            condition.await(timeoutMs, TimeUnit.MILLISECONDS)
-        }
-    }
-}
-
-/**
- * Bounds and timeouts for [NeuralStreamDriver].
- *
- * Defaults match [StreamPlanner.QUEUE_AHEAD] (4 sentences plus pauses and a
- * split first-sentence head = 9 utterances) and cap in-flight PCM output by
- * both duration (4 s) and bytes (256 KiB).
- */
-internal data class NeuralStreamConfig(
-    val maxQueuedSpeaks: Int = StreamPlanner.QUEUE_AHEAD + 1,
-    val maxQueuedPauses: Int = StreamPlanner.QUEUE_AHEAD + 1,
-    val maxQueuedUtterances: Int = StreamPlanner.QUEUE_AHEAD * 2 + 1,
-    val maxBufferedMs: Long = 4_000L,
-    val maxBufferedBytes: Int = 256 * 1024,
-    val trackBufferMs: Long = 120L,
-    val chunkDurationMs: Long = 20L,
-    val pollIntervalMs: Long = 15L,
-    val synthesisTimeoutMs: Long = RENDER_TIMEOUT_MS,
-    val playbackStallTimeoutMs: Long = 5_000L,
-) {
-    init {
-        require(maxQueuedSpeaks > 0) { "maxQueuedSpeaks must be positive" }
-        require(maxQueuedPauses > 0) { "maxQueuedPauses must be positive" }
-        require(maxQueuedUtterances > 0) { "maxQueuedUtterances must be positive" }
-        require(maxBufferedMs > 0L) { "maxBufferedMs must be positive" }
-        require(maxBufferedBytes >= PCM16_BYTES_PER_FRAME) {
-            "maxBufferedBytes must hold at least one frame"
-        }
-        require(trackBufferMs > 0L) { "trackBufferMs must be positive" }
-        require(chunkDurationMs > 0L) { "chunkDurationMs must be positive" }
-        require(pollIntervalMs > 0L) { "pollIntervalMs must be positive" }
-        require(synthesisTimeoutMs > 0L) { "synthesisTimeoutMs must be positive" }
-        require(playbackStallTimeoutMs > 0L) { "playbackStallTimeoutMs must be positive" }
-    }
-}
 
 /**
  * Bounded live-streaming [StreamTtsDriver] backed by a dedicated per-chapter
@@ -146,7 +84,7 @@ internal class NeuralStreamDriver(
         val startFrame: Long,
         var endFrame: Long?,
         val isSpeak: Boolean,
-        val isError: Boolean = false,
+        val failure: StreamFailure? = null,
         var startedEmitted: Boolean = false,
         var doneEmitted: Boolean = false,
     )
@@ -157,6 +95,7 @@ internal class NeuralStreamDriver(
         val generation: Long,
         val utteranceId: String,
         val kind: CallbackKind,
+        val failure: StreamFailure = StreamFailure.Transient,
     )
 
     private data class PlaybackSnapshot(
@@ -204,7 +143,7 @@ internal class NeuralStreamDriver(
     /** Cumulative underruns across active and previously released sinks. */
     internal val underrunCount: Int
         get() = metricsLock.withLock {
-            retiredUnderruns + (activeSinkForMetrics?.let { runCatching { it.underrunCount() }.getOrDefault(0) } ?: 0)
+            retiredUnderruns + (activeSinkForMetrics?.let { neuralOperation({ 0 }) { it.underrunCount() } } ?: 0)
         }
 
     /**
@@ -320,7 +259,7 @@ internal class NeuralStreamDriver(
         synthToInterrupt?.interrupt()
         if (shouldRelease) {
             releaseExecutor {
-                runCatching { releaseEngine() }
+                neuralOperation({ Unit }) { releaseEngine() }
             }
         }
     }
@@ -397,7 +336,10 @@ internal class NeuralStreamDriver(
         }
     }
 
-    private fun enqueueErrorSegmentLocked(gen: Long, utteranceId: String, isSpeak: Boolean) {
+    private fun enqueueErrorSegmentLocked(
+        gen: Long, utteranceId: String, isSpeak: Boolean,
+        failure: StreamFailure = StreamFailure.Transient,
+    ) {
         if (shutDown || generation != gen) return
         segments.addLast(
             UtteranceSegment(
@@ -406,7 +348,7 @@ internal class NeuralStreamDriver(
                 startFrame = plannedFramesForGen,
                 endFrame = plannedFramesForGen,
                 isSpeak = isSpeak,
-                isError = true,
+                failure = failure,
             )
         )
     }
@@ -424,9 +366,11 @@ internal class NeuralStreamDriver(
         while (true) {
             Thread.interrupted()
             val req = nextRequestOrExit() ?: return
-            when (req) {
-                is QueuedRequest.Speak -> handleSpeak(req)
-                is QueuedRequest.Silence -> handleSilence(req)
+            neuralOperation({ failure -> failSynthesis(req, failure) }) {
+                when (req) {
+                    is QueuedRequest.Speak -> handleSpeak(req)
+                    is QueuedRequest.Silence -> handleSilence(req)
+                }
             }
         }
     }
@@ -469,40 +413,42 @@ internal class NeuralStreamDriver(
         null
     }
 
+    private fun failSynthesis(req: QueuedRequest, failure: StreamFailure) {
+        Thread.interrupted()
+        lock.withLock {
+            val active = inFlightSynth
+            inFlightSynth = null
+            if (!shutDown && generation == req.generation && active?.timedOut != true) {
+                // A chunk allocation can fail after part of this sentence reached the sink.
+                if (active?.handoffStarted == true) {
+                    segments.removeAll { it.utteranceId == req.utteranceId }
+                }
+                enqueueErrorSegmentLocked(req.generation, req.utteranceId, req is QueuedRequest.Speak, failure)
+            }
+            stateChanged.signalAll()
+        }
+    }
+
     private fun handleSpeak(req: QueuedRequest.Speak) {
-        val audio: SynthesizedAudio = try {
-            runBlocking {
-                val deferred = async {
-                    engine.synthesize(req.text, req.voice, req.speed)
-                }
-                lock.withLock {
-                    activeSynthJob = deferred
-                    if (shutDown || generation != req.generation || inFlightSynth?.timedOut == true) {
-                        deferred.cancel()
-                    }
-                }
-                try {
-                    deferred.await()
-                } finally {
-                    lock.withLock {
-                        if (activeSynthJob === deferred) {
-                            activeSynthJob = null
-                        }
-                    }
-                }
+        val audio = runBlocking {
+            val deferred = async {
+                engine.synthesize(req.text, req.voice, req.speed)
             }
-        } catch (_: Exception) {
-            Thread.interrupted()
             lock.withLock {
-                val active = inFlightSynth
-                val wasTimedOut = active?.timedOut == true
-                inFlightSynth = null
-                if (!shutDown && generation == req.generation && !wasTimedOut) {
-                    enqueueErrorSegmentLocked(req.generation, req.utteranceId, isSpeak = true)
+                activeSynthJob = deferred
+                if (shutDown || generation != req.generation || inFlightSynth?.timedOut == true) {
+                    deferred.cancel()
                 }
-                stateChanged.signalAll()
             }
-            return
+            try {
+                deferred.await()
+            } finally {
+                lock.withLock {
+                    if (activeSynthJob === deferred) {
+                        activeSynthJob = null
+                    }
+                }
+            }
         }
 
         lock.withLock {
@@ -651,8 +597,8 @@ internal class NeuralStreamDriver(
             sinkHeadFrames = 0L
             sinkPlaying = false
             hadUnplayedFrames = false
-            runCatching { current.release() }
-            val finalUnderruns = runCatching { current.underrunCount() }.getOrDefault(0)
+            neuralOperation({ Unit }) { current.release() }
+            val finalUnderruns = neuralOperation({ 0 }) { current.underrunCount() }
             metricsLock.withLock {
                 retiredUnderruns += finalUnderruns
                 if (activeSinkForMetrics === current) {
@@ -664,6 +610,7 @@ internal class NeuralStreamDriver(
         while (true) {
             val tickStartMs = clock.nowMs()
             var sinkFailed = false
+            var sinkFailure = StreamFailure.Transient
             var failedGen = -1L
             var failedEpoch = -1L
             var sinkFullThisTick = false
@@ -695,10 +642,8 @@ internal class NeuralStreamDriver(
                         .coerceAtLeast(PCM16_BYTES_PER_FRAME),
                     capBytes,
                 )
-                val opened = try {
+                val opened = neuralOperation({ sinkFailure = it; null }) {
                     sinkFactory.open(snap.sampleRateHz, requestedTrackBytes, muted)
-                } catch (_: Exception) {
-                    null
                 }
                 if (opened == null) {
                     sinkFailed = true
@@ -739,10 +684,8 @@ internal class NeuralStreamDriver(
                         }
                     } ?: break
 
-                    val written = try {
+                    val written = neuralOperation({ sinkFailure = it; -1 }) {
                         activeSink.write(chunk.bytes, chunk.offset, chunk.remaining)
-                    } catch (_: Exception) {
-                        -1
                     }
                     if (written < 0) {
                         sinkFailed = true
@@ -772,11 +715,9 @@ internal class NeuralStreamDriver(
                 }
 
                 if (!sinkFailed && !sinkPlaying && sinkBytesWritten >= PCM16_BYTES_PER_FRAME) {
-                    val started = try {
+                    val started = neuralOperation({ sinkFailure = it; false }) {
                         activeSink.play()
                         true
-                    } catch (_: Exception) {
-                        false
                     }
                     if (!started) {
                         sinkFailed = true
@@ -802,13 +743,14 @@ internal class NeuralStreamDriver(
             if (!sinkFailed && sink != null && sinkPlaying) {
                 val activeSink = sink!!
                 val writtenFrames = sinkBytesWritten / PCM16_BYTES_PER_FRAME
-                val observedHead = try {
-                    activeSink.playbackHeadFrames()
-                } catch (_: Exception) {
+                val observedHead = neuralOperation({
+                    sinkFailure = it
                     sinkFailed = true
                     failedGen = sinkGeneration
                     failedEpoch = sinkOutputEpoch
                     sinkHeadFrames
+                }) {
+                    activeSink.playbackHeadFrames()
                 }
                 if (!sinkFailed) {
                     val clampedHead = observedHead.coerceAtMost(writtenFrames)
@@ -853,7 +795,7 @@ internal class NeuralStreamDriver(
                         while (segments.isNotEmpty()) {
                             val seg = segments.removeFirst()
                             if (seg.generation == failedGen && !seg.doneEmitted) {
-                                eventsToEmit.add(CallbackEvent(failedGen, seg.utteranceId, CallbackKind.Error))
+                                eventsToEmit.add(CallbackEvent(failedGen, seg.utteranceId, CallbackKind.Error, seg.failure ?: sinkFailure))
                             }
                         }
                         stateChanged.signalAll()
@@ -914,10 +856,10 @@ internal class NeuralStreamDriver(
                             segments.removeFirst()
                             continue
                         }
-                        if (seg.isError) {
+                        if (seg.failure != null) {
                             if (currentHead >= seg.startFrame) {
                                 segments.removeFirst()
-                                eventsToEmit.add(CallbackEvent(generation, seg.utteranceId, CallbackKind.Error))
+                                eventsToEmit.add(CallbackEvent(generation, seg.utteranceId, CallbackKind.Error, seg.failure))
                                 continue
                             }
                             break
@@ -953,7 +895,7 @@ internal class NeuralStreamDriver(
                     when (event.kind) {
                         CallbackKind.Start -> target.onStart(event.utteranceId)
                         CallbackKind.Done -> target.onDone(event.utteranceId)
-                        CallbackKind.Error -> target.onError(event.utteranceId)
+                        CallbackKind.Error -> target.onError(event.utteranceId, event.failure)
                     }
                 } catch (_: Exception) {
                 }

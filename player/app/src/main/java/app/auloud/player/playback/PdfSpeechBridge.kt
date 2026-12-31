@@ -7,8 +7,12 @@ import kotlinx.coroutines.flow.asStateFlow
 internal data class PdfSpeechStatus(
     val id: String,
     val speaking: PdfSpeaking? = null,
-    val error: String? = null
-)
+    val error: String? = null,
+    val retryAvailable: Boolean = false,
+) {
+    val preparing: Boolean get() = speaking == null && error == null && !retryAvailable
+    val hasControls: Boolean get() = error == null && (speaking != null || retryAvailable)
+}
 
 /** The intent contains only a one-use token. Neither the PDF nor its text crosses Binder. */
 internal object PdfSpeechBridge {
@@ -81,6 +85,11 @@ internal object PdfSpeechBridge {
                 persisted.value = record
             }
         }
+    }
+
+    @Synchronized
+    fun timedOut(request: PdfSpeechRequest) {
+        if (active === request) status.value = status.value?.copy(retryAvailable = true)
     }
 
     @Synchronized

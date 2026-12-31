@@ -10,6 +10,7 @@ import app.auloud.player.data.BookEntity
 import app.auloud.player.data.LibraryRepository
 import app.auloud.player.data.ProgressEntity
 import app.auloud.player.data.ProgressRepository
+import app.auloud.player.playback.StreamBuildResult
 import app.auloud.player.playback.StreamChapterBuilder
 import app.auloud.player.reader.UnrenderedReaderViewModel
 import app.auloud.player.render.ChapterSpoolOutcome
@@ -1035,7 +1036,7 @@ class IngestPipelineTest {
         try {
             every { Log.d(any(), any()) } returns 0
             val builder = StreamChapterBuilder(storage, { store }, { driver })
-            val input = checkNotNull(builder.build(dir, manifest, chapterPos = 0, startSid = null)).input
+            val input = (builder.build(dir, manifest, chapterPos = 0, startSid = null) as StreamBuildResult.Ready).built.input
             val live = StreamCore(input.sentences, input.volumes, input.pausesAfterSid)
                 .start(input.startSid).filterIsInstance<SpeakUtterance>()
             assertEquals(expected, live.map { it.text })

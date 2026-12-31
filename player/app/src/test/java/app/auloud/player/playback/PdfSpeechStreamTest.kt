@@ -52,6 +52,8 @@ class PdfSpeechStreamTest {
     private var activeBridgeRequest: PdfSpeechRequest? = null
     private var pdfRefusalMessage: String? = null
     private var voiceSpeaking = true
+    private enum class Failure { Factory, Load, Attach, Play }
+    private var failure: Failure? = null
 
     private inner class FakeHost : StreamHost {
         override var currentBookId: String? = null
@@ -59,7 +61,8 @@ class PdfSpeechStreamTest {
         override val manifest: Manifest? = null
         override var bundlePath: String? = null
         override var loadGeneration = 0
-        var attached: Player? = null
+        val rendered = mockk<Player>(relaxed = true)
+        var attached: Player? = rendered
         override val sessionPlayer: Player? get() = attached
         override fun nextLoadGeneration() = ++loadGeneration
         override fun renderedChapterPosOrZero() = 0
@@ -67,11 +70,12 @@ class PdfSpeechStreamTest {
         override fun clearPendingStreamChapter() { events += "clearPending" }
         override fun setSessionPlayer(player: Player) {
             attached = player
+            check(failure != Failure.Attach)
             events += "attach:${System.identityHashCode(player)}"
         }
         override fun pauseRendered() { events += "pauseRendered" }
         override fun attachRenderedPaused() {
-            attached = null
+            attached = rendered
             events += "attachRenderedPaused"
         }
         override fun loadBook(bookId: String) { events += "loadBook:$bookId" }
@@ -80,7 +84,7 @@ class PdfSpeechStreamTest {
     }
 
     private val host = FakeHost()
-    private val gap = StreamGapLock({ events += "gap-acquire" }, { events += "gap-release" })
+    private val gap = fakeGapLock(events)
     private val repo = mockk<ProgressRepository> {
         coEvery { save(any(), any(), any(), any()) } returns Result.success(Unit)
     }
@@ -125,18 +129,30 @@ class PdfSpeechStreamTest {
         host = host,
         saver = saver,
         streamGap = gap,
+        io = dispatcher,
         buildChapter = { _, _, _, _ -> error("bundle build must not run for PDF preview") },
-        voiceFactory = { _, _, cb ->
+        voiceFactory = { driver, _, cb ->
+            check(failure != Failure.Factory)
             callbacks += cb
             val player = mockk<Player>(relaxed = true)
             players += player
             val index = voices.size
             val voice = mockk<StreamVoice>(relaxed = true) {
                 every { asPlayer() } returns player
-                every { load(any()) } returns true
+                every { load(any()) } answers { check(failure != Failure.Load); true }
+                every { play() } answers { check(failure != Failure.Play) }
                 every { isSpeaking } answers { voiceSpeaking }
                 every { currentSid } returns MutableStateFlow(1)
-                every { release() } answers { events += "release:$index" }
+                var retired = false
+                every { retire() } answers {
+                    retired = true
+                    driver.shutdown()
+                }
+                every { release() } answers {
+                    check(host.attached !== player) { "released the attached player" }
+                    if (!retired) driver.shutdown()
+                    events += "release:$index"
+                }
             }
             voices += voice
             voice
@@ -148,11 +164,11 @@ class PdfSpeechStreamTest {
             buildRequests += "$pageNumber/${pageCount}@${startSid ?: 0}"
             val refusal = pdfRefusalMessage
             if (refusal != null) {
-                PdfStreamBuildResult.Refused(refusal)
+                StreamBuildResult.Refused(refusal)
             } else {
                 val resolvedSid = page.sentences.firstOrNull { it.sid == startSid }?.sid
                     ?: page.sentences.first().sid
-                PdfStreamBuildResult.Ready(
+                StreamBuildResult.Ready(
                     BuiltStream(
                         newDriver(),
                         StreamChapterInput(
@@ -208,6 +224,7 @@ class PdfSpeechStreamTest {
             check(System.currentTimeMillis() < end) { "timeout waiting for attach; saw $events" }
             Thread.sleep(5)
         }
+        org.junit.Assert.assertSame(players[count - 1], host.attached)
     }
 
     private fun awaitUntil(cond: () -> Boolean) {
@@ -550,5 +567,44 @@ class PdfSpeechStreamTest {
         callbacks.last().onStopped()
         awaitEvent("stopService")
         assertNull(PdfSpeechBridge.state.value)
+    }
+
+    @Test
+    fun factoryLoadAttachAndPlayExceptionsCloseExactlyOneDriverAndFailPreview() {
+        val s = session()
+        for (stage in Failure.values()) {
+            failure = stage
+            events.clear()
+            val request = takeRequest("preview:$stage", 1, 1, 1, pdfPage("One.")) { null }
+            s.startPdfSpeech(request, host.nextLoadGeneration())
+            assertFalse(s.isPdfActive)
+            assertTrue(host.attached === host.rendered)
+            assertEquals("Could not prepare PDF speech.", PdfSpeechBridge.state.value?.error)
+            assertEquals(1, events.count { it == "shutdown" })
+            assertEquals(1, events.count { it == "gap-release" })
+            assertEquals(1, events.count { it == "stopService" })
+        }
+    }
+
+    @Test
+    fun timeoutBeforeFirstCallbackOffersPlayWithoutPublishingUnaudibleText() {
+        val request = takeRequest("preview:watchdog", 1, 1, 1, pdfPage("One.")) { null }
+        val s = session()
+        s.startPdfSpeech(request, host.loadGeneration)
+        awaitAttached(1)
+        assertTrue(PdfSpeechBridge.state.value!!.preparing)
+        val last = PdfSpeechBridge.lastAudible.value
+        callbacks.single().onSpeechTimeout(1)
+        val paused = PdfSpeechBridge.state.value!!
+        assertFalse(paused.preparing)
+        assertTrue(paused.hasControls)
+        assertTrue(paused.retryAvailable)
+        assertNull(paused.speaking)
+        assertEquals(last, PdfSpeechBridge.lastAudible.value)
+        assertTrue(host.attached === players.single())
+        callbacks.single().onSidChanged(1)
+        assertFalse(PdfSpeechBridge.state.value!!.retryAvailable)
+        assertEquals(1, PdfSpeechBridge.state.value?.speaking?.sid)
+        coVerify(exactly = 0) { repo.save(any(), any(), any(), any()) }
     }
 }

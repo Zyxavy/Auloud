@@ -51,10 +51,10 @@ internal class StreamEnginePool(private val create: () -> StreamTtsDriver) {
                 override fun onDone(utteranceId: String) {
                     if (utteranceId.startsWith(prefix)) listener.onDone(utteranceId.drop(prefix.length))
                 }
-                override fun onError(utteranceId: String) {
+                override fun onError(utteranceId: String, failure: StreamFailure) {
                     if (!utteranceId.startsWith(prefix)) return
                     healthy = false
-                    listener.onError(utteranceId.drop(prefix.length))
+                    listener.onError(utteranceId.drop(prefix.length), failure)
                 }
                 override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
                     if (utteranceId.startsWith(prefix)) listener.onRangeStart(utteranceId.drop(prefix.length), start, end)

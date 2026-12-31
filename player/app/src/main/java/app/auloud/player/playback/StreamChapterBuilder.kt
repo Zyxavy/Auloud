@@ -17,6 +17,7 @@ import app.auloud.player.tts.StreamTtsDriver
 import app.auloud.player.tts.TtsRole
 import app.auloud.player.tts.TtsVoiceStore
 import app.auloud.player.tts.VoiceOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 internal data class BuiltStream(
@@ -25,16 +26,26 @@ internal data class BuiltStream(
     val selection: StreamSelection? = null,
 )
 
-internal sealed interface PdfStreamBuildResult {
-    data class Ready(val built: BuiltStream) : PdfStreamBuildResult
-    data class Refused(val message: String) : PdfStreamBuildResult
+internal sealed interface StreamBuildResult {
+    data class Ready(
+        val built: BuiltStream,
+        val notice: String? = null,
+        val pdf: PreparedPdfPage? = null,
+    ) : StreamBuildResult
+    data object EndOfDocument : StreamBuildResult
+    data class Refused(val message: String) : StreamBuildResult
 }
 
-/** A refusal publishes its message to the notice channel and yields null. */
-internal fun refuseStream(message: String): Nothing? {
-    Log.w("AuloudPlayback", "stream refused: $message")
-    SkipNoticeMonitor.publish(message)
-    return null
+internal data class PreparedPdfPage(val number: Int, val text: String)
+
+internal fun StreamTtsDriver.shutdownSafely() {
+    try {
+        shutdown()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Log.w("AuloudPlayback", "driver shutdown failed: ${error.message}")
+    }
 }
 
 internal data class StreamSelection(
@@ -73,15 +84,15 @@ internal class StreamChapterBuilder(
         manifest: Manifest,
         chapterPos: Int,
         startSid: Int?,
-    ): BuiltStream? {
+    ): StreamBuildResult {
         val ordered = manifest.chapters.sortedBy { it.index }
         val chapter = ordered.getOrNull(chapterPos)
-            ?: return refuseStream("stream unavailable (unknown chapter)")
+            ?: return StreamBuildResult.Refused("stream unavailable (unknown chapter)")
         val text = ChapterTextLoader.load(
             storage,
             BundleValidator.safeJoin(bundlePath, chapter.text)
-                ?: return refuseStream("stream unavailable (chapter text path unsafe)")
-        ).getOrNull() ?: return refuseStream("stream unavailable (chapter text unreadable)")
+                ?: return StreamBuildResult.Refused("stream unavailable (chapter text path unsafe)")
+        ).getOrNull() ?: return StreamBuildResult.Refused("stream unavailable (chapter text unreadable)")
         val sentences = mutableListOf<StreamSentence>()
         val pauses = mutableMapOf<Int, Long>()
         text.blocks.forEach { block ->
@@ -101,14 +112,16 @@ internal class StreamChapterBuilder(
                 if (pauseMs > 0) pauses[sentence.sid] = pauseMs.toLong()
             }
         }
-        if (sentences.isEmpty()) return refuseStream("stream unavailable (no sentences)")
+        if (sentences.isEmpty()) return StreamBuildResult.Refused("stream unavailable (no sentences)")
         val store = voiceStore()
         val selection = try {
             StreamSelection.read(manifest, store)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            return refuseStream("stream unavailable (voice settings unreadable)")
+            return StreamBuildResult.Refused("stream unavailable (voice settings unreadable)")
         }
-        val result = buildWithSelection(
+        return buildWithSelection(
             store = store,
             selection = selection,
             sentences = sentences,
@@ -127,10 +140,6 @@ internal class StreamChapterBuilder(
                 }.orEmpty()
             },
         )
-        return when (result) {
-            is PdfStreamBuildResult.Ready -> result.built
-            is PdfStreamBuildResult.Refused -> refuseStream(result.message)
-        }
     }
 
     suspend fun buildPdf(
@@ -138,16 +147,18 @@ internal class StreamChapterBuilder(
         pageNumber: Int,
         pageCount: Int,
         startSid: Int?,
-    ): PdfStreamBuildResult {
+    ): StreamBuildResult {
         val sentences = page.sentences.filter { it.text.isNotBlank() }
         if (sentences.isEmpty()) {
-            return PdfStreamBuildResult.Refused("No readable text on page $pageNumber.")
+            return StreamBuildResult.Refused("No readable text on page $pageNumber.")
         }
         val store = voiceStore()
         val selection = try {
             StreamSelection.readGlobal(store)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            return PdfStreamBuildResult.Refused("stream unavailable (voice settings unreadable)")
+            return StreamBuildResult.Refused("stream unavailable (voice settings unreadable)")
         }
         val pauses = sentences.associate { it.sid to AssemblyMath.PAUSE_SENTENCE_MS.toLong() }
         val title = if (pageCount > 0) "Page $pageNumber of $pageCount" else "Page $pageNumber"
@@ -180,7 +191,7 @@ internal class StreamChapterBuilder(
         canFallback: Boolean,
         refusalMessage: String,
         voiceOverrides: (installed: Set<String>, dialogue: String) -> Map<Int, String>,
-    ): PdfStreamBuildResult {
+    ): StreamBuildResult {
         val voices = selection.voices
         val narratorId = voices.narratorVoiceId
         val dialogueId = voices.resolvedDialogueVoiceId()
@@ -193,7 +204,7 @@ internal class StreamChapterBuilder(
             null
         }
         if (selection.overrides == null && neural == null && !canFallback) {
-            return PdfStreamBuildResult.Refused(refusalMessage)
+            return StreamBuildResult.Refused(refusalMessage)
         }
         val driver = neural ?: driverFactory()
         var transferred = false
@@ -209,22 +220,23 @@ internal class StreamChapterBuilder(
             val default = driver.defaultVoiceName()
             fun resolve(id: String): String? =
                 if (neural != null) id else StreamRoute.streamVoiceNameOrDefault(id, default)
+            var notice: String? = null
             var narrator = resolve(narratorId)
             var dialogue = resolve(dialogueId)
             if (narrator !in installed || dialogue !in installed) {
                 if (!canFallback || neural != null || default == null || default !in installed) {
-                    return PdfStreamBuildResult.Refused("stream unavailable (no offline system voice)")
+                    return StreamBuildResult.Refused("stream unavailable (no offline system voice)")
                 }
                 narrator = default
                 dialogue = default
-                SkipNoticeMonitor.publish("Saved voice unavailable. Using the offline Android voice.")
+                notice = "Saved voice unavailable. Using the offline Android voice."
             }
             if (narrator == null || dialogue == null) {
-                return PdfStreamBuildResult.Refused("No offline voice available")
+                return StreamBuildResult.Refused("No offline voice available")
             }
             val firstSid = sentences.firstOrNull { it.sid == startSid }?.sid
                 ?: sentences.first().sid
-            return PdfStreamBuildResult.Ready(
+            return StreamBuildResult.Ready(
                 BuiltStream(
                     driver,
                     StreamChapterInput(
@@ -257,10 +269,11 @@ internal class StreamChapterBuilder(
                         voiceOverrides = voiceOverrides(installed, dialogue),
                     ),
                     selection,
-                )
+                ),
+                notice,
             ).also { transferred = true }
         } finally {
-            if (!transferred) runCatching { driver.shutdown() }
+            if (!transferred) driver.shutdownSafely()
         }
     }
 

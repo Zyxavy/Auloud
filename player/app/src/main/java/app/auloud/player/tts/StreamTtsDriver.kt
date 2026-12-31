@@ -17,7 +17,7 @@ import android.speech.tts.Voice
 interface StreamTtsListener {
     fun onStart(utteranceId: String)
     fun onDone(utteranceId: String)
-    fun onError(utteranceId: String)
+    fun onError(utteranceId: String, failure: StreamFailure = StreamFailure.Transient)
     fun onRangeStart(utteranceId: String, start: Int, end: Int) {}
 }
 

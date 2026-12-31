@@ -23,13 +23,18 @@ import app.auloud.player.tts.NeuralStreamDriver
 import app.auloud.player.tts.PauseUtterance
 import app.auloud.player.tts.SpeakUtterance
 import app.auloud.player.tts.StreamCore
+import app.auloud.player.tts.StreamFailure
 import app.auloud.player.tts.StreamSentence
 import app.auloud.player.tts.StreamTextRange
 import app.auloud.player.tts.StreamTtsDriver
 import app.auloud.player.tts.StreamTtsListener
+import app.auloud.player.tts.StreamUtterance
 import app.auloud.player.tts.TtsRole
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -82,6 +87,18 @@ class StreamPlayer(
         setReferenceCounted(false)
     }
 
+    private val timerScope = CoroutineScope(Dispatchers.Main.immediate)
+    private val watchdog = if (driver is NeuralStreamDriver) null else SystemSpeechWatchdog(
+        timerScope, ::speedFor, ::onSpeechTimeout,
+    )
+
+    private fun onSpeechTimeout() {
+        val sid = pauseSpeaking() ?: return
+        _currentSid.value = sid
+        positionIndex = (indexBySid[sid] ?: 0).toLong()
+        callbacks.onSpeechTimeout(sid)
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var core: StreamCore? = null
     private var input: StreamChapterInput? = null
@@ -102,10 +119,14 @@ class StreamPlayer(
     private var retired = false
 
     // Keep reporting buffering through the media session until the next player attaches.
-    fun retireSystemSpeech() {
-        if (driver is NeuralStreamDriver || !advancing) return
+    fun retire() {
+        if (retired || released) return
         retired = true
-        driver.shutdown()
+        try {
+            if (!advancing) pauseSpeaking()
+        } finally {
+            driver.shutdownSafely()
+        }
     }
 
     private val _currentSid = MutableStateFlow<Int?>(null)
@@ -160,6 +181,7 @@ class StreamPlayer(
                     positionIndex = (indexBySid[it] ?: 0).toLong()
                     callbacks.onSidChanged(it)
                 }
+                watchdog?.observe(core)
             }
 
             override fun onDone(utteranceId: String) {
@@ -171,15 +193,15 @@ class StreamPlayer(
                 if (core?.status == StreamCore.Status.Done) onChapterDone()
             }
 
-            override fun onError(utteranceId: String) {
+            override fun onError(utteranceId: String, failure: StreamFailure) {
                 debugLog(TAG) { "utterance error id=$utteranceId t=${SystemClock.elapsedRealtime()}" }
                 if (released || retired) return
                 if (wordUtteranceId == utteranceId) clearWordRange()
-                failUtterance(utteranceId)
+                failUtterance(utteranceId, failure)
             }
 
             override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
-                if (released || !playing) return
+                if (released || retired || !playing) return
                 val range = core?.onRangeStart(utteranceId, start, end)
                 if (range == null) {
                     if (wordUtteranceId == utteranceId) clearWordRange()
@@ -270,14 +292,14 @@ class StreamPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        if (released) return Futures.immediateFuture(null)
+        if (released || retired) return Futures.immediateFuture(null)
         if (playWhenReady) startSpeaking() else pauseSpeaking()
         return Futures.immediateFuture(null)
     }
 
     override fun handleStop(): ListenableFuture<*> {
         if (!released) {
-            pauseSpeaking()
+            if (!retired) pauseSpeaking()
             callbacks.onStopped()
         }
         return Futures.immediateFuture(null)
@@ -288,7 +310,7 @@ class StreamPlayer(
         positionMs: Long,
         seekCommand: Int,
     ): ListenableFuture<*> {
-        if (released) return Futures.immediateFuture(null)
+        if (released || retired) return Futures.immediateFuture(null)
         when (seekCommand) {
             COMMAND_SEEK_TO_NEXT -> navigator.onNextChapter()
             COMMAND_SEEK_TO_PREVIOUS -> navigator.onPreviousChapter()
@@ -298,7 +320,7 @@ class StreamPlayer(
     }
 
     fun stepSentence(direction: Int) {
-        if (!released && !advancing) seekSentence(positionIndex + direction)
+        if (!released && !retired && !advancing) seekSentence(positionIndex + direction)
     }
 
     private fun seekSentence(index: Long) {
@@ -316,7 +338,7 @@ class StreamPlayer(
     }
 
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-        if (released) return Futures.immediateFuture(null)
+        if (released || retired) return Futures.immediateFuture(null)
         defaultRate = playbackParameters.speed
         // Speed lives in the driver feed, so re-queue at the new rate
         // (same rule as the core's speed change).
@@ -387,17 +409,18 @@ class StreamPlayer(
         invalidateState()
     }
 
-    private fun pauseSpeaking(keepFocus: Boolean = false) {
+    private fun pauseSpeaking(keepFocus: Boolean = false): Int? {
         playing = false
         advancing = false
         stopQueuedSpeech()
-        core?.pause()
+        val resumeSid = core?.pause()
         if (!keepFocus) {
             focusPolicy.reset()
             abandonFocus()
         }
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
+        return resumeSid
     }
 
     private fun pauseForInterruption(reason: String) {
@@ -413,55 +436,71 @@ class StreamPlayer(
     }
 
     private fun stopQueuedSpeech() {
+        watchdog?.cancel()
         debugLog(TAG) { "queue reset" }
         clearWordRange()
-        driver.stop()
+        try {
+            driver.stop()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "driver stop failed: ${error.message}")
+        }
     }
 
-    private fun failUtterance(id: String) {
+    private fun failUtterance(id: String, failure: StreamFailure = StreamFailure.Transient) {
         val stream = core ?: return
         if (stream.status != StreamCore.Status.Playing) return
-        val refill = stream.onError(id, fatal = driver is NeuralStreamDriver)
+        val refill = stream.onError(id, fatal = driver is NeuralStreamDriver || failure != StreamFailure.Transient)
         when (stream.status) {
             StreamCore.Status.Failed -> {
                 stopQueuedSpeech()
-                onStreamFailed()
+                onStreamFailed(failure)
             }
             StreamCore.Status.Done -> onChapterDone()
             else -> feed(refill)
         }
     }
 
-    private fun feed(plan: List<app.auloud.player.tts.StreamUtterance>) {
+    private fun feed(plan: List<StreamUtterance>) {
         val chapter = input ?: return
         plan.forEach { utterance ->
             if (!playing) return
-            when (utterance) {
-                is SpeakUtterance -> {
-                    val rate = speedFor(utterance.role)
-                    val gain = volume * focusPolicy.volumeFactor
-                    val override = chapter.voiceOverrides[utterance.sid]
-                    val usedOverride = override != null && driver.speak(
-                        utterance.text, override, rate, gain.coerceIn(0.0f, 1.0f), utterance.id,
-                    )
-                    val ok = usedOverride || driver.speak(
-                        utterance.text,
-                        chapter.voiceNames[utterance.role].orEmpty(),
-                        rate,
-                        (utterance.volume * gain).coerceIn(0.0f, 1.0f),
-                        utterance.id,
-                    )
-                    debugLog(TAG) {
-                        val voice = if (usedOverride) override else chapter.voiceNames[utterance.role]
-                        "queue id=${utterance.id} role=${utterance.role} voice=${voice.hashCode()} " +
-                            "override=$usedOverride ok=$ok"
-                    }
-                    if (!ok) failUtterance(utterance.id)
+            try {
+                queue(chapter, utterance)
+            } catch (_: OutOfMemoryError) {
+                failUtterance(utterance.id, StreamFailure.Allocation)
+            } catch (_: UnsatisfiedLinkError) {
+                failUtterance(utterance.id, StreamFailure.NativeLinkage)
+            }
+        }
+        if (playing) watchdog?.observe(core)
+    }
+
+    private fun queue(chapter: StreamChapterInput, utterance: StreamUtterance) {
+        when (utterance) {
+            is SpeakUtterance -> {
+                val rate = speedFor(utterance.role)
+                val gain = volume * focusPolicy.volumeFactor
+                val override = chapter.voiceOverrides[utterance.sid]
+                val usedOverride = override != null && driver.speak(
+                    utterance.text, override, rate, gain.coerceIn(0.0f, 1.0f), utterance.id,
+                )
+                val ok = usedOverride || driver.speak(
+                    utterance.text,
+                    chapter.voiceNames[utterance.role].orEmpty(),
+                    rate,
+                    (utterance.volume * gain).coerceIn(0.0f, 1.0f),
+                    utterance.id,
+                )
+                debugLog(TAG) {
+                    val voice = if (usedOverride) override else chapter.voiceNames[utterance.role]
+                    "queue id=${utterance.id} role=${utterance.role} voice=${voice.hashCode()} " +
+                        "override=$usedOverride ok=$ok"
                 }
-                is PauseUtterance -> {
-                    if (!driver.playSilence(utterance.durationMs, utterance.id)) {
-                        failUtterance(utterance.id)
-                    }
+                if (!ok) failUtterance(utterance.id)
+            }
+            is PauseUtterance -> {
+                if (!driver.playSilence(utterance.durationMs, utterance.id)) {
+                    failUtterance(utterance.id)
                 }
             }
         }
@@ -480,12 +519,12 @@ class StreamPlayer(
         callbacks.onChapterDone()
     }
 
-    private fun onStreamFailed() {
+    private fun onStreamFailed(failure: StreamFailure) {
         playing = false
         abandonFocus()
         if (wakeLock.isHeld) wakeLock.release()
         invalidateState()
-        callbacks.onStreamFailed()
+        callbacks.onStreamFailed(failure)
     }
 
     // -- platform glue ----------------------------------------------------
@@ -515,14 +554,14 @@ class StreamPlayer(
 
     private fun cleanup() {
         released = true
+        timerScope.cancel()
         playing = false
-        try {
-            stopQueuedSpeech()
-        } catch (_: Exception) {
-        }
-        try {
-            driver.shutdown()
-        } catch (_: Exception) {
+        if (!retired) {
+            try {
+                stopQueuedSpeech()
+            } finally {
+                driver.shutdownSafely()
+            }
         }
         abandonFocus()
         try {
@@ -540,7 +579,8 @@ class StreamPlayer(
 
     companion object {
         private const val TAG = "AuloudStream"
-        private const val ITEM_UID = "stream-chapter"    }
+        private const val ITEM_UID = "stream-chapter"
+    }
 }
 
 /** A2: what the player reports; advancing (next chapter pending) must not look ended. */
@@ -572,7 +612,9 @@ class PostedStreamListener(
 ) : StreamTtsListener {
     override fun onStart(utteranceId: String) { post(Runnable { delegate.onStart(utteranceId) }) }
     override fun onDone(utteranceId: String) { post(Runnable { delegate.onDone(utteranceId) }) }
-    override fun onError(utteranceId: String) { post(Runnable { delegate.onError(utteranceId) }) }
+    override fun onError(utteranceId: String, failure: StreamFailure) {
+        post(Runnable { delegate.onError(utteranceId, failure) })
+    }
     override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
         post(Runnable { delegate.onRangeStart(utteranceId, start, end) })
     }
@@ -590,11 +632,12 @@ interface StreamNavigator {
 /** ST4: service-side stream outcomes (advance or message, then save). */
 interface StreamPlayerCallbacks {
     fun onChapterDone()
-    fun onStreamFailed()
+    fun onStreamFailed(failure: StreamFailure = StreamFailure.Transient)
+    fun onSpeechTimeout(sid: Int) {}
 
     /** Every started sentence (service publishes [StreamSidMonitor]). */
     fun onSidChanged(sid: Int)
-    fun onPausedSeek(sid: Int) = onSidChanged(sid)
+    fun onPausedSeek(sid: Int) {}
     fun onWordRange(range: StreamTextRange?) {}
     fun onStopped() {}
 }
@@ -624,7 +667,7 @@ class StreamVoice(
 
     fun finishAdvance() = player.finishAdvance()
 
-    internal fun retireSystemSpeech() = player.retireSystemSpeech()
+    internal fun retire() = player.retire()
 
     fun play() {
         player.play()

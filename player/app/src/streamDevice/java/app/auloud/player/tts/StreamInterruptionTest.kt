@@ -26,7 +26,7 @@ class StreamInterruptionTest {
         val events = LinkedBlockingQueue<Int>()
         val callbacks = object : StreamPlayerCallbacks {
             override fun onChapterDone() = events.put(0)
-            override fun onStreamFailed() = events.put(-1)
+            override fun onStreamFailed(failure: StreamFailure) = events.put(-1)
             override fun onSidChanged(sid: Int) = events.put(sid)
         }
         val navigator = object : StreamNavigator {
@@ -56,6 +56,14 @@ class StreamInterruptionTest {
         try {
             instrumentation.runOnMainSync {
                 check(player.load(chapter))
+                player.play()
+                // Main has not processed any posted start callback yet.
+                check(player.holdsWakeLock)
+                player.pause()
+                check(!player.holdsWakeLock)
+                player.play()
+                player.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+                check(!player.isSpeaking && !player.holdsWakeLock)
                 player.play()
             }
             expect(1)

@@ -196,7 +196,10 @@ internal fun DocumentImportScreen(
             }
 
             if (isSpeechActive) {
-                if (current?.speaking == null) Text("Preparing speech")
+                if (current?.preparing == true) Text("Preparing speech")
+                if (current?.retryAvailable == true && !playback.isPlaying) {
+                    Text("Speech stopped responding. Press Play to retry.")
+                }
             } else {
                 val speechError = current?.error
                 if (speechError != null) {
@@ -232,15 +235,15 @@ internal fun DocumentImportScreen(
                 source = source,
                 audioPage = current?.speaking?.page,
                 onExit = if (state.isActive || recoverable) null else onDismiss,
-                playback = if (controller != null && isSpeechActive && current?.speaking != null) {
+                playback = if (controller != null && current?.hasControls == true) {
                     val speech = current.speaking
                     ReaderPlayback(
                         playing = playback.isPlaying,
                         toggle = controller::togglePlayPause,
-                        previous = { controller.stepLiveSentence(current.id, speech.page, -1) },
-                        next = { controller.stepLiveSentence(current.id, speech.page, 1) },
-                        canPrevious = speech.sid > 1,
-                        canNext = speech.hasNextSentence(),
+                        previous = { speech?.let { controller.stepLiveSentence(current.id, it.page, -1) } },
+                        next = { speech?.let { controller.stepLiveSentence(current.id, it.page, 1) } },
+                        canPrevious = speech != null && speech.sid > 1,
+                        canNext = speech?.hasNextSentence() == true,
                         speed = speed,
                         changeSpeed = {
                             speed = nextSpeed(speed)

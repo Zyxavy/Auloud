@@ -46,7 +46,7 @@ class NeuralPlaybackTest {
         val listener = object : StreamTtsListener {
             override fun onStart(utteranceId: String) = events.put("start $utteranceId" to System.nanoTime())
             override fun onDone(utteranceId: String) = events.put("done $utteranceId" to System.nanoTime())
-            override fun onError(utteranceId: String) = events.put("error $utteranceId" to System.nanoTime())
+            override fun onError(utteranceId: String, failure: StreamFailure) = events.put("error $utteranceId" to System.nanoTime())
         }
         val startPss = Debug.getPss()
         var peakPss = startPss

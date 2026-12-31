@@ -21,7 +21,7 @@ class StreamEnginePoolTest {
         second.setListener(object : StreamTtsListener {
             override fun onStart(utteranceId: String) { events += "start $utteranceId" }
             override fun onDone(utteranceId: String) { events += "done $utteranceId" }
-            override fun onError(utteranceId: String) { events += "error $utteranceId" }
+            override fun onError(utteranceId: String, failure: StreamFailure) { events += "error $utteranceId" }
             override fun onRangeStart(utteranceId: String, start: Int, end: Int) {
                 events += "range $utteranceId $start $end"
             }

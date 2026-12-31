@@ -1,14 +1,17 @@
 package app.auloud.player.playback
 
 import android.util.Log
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import app.auloud.player.bundle.ChapterInfo
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.data.ProgressRepository
+import app.auloud.player.tts.StreamFailure
 import app.auloud.player.tts.StreamTtsDriver
 import app.auloud.player.tts.TtsRole
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -25,6 +28,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,30 +59,39 @@ class StreamSessionTest {
         override val manifest: Manifest? get() = this@StreamSessionTest.manifest
         override var bundlePath: String? = "/b"
         override var loadGeneration = 0
-        var advanceResult = true
-        var attached: Player? = null
+        val rendered = mockk<Player>(relaxed = true)
+        val playlist = RenderedPlaylist(rendered)
+        var attached: Player? = rendered
+        var failFallback = false
         override val sessionPlayer: Player? get() = attached
         var renderedPos = 0
         var playRenderedResult = true
         override fun renderedChapterPosOrZero() = renderedPos
         override fun playRenderedChapter(chapterPos: Int, startMs: Long): Boolean {
             events += if (startMs == 0L) "playRendered:$chapterPos" else "playRendered:$chapterPos@$startMs"
+            if (playRenderedResult) attached = rendered
             return playRenderedResult
         }
         override fun clearPendingStreamChapter() { events += "clearPending" }
         override fun nextLoadGeneration() = ++loadGeneration
         override fun setSessionPlayer(player: Player) {
+            attached = player
             events += "attach:${System.identityHashCode(player)}"
         }
         override fun pauseRendered() { events += "pauseRendered" }
-        override fun attachRenderedPaused() { events += "attachRenderedPaused" }
+        override fun attachRenderedPaused() {
+            check(!failFallback)
+            playlist.pauseForFallback(loadedBookId)
+            attached = rendered
+            events += "attachRenderedPaused"
+        }
         override fun loadBook(bookId: String) { events += "loadBook:$bookId" }
         override fun abandonLoadedBook() { events += "abandon" }
         override fun stopService() { events += "stopService" }
     }
 
     private val host = FakeHost()
-    private val gap = StreamGapLock({ events += "gap-acquire" }, { events += "gap-release" })
+    private val gap = fakeGapLock(events)
     private val repo = mockk<ProgressRepository> {
         coEvery { save(any(), any(), any(), any()) } returns Result.success(Unit)
     }
@@ -87,6 +101,12 @@ class StreamSessionTest {
     private val callbacks = mutableListOf<StreamPlayerCallbacks>()
     private val voices = mutableListOf<StreamVoice>()
     private val players = mutableListOf<Player>()
+    private var renderRunning = false
+    private var speechHeld = false
+    private var focusGranted = true
+    private var failBuild = false
+    private var onBuild: (() -> Unit)? = null
+    private var failFactory = false
     private var builds = 0
     private val selection = mockk<StreamSelection>()
     private var buildGate: CompletableDeferred<Unit>? = null
@@ -96,18 +116,22 @@ class StreamSessionTest {
         every { shutdown() } answers { events += "shutdown" }
     }
 
-    private val scope = CoroutineScope(UnconfinedTestDispatcher())
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val scope = CoroutineScope(dispatcher)
 
     private fun session() = StreamSession(
         scope = scope,
         host = host,
         saver = saver,
         streamGap = gap,
+        io = dispatcher,
         buildChapter = { _, _, chapterPos, sid ->
             if (sid != null) events += "build:$chapterPos@$sid"
             builds++
+            onBuild?.invoke()
+            check(!failBuild)
             buildGate?.takeIf { builds == 2 }?.await()
-            if (!buildResult) null else BuiltStream(
+            if (!buildResult) StreamBuildResult.Refused("refused") else StreamBuildResult.Ready(BuiltStream(
                 newDriver(),
                 StreamChapterInput(
                     sentences = emptyList(), startSid = 1, voiceNames = emptyMap<TtsRole, String>(),
@@ -115,9 +139,10 @@ class StreamSessionTest {
                     title = "t", bookTitle = "bt"
                 ),
                 selection
-            )
+            ))
         },
-        voiceFactory = { _, _, cb ->
+        voiceFactory = { driver, _, cb ->
+            check(!failFactory)
             callbacks += cb
             val player = mockk<Player>(relaxed = true)
             players += player
@@ -125,16 +150,28 @@ class StreamSessionTest {
             val voice = mockk<StreamVoice>(relaxed = true) {
                 every { asPlayer() } returns player
                 every { load(any()) } returns true
-                every { isSpeaking } returns true
+                every { play() } answers { speechHeld = focusGranted }
+                every { isSpeaking } answers { speechHeld }
+                every { player.pause() } answers { speechHeld = false }
                 every { currentSid } returns MutableStateFlow(5)
-                every { release() } answers { events += "release:$index" }
+                var retired = false
+                every { retire() } answers {
+                    speechHeld = false
+                    retired = true
+                    driver.shutdown()
+                }
+                every { release() } answers {
+                    check(host.attached !== player) { "released the attached player" }
+                    if (!retired) driver.shutdown()
+                    events += "release:$index"
+                }
             }
             voices += voice
             voice
         },
-        isRenderRunning = { false },
-        sendRenderPause = {},
-        sendRenderResume = {},
+        isRenderRunning = { renderRunning },
+        sendRenderPause = { renderRunning = false; events += "pauseRender:$it" },
+        sendRenderResume = { renderRunning = true; events += "resumeRender:$it" },
     )
 
     @Before
@@ -181,6 +218,7 @@ class StreamSessionTest {
             check(System.currentTimeMillis() < end) { "timeout waiting for attach; saw $events" }
             Thread.sleep(5)
         }
+        assertSame(players[count - 1], host.attached)
     }
 
     @Test
@@ -201,6 +239,35 @@ class StreamSessionTest {
     }
 
     @Test
+    fun unexpectedBuildFailureDuringAdvanceReleasesTheGapAndRetiredPlayer() {
+        chapterList = listOf(chapter(1, false), chapter(2, false))
+        val s = session()
+        s.startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
+        awaitAttached(1)
+        every { voices[0].isAdvancing } returns true
+        failBuild = true
+        callbacks[0].onChapterDone()
+        awaitEvent("gap-release")
+        awaitUntil { s.streamChapterPos == -1 }
+        assertEquals(true, events.indexOf("attachRenderedPaused") in 0 until events.indexOf("release:0"))
+        assertEquals(listOf("gap-acquire", "gap-release"), events.filter { it.startsWith("gap-") })
+        verify(exactly = 1) { voices[0].retire() }
+        verify(exactly = 1) { voices[0].release() }
+        assertEquals(null, s.streamPlayer)
+        assertEquals(true, SkipNoticeMonitor.hasPending)
+        assertEquals(true, scope.coroutineContext[Job]!!.isActive)
+    }
+
+    @Test
+    fun failedVoiceConstructionShutsDownPendingDriver() {
+        failFactory = true
+        session().startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
+        awaitEvent("shutdown")
+        assertEquals(1, events.count { it == "shutdown" })
+        assertEquals(true, SkipNoticeMonitor.hasPending)
+    }
+
+    @Test
     fun advancingPlayerIsReleasedOnlyAfterTheNextOneAttaches() {
         val s = session()
         s.startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
@@ -208,7 +275,7 @@ class StreamSessionTest {
         every { voices[0].isAdvancing } returns true
         buildGate = CompletableDeferred()
         s.startStreamChapter("b", 1, null, host.loadGeneration, stopOnRefusal = false)
-        verify(exactly = 1) { voices[0].retireSystemSpeech() }
+        verify(exactly = 1) { voices[0].retire() }
         verify(exactly = 0) { voices[0].release() }
         buildGate!!.complete(Unit)
         awaitEvent("release:0")
@@ -278,17 +345,17 @@ class StreamSessionTest {
         awaitAttached(1)
         // The real player reports advancing once its chapter is done.
         every { voices[0].isAdvancing } returns true
-        host.attached = players[0]
+        buildGate = CompletableDeferred()
         callbacks[0].onChapterDone()
         assertEquals(listOf("gap-acquire"), events.filter { it.startsWith("gap-") })
         verify(exactly = 0) { voices[0].finishAdvance() }
 
+        buildGate!!.complete(Unit)
         // The advance started chapter 1 (its player is the second voice); it is the last.
         awaitAttached(2)
         awaitUntil { s.streamChapterPos == 1 }
-        host.attached = players[1]
         callbacks[1].onChapterDone()
-        assertEquals(1, events.count { it == "gap-release" })
+        assertEquals(2, events.count { it == "gap-release" })
         verify(exactly = 1) { voices[1].finishAdvance() }
     }
 
@@ -325,7 +392,6 @@ class StreamSessionTest {
         val s = session()
         s.startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
         awaitAttached(1)
-        host.attached = players[0]
         assertEquals(true, s.advanceChapter(1))
         awaitEvent("release:0")
         assertEquals(1, events.count { it == "playRendered:1" })
@@ -339,7 +405,6 @@ class StreamSessionTest {
         val s = session()
         s.startStreamChapter("b", 0, null, host.loadGeneration, stopOnRefusal = false)
         awaitAttached(1)
-        host.attached = players[0]
         assertFalse(s.advanceChapter(1))
     }
 
@@ -385,5 +450,202 @@ class StreamSessionTest {
         callbacks[0].onSidChanged(11)
         assertEquals(null, StreamSidMonitor.sid)
         awaitEvent("release:0")
+    }
+
+    private fun liveBook(): StreamSession {
+        chapterList = listOf(chapter(1, false), chapter(2, false), chapter(3, false))
+        return session().also {
+            it.startStreamChapter("b", 1, null, host.loadGeneration, stopOnRefusal = false)
+            awaitAttached(1)
+        }
+    }
+
+    private fun assertPausedFallback(s: StreamSession) {
+        assertSame(host.rendered, host.attached)
+        assertFalse(host.rendered.playWhenReady)
+        assertEquals(null, s.streamPlayer)
+        assertFalse(speechHeld)
+        assertTrue(events.indexOf("attachRenderedPaused") in 0 until events.indexOf("release:0"))
+        verify(exactly = 1) { voices.first().release() }
+    }
+
+    @Test
+    fun refusedManualJumpInstallsFallbackBeforeReleasingLivePlayer() {
+        val s = liveBook()
+        buildResult = false
+        s.jumpStreamToChapter(2)
+        assertPausedFallback(s)
+        assertEquals("refused", SkipNoticeMonitor.consume())
+        coVerify(exactly = 1) { repo.save("b", 1, 0L, 5) }
+    }
+
+    @Test
+    fun manualNextTimeoutKeepsOutgoingAttachedUntilPausedFallback() {
+        val s = liveBook()
+        buildGate = CompletableDeferred()
+        assertTrue(s.advanceChapter(1))
+        assertSame(players.first(), host.attached)
+        assertFalse(speechHeld)
+        verify(exactly = 0) { voices.first().release() }
+        dispatcher.scheduler.advanceTimeBy(StreamGapLock.TIMEOUT_MS + 1)
+        assertPausedFallback(s)
+        assertTrue(SkipNoticeMonitor.consume()!!.contains("timed out"))
+    }
+
+    @Test
+    fun previousFactoryFailureReleasesBothDriversAndAttachesFallback() {
+        val s = liveBook()
+        failFactory = true
+        assertTrue(s.advanceChapter(-1))
+        assertPausedFallback(s)
+        assertEquals(2, events.count { it == "shutdown" })
+    }
+
+    @Test
+    fun failedFallbackDoesNotReleaseTheStillAttachedVoice() {
+        val s = liveBook()
+        failBuild = true
+        host.failFallback = true
+        assertTrue(s.advanceChapter(1))
+        assertSame(players.first(), host.attached)
+        assertFalse(speechHeld)
+        verify(exactly = 0) { voices.first().release() }
+        host.failFallback = false
+        s.stopStreamPath(resumeRender = true)
+        assertPausedFallback(s)
+    }
+
+    @Test
+    fun failedAdvanceOfStreamOnlyBookCannotRestorePreviousAudioOrSaveItsMilliseconds() {
+        val a = mockk<MediaItem>()
+        val playlist = host.playlist
+        val media = mutableListOf<MediaItem>()
+        every { host.rendered.setMediaItems(any(), any(), any()) } answers {
+            media.clear()
+            media.addAll(firstArg<List<MediaItem>>())
+            Unit
+        }
+        every { host.rendered.mediaItemCount } answers { media.size }
+        every { host.rendered.clearMediaItems() } answers { media.clear() }
+        playlist.load("a", listOf(a), StartPosition(0, 300))
+        assertEquals("a", playlist.saveBookId(host.attached, "a"))
+        playlist.stage("b", emptyList())
+        assertTrue(media.isEmpty())
+        val s = liveBook()
+        failBuild = true
+        every { voices.first().isAdvancing } returns true
+        callbacks.first().onChapterDone()
+        assertPausedFallback(s)
+        assertTrue(media.isEmpty())
+        assertEquals(null, playlist.saveBookId(host.attached, "b"))
+        coVerify(exactly = 1) { repo.save("b", 1, 0L, 5) }
+        coVerify(exactly = 0) { repo.save("b", any(), any(), null) }
+    }
+
+    @Test
+    fun partialBookFallbackInstallsOnlyCurrentAudioWithoutOverwritingStreamProgress() {
+        val b = mockk<MediaItem>()
+        every { host.rendered.mediaItemCount } returns 1
+        host.playlist.stage("b", listOf(b))
+        val s = liveBook()
+        failBuild = true
+        s.jumpStreamToChapter(0)
+        assertPausedFallback(s)
+        verify(exactly = 1) { host.rendered.setMediaItems(listOf(b), 0, 0L) }
+        assertEquals(null, host.playlist.saveBookId(host.attached, "b"))
+        host.playlist.onIsPlayingChanged(true)
+        assertEquals("b", host.playlist.saveBookId(host.attached, "b"))
+        assertEquals(null, host.playlist.saveBookId(players.first(), "b"))
+    }
+
+    @Test
+    fun timeoutBeforeFirstSpeechSavesSidWithoutResettingFailureGate() {
+        val s = liveBook()
+        callbacks.first().onStreamFailed()
+        s.startStreamChapter("b", 1, 5, host.loadGeneration, stopOnRefusal = false)
+        awaitAttached(2)
+        callbacks.last().onSpeechTimeout(5)
+        assertSame(players.last(), host.attached)
+        assertEquals(5, StreamSidMonitor.sid)
+        assertTrue(SkipNoticeMonitor.consume()!!.contains("Play"))
+        coVerify(exactly = 2) { repo.save("b", 1, 0L, 5) }
+        callbacks.last().onStreamFailed()
+        assertEquals(1, events.count { it == "loadBook:b" })
+    }
+
+    @Test
+    fun pauseBeforeFirstCallbackHasNoOutstandingGapLock() {
+        liveBook()
+        every { voices.first().isAdvancing } returns true
+        callbacks.first().onChapterDone()
+        awaitAttached(2)
+        assertTrue(speechHeld)
+        assertEquals(listOf("gap-acquire", "gap-release"), events.filter { it.startsWith("gap-") })
+        host.attached!!.pause()
+        assertFalse(speechHeld)
+        assertEquals(null, StreamSidMonitor.sid)
+    }
+
+    @Test
+    fun refusedFocusBeforeSpeechEndsGapAndLeavesChapterPaused() {
+        liveBook()
+        focusGranted = false
+        every { voices.first().isAdvancing } returns true
+        callbacks.first().onChapterDone()
+        awaitAttached(2)
+        assertFalse(speechHeld)
+        assertEquals(listOf("gap-acquire", "gap-release"), events.filter { it.startsWith("gap-") })
+    }
+
+    @Test
+    fun successfulSentenceBeforeRepeatedAllocationOrLinkageFailureNeverEnablesAutoReload() {
+        val s = liveBook()
+        for (failure in listOf(StreamFailure.Allocation, StreamFailure.Allocation, StreamFailure.NativeLinkage)) {
+            callbacks.last().onSidChanged(5)
+            callbacks.last().onStreamFailed(failure)
+            assertSame(host.rendered, host.attached)
+            assertFalse("loadBook:b" in events)
+            assertTrue(SkipNoticeMonitor.hasPending)
+            s.resetFailureGate()
+            s.startStreamChapter("b", 1, 5, host.loadGeneration, stopOnRefusal = false)
+            assertSame(players.last(), host.attached)
+        }
+    }
+
+    @Test
+    fun supersededRefusalCannotOverwriteNewerNotice() {
+        val s = liveBook()
+        onBuild = {
+            host.nextLoadGeneration()
+            SkipNoticeMonitor.publish("newer request")
+        }
+        buildResult = false
+        s.jumpStreamToChapter(0)
+        assertEquals("newer request", SkipNoticeMonitor.consume())
+        assertPausedFallback(s)
+    }
+
+    @Test
+    fun sameBookReplacementKeepsRenderOwnershipUntilFailedHandoff() {
+        renderRunning = true
+        val s = liveBook()
+        s.jumpStreamToChapter(0)
+        awaitAttached(2)
+        assertFalse(renderRunning)
+        failFactory = true
+        s.advanceChapter(1)
+        assertSame(host.rendered, host.attached)
+        assertEquals(listOf("pauseRender:b", "resumeRender:b"), events.filter { "Render:" in it })
+        assertTrue(renderRunning)
+    }
+
+    @Test
+    fun failedHandoffNeverResumesAUserPausedJob() {
+        val s = liveBook()
+        failFactory = true
+        s.advanceChapter(1)
+        assertSame(host.rendered, host.attached)
+        assertFalse(renderRunning)
+        assertFalse(events.any { "Render:" in it })
     }
 }

@@ -146,3 +146,25 @@ object RenderServicePolicy {
         return cacheDirPath.trimEnd('/') + "/render-spool/" + bookId
     }
 }
+
+/**
+ * RN8 review: JVM-testable half of the null-intent restart branch in
+ * `RenderService.onStartCommand`.
+ *
+ * Runs the decision through `RenderServicePolicy.restartAction` so the tested
+ * seam is live: WAIT_EXPLICIT never stops (wait for an explicit resume, never
+ * auto-start); NO_JOB and NOTHING_TO_RESUME stop only when no book is loaded.
+ * A job without a loaded book is unreachable (the book id is set before any
+ * job exists and is never cleared), so rendered and idle books behave exactly
+ * as the old bookId-only check did.
+ */
+internal fun shouldStopAfterNullRestart(
+    currentBookId: String?,
+    currentJob: RenderJob?
+): Boolean {
+    return when (RenderServicePolicy.restartAction(currentJob)) {
+        RenderServicePolicy.RestartAction.WAIT_EXPLICIT -> false
+        RenderServicePolicy.RestartAction.NO_JOB,
+        RenderServicePolicy.RestartAction.NOTHING_TO_RESUME -> currentBookId == null
+    }
+}

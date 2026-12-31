@@ -69,7 +69,15 @@ app/
 - `SleepTimer`: counts down (or "end of chapter") and pauses playback with a short fade.
 - UI talks to the service through a `MediaController` wrapped by `PlaybackController`, exposing `StateFlow<PlaybackState>`.
 
-**Screen-off:** works because the player runs in a foreground media service with a wake lock (ExoPlayer manages it) and a notification. On first run, prompt the user to exempt the app from Samsung's battery optimization.
+**Screen-off playback.** The foreground media service owns the notification and MediaSession. ExoPlayer manages recorded audio. Live speech uses two separate, non-reference-counted partial wake locks.
+
+- `StreamPlayer` acquires `Auloud:stream` after audio focus is granted. Pause, completion, failure and release give it up. `StreamSession` holds `Auloud:streamgap` during automatic advance and PDF preparation. It ends the gap when Play returns, including refused focus, or on cancellation, failure or end of book. A pause or focus loss before the first speech callback can therefore release both locks promptly. The platform limits each gap acquisition to 60 seconds. Its held state determines whether to acquire again.
+- Chapter and PDF builders return a prepared driver or a refusal. The session runs both on IO with a 60-second timeout. Blocking providers can delay cancellation. The builder owns the driver until return, then the session owns it until the voice factory succeeds. Main checks the load and speech generations before attaching a player or publishing a notice. Stale results close without publishing. Cancellation propagates.
+- A manual jump silences the outgoing voice immediately. Automatic advance keeps it reporting buffering. Both retain the MediaSession attachment until a replacement or paused fallback takes over. The voice owns shutdown through load, attachment and Play failures. If even the fallback swap fails, the session retains the silent player until it can detach safely.
+- `RenderedPlaylist` clears the previous book before a live book takes ownership. The paused fallback installs only the current book's recorded chapters, or stays empty for a stream-only book. A paused fallback cannot replace a sentence save with a rendered position. Rendered saves require the matching loaded book, player and media. Same-book stream replacements retain a render pause until exit or rollback. Only the render loop that accepted the pause can resume, and a user or guard pause takes precedence (D-134).
+- `StreamCore` tracks up to four sentences ahead plus silence and a possible split first sentence. Attempt IDs reject stale callbacks. Later speech retires earlier entries, including silence with missing callbacks. System TTS uses a service pool with at most one idle engine and a separate callback prefix per lease. Replacement retires the old lease before building. Service shutdown closes the pool.
+- The System speech watchdog follows the oldest queued request. It restarts the deadline on first start or a change of head. Allow 30 seconds plus the scaled silence duration or 400 ms per character divided by the clamped speech rate. The watchdog only reports expiry. `StreamPlayer` pauses once, retains the resume sentence and releases its lock. The book saves that sentence and offers Play to retry. Only an actual sentence start resets the failure count during playback. Pausing or replacing the queue cancels the timer.
+- Neural synthesis and playback workers have separate stall checks. The playback head drives progress. Shutdown releases the engine off Main. The four-second or 256 KiB PCM limit excludes the synthesized float sentence. A transient book failure permits one automatic reload before speech. Allocation and native linkage failures retain their category through ordered callbacks and require manual retry, even after a successful sentence. Other JVM errors propagate. Native process death still needs device diagnostics.
 
 ## 5. Reader view
 
@@ -141,7 +149,7 @@ The [isolated reader tests](ui-runbook.md#pdf-preview-speech-pdf5) check a start
 
 ### Background PDF speech (PDF6)
 
-The service prepares speech independently of the reader. A stopped reader closes its bitmap renderer. The playback service holds a bounded wake lock during preparation and hands off to the speech player when playback starts. An interrupted start or a preparation timeout releases the lock.
+The service prepares speech independently of the reader. A stopped reader closes its bitmap renderer. The playback service holds a bounded wake lock during preparation and hands off to the speech player when playback starts. An interrupted start or a preparation timeout releases the lock. Initial focus refusal ends the preview with an error. A refused advance stays paused at the new page and retains the previous audible position. If System speech times out before the first callback, **Preparing speech** gives way to Play for manual retry. No text is highlighted or saved as spoken until a sentence starts.
 
 **Resume listening** checks the preview session, page count, text of the saved page, sentence number and exact character range. Player stores the coordinates and hashes of the page and sentence in a single preference record. Starting speech in a different preview replaces this record. A paused seek or a prefetched page leaves the record unchanged. The record is written asynchronously, so abrupt process loss can leave an earlier sentence saved.
 
@@ -173,7 +181,7 @@ With a complete copy, Player checks the reported size and up to the first 8 KiB.
 
 After interruption before the copy finishes, Player checks available size and modification metadata and a hash of up to the first 8 KiB for a seekable source. A replacement with the same metadata and prefix can inherit the saved page.
 
-Preview offers no speech or **Read from here**. Only complete imports appear as Library books. Open the imported book for speech and audio following. Scans without extractable text can still display pages.
+Preview speech is available through **Start TTS here** (PDF5). Only complete imports appear as Library books. Scans without extractable text can still display pages.
 
 ## 6. Screens
 

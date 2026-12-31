@@ -224,7 +224,7 @@ class StreamTtsDriverTest {
                 feed(fake, core.onDone(id))
             }
 
-            override fun onError(id: String) {
+            override fun onError(id: String, failure: StreamFailure) {
                 feed(fake, core.onError(id))
             }
         }
@@ -260,7 +260,7 @@ class StreamTtsDriverTest {
             override fun onDone(id: String) {
                 core.onDone(id)
             }
-            override fun onError(id: String) {
+            override fun onError(id: String, failure: StreamFailure) {
                 core.onError(id)
             }
         })
@@ -290,7 +290,7 @@ class StreamTtsDriverTest {
             override fun onDone(id: String) {
                 core.onDone(id)
             }
-            override fun onError(id: String) {
+            override fun onError(id: String, failure: StreamFailure) {
                 core.onError(id)
             }
         })

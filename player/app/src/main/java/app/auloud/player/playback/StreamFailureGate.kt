@@ -1,5 +1,7 @@
 package app.auloud.player.playback
 
+import app.auloud.player.tts.StreamFailure
+
 /**
  * WP12: caps stream reloads. A stream failure reloads the book (a fresh
  * stream), so an engine that fails before speaking would loop forever;
@@ -14,7 +16,8 @@ class StreamFailureGate(private val maxInARow: Int = 2) {
     private var inARow = 0
 
     /** A stream failed. True when a reload is allowed. */
-    fun onFailure(): Boolean {
+    fun onFailure(failure: StreamFailure = StreamFailure.Transient): Boolean {
+        if (failure != StreamFailure.Transient) return false
         inARow++
         return inARow < maxInARow
     }

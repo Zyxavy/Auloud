@@ -115,9 +115,9 @@ class EnduranceTest {
                             events.add(Event("done", utteranceId))
                             it.onDone(utteranceId)
                         }
-                        override fun onError(utteranceId: String) {
+                        override fun onError(utteranceId: String, failure: StreamFailure) {
                             events.add(Event("error", utteranceId))
-                            it.onError(utteranceId)
+                            it.onError(utteranceId, failure)
                         }
                     }
                 })
@@ -125,7 +125,7 @@ class EnduranceTest {
         }
         val callbacks = object : StreamPlayerCallbacks {
             override fun onChapterDone() = events.put(Event("end", ""))
-            override fun onStreamFailed() = events.put(Event("failed", ""))
+            override fun onStreamFailed(failure: StreamFailure) = events.put(Event("failed", ""))
             override fun onSidChanged(sid: Int) = Unit
         }
         val navigator = object : StreamNavigator {

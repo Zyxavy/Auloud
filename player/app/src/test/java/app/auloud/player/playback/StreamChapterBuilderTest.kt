@@ -27,7 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** Refusal paths of the stream build: each publishes one notice and yields null. */
+/** Refusal paths of the stream build: only the session can publish a notice. */
 class StreamChapterBuilderTest {
 
     private val builder = StreamChapterBuilder(
@@ -62,14 +62,14 @@ class StreamChapterBuilderTest {
 
     @Test
     fun unknownChapterIsRefused() = runTest {
-        assertNull(builder.build("/b", manifestWith("c0.json"), 5, null))
-        assertEquals("stream unavailable (unknown chapter)", SkipNoticeMonitor.consume())
+        assertEquals(StreamBuildResult.Refused("stream unavailable (unknown chapter)"), builder.build("/b", manifestWith("c0.json"), 5, null))
+        assertNull(SkipNoticeMonitor.consume())
     }
 
     @Test
     fun unsafeTextPathIsRefusedBeforeAnyStorageAccess() = runTest {
-        assertNull(builder.build("/b", manifestWith("../c0.json"), 0, null))
-        assertEquals("stream unavailable (chapter text path unsafe)", SkipNoticeMonitor.consume())
+        assertEquals(StreamBuildResult.Refused("stream unavailable (chapter text path unsafe)"), builder.build("/b", manifestWith("../c0.json"), 0, null))
+        assertNull(SkipNoticeMonitor.consume())
     }
 
     private fun chapter(): Pair<Manifest, BundleStorage> {
@@ -108,7 +108,7 @@ class StreamChapterBuilderTest {
                 if (narrator == "kitten:0" && dialogue == "kitten:1") driver else null
             }
         )
-        val built = checkNotNull(builder.build("/b", manifest, 0, 2))
+        val built = (builder.build("/b", manifest, 0, 2) as StreamBuildResult.Ready).built
         assertEquals(driver, built.driver)
         assertEquals(2, built.input.startSid)
         assertEquals(mapOf(TtsRole.Narrator to "kitten:0", TtsRole.Dialogue to "kitten:1"), built.input.voiceNames)
@@ -117,8 +117,9 @@ class StreamChapterBuilderTest {
         store.setLiveDialogueVoices(LiveDialogueVoices())
         assertEquals(built.selection, StreamSelection.read(manifest, store))
         store.setVoiceId(TtsRole.Dialogue, "system:other")
-        assertNull(builder.build("/b", manifest, 0, null))
-        assertEquals(true, SkipNoticeMonitor.consume()?.contains("Choose voices"))
+        val refused = builder.build("/b", manifest, 0, null) as StreamBuildResult.Refused
+        assertEquals(true, refused.message.contains("Choose voices"))
+        assertNull(SkipNoticeMonitor.consume())
     }
 
     @Test
@@ -131,8 +132,8 @@ class StreamChapterBuilderTest {
             storage, { store }, { error("Unexpected Android binding") },
             neuralFactory = { _, _, _ -> error("Slow pack should remain render-only") }
         )
-        assertNull(builder.build("/b", manifest, 0, null))
-        SkipNoticeMonitor.consume()
+        assertEquals(true, builder.build("/b", manifest, 0, null) is StreamBuildResult.Refused)
+        assertNull(SkipNoticeMonitor.consume())
     }
 
     @Test
@@ -145,12 +146,13 @@ class StreamChapterBuilderTest {
             defaultVoice = "offline"
         }
         val builder = StreamChapterBuilder(storage, { store }, { driver })
-        val built = checkNotNull(builder.build("/b", manifest, 0, null))
+        val outcome = builder.build("/b", manifest, 0, null) as StreamBuildResult.Ready
+        val built = outcome.built
         assertEquals(setOf("offline"), built.input.voiceNames.values.toSet())
         assertEquals("kitten:1", store.voiceId(TtsRole.Dialogue))
-        assertEquals(true, SkipNoticeMonitor.consume()?.contains("offline Android"))
+        assertEquals(true, outcome.notice?.contains("offline Android"))
         driver.voices = emptySet()
-        assertNull(builder.build("/b", manifest, 0, null))
+        assertEquals(true, builder.build("/b", manifest, 0, null) is StreamBuildResult.Refused)
         assertEquals(true, driver.shutDown)
     }
 
@@ -178,10 +180,10 @@ class StreamChapterBuilderTest {
             voices = setOf("plain", "two")
         }
         val builder = StreamChapterBuilder(storage, { store }, { driver })
-        val defaultMode = checkNotNull(builder.build("/b", manifest, 0, 3)).input
+        val defaultMode = (builder.build("/b", manifest, 0, 3) as StreamBuildResult.Ready).built.input
         assertEquals(emptyMap<Int, String>(), defaultMode.voiceOverrides)
         store.setLiveDialogueVoices(LiveDialogueVoices(true, "system:missing", "system:two"))
-        val experimental = checkNotNull(builder.build("/b", manifest, 0, 3)).input
+        val experimental = (builder.build("/b", manifest, 0, 3) as StreamBuildResult.Ready).built.input
         assertEquals(mapOf(1 to "two"), experimental.voiceOverrides)
         assertEquals("plain", experimental.voiceNames[TtsRole.Dialogue])
         assertEquals(defaultMode.sentences, experimental.sentences)
@@ -215,7 +217,7 @@ class StreamChapterBuilderTest {
             driverFactory = { driver },
         )
         val result = pdfBuilder.buildPdf(page, pageNumber = 20, pageCount = 100, startSid = 2)
-        val built = (result as PdfStreamBuildResult.Ready).built
+        val built = (result as StreamBuildResult.Ready).built
         assertEquals(driver, built.driver)
         assertEquals(2, built.input.startSid)
         assertEquals("Page 20 of 100", built.input.title)
@@ -245,7 +247,7 @@ class StreamChapterBuilderTest {
         )
         val ready = neuralBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
         assertEquals(null, seenBookId)
-        assertEquals(neuralDriver, (ready as PdfStreamBuildResult.Ready).built.driver)
+        assertEquals(neuralDriver, (ready as StreamBuildResult.Ready).built.driver)
 
         val fallbackDriver = FakeStreamTtsDriver().apply {
             voices = setOf("offline")
@@ -258,12 +260,12 @@ class StreamChapterBuilderTest {
             neuralFactory = { _, _, _ -> null },
         )
         val fallback = fallbackBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
-        assertEquals(setOf("offline"), (fallback as PdfStreamBuildResult.Ready).built.input.voiceNames.values.toSet())
+        assertEquals(setOf("offline"), (fallback as StreamBuildResult.Ready).built.input.voiceNames.values.toSet())
         assertEquals(false, fallbackDriver.shutDown)
 
         fallbackDriver.voices = emptySet()
         val refused = fallbackBuilder.buildPdf(page, pageNumber = 1, pageCount = 5, startSid = 1)
-        assertEquals(true, refused is PdfStreamBuildResult.Refused)
+        assertEquals(true, refused is StreamBuildResult.Refused)
         assertEquals(true, fallbackDriver.shutDown)
     }
 }

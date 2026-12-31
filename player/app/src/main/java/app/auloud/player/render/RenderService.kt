@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
 import app.auloud.player.data.AuloudDatabase
 import app.auloud.player.data.LibraryRepository
@@ -91,7 +90,7 @@ class RenderService : Service() {
 
     private var currentBookId: String? = null
     private var currentBundleDir: String? = null
-    private var currentJob: RenderJob? = null
+    @Volatile private var currentJob: RenderJob? = null
     private var bookGainsLinear: Map<String, Double> = emptyMap()
 
     private var planTotal = 0
@@ -100,7 +99,8 @@ class RenderService : Service() {
     private var chapterSentences = 0
     private var chapterSentenceDone = 0
 
-    private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var renderWakeLock: RenderWakeLock
+    private val streamPause = StreamRenderPause()
     private var powerReceiver: BroadcastReceiver? = null
     private var engineGraph: EngineGraph? = null
 
@@ -202,15 +202,7 @@ class RenderService : Service() {
             val channel = NotificationChannel(RenderForeground.CHANNEL_ID, "Making audio", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
-        try {
-            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG).apply {
-                setReferenceCounted(false)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "wake lock unavailable: ${e.message}")
-            wakeLock = null
-        }
+        renderWakeLock = RenderWakeLock(this)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 serviceScope.launch { evaluateAutoGuards() }
@@ -235,6 +227,24 @@ class RenderService : Service() {
             "onStartCommand action=${intent?.action} " +
                 "book=${intent?.getStringExtra(EXTRA_BOOK_ID)} flags=$flags startId=$startId"
         )
+        if (intent?.getBooleanExtra(EXTRA_STREAM, false) == true) {
+            val book = intent.getStringExtra(EXTRA_BOOK_ID)
+            if (book == null || book != currentBookId || book != currentJob?.bookId) {
+                if (currentBookId == null) stopSelf()
+                return START_STICKY
+            }
+            when (intent.action) {
+                ACTION_PAUSE -> if (!autoPaused && !pauseRequested && currentJob?.state == RenderJobState.RUNNING) {
+                    if (streamPause.claim(book, renderLoop)) pauseRequested = true
+                }
+                ACTION_RESUME -> serviceScope.launch {
+                    if (streamPause.takeAfterPause(book, renderLoop) && !autoPaused && !cancelRequested &&
+                        currentJob?.state == RenderJobState.PAUSED
+                    ) userResume()
+                }
+            }
+            return START_STICKY
+        }
         when (intent?.action) {
             ACTION_PAUSE -> userPause()
             ACTION_RESUME -> userResume()
@@ -266,6 +276,7 @@ class RenderService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        streamPause.clear()
         Log.i(TAG, "onTaskRemoved: pause plus persist")
         val job = currentJob
         val bundleDir = currentBundleDir
@@ -279,7 +290,7 @@ class RenderService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "task-removed persist failed: ${e.message}")
             }
-            releaseWakeLock("task-removed")
+            renderWakeLock.release("task-removed")
             notifications.refresh("Swiped away - making audio paused")
         }
         super.onTaskRemoved(rootIntent)
@@ -300,7 +311,7 @@ class RenderService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "destroy persist failed: ${e.message}")
         }
-        releaseWakeLock("destroy")
+        renderWakeLock.release("destroy")
         try {
             powerReceiver?.let { unregisterReceiver(it) }
         } catch (_: Exception) {
@@ -343,6 +354,7 @@ class RenderService : Service() {
             userResume()
             return
         }
+        streamPause.clear()
         currentBookId = bookId
         pauseRequested = false
         cancelRequested = false
@@ -362,6 +374,7 @@ class RenderService : Service() {
 
     /** Explicit user pause: never auto-resumes. */
     private fun userPause() {
+        streamPause.clear()
         Log.i(TAG, "userPause")
         if (currentJob?.state == RenderJobState.RUNNING && renderLoop?.isActive == true) {
             autoPaused = false
@@ -373,6 +386,7 @@ class RenderService : Service() {
 
     /** Explicit resume (notification action or next start): re-enters the loop. */
     private fun userResume() {
+        streamPause.clear()
         Log.i(TAG, "userResume")
         val bookId = currentBookId ?: run {
             Log.w(TAG, "userResume with no book")
@@ -404,6 +418,7 @@ class RenderService : Service() {
 
     /** Explicit cancel: stops after the current sentence and marks CANCELLED. */
     private fun cancelRender() {
+        streamPause.clear()
         Log.i(TAG, "cancelRender")
         if (renderLoop?.isActive == true) {
             cancelRequested = true
@@ -562,7 +577,7 @@ class RenderService : Service() {
             pauseJob(job, bundleDir)
             return
         }
-        acquireWakeLock()
+        renderWakeLock.acquire()
         val renderGraph = rerenderGraph ?: buildRenderGraph(bookId) ?: run {
             failJob(
                 job, bundleDir,
@@ -739,7 +754,8 @@ class RenderService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "mid-render persist failed: ${e.message}")
         }
-        releaseWakeLock("voices-changed")
+        streamPause.clear()
+        renderWakeLock.release("voices-changed")
         val message = "Voices changed - making audio paused " +
             "(added ${replan.added.size}, removed ${replan.removed.size}; choose what to do)"
         Log.i(TAG, "mid-render $message new=${replan.newOrdered} old-remaining=${replan.remainingOld}")
@@ -796,7 +812,7 @@ class RenderService : Service() {
         val reason = pauseReason?.let(RenderServicePolicy::pauseMessage)
             ?: "Making audio paused"
         Log.i(TAG, "pause: $reason")
-        releaseWakeLock("pause")
+        renderWakeLock.release("pause")
         notifications.refresh(reason)
     }
 
@@ -813,7 +829,7 @@ class RenderService : Service() {
             Log.w(TAG, "cancel persist failed: ${e.message}")
         }
         Log.i(TAG, "cancelled book=${job.bookId}")
-        releaseWakeLock("cancel")
+        renderWakeLock.release("cancel")
         notifications.refresh("Audio cancelled")
         stopSelf()
     }
@@ -832,7 +848,7 @@ class RenderService : Service() {
             Log.w(TAG, "fail persist failed: ${e.message}")
         }
         Log.w(TAG, "failed book=${job.bookId}: $reason")
-        releaseWakeLock("fail")
+        renderWakeLock.release("fail")
         notifyError("Making audio failed", reason)
         stopSelf()
     }
@@ -851,7 +867,7 @@ class RenderService : Service() {
         currentJob = done
         persistJob(bundleDir, done)
         Log.i(TAG, "done book=${job.bookId} chapters=$planDone/$planTotal")
-        releaseWakeLock("finish")
+        renderWakeLock.release("finish")
         notifyDone("Audio ready", "Made audio for $planDone of $planTotal planned chapters")
         stopSelf()
     }
@@ -871,43 +887,12 @@ class RenderService : Service() {
         }
     }
 
-    /**
-     * Acquires the partial wake lock for active rendering.
-     *
-     * The `WakelockTimeout` lint check wants an acquire timeout, but a
-     * fixed timeout cannot cover multi-hour renders: the lock is instead
-     * held only while the loop runs and released on every exit path
-     * (pause, finish, cancel, error, task-removed, destroy), each logged.
-     */
-    @android.annotation.SuppressLint("WakelockTimeout")
-    private fun acquireWakeLock() {
-        try {
-            if (wakeLock?.isHeld != true) {
-                wakeLock?.acquire()
-                Log.i(TAG, "wake lock acquired")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "wake acquire failed: ${e.message}")
-        }
-    }
-
-    private fun releaseWakeLock(reason: String) {
-        try {
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
-                Log.i(TAG, "wake lock released ($reason)")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "wake release failed: ${e.message}")
-        }
-    }
-
     private fun progressText(): String = RenderNotifications.progressText(
         chapterLabel, planDone, planTotal, chapterSentenceDone, chapterSentences
     )
 
     private fun notifyError(title: String, text: String) {
-        releaseWakeLock("error")
+        renderWakeLock.release("error")
         notifications.error(title, text)
     }
 
@@ -965,7 +950,7 @@ class RenderService : Service() {
         const val RERENDER_ALL = "ALL"
 
         private const val MANIFEST_FILE = "manifest.json"
-        private const val WAKE_TAG = "Auloud:Render"
+        internal const val EXTRA_STREAM = "app.auloud.player.render.extra.STREAM"
 
         private const val TAG = "AuloudRender"
 
@@ -998,27 +983,5 @@ class RenderService : Service() {
             .putExtra(EXTRA_BOOK_ID, bookId)
             .putExtra(EXTRA_READING_CHAPTER, readingChapter)
             .putExtra(EXTRA_RERENDER_MODE, rerenderMode)
-    }
-}
-
-/**
- * RN8 review: JVM-testable half of the null-intent restart branch in
- * `RenderService.onStartCommand`.
- *
- * Runs the decision through `RenderServicePolicy.restartAction` so the tested
- * seam is live: WAIT_EXPLICIT never stops (wait for an explicit resume, never
- * auto-start); NO_JOB and NOTHING_TO_RESUME stop only when no book is loaded.
- * A job without a loaded book is unreachable (the book id is set before any
- * job exists and is never cleared), so rendered and idle books behave exactly
- * as the old bookId-only check did.
- */
-internal fun shouldStopAfterNullRestart(
-    currentBookId: String?,
-    currentJob: RenderJob?
-): Boolean {
-    return when (RenderServicePolicy.restartAction(currentJob)) {
-        RenderServicePolicy.RestartAction.WAIT_EXPLICIT -> false
-        RenderServicePolicy.RestartAction.NO_JOB,
-        RenderServicePolicy.RestartAction.NOTHING_TO_RESUME -> currentBookId == null
     }
 }

@@ -1,13 +1,14 @@
 package app.auloud.player.playback
 
-import app.auloud.player.tts.StreamTextRange
-
 import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import app.auloud.player.bundle.Manifest
 import app.auloud.player.render.RenderServicePolicy
-import app.auloud.player.settings.debugLog
+import app.auloud.player.tts.StreamFailure
+import app.auloud.player.tts.StreamTextRange
+import app.auloud.player.tts.StreamTtsDriver
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,6 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Seam over [PdfSpeechBridge] so JVM tests can observe or swap publication. */
 internal interface PdfSpeechSink {
     fun publish(request: PdfSpeechRequest, page: Int, sid: Int, text: String)
+    fun timedOut(request: PdfSpeechRequest)
     fun clear(request: PdfSpeechRequest)
     fun failed(request: PdfSpeechRequest, message: String)
 }
@@ -29,6 +32,8 @@ internal interface PdfSpeechSink {
 internal object BridgePdfSpeechSink : PdfSpeechSink {
     override fun publish(request: PdfSpeechRequest, page: Int, sid: Int, text: String) =
         PdfSpeechBridge.publish(request, page, sid, text)
+
+    override fun timedOut(request: PdfSpeechRequest) = PdfSpeechBridge.timedOut(request)
 
     override fun clear(request: PdfSpeechRequest) = PdfSpeechBridge.clear(request)
 
@@ -69,15 +74,7 @@ internal interface StreamHost {
     fun stopService()
 }
 
-/**
- * ST4: the live-stream path, moved out of [PlaybackService] unchanged.
- *
- * Owns the stream player, the deferred (advancing) player, the sid
- * generation, the failure gate and the gap wake lock hand-off. Everything
- * runs on [scope] (Main); the generation checks and the rule that the
- * deferred player is released only after the next one is attached are
- * kept exactly as they were.
- */
+/** Main-thread owner of speech preparation, the attached voice and its replacement. */
 @UnstableApi
 internal class StreamSession(
     private val scope: CoroutineScope,
@@ -86,9 +83,9 @@ internal class StreamSession(
     private val streamGap: StreamGapLock,
     private val buildChapter: suspend (
         bundlePath: String, manifest: Manifest, chapterPos: Int, startSid: Int?
-    ) -> BuiltStream?,
+    ) -> StreamBuildResult,
     private val voiceFactory: (
-        driver: app.auloud.player.tts.StreamTtsDriver,
+        driver: StreamTtsDriver,
         navigator: StreamNavigator,
         callbacks: StreamPlayerCallbacks,
     ) -> StreamVoice,
@@ -98,10 +95,11 @@ internal class StreamSession(
     private val streamFailureGate: StreamFailureGate = StreamFailureGate(),
     private val buildPdfPage: suspend (
         page: PdfSpeechPage, pageNumber: Int, pageCount: Int, startSid: Int?
-    ) -> PdfStreamBuildResult = { _, _, _, _ ->
-        PdfStreamBuildResult.Refused("stream unavailable")
+    ) -> StreamBuildResult = { _, _, _, _ ->
+        StreamBuildResult.Refused("stream unavailable")
     },
     private val pdfSink: PdfSpeechSink = BridgePdfSpeechSink,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val maxBlankPdfPages: Int = DEFAULT_MAX_BLANK_PDF_PAGES,
 ) {
     private data class ActivePdf(
@@ -110,32 +108,18 @@ internal class StreamSession(
         val text: String?,
     )
 
-    private sealed interface PdfPageFetch {
-        data class Loaded(val pageNumber: Int, val page: PdfSpeechPage) : PdfPageFetch
-        data object EndOfDocument : PdfPageFetch
-        data class Failed(val message: String) : PdfPageFetch
-    }
-
-    private sealed interface PdfPageBuildOutcome {
-        data class Ready(val pageNumber: Int, val page: PdfSpeechPage, val built: BuiltStream) : PdfPageBuildOutcome
-        data object EndOfDocument : PdfPageBuildOutcome
-        data class Failed(val message: String) : PdfPageBuildOutcome
-    }
-    /**
-     * Live-stream path state (null player when the rendered path is
-     * attached). [streamChapterPos] is the manifest chapter position;
-     * [streamPausedRender] records a D-134 pause for the render resume.
-     */
+    /** Only the active voice may publish progress. */
     var streamPlayer: StreamVoice? = null
         private set
 
-    // A2: previous chapter's player, kept reporting while the next one builds.
-    private var deferredStream: StreamVoice? = null
+    // Still session-owned until another player actually takes its place.
+    private var outgoing: StreamVoice? = null
     var streamChapterPos = -1
         private set
     var streamChapterSize = 0
         private set
-    private var streamPausedRender = false
+    private var pausedRenderBook: String? = null
+    private var selection: StreamSelection? = null
 
     /** Book the active stream belongs to (render-resume scoping, D-134). */
     var streamBookId: String? = null
@@ -182,6 +166,7 @@ internal class StreamSession(
      * stream owns the save (even if there was nothing to write).
      */
     fun saveAttached(session: Player, reason: String): Boolean {
+        if (outgoing?.asPlayer() === session) return true
         val stream = attachedTo(session) ?: return false
         if (activePdf != null) return true
         val save = StreamRoute.streamSaveOrNull(
@@ -195,29 +180,28 @@ internal class StreamSession(
         return true
     }
 
-    /** onDestroy: the gap lock, any deferred player and any PDF preview end together. */
+    /** The service releases whichever player is still attached after MediaSession closes. */
     fun endGapAndReleaseDeferred() {
+        ++streamSidGeneration
         buildJob?.cancel()
         buildJob = null
         streamGap.end()
-        releaseDeferredStream()
+        releaseDetachedOutgoing()
         clearActivePdf()
     }
 
     /** onDestroy: release the stream player unless it is the session's (released by the caller). */
     fun releaseDetached(session: Player?) {
-        try {
-            streamPlayer?.takeIf { it.asPlayer() !== session }?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "stream release: ${e.message}")
-        }
+        streamPlayer?.takeIf { it.asPlayer() !== session }?.let(::releaseStream)
+        outgoing?.takeIf { it.asPlayer() !== session }?.let(::releaseStream)
         streamPlayer = null
+        outgoing = null
     }
 
     /**
      * Start streaming [chapterPos] (manifest position) at [startSid] (null
-     * means the chapter start). Refusals publish a message and return
-     * without touching the attached player unless [stopOnRefusal].
+     * means the chapter start). Refusals publish a message and
+     * leave the rendered path paused. [stopOnRefusal] also abandons the load.
      */
     fun startStreamChapter(
         bookId: String,
@@ -239,120 +223,12 @@ internal class StreamSession(
             Log.i(TAG, "stream start skipped for book=$bookId; loaded=${host.loadedBookId ?: "none"}")
             return
         }
-        stopStreamPath(resumeRender = false, deferRelease = streamPlayer?.isAdvancing == true)
-        val sidGeneration = streamSidGeneration
-        // Claim the book before the build so opening another book can
-        // cancel this start (stopStreamPath bumps the generation).
-        streamBookId = bookId
-        streamChapterPos = chapterPos
-        // Claim it for the reader (and the open-other-book check) before
-        // the TTS build, which can take seconds.
-        StreamSidMonitor.start(bookId, chapterPos)
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val bundlePath = host.bundlePath
-            val manifest = host.manifest
-            if (bundlePath == null || manifest == null) {
-                if (buildJob === coroutineContext[Job]) buildJob = null
-                if (sidGeneration == streamSidGeneration) {
-                    streamBookId = null
-                    streamChapterPos = -1
-                    StreamSidMonitor.clear()
-                }
-                return@launch
-            }
-            // Timing via logcat timestamps: SystemClock is not mockable in this class's JVM tests.
-            debugLog(TAG) { "stream build start chapter=$chapterPos" }
-            var pending: BuiltStream? = null
-            val built = try {
-                withContext(Dispatchers.IO) {
-                    buildChapter(bundlePath, manifest, chapterPos, startSid).also { pending = it }
-                }
-            } catch (cancelled: CancellationException) {
-                // Cancellation can win after IO builds the driver but before Main receives it.
-                pending?.driver?.shutdown()
-                if (buildJob === coroutineContext[Job]) buildJob = null
-                throw cancelled
-            }
-            if (buildJob === coroutineContext[Job]) buildJob = null
-            debugLog(TAG) { "stream build done ok=${built != null}" }
-            if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) {
-                try {
-                    built?.driver?.shutdown()
-                } catch (_: Exception) {
-                }
-                return@launch
-            }
-            if (built == null) {
-                releaseDeferredStream()
-                streamGap.end()
-                streamBookId = null
-                streamChapterPos = -1
-                streamChapterSize = 0
-                StreamSidMonitor.clear()
-                if (stopOnRefusal) host.abandonLoadedBook()
-                return@launch
-            }
-            pauseRenderForStream(bundlePath)
-            host.pauseRendered()
-            val player = voiceFactory(
-                built.driver,
-                object : StreamNavigator {
-                    override fun onNextChapter() {
-                        advanceChapter(1)
-                    }
-
-                    override fun onPreviousChapter() {
-                        advanceChapter(-1)
-                    }
-                },
-                object : StreamPlayerCallbacks {
-                    override fun onChapterDone() {
-                        onStreamChapterDone(sidGeneration)
-                    }
-
-                    override fun onStreamFailed() {
-                        onStreamFailed(sidGeneration)
-                    }
-
-                    override fun onSidChanged(sid: Int) {
-                        // Already on Main (StreamPlayer posts driver callbacks);
-                        // the launch keeps the generation check, the book read
-                        // and the write ordered after any pending stop.
-                        scope.launch {
-                            if (sidGeneration != streamSidGeneration) return@launch
-                            streamGap.end()
-                            streamFailureGate.onSpoken()
-                            val book = streamBookId ?: return@launch
-                            StreamSidMonitor.publish(book, streamChapterPos, sid)
-                        }
-                    }
-
-                    override fun onWordRange(range: StreamTextRange?) {
-                        if (sidGeneration != streamSidGeneration) return
-                        val book = streamBookId ?: return
-                        StreamSidMonitor.publishWordRange(book, streamChapterPos, range)
-                    }
-                }
-            )
-            selection = built.selection
-            streamPlayer = player
-            streamChapterSize = built.input.sentences.size
-            host.setSessionPlayer(player.asPlayer())
-            releaseDeferredStream()
-            if (!player.load(built.input)) {
-                refuseStream("stream unavailable (chapter failed to load)")
-                stopStreamPath(resumeRender = false)
-                if (stopOnRefusal) host.stopService()
-                return@launch
-            }
-            saver.markSaved()
-            Log.i(TAG, "stream start book=$bookId chapter=$chapterPos sid=$startSid")
-            player.play()
-            // Refused focus leaves it paused: no speech is coming to end the gap.
-            if (!player.isSpeaking) streamGap.end()
+        val path = host.bundlePath ?: return
+        val manifest = host.manifest ?: return
+        beginReplacement(bookId, chapterPos, pdf = null)
+        prepare(generation, stopOnRefusal = stopOnRefusal) {
+            buildChapter(path, manifest, chapterPos, startSid)
         }
-        buildJob = job
-        job.start()
     }
 
     /**
@@ -382,89 +258,19 @@ internal class StreamSession(
         generation: Int,
         isAdvance: Boolean,
     ) {
-        val sameRequest = activePdf?.request === request
-        val deferRelease = sameRequest && streamPlayer?.isAdvancing == true
-        stopStreamPath(
-            resumeRender = false,
-            deferRelease = deferRelease,
-            clearPdf = !sameRequest,
-            savePosition = !sameRequest,
-        )
-        val sidGeneration = streamSidGeneration
-        // Cover first startup and manual skips as well as automatic advances.
+        beginReplacement(request.id, startPage, ActivePdf(request, startPage, null))
         streamGap.begin()
-        streamBookId = request.id
-        streamChapterPos = startPage
-        activePdf = ActivePdf(request, startPage, null)
-        StreamSidMonitor.start(request.id, startPage)
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            var pending: BuiltStream? = null
-            val outcome = try {
-                withTimeoutOrNull(StreamGapLock.TIMEOUT_MS) {
-                    withContext(Dispatchers.IO) {
-                        when (val fetched = fetchReadablePdfPage(request, startPage, direction)) {
-                            is PdfPageFetch.Loaded -> {
-                                val effectiveSid = startSid.takeIf { fetched.pageNumber == startPage }
-                                when (val built = buildPdfPage(fetched.page, fetched.pageNumber, request.pageCount, effectiveSid)) {
-                                    is PdfStreamBuildResult.Ready -> {
-                                        pending = built.built
-                                        PdfPageBuildOutcome.Ready(fetched.pageNumber, fetched.page, built.built)
-                                    }
-                                    is PdfStreamBuildResult.Refused -> PdfPageBuildOutcome.Failed(built.message)
-                                }
-                            }
-                            PdfPageFetch.EndOfDocument -> PdfPageBuildOutcome.EndOfDocument
-                            is PdfPageFetch.Failed -> PdfPageBuildOutcome.Failed(fetched.message)
-                        }
-                    }
-                } ?: run {
-                    runCatching { pending?.driver?.shutdown() }
-                    PdfPageBuildOutcome.Failed("PDF speech preparation timed out. Select the passage again.")
-                }
-            } catch (cancelled: CancellationException) {
-                runCatching { pending?.driver?.shutdown() }
-                if (buildJob === coroutineContext[Job]) buildJob = null
-                throw cancelled
-            } catch (_: Exception) {
-                runCatching { pending?.driver?.shutdown() }
-                PdfPageBuildOutcome.Failed("Could not prepare PDF speech.")
-            }
-            if (buildJob === coroutineContext[Job]) buildJob = null
-            if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) {
-                if (outcome is PdfPageBuildOutcome.Ready) {
-                    runCatching { outcome.built.driver.shutdown() }
-                }
-                return@launch
-            }
-            when (outcome) {
-                PdfPageBuildOutcome.EndOfDocument -> {
-                    deferredStream?.finishAdvance()
-                    if (isAdvance) {
-                        finishPdfCleanly(request)
-                    } else {
-                        failPdf(request, "No readable text on this page.")
-                    }
-                }
-                is PdfPageBuildOutcome.Failed -> failPdf(request, outcome.message)
-                is PdfPageBuildOutcome.Ready -> attachPdfPlayer(
-                    request = request,
-                    pageNumber = outcome.pageNumber,
-                    page = outcome.page,
-                    built = outcome.built,
-                    sidGeneration = sidGeneration,
-                    isAdvance = isAdvance,
-                )
-            }
+        prepare(generation, isAdvance = isAdvance) {
+            preparePdfPage(request, startPage, startSid, direction)
         }
-        buildJob = job
-        job.start()
     }
 
-    private suspend fun fetchReadablePdfPage(
+    private suspend fun preparePdfPage(
         request: PdfSpeechRequest,
         startPage: Int,
+        startSid: Int?,
         direction: Int,
-    ): PdfPageFetch {
+    ): StreamBuildResult {
         var page = startPage
         var blanksSkipped = 0
         while (page in 1..request.pageCount) {
@@ -474,104 +280,192 @@ internal class StreamSession(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
-                return PdfPageFetch.Failed("Text access is restricted on page $page.")
+                return StreamBuildResult.Refused("Text access is restricted on page $page.")
             } catch (error: Exception) {
                 val detail = error.message?.trim()?.takeIf { it.isNotEmpty() }
-                return PdfPageFetch.Failed(detail ?: "Could not read page $page.")
+                return StreamBuildResult.Refused(detail ?: "Could not read page $page.")
             } catch (_: OutOfMemoryError) {
-                return PdfPageFetch.Failed("Not enough memory to read page $page.")
+                return StreamBuildResult.Refused("Not enough memory to read page $page.")
             }
             if (loaded != null && loaded.sentences.any { it.text.isNotBlank() }) {
-                return PdfPageFetch.Loaded(page, loaded)
+                val sid = startSid.takeIf { page == startPage }
+                val result = buildPdfPage(loaded, page, request.pageCount, sid)
+                return if (result is StreamBuildResult.Ready) {
+                    result.copy(pdf = PreparedPdfPage(page, loaded.text))
+                } else result
             }
             blanksSkipped++
             if (blanksSkipped > maxBlankPdfPages) {
-                return PdfPageFetch.EndOfDocument
+                return StreamBuildResult.EndOfDocument
             }
             page += direction
         }
-        return PdfPageFetch.EndOfDocument
+        return StreamBuildResult.EndOfDocument
     }
 
-    private fun attachPdfPlayer(
-        request: PdfSpeechRequest,
-        pageNumber: Int,
-        page: PdfSpeechPage,
-        built: BuiltStream,
-        sidGeneration: Int,
-        isAdvance: Boolean,
+    private fun beginReplacement(bookId: String, position: Int, pdf: ActivePdf?) {
+        retireCurrent(clearPdf = activePdf?.request !== pdf?.request)
+        if (pdf != null || pausedRenderBook != bookId) pausedRenderBook = null
+        streamBookId = bookId
+        streamChapterPos = position
+        activePdf = pdf
+        StreamSidMonitor.start(bookId, position)
+    }
+
+    /**
+     * Record ownership inside IO. Prompt cancellation can discard a return value
+     * at either dispatcher switch, even after the builder handed us its driver.
+     */
+    private fun prepare(
+        generation: Int,
+        stopOnRefusal: Boolean = false,
+        isAdvance: Boolean = false,
+        build: suspend () -> StreamBuildResult,
     ) {
-        host.pauseRendered()
-        activePdf = ActivePdf(request, pageNumber, page.text)
-        streamChapterPos = pageNumber
-        StreamSidMonitor.start(request.id, pageNumber)
-        val player = voiceFactory(
-            built.driver,
-            object : StreamNavigator {
-                override fun onNextChapter() {
-                    advanceChapter(1)
-                }
-
-                override fun onPreviousChapter() {
-                    advanceChapter(-1)
-                }
-            },
-            object : StreamPlayerCallbacks {
-                override fun onChapterDone() {
-                    onStreamChapterDone(sidGeneration)
-                }
-
-                override fun onStreamFailed() {
-                    onStreamFailed(sidGeneration)
-                }
-
-                override fun onSidChanged(sid: Int) {
-                    scope.launch {
-                        if (sidGeneration != streamSidGeneration) return@launch
-                        streamGap.end()
-                        streamFailureGate.onSpoken()
-                        val pdf = activePdf ?: return@launch
-                        if (pdf.request !== request || pdf.page != pageNumber) return@launch
-                        val text = pdf.text ?: return@launch
-                        StreamSidMonitor.publish(request.id, pageNumber, sid)
-                        pdfSink.publish(request, pageNumber, sid, text)
+        val sidGeneration = streamSidGeneration
+        val pdf = activePdf?.request
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            var pending: StreamTtsDriver? = null
+            var started = false
+            var refusal: String? = null
+            var endOfDocument = false
+            try {
+                val outcome = withTimeoutOrNull(StreamGapLock.TIMEOUT_MS) {
+                    withContext(io) {
+                        build().also { pending = (it as? StreamBuildResult.Ready)?.built?.driver }
                     }
                 }
-
-                override fun onWordRange(range: StreamTextRange?) {
-                    if (sidGeneration != streamSidGeneration) return
-                    val pdf = activePdf ?: return
-                    if (pdf.request !== request || pdf.page != pageNumber) return
-                    StreamSidMonitor.publishWordRange(request.id, pageNumber, range)
+                if (generation != host.loadGeneration || sidGeneration != streamSidGeneration) return@launch
+                buildJob = null
+                when (outcome) {
+                    null -> refusal = if (pdf == null) "Live speech timed out. Try this chapter again."
+                        else "PDF speech preparation timed out. Select the passage again."
+                    is StreamBuildResult.Refused -> refusal = outcome.message
+                    StreamBuildResult.EndOfDocument -> {
+                        if (isAdvance) endOfDocument = true else refusal = "No readable text on this page."
+                    }
+                    is StreamBuildResult.Ready -> {
+                        refusal = attach(outcome, sidGeneration, isAdvance) { pending = null }
+                        started = refusal == null
+                    }
                 }
-
-                // Seeking while paused has not spoken the new sentence yet.
-                override fun onPausedSeek(sid: Int) = Unit
-
-                override fun onStopped() {
-                    scope.launch {
-                        val pdf = activePdf ?: return@launch
-                        if (pdf.request !== request) return@launch
-                        if (sidGeneration != streamSidGeneration && deferredStream == null) return@launch
-                        finishPdfCleanly(request)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                refusal = "Not enough memory for speech. Choose a smaller voice and try again."
+            } catch (_: UnsatisfiedLinkError) {
+                refusal = "Voice library unavailable. Choose another voice and try again."
+            } catch (error: Exception) {
+                Log.w(TAG, "stream preparation failed: ${error.javaClass.simpleName}")
+                refusal = if (pdf == null) "Could not prepare live speech. Try this chapter again."
+                    else "Could not prepare PDF speech."
+            } finally {
+                if (buildJob === coroutineContext[Job]) buildJob = null
+                pending?.shutdownSafely()
+                if (!started && sidGeneration == streamSidGeneration && scope.isActive) {
+                    val current = generation == host.loadGeneration
+                    val message = refusal.takeIf { current }
+                    when {
+                        pdf != null && message != null -> failPdf(pdf, message)
+                        pdf != null && current && endOfDocument -> {
+                            finishPdfCleanly(pdf)
+                        }
+                        else -> {
+                            stopStreamPath(resumeRender = true, savePosition = false)
+                            if (message != null) {
+                                SkipNoticeMonitor.publish(message)
+                                if (stopOnRefusal) host.abandonLoadedBook()
+                            }
+                        }
                     }
                 }
             }
-        )
-        selection = built.selection
-        streamPlayer = player
-        streamChapterSize = built.input.sentences.size
-        host.setSessionPlayer(player.asPlayer())
-        releaseDeferredStream()
-        if (!player.load(built.input)) {
-            failPdf(request, "stream unavailable (page failed to load)")
-            return
         }
-        Log.i(TAG, "pdf stream start id=${request.id} page=$pageNumber sid=${built.input.startSid}")
+        buildJob = job
+        job.start()
+    }
+
+    /** From factory return onward the voice alone closes the driver, even on rollback. */
+    private fun attach(
+        result: StreamBuildResult.Ready,
+        generation: Int,
+        isAdvance: Boolean,
+        transferred: () -> Unit,
+    ): String? {
+        val built = result.built
+        val pdf = activePdf?.request
+        if (pdf == null) {
+            pauseRenderForStream(checkNotNull(host.bundlePath))
+        } else {
+            val page = checkNotNull(result.pdf)
+            activePdf = ActivePdf(pdf, page.number, page.text)
+            streamChapterPos = page.number
+            StreamSidMonitor.start(pdf.id, page.number)
+        }
+        host.pauseRendered()
+        val player = voiceFactory(built.driver, navigator, callbacks(generation, pdf))
+        streamPlayer = player
+        transferred()
+        selection = built.selection
+        streamChapterSize = built.input.sentences.size
+        if (!player.load(built.input)) return "Speech unavailable. Could not load the text."
+        host.setSessionPlayer(player.asPlayer())
+        releaseDetachedOutgoing()
+        if (pdf == null) saver.markSaved()
         player.play()
-        // StreamPlayer owns its lock from play through pause, stop or completion.
+        if (generation != streamSidGeneration) return null
+        // Play has either taken the speech lock or been refused focus.
         streamGap.end()
-        if (!player.isSpeaking && !isAdvance) failPdf(request, "Audio focus unavailable.")
+        if (pdf != null && !isAdvance && !player.isSpeaking) return "Audio focus unavailable."
+        result.notice?.let(SkipNoticeMonitor::publish)
+        return null
+    }
+
+    private val navigator = object : StreamNavigator {
+        override fun onNextChapter() { advanceChapter(1) }
+        override fun onPreviousChapter() { advanceChapter(-1) }
+    }
+
+    private fun callbacks(generation: Int, request: PdfSpeechRequest?) = object : StreamPlayerCallbacks {
+        override fun onChapterDone() = onStreamChapterDone(generation)
+
+        override fun onStreamFailed(failure: StreamFailure) = onStreamFailed(generation, failure)
+
+        override fun onSidChanged(sid: Int) {
+            if (generation != streamSidGeneration) return
+            val book = streamBookId ?: return
+            streamFailureGate.onSpoken()
+            StreamSidMonitor.publish(book, streamChapterPos, sid)
+            val pdf = activePdf ?: return
+            pdf.text?.let { pdfSink.publish(pdf.request, pdf.page, sid, it) }
+        }
+
+        override fun onPausedSeek(sid: Int) {
+            if (generation != streamSidGeneration || request != null) return
+            StreamSidMonitor.publish(streamBookId ?: return, streamChapterPos, sid)
+        }
+
+        override fun onSpeechTimeout(sid: Int) {
+            if (generation != streamSidGeneration) return
+            if (request != null) {
+                pdfSink.timedOut(request)
+            } else {
+                val book = streamBookId ?: return
+                StreamSidMonitor.publish(book, streamChapterPos, sid)
+                saver.launch(ProgressSavePolicy.SavePoint(book, streamChapterPos, 0L), "speech-timeout", sentenceSid = sid)
+                SkipNoticeMonitor.publish("Live speech stopped responding. Press Play to retry.")
+            }
+        }
+
+        override fun onWordRange(range: StreamTextRange?) {
+            if (generation != streamSidGeneration) return
+            StreamSidMonitor.publishWordRange(streamBookId ?: return, streamChapterPos, range)
+        }
+
+        override fun onStopped() {
+            if (request == null || activePdf?.request !== request) return
+            if (generation == streamSidGeneration || outgoing != null) finishPdfCleanly(request)
+        }
     }
 
     private fun clearActivePdf() {
@@ -582,7 +476,6 @@ internal class StreamSession(
 
     private fun finishPdfCleanly(request: PdfSpeechRequest) {
         if (activePdf?.request === request) activePdf = null
-        host.attachRenderedPaused()
         stopStreamPath(resumeRender = false, clearPdf = false, savePosition = false)
         pdfSink.clear(request)
         host.stopService()
@@ -591,33 +484,30 @@ internal class StreamSession(
     private fun failPdf(request: PdfSpeechRequest, message: String) {
         Log.w(TAG, "pdf stream failed id=${request.id}: $message")
         if (activePdf?.request === request) activePdf = null
-        host.attachRenderedPaused()
         stopStreamPath(resumeRender = false, clearPdf = false, savePosition = false)
         pdfSink.failed(request, message)
         host.stopService()
     }
 
-
     /** D-134: pause a RUNNING render job for the stream (no-op otherwise). */
     private fun pauseRenderForStream(bundlePath: String) {
-        streamPausedRender = false
+        if (pausedRenderBook != null) return
+        val bookId = streamBookId ?: return
         try {
             if (isRenderRunning(bundlePath)) {
-                sendRenderPause(host.currentBookId)
-                streamPausedRender = true
+                sendRenderPause(bookId)
+                pausedRenderBook = bookId
                 Log.i(TAG, "render paused for stream")
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "render pause check: ${e.message}")
         }
     }
 
-
-    private var selection: StreamSelection? = null
-
     fun invalidateVoices(updated: StreamSelection? = null) {
         if (streamBookId == null || (updated != null && updated == selection)) return
-        host.attachRenderedPaused()
         stopStreamPath(resumeRender = true)
         host.abandonLoadedBook()
     }
@@ -630,76 +520,67 @@ internal class StreamSession(
         val streaming = streamBookId ?: return
         if (openBookId == null || streaming == openBookId) return
         Log.i(TAG, "stop stream book=$streaming for opened book=$openBookId")
-        val attached = streamPlayer != null
         stopStreamPath(resumeRender = false)
-        if (attached) {
-            host.attachRenderedPaused()
-        }
     }
 
-    /**
-     * Leave the stream path. [resumeRender] resumes a D-134-paused job;
-     * callers staying inside streamed chapters pass false (the job stays
-     * paused across them), callers returning to rendered listening pass
-     * true. Always saves the sentence spot first.
-     */
+    /** End a stream, installing the paused fallback before releasing the outgoing attachment. */
     fun stopStreamPath(
         resumeRender: Boolean,
-        deferRelease: Boolean = false,
         clearPdf: Boolean = true,
         savePosition: Boolean = true,
     ) {
-        val pendingJob = buildJob
-        buildJob = null
-        pendingJob?.cancel()
-        releaseDeferredStream()
-        // The gap lock stays through an advance into the next chapter.
-        if (!deferRelease) streamGap.end()
-        val player = streamPlayer
-        val chapterPos = streamChapterPos
-        // The stream's own book, not whichever book was loaded last.
-        val bookId = streamBookId ?: host.currentBookId
-        val wasPdf = activePdf != null
-        if (clearPdf) clearActivePdf()
-        // Also invalidates an in-flight start, which has no player yet.
+        retireCurrent(clearPdf, savePosition)
+        streamGap.end()
+        val owner = pausedRenderBook
+        pausedRenderBook = null
+        try {
+            val previous = outgoing
+            if (previous != null && previous.asPlayer() === host.sessionPlayer) host.attachRenderedPaused()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "stream fallback failed: ${error.message}")
+        } finally {
+            // If the host could not swap, keep the paused attachment alive.
+            outgoing?.takeIf { it.isAdvancing }?.finishAdvance()
+            releaseDetachedOutgoing()
+            if (resumeRender && owner != null && RenderServicePolicy.resumeAfterStream(pausedByStream = true)) {
+                sendRenderResume(owner)
+            }
+        }
+    }
+
+    private fun retireCurrent(clearPdf: Boolean, savePosition: Boolean = true) {
         ++streamSidGeneration
+        val job = buildJob
+        buildJob = null
+        job?.cancel()
+        val player = streamPlayer
+        if (player != null && savePosition && activePdf == null) {
+            StreamRoute.streamSaveOrNull(streamBookId, streamChapterPos, player.currentSid.value)?.let { save ->
+                saver.launch(
+                    ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
+                    "stream-stop",
+                    sentenceSid = save.sid
+                )
+            }
+        }
+        if (clearPdf) clearActivePdf()
         streamPlayer = null
         selection = null
         streamChapterPos = -1
         streamChapterSize = 0
         streamBookId = null
         StreamSidMonitor.clear()
+        releaseDetachedOutgoing()
         if (player != null) {
-            val sid = try {
-                player.currentSid.value
-            } catch (_: Exception) {
-                null
-            }
-            // sid survives release: save by value, not via the player.
-            if (bookId != null && savePosition && !wasPdf) {
-                StreamRoute.streamSaveOrNull(bookId, chapterPos, sid)?.let { save ->
-                    saver.launch(
-                        ProgressSavePolicy.SavePoint(save.bookId, save.chapterPos, 0L),
-                        "stream-stop",
-                        sentenceSid = save.sid
-                    )
-                }
-            }
-            // A2: an advancing player keeps the session foreground until the
-            // next stream player is attached (or the start is refused).
-            if (deferRelease) {
-                player.retireSystemSpeech()
-                deferredStream = player
+            if (player.asPlayer() === host.sessionPlayer) {
+                outgoing = player
+                player.retire()
             } else {
                 releaseStream(player)
             }
         }
-        if (resumeRender && streamPausedRender && !wasPdf &&
-            RenderServicePolicy.resumeAfterStream(pausedByStream = true)
-        ) {
-            sendRenderResume(bookId)
-        }
-        streamPausedRender = false
     }
 
     private fun releaseStream(player: StreamVoice) {
@@ -710,11 +591,12 @@ internal class StreamSession(
         }
     }
 
-    private fun releaseDeferredStream() {
-        deferredStream?.let(::releaseStream)
-        deferredStream = null
+    private fun releaseDetachedOutgoing() {
+        val previous = outgoing ?: return
+        if (host.sessionPlayer === previous.asPlayer()) return
+        outgoing = null
+        releaseStream(previous)
     }
-
 
     /** A streamed chapter or PDF page played to its last sentence: keep going. */
     private fun onStreamChapterDone(generation: Int) {
@@ -724,41 +606,35 @@ internal class StreamSession(
         scope.launch {
             if (generation != streamSidGeneration) return@launch
             val pdf = activePdf
-            if (pdf != null) {
-                streamGap.begin()
-                if (!advanceChapter(1)) {
-                    streamGap.end()
-                    streamPlayer?.finishAdvance()
-                    finishPdfCleanly(pdf.request)
-                }
-                return@launch
-            }
             streamGap.begin()
-            if (!advanceChapter(1)) {
-                streamGap.end()
-                // Real end of the book: now the player may report ended.
-                streamPlayer?.finishAdvance()
-                saveStreamFinishedNow()
-            }
+            if (advanceChapter(1)) return@launch
+            streamGap.end()
+            streamPlayer?.finishAdvance()
+            if (pdf != null) finishPdfCleanly(pdf.request) else saveStreamFinishedNow()
         }
     }
 
     /** The engine failed mid-chapter: message, save the spot, fall back. */
-    private fun onStreamFailed(generation: Int) {
+    private fun onStreamFailed(generation: Int, failure: StreamFailure) {
         scope.launch {
             if (generation != streamSidGeneration) return@launch
-            Log.w(TAG, "stream failed")
+            Log.w(TAG, "stream failed: $failure")
+            val message = when (failure) {
+                StreamFailure.Transient -> PlaybackService.STREAM_FAILED_MESSAGE
+                StreamFailure.Allocation -> "Not enough memory for speech. Choose a smaller voice and try again."
+                StreamFailure.NativeLinkage -> "Voice library unavailable. Choose another voice and try again."
+            }
             streamGap.end()
             val pdf = activePdf
             if (pdf != null) {
-                failPdf(pdf.request, PlaybackService.STREAM_FAILED_MESSAGE)
+                failPdf(pdf.request, message)
                 return@launch
             }
-            SkipNoticeMonitor.publish(PlaybackService.STREAM_FAILED_MESSAGE)
+            SkipNoticeMonitor.publish(message)
             val bookId = streamBookId ?: host.currentBookId
             stopStreamPath(resumeRender = true)
             // WP12: a stream that keeps failing before speech stops here.
-            if (bookId != null && streamFailureGate.onFailure()) {
+            if (bookId != null && streamFailureGate.onFailure(failure)) {
                 host.loadBook(bookId)
             }
         }
@@ -855,7 +731,6 @@ internal class StreamSession(
             host.playRenderedChapter(chapterPos, startMs ?: 0L)
             return
         }
-        stopStreamPath(resumeRender = false)
         startStreamChapter(bookId, chapterPos, startSid, host.nextLoadGeneration(), stopOnRefusal = false)
     }
 

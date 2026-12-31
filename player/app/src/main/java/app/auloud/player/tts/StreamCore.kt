@@ -211,6 +211,9 @@ class StreamCore(
     private val active = LinkedHashMap<String, StreamUtterance>()
     private val started = mutableSetOf<String>()
 
+    internal val queueHead: StreamUtterance? get() = active.values.firstOrNull()
+    internal val headStarted: Boolean get() = queueHead?.id in started
+
     private fun volumeFor(role: TtsRole): Float = volumes[role] ?: 1.0f
 
     private fun indexOfSid(sid: Int): Int = sentences.indexOfFirst { it.sid == sid }
@@ -270,11 +273,13 @@ class StreamCore(
     fun onStart(id: String): Int? {
         if (status != Status.Playing) return null
         val utterance = active[id] ?: return null
-        started += id
+        if (!started.add(id)) return null
         if (utterance is SpeakUtterance) {
-            active.keys
-                .filter { it != id && it in started && active[it] is SpeakUtterance }
-                .forEach { active.remove(it); started.remove(it) }
+            // FIFO speech proves every earlier entry passed, even a completely silent callback gap.
+            active.keys.takeWhile { it != id }.forEach {
+                active.remove(it)
+                started.remove(it)
+            }
             currentSid = utterance.sid
             inProgressSid = utterance.sid
             return utterance.sid
