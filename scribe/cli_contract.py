@@ -86,6 +86,9 @@ def run(machine: typer.Typer, args: list[str]) -> int:
     try:
         with redirect_stdout(sys.stderr):
             result = machine(args=args, standalone_mode=False, obj="json")
+        # Typer returns Exit(130) as an integer in non-standalone mode.
+        if result == 130:
+            raise KeyboardInterrupt
         if isinstance(result, Result):
             response.update(data=result.data, warnings=result.warnings)
         else:
