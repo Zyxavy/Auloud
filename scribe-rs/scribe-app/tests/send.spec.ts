@@ -14,8 +14,9 @@ async function open(page: Page, extra: Record<string, Answer> = {}) {
     ...extra,
   });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).focus();
   await page.keyboard.press("Space");
+  await page.getByRole("navigation").getByRole("button", { name: "Send to tablet", exact: true }).click();
   return page.getByRole("region", { name: "Send to tablet" });
 }
 
@@ -62,7 +63,7 @@ test("another book reuses the tablet address with a blank pairing code", async (
   });
   await send.getByLabel("Tablet address").fill("192.168.1.5");
   await send.getByLabel("Pairing code").fill("012345");
-  await page.getByRole("radio", { name: /Moby-Dick/ }).check();
+  await page.getByLabel("Active book").selectOption("book-moby");
   await expect(send.getByLabel("Tablet address")).toHaveValue("192.168.1.5");
   await expect(send.getByLabel("Pairing code")).toHaveValue("");
 });
@@ -101,7 +102,7 @@ test("Wi-Fi progress and receipt follow the original book across selection chang
   await page.getByRole("button", { name: "Stay" }).click();
   await page.clock.fastForward(1000);
   await expect(page.getByText(/Wi-Fi · .*Received demo bundle/)).toBeVisible();
-  await page.getByRole("radio", { name: /Alice's Adventures/ }).check();
+  await page.getByLabel("Active book").selectOption("book-alice");
   await expect(send).toContainText("Received demo bundle");
 });
 
@@ -116,7 +117,7 @@ async function switchDuringSend(page: Page) {
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
   await send.getByRole("button", { name: "Send over Wi-Fi" }).click();
   await expect(send).toContainText("Zipping bundle");
-  await page.getByRole("radio", { name: /Moby-Dick/ }).check();
+  await page.getByLabel("Active book").selectOption("book-moby");
   await expect(page.getByText(/Wi-Fi · .*Zipping bundle/)).toBeVisible();
   return send;
 }

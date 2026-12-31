@@ -47,8 +47,42 @@ export function splitJobs(jobs: Job[]): { live: Job[]; history: Job[] } {
   return { live: jobs.filter((j) => !settled(j)), history: jobs.filter(settled) };
 }
 
-/** Tray label: kind plus chapter range when the job carries one. */
+/** Plain-language tray label: activity plus chapter range when the job carries one. */
 export const jobLabel = (job: Job): string => {
-  if (job.kind === "gpu-setup") return "GPU setup";
-  return job.chapters ? `${job.kind} ch ${job.chapters}` : job.kind;
+  switch (job.kind) {
+    case "gpu-setup":
+      return "GPU setup";
+    case "build":
+      return job.chapters ? `Make audio (chapters ${job.chapters})` : "Make audio";
+    case "draft":
+      return "Draft";
+    case "voices-sample":
+      return "Voice sample";
+    case "transfer":
+      return "Copy audiobook";
+    default:
+      return job.chapters ? `${job.kind} (chapters ${job.chapters})` : job.kind;
+  }
+};
+
+/** Plain-language chip label for a job state. */
+export const jobStateLabel = (state: string): string => {
+  switch (state) {
+    case "queued":
+      return "Queued";
+    case "running":
+      return "Running";
+    case "paused":
+      return "Paused";
+    case "done":
+      return "Done";
+    case "failed":
+      return "Failed";
+    case "cancelled":
+      return "Cancelled";
+    case "interrupted":
+      return "Interrupted";
+    default:
+      return state;
+  }
 };

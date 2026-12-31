@@ -40,7 +40,7 @@ export class BooksRefresh {
   select(id: string) {
     if (id === this.snapshot.selected) return;
     this.update({ selected: id, detail: null, detailNote: "" });
-    void this.refreshDetail();
+    return this.refreshDetail();
   }
 
   async refreshJobs() {

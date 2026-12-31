@@ -15,7 +15,7 @@ test("Books and Jobs share one timer and hidden Books skips detail reads", async
     if (request.method() === "GET" && Object.hasOwn(counts, path)) counts[path as keyof typeof counts]++;
   });
   await page.goto("/");
-  await page.getByRole("radio", { name: /Alice/ }).check();
+  await page.getByRole("button", { name: /^Alice/ }).click();
   await expect.poll(() => counts).toEqual({ "/api/books": 1, "/api/jobs": 1, "/api/books/book-alice": 1 });
   await page.clock.runFor(2000);
   await expect.poll(() => counts["/api/books/book-alice"]).toBe(2);

@@ -77,16 +77,16 @@ test("retrying a library error restores focus to Add book", async ({ page }) => 
 test("keyboard: arrow keys move the single selection between books", async ({ page }) => {
   await installApi(page, { "GET /api/books": "books-list.json" });
   await page.goto("/");
-  const alice = page.getByRole("radio", { name: "Alice's Adventures in Wonderland" });
-  const moby = page.getByRole("radio", { name: /Moby-Dick/ });
-  await expect(alice).not.toBeChecked();
+  const alice = page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true });
+  const moby = page.getByRole("button", { name: /^Moby-Dick/ });
+  await expect(alice).toHaveAttribute("aria-pressed", "false");
   await alice.focus();
   await page.keyboard.press("Space");
-  await expect(alice).toBeChecked();
+  await expect(alice).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("ArrowDown");
-  await expect(moby).toBeChecked();
+  await expect(moby).toHaveAttribute("aria-pressed", "true");
   await expect(moby).toBeFocused();
-  await expect(alice).not.toBeChecked();
+  await expect(alice).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("listitem").filter({ has: moby })).toHaveClass(/selected/);
 });
 
@@ -229,7 +229,7 @@ test("an older detail response cannot replace the latest retry for the same book
     });
   });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).click();
   const retry = page.getByRole("button", { name: "Retry loading book details" });
   await retry.click();
   await expect.poll(() => requests).toBe(2);
@@ -256,7 +256,7 @@ test("keyboard: selecting a book shows its detail stepper", async ({ page, color
   });
   await page.goto("/");
   await expect(page.getByRole("list", { name: "Book steps" })).toHaveCount(0);
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("heading", { name: "EPUB2 Minimal" })).toBeVisible();
   const steps = page.getByRole("list", { name: "Book steps" }).getByRole("listitem");
@@ -265,6 +265,7 @@ test("keyboard: selecting a book shows its detail stepper", async ({ page, color
   await expect(steps.nth(1)).toContainText("2 chapters");
   await expect(steps.nth(3)).toContainText("Pending");
   await expect(steps.nth(3)).toContainText("no audio yet");
+  await page.getByRole("navigation").getByRole("button", { name: "Cast", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Cast", exact: true })).toBeVisible();
   await page.screenshot({ path: `tests/screenshots/books-workspace-${colorScheme}.png` });
 });

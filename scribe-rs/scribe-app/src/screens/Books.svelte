@@ -11,11 +11,17 @@
   import type { BooksRefresh, BooksSnapshot } from "../lib/logic/books-refresh.ts";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, stepper } from "../lib/logic/books.ts";
 
-  let { device, requests, library }: {
+  type BookView = "Books" | "Cast" | "Render" | "Validate" | "Send";
+  type SubView = Exclude<BookView, "Books">;
+
+  let { device, requests, library, view, onnavigate }: {
     device: ShellSettings["device"];
     requests: BooksRefresh;
     library: BooksSnapshot;
+    view: BookView;
+    onnavigate: (next: BookView) => void;
   } = $props();
+
   let { books, jobs, loaded, loadError, selected, detail, detailNote } = $derived(library);
   let note = $state("");
   let adding = $state(false);
@@ -25,8 +31,39 @@
   let pendingRemove = $state<string | null>(null);
   let selectedBook = $derived(books.find((book) => book.id === selected));
   let acting = false;
+
+  let visitedFor = $state<string | null>(null);
+  let visited = $state<Record<SubView, boolean>>({
+    Cast: false,
+    Render: false,
+    Validate: false,
+    Send: false,
+  });
+
+  $effect(() => {
+    if (selected !== visitedFor) {
+      visitedFor = selected;
+      visited = { Cast: false, Render: false, Validate: false, Send: false };
+    }
+    if (selected && view !== "Books" && !visited[view]) {
+      visited = { ...visited, [view]: true };
+    }
+  });
+
   const stepLabels: Record<string, string> = {
     extract: "Read text", draft: "Draft", cast: "Cast", render: "Make audio", validate: "Check audio", transfer: "Send",
+  };
+  const viewTitles: Record<SubView, string> = {
+    Cast: "Cast",
+    Render: "Make audio",
+    Validate: "Check audio",
+    Send: "Send to tablet",
+  };
+  const viewHeadings: Record<SubView, string> = {
+    Cast: "cast-heading",
+    Render: "render-heading",
+    Validate: "validate-heading",
+    Send: "send-heading",
   };
 
   /** Focus the first of these ids that exists (a button the user was on may have vanished). */
@@ -43,10 +80,29 @@
   }
 
   async function retryDetails() {
-    if (await requests.refreshDetail()) await focusFirst("detail-heading");
+    if (await requests.refreshDetail()) await focusFirst(view === "Books" ? "detail-heading" : viewHeadings[view]);
   }
 
-  let addButton: HTMLButtonElement;
+  async function moveBookSelection(event: KeyboardEvent, index: number) {
+    let next: number | null = null;
+    if (event.key === "ArrowDown") next = (index + 1) % books.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + books.length) % books.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = books.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    const book = books[next];
+    if (!book) return;
+    requests.select(book.id);
+    await tick();
+    document.getElementById(`book-select-${book.id}`)?.focus();
+  }
+
+  async function chooseBookForView(bookId: string) {
+    if (await requests.select(bookId) && view !== "Books") await focusFirst(viewHeadings[view]);
+  }
+
+  let addButton = $state<HTMLButtonElement>();
   onMount(() => {
     const listener = onBookDrop(() => {
       if (addButton?.getClientRects().length) void addBook(takeDroppedBook);
@@ -127,122 +183,209 @@
   });
 </script>
 
-<section class="books" aria-labelledby="books-heading">
-  <header class="books-header">
-    <h2 id="books-heading">Books</h2>
-    <button bind:this={addButton} id="add-book" class="primary" type="button" onclick={() => addBook()} aria-disabled={adding}>{adding ? "Adding book…" : "Add book"}</button>
-    <span>Or drop an EPUB or PDF here</span>
-  </header>
-  {#if loadError}
-    <div class="recovery">
-      <p role="alert">{loadError}</p>
-      <button type="button" onclick={retryBooks}>Retry loading books</button>
-    </div>
-  {/if}
-  {#if note}<p role="status">{note}</p>{/if}
+<div class="books-shell">
+  <section class="books" aria-labelledby="books-heading" hidden={view !== "Books"}>
+    <header class="books-header">
+      <h2 id="books-heading" tabindex="-1">Books</h2>
+      <div class="header-actions">
+        <button bind:this={addButton} id="add-book" class="primary" type="button" onclick={() => addBook()} aria-disabled={adding}>{adding ? "Adding book…" : "Add book"}</button>
+        <span class="drop-hint">Or drop an EPUB or PDF here</span>
+      </div>
+    </header>
+    {#if loadError}
+      <div class="recovery">
+        <p role="alert">{loadError}</p>
+        <button type="button" onclick={retryBooks}>Retry loading books</button>
+      </div>
+    {/if}
+    {#if note}<p role="status">{note}</p>{/if}
 
-  {#if books.length > 0}
-    <div class="workspace">
-      <ul id="book-list" aria-label="Books">
-        {#each books as book (book.id)}
-          {@const progress = draftProgress(jobs, book.id)}
-          {@const title = book.title || book.id}
-          {@const cancelable = cancellableDraft(jobs, book.id)}
-          {@const tone = bookStatusTone(book)}
-          <li class:selected={selected === book.id}>
-            <div class="head">
-              <label>
-                <input type="radio" name="book" value={book.id} checked={selected === book.id} onchange={() => requests.select(book.id)} />
-                <strong>{title}</strong>
-              </label>
-              <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && book.validation_status !== "needs_revalidation" && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
-              {#if progress}<span class="draft-progress">{progress}</span>{/if}
-            </div>
-            <div class="meta">
-              <span>{book.sentences} sentences, {book.chapters} chapters</span>
-              {#if book.bundles > 0}
-                <span>{book.bundles} {book.bundles === 1 ? "audiobook" : "audiobooks"}</span>
-              {/if}
-              {#if book.cast_edited}<span>cast edited</span>{/if}
-            </div>
-            <div class="actions">
-              {#if selected === book.id}
-                <a class="view-book" href="#detail-heading">Go to book details</a>
-              {/if}
-              {#if cancelable}
-                <button type="button" aria-label={`Cancel draft of ${title}`} onclick={() => cancelDraft(cancelable)}>Cancel draft</button>
-              {/if}
-              {#if pendingRemove !== book.id}
-                <button type="button" id={`remove-${book.id}`} aria-label={`Remove ${title}`} onclick={() => askRemove(book.id)}>Remove</button>
-              {/if}
-            </div>
-            {#if pendingRemove === book.id}
-              <div class="confirmation">
-                <p id={`remove-note-${book.id}`}>This removes the imported book, its draft, and its audiobooks from this workspace.</p>
-                <div class="actions">
-                  <button type="button" class="danger" id={`confirm-${book.id}`} aria-label={`Confirm remove of ${title}`} aria-describedby={`remove-note-${book.id}`} onclick={() => removeBook(book.id)}>Confirm remove</button>
-                  <button type="button" aria-label={`Cancel remove of ${title}`} onclick={() => keepBook(book.id)}>Cancel remove</button>
+    {#if books.length > 0}
+      <div class="workspace">
+        <ul id="book-list" aria-label="Books">
+          {#each books as book, i (book.id)}
+            {@const progress = draftProgress(jobs, book.id)}
+            {@const title = book.title || book.id}
+            {@const cancelable = cancellableDraft(jobs, book.id)}
+            {@const tone = bookStatusTone(book)}
+            <li class:selected={selected === book.id}>
+              <div class="head">
+                <button
+                  type="button"
+                  id={`book-select-${book.id}`}
+                  class="book-select"
+                  aria-pressed={selected === book.id}
+                  onclick={() => requests.select(book.id)}
+                  onkeydown={(event) => moveBookSelection(event, i)}
+                >
+                  <strong>{title}</strong>
+                </button>
+                <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && book.validation_status !== "needs_revalidation" && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
+                {#if progress}<span class="draft-progress">{progress}</span>{/if}
+              </div>
+              <div class="meta">
+                <span>{book.sentences} sentences, {book.chapters} chapters</span>
+                {#if book.bundles > 0}
+                  <span>{book.bundles} {book.bundles === 1 ? "audiobook" : "audiobooks"}</span>
+                {/if}
+                {#if book.cast_edited}<span>cast edited</span>{/if}
+              </div>
+              <div class="actions">
+                {#if selected === book.id}
+                  <button type="button" class="link-action" onclick={() => document.getElementById("detail-heading")?.focus()}>Go to book details</button>
+                {/if}
+                {#if cancelable}
+                  <button type="button" aria-label={`Cancel draft of ${title}`} onclick={() => cancelDraft(cancelable)}>Cancel draft</button>
+                {/if}
+                {#if pendingRemove !== book.id}
+                  <button type="button" id={`remove-${book.id}`} aria-label={`Remove ${title}`} onclick={() => askRemove(book.id)}>Remove</button>
+                {/if}
+              </div>
+              {#if pendingRemove === book.id}
+                <div class="confirmation">
+                  <p id={`remove-note-${book.id}`}>This removes the imported book, its draft, and its audiobooks from this workspace.</p>
+                  <div class="actions">
+                    <button type="button" class="danger" id={`confirm-${book.id}`} aria-label={`Confirm remove of ${title}`} aria-describedby={`remove-note-${book.id}`} onclick={() => removeBook(book.id)}>Confirm remove</button>
+                    <button type="button" aria-label={`Cancel remove of ${title}`} onclick={() => keepBook(book.id)}>Cancel remove</button>
+                  </div>
                 </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if selected}
+          <section class="detail" aria-labelledby="detail-heading">
+            <h3 id="detail-heading" tabindex="-1">{detail?.title || selectedBook?.title || "Book details"}</h3>
+            {#if detailNote}
+              <div class="recovery">
+                <p role="alert">{detailNote}</p>
+                <button type="button" onclick={retryDetails}>Retry loading book details</button>
               </div>
             {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if selected}
-        <section class="detail" aria-labelledby="detail-heading">
-          <h3 id="detail-heading" tabindex="-1">{detail?.title || selectedBook?.title || "Book details"}</h3>
-          {#if detailNote}
-            <div class="recovery">
-              <p role="alert">{detailNote}</p>
-              <button type="button" onclick={retryDetails}>Retry loading book details</button>
-            </div>
-          {/if}
-          {#if detail}
-            <ol aria-label="Book steps">
-              {#each stepper(detail, selectedBook?.cast_edited ?? false) as step (step.label)}
-                <li class="step">
-                  <strong>{stepLabels[step.label]}</strong>
-                  <span class="chip" class:warn={step.status === "failed"} class:ready={step.status === "done"}>{step.status === "done" ? "Done" : step.status === "failed" ? "Failed" : "Pending"}</span>
-                  {#if step.note}<span class="step-note">{step.note}</span>{/if}
-                </li>
-              {/each}
-            </ol>
-          {:else if !detailNote}
-            <p role="status">Loading book details…</p>
-          {/if}
-          {#if detail}
-            {#if detail.drafted}
-              {#key selected}<Cast bookId={selected} />{/key}
-            {:else}
-              <h3 id="cast-heading" tabindex="-1">Cast</h3>
-              <p>Cast appears after drafting.</p>
+            {#if detail}
+              <ol aria-label="Book steps">
+                {#each stepper(detail, selectedBook?.cast_edited ?? false) as step (step.label)}
+                  <li class="step">
+                    <strong>{stepLabels[step.label]}</strong>
+                    <span class="chip" class:warn={step.status === "failed"} class:ready={step.status === "done"}>{step.status === "done" ? "Done" : step.status === "failed" ? "Failed" : "Pending"}</span>
+                    {#if step.note}<span class="step-note">{step.note}</span>{/if}
+                  </li>
+                {/each}
+              </ol>
+              <div class="workflow-links" aria-label="Book workflow actions">
+                <button type="button" onclick={() => onnavigate("Cast")}>Open Cast</button>
+                <button type="button" class="primary" onclick={() => onnavigate("Render")}>Open Make audio</button>
+                <button type="button" onclick={() => onnavigate("Validate")}>Open Check audio</button>
+                <button type="button" onclick={() => onnavigate("Send")}>Open Send to tablet</button>
+              </div>
+            {:else if !detailNote}
+              <p role="status">Loading book details…</p>
             {/if}
-            {#key selected}<Render bookId={selected} {detail} {device} {jobs}
-              isPdf={selectedBook?.source_type === "pdf"}
-              onqueued={() => { validationRevision++; void requests.refresh(); }} />{/key}
-            {#key [selected, validationRevision]}<Validate bookId={selected} {detail} onchecked={() => void requests.refresh()} />{/key}
-            {#key selected}<Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} />{/key}
-          {/if}
-        </section>
-      {:else}
-        <section class="detail selection-prompt" aria-labelledby="choose-book-heading">
-          <h3 id="choose-book-heading">Select a book</h3>
-          <p>Open a book to review its cast, make audio, or send it to your tablet.</p>
-        </section>
+          </section>
+        {:else}
+          <section class="detail selection-prompt" aria-labelledby="choose-book-heading">
+            <h3 id="choose-book-heading">Select a book</h3>
+            <p>Open a book to review its cast, make audio, or send it to your tablet.</p>
+          </section>
+        {/if}
+      </div>
+    {:else if loaded && !loadError}
+      <div class="empty">
+        <h3>No books yet.</h3>
+        <p>Use Add book to import an EPUB or PDF and start its draft.</p>
+      </div>
+    {:else if !loadError}
+      <p role="status">Loading books…</p>
+    {/if}
+  </section>
+
+  {#if view !== "Books"}
+    {#if books.length === 0}
+      <section class="empty" aria-labelledby={viewHeadings[view]}>
+        <h2 id={viewHeadings[view]} tabindex="-1">{viewTitles[view]}</h2>
+        <p>No books yet. Add an EPUB or PDF on the Books screen first.</p>
+        <button id="go-to-books" type="button" class="primary" onclick={() => onnavigate("Books")}>Go to Books</button>
+      </section>
+    {:else if !selected}
+      <section class="selection-prompt" aria-labelledby={viewHeadings[view]}>
+        <h2 id={viewHeadings[view]} tabindex="-1">{viewTitles[view]}</h2>
+        <p>Select a book to continue to {viewTitles[view]}.</p>
+        <ul class="pick-book-list" aria-label="Choose a book">
+          {#each books as book (book.id)}
+            <li>
+              <button type="button" onclick={() => chooseBookForView(book.id)}>{book.title || book.id}</button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {:else}
+      <div class="book-bar">
+        <label class="book-switcher">
+          Active book
+          <select id="active-book" aria-label="Active book" value={selected} onchange={(e) => requests.select(e.currentTarget.value)}>
+            {#each books as book (book.id)}
+              <option value={book.id}>{book.title || book.id}</option>
+            {/each}
+          </select>
+        </label>
+        <button type="button" onclick={() => onnavigate("Books")}>All books</button>
+      </div>
+      {#if detailNote}
+        <div class="recovery">
+          <p role="alert">{detailNote}</p>
+          <button type="button" onclick={retryDetails}>Retry loading book details</button>
+        </div>
       {/if}
-    </div>
-  {:else if loaded && !loadError}
-    <div class="empty">
-      <h3>No books yet.</h3>
-      <p>Use Add book to import an EPUB or PDF and start its draft.</p>
-    </div>
-  {:else if !loadError}
-    <p role="status">Loading books…</p>
+      {#if !detail && !detailNote}
+        <p role="status">Loading book details…</p>
+      {/if}
+    {/if}
   {/if}
-</section>
+
+  {#if selected && detail}
+    {#key selected}
+      {#if visited.Cast || view === "Cast"}
+        <div hidden={view !== "Cast"}>
+          {#if detail.drafted}
+            <Cast bookId={selected} />
+          {:else}
+            <section aria-labelledby="cast-heading">
+              <h2 id="cast-heading" tabindex="-1">Cast</h2>
+              <p>Cast appears after drafting.</p>
+            </section>
+          {/if}
+        </div>
+      {/if}
+      {#if visited.Render || view === "Render"}
+        <div hidden={view !== "Render"}>
+          <Render
+            bookId={selected}
+            {detail}
+            {device}
+            {jobs}
+            isPdf={selectedBook?.source_type === "pdf"}
+            onqueued={() => { validationRevision++; void requests.refresh(); }}
+          />
+        </div>
+      {/if}
+      {#if visited.Validate || view === "Validate"}
+        <div hidden={view !== "Validate"}>
+          {#key validationRevision}
+            <Validate bookId={selected} {detail} onchecked={() => void requests.refresh()} />
+          {/key}
+        </div>
+      {/if}
+      {#if visited.Send || view === "Send"}
+        <div hidden={view !== "Send"}>
+          <Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} />
+        </div>
+      {/if}
+    {/key}
+  {/if}
+</div>
 
 <style>
-  .books { container-type: inline-size; }
+  .books-shell { container-type: inline-size; }
   .books-header {
     display: flex;
     align-items: center;
@@ -252,36 +395,47 @@
     margin-block-end: var(--space-lg);
   }
   .books-header h2 { margin: 0; }
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space);
+  }
+  .drop-hint { color: var(--on-surface-variant); font-size: 0.875rem; }
   .workspace { display: grid; align-items: start; gap: var(--space-lg); }
   ul, ol {
     list-style: none;
     padding: 0;
     margin: 0;
   }
-  ul { display: grid; gap: var(--space); align-self: start; }
-  ul > li {
+  #book-list { display: grid; gap: var(--space); align-self: start; }
+  #book-list > li {
     padding: var(--space-md);
     border: 1px solid var(--surface-variant);
     border-radius: var(--control-radius);
     background: var(--surface);
   }
-  ul > li.selected {
+  #book-list > li.selected {
     border-color: var(--primary);
     background: var(--primary-container);
     color: var(--on-primary-container);
   }
-  label {
-    display: flex;
-    gap: var(--space);
-    align-items: baseline;
-    flex-basis: 100%;
+  .book-select {
+    flex: 1 1 100%;
     min-inline-size: 0;
-    cursor: pointer;
+    padding: 0;
+    min-block-size: 2rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: 500 1rem/1.4 var(--body-font);
+    text-align: start;
   }
-  label input { flex: none; margin: 0; }
+  .book-select:hover { background: transparent; text-decoration: underline; }
   .head,
   .actions,
-  .meta {
+  .meta,
+  .workflow-links {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space);
@@ -294,7 +448,7 @@
   }
   li.selected .meta { color: var(--on-primary-container); }
   .draft-progress, .meta, .step-note { font-variant-numeric: tabular-nums; }
-  .view-book { padding-block: var(--space); font-size: 0.875rem; color: inherit; }
+  .link-action { font-size: 0.875rem; }
   .confirmation { margin-block-start: var(--space); }
   .confirmation p { margin-block-end: var(--space); font-size: 0.875rem; }
   .confirmation .danger { background: var(--error); border-color: var(--error); color: var(--on-error); }
@@ -308,14 +462,14 @@
     background: var(--surface-container);
     color: var(--on-surface-variant);
   }
-  .selection-prompt h3, .empty h3 { margin-block-end: var(--space); color: var(--on-surface); }
-  .selection-prompt p, .empty p, .recovery p { margin-block-end: 0; }
+  .selection-prompt h2, .selection-prompt h3, .empty h2, .empty h3 { margin-block-end: var(--space); color: var(--on-surface); }
+  .selection-prompt p, .empty p, .recovery p { margin-block-end: var(--space); }
   .recovery { display: grid; justify-items: start; gap: var(--space); margin-block-end: var(--space-md); }
   ol {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     gap: var(--space-md) var(--space-lg);
-    margin-block-end: var(--space-xl);
+    margin-block-end: var(--space-lg);
     padding: var(--space-md);
     border-radius: var(--control-radius);
     background: var(--surface-container);
@@ -328,6 +482,34 @@
     align-content: start;
   }
   .step-note { flex-basis: 100%; color: var(--on-surface-variant); font-size: 0.875rem; }
+  .book-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space);
+    margin-block-end: var(--space-lg);
+    padding: var(--space) var(--space-md);
+    border: 1px solid var(--surface-variant);
+    border-radius: var(--control-radius);
+    background: var(--surface-container);
+  }
+  .book-switcher {
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space);
+    font-size: 0.875rem;
+    color: var(--on-surface-variant);
+  }
+  .book-switcher select { min-width: 0; max-width: 100%; color: var(--on-surface); }
+  .pick-book-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space);
+  }
   @container (min-width: 51rem) {
     .workspace { grid-template-columns: minmax(16rem, 19rem) minmax(0, 1fr); }
   }

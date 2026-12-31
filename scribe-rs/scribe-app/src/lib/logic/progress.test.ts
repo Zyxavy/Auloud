@@ -9,6 +9,7 @@ import {
   formatWall,
   isTerminal,
   jobLabel,
+  jobStateLabel,
   rtf,
   splitJobs,
 } from "./progress.ts";
@@ -72,9 +73,13 @@ test("wall_formats_without_decimals", () => {
 
 test("labels_carry_chapters_when_present", () => {
   const j = job("a", "build", "running");
-  assert.equal(jobLabel(j), "build");
+  assert.equal(jobLabel(j), "Make audio");
   j.chapters = "1-3";
-  assert.equal(jobLabel(j), "build ch 1-3");
+  assert.equal(jobLabel(j), "Make audio (chapters 1-3)");
+  assert.equal(jobLabel(job("b", "draft", "running")), "Draft");
+  assert.equal(jobLabel(job("c", "transfer", "running")), "Copy audiobook");
+  assert.equal(jobStateLabel("running"), "Running");
+  assert.equal(jobStateLabel("done"), "Done");
 });
 
 test("recorded_build_job_marks_done_with_cache_hits", () => {

@@ -42,3 +42,27 @@ export function speakerOptions(stats: CastStat[]): string[] {
   }
   return options;
 }
+
+/** Friendly speaker label for everyday views (keeps raw wire keys out of labels). */
+export function formatSpeakerName(speaker: string): string {
+  switch (speaker) {
+    case "narrator":
+      return "Narrator";
+    case "default_female":
+      return "Default female";
+    case "default_male":
+      return "Default male";
+    default:
+      return speaker;
+  }
+}
+
+/** Optional plain role hint for cast rows. */
+export function formatSpeakerRole(kind: CastStat["kind"]): string | null {
+  return kind === "generic" ? "Fallback voice" : null;
+}
+
+/** Plain-language quote position replacing raw "1.8.1" tuples. */
+export function formatQuoteLocation(q: { chapter: number; block: number; quote: number }): string {
+  return `Chapter ${q.chapter}, paragraph ${q.block}, quote ${q.quote}`;
+}

@@ -1,7 +1,7 @@
 // Port of scribe-ui render.rs: which chapters or pages a build covers. One form
 // wins at a time: checking a box clears both text fields, typing in either field
 // clears the boxes and the other field (the server rejects chapters plus pages).
-import type { BuildMode, BuildRequest, BundleEntry, Job, JobChapterStatus } from "../api/types.ts";
+import type { BuildMode, BuildRequest, BundleEntry, Job, JobChapterStatus, PlanResult } from "../api/types.ts";
 import { isTerminal } from "./progress.ts";
 
 export const SPEEDS = ["slow", "balanced", "fast"] as const;
@@ -117,14 +117,124 @@ export function formatAudioTime(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-/** One line per finished bundle plus the next step; empty when there are no bundles. */
+/** Plain label for device values while keeping wire codes unchanged. */
+export function deviceLabel(device: string): string {
+  switch (device) {
+    case "auto":
+      return "Automatic";
+    case "cpu":
+      return "CPU";
+    case "cuda":
+      return "GPU (CUDA)";
+    default:
+      return device;
+  }
+}
+
+/** Plain label for speed presets. */
+export function speedLabel(speed: string): string {
+  switch (speed) {
+    case "slow":
+      return "Slow";
+    case "balanced":
+      return "Balanced";
+    case "fast":
+      return "Fast";
+    default:
+      return speed;
+  }
+}
+
+/** Plain summary of the active selection before preflight runs. */
+export function selectionSummary(form: Form, totalChapters: number): string {
+  const pages = form.pagesText.trim();
+  if (pages !== "") return `Custom selection: pages ${pages}`;
+  const range = form.rangeText.trim();
+  if (range !== "") return `Custom selection: chapters ${range}`;
+  if (form.picked.length > 0) {
+    const label = form.picked.length === 1 ? "chapter" : "chapters";
+    return `Custom selection: ${label} ${form.picked.join(", ")}`;
+  }
+  return `Whole book (${totalChapters} ${totalChapters === 1 ? "chapter" : "chapters"})`;
+}
+
+/** Readable duration estimate from preflight seconds. */
+export function formatDurationEstimate(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) {
+    return "Estimate available after your first audiobook";
+  }
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) return `About ${rounded} ${rounded === 1 ? "second" : "seconds"}`;
+  const minutes = Math.ceil(rounded / 60);
+  if (minutes < 60) return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem === 0 ? `About ${hours}h` : `About ${hours}h ${rem}m`;
+}
+
+function formatChapterList(chapters: number[]): string {
+  if (chapters.length <= 6) return chapters.join(", ");
+  return `${chapters.slice(0, 5).join(", ")} and ${chapters.length - 5} more`;
+}
+
+export interface PlanSummary {
+  scope: string;
+  chapters: string;
+  sentences: string;
+  estimate: string;
+  pages: string | null;
+  rangeNote: string | null;
+}
+
+/** Structured plain-language preflight summary replacing raw CLI `<pre>` output. */
+export function summarizePlan(plan: PlanResult): PlanSummary {
+  const totalUnit = plan.source_chapters_total === 1 ? "chapter" : "chapters";
+  const scope = !plan.is_range && plan.selected_chapters.length === plan.source_chapters_total
+    ? `Whole book (${plan.source_chapters_total} ${totalUnit})`
+    : `${plan.selected_chapters.length} of ${plan.source_chapters_total} ${totalUnit} (${formatChapterList(plan.selected_chapters)})`;
+
+  let chapters: string;
+  if (plan.to_render_chapters === 0) {
+    chapters = `All ${plan.cached_chapters} ${plan.cached_chapters === 1 ? "chapter" : "chapters"} already saved`;
+  } else if (plan.cached_chapters === 0) {
+    chapters = `${plan.to_render_chapters} ${plan.to_render_chapters === 1 ? "chapter" : "chapters"} to make`;
+  } else {
+    chapters = `${plan.to_render_chapters} to make, ${plan.cached_chapters} already saved`;
+  }
+
+  let sentences: string;
+  if (plan.to_render_sentences === 0) {
+    sentences = `All ${plan.cached_sentences} sentences already saved`;
+  } else if (plan.cached_sentences === 0) {
+    sentences = `${plan.to_render_sentences} ${plan.to_render_sentences === 1 ? "sentence" : "sentences"} to make`;
+  } else {
+    sentences = `${plan.to_render_sentences} to make, ${plan.cached_sentences} already saved`;
+  }
+
+  return {
+    scope,
+    chapters,
+    sentences,
+    estimate: formatDurationEstimate(plan.estimated_seconds),
+    pages: plan.page_resolution ? plan.page_resolution : null,
+    rangeNote: plan.is_range
+      ? "Range audiobook: chapters are numbered in order and saved separately from the full book."
+      : null,
+  };
+}
+
+/** One plain-language line per finished audiobook plus the next step; empty when there are none. */
 export function finishedLines(bundles: BundleEntry[]): string[] {
   if (bundles.length === 0) return [];
   const lines = bundles.map((b) => {
-    const status = b.validation_status === "needs_revalidation" ? "unverified" : b.valid ? "valid" : "invalid";
-    return `${b.id}: ${b.chapters} chapters, ${status} (${b.path})`;
+    const status = b.validation_status === "needs_revalidation" ? "needs checking" : b.valid ? "ready" : "check failed";
+    const span = b.source_start != null && b.source_end != null
+      ? `Chapters ${b.source_start} to ${b.source_end}`
+      : `${b.chapters} ${b.chapters === 1 ? "chapter" : "chapters"}`;
+    const mins = b.duration_ms > 0 ? `, ${Math.max(1, Math.ceil(b.duration_ms / 60000))} min` : "";
+    return `${span}${mins}, ${status}`;
   });
   if (bundles.some((b) => b.validation_status === "needs_revalidation")) lines.push("Next: select Check audio to verify the audiobook");
-  else lines.push(bundles.some((b) => b.valid) ? "Next: send the audiobook to the tablet" : "Next: fix the errors and make audio again");
+  else lines.push(bundles.some((b) => b.valid) ? "Next: open Send to tablet to transfer the audiobook" : "Next: open Check audio to review errors");
   return lines;
 }

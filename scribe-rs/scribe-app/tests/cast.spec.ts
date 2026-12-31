@@ -17,8 +17,8 @@ const castStatus = (page: Page) => page.getByRole("region", { name: "Cast" }).ge
 
 async function openCast(page: Page) {
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
   await expect(page.getByRole("table", { name: "Cast" })).toBeVisible();
 }
 
@@ -26,8 +26,11 @@ test("cast table lists each character with voice, speed and lines", async ({ pag
   await installApi(page, overrides);
   await openCast(page);
   await expect(page.getByRole("row")).toHaveCount(4); // header plus three characters
-  await expect(page.getByRole("cell", { name: "narrator [narrator]" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Narrator", exact: true })).toBeVisible();
   await expect(page.getByLabel("Voice for narrator")).toHaveValue("am_onyx");
+  await expect(page.getByLabel("Voice for narrator").locator("option:checked")).toHaveText("Onyx · American English · Male");
+  await expect(page.getByLabel("Search quotes")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Load report" })).toBeHidden();
   await expect(page.getByLabel("Speed for narrator")).toHaveValue("1");
   await expect(page.getByText("50 lines, 0 min")).toBeVisible();
   await expect(page.getByLabel("First person")).toHaveValue("narrator");
@@ -86,7 +89,7 @@ test("first person sends set_first_person", async ({ page }) => {
   const ops: unknown[] = [];
   page.on("request", (req) => req.method() === "PATCH" && ops.push(req.postDataJSON().ops));
   await openCast(page);
-  await expect(page.getByLabel("First person").locator("option")).toHaveText(["narrator", "Alice"]);
+  await expect(page.getByLabel("First person").locator("option")).toHaveText(["Narrator", "Alice"]);
   await page.getByLabel("First person").selectOption("Alice");
   await expect.poll(() => ops).toEqual([[{ op: "set_first_person", value: "Alice" }]]);
 });
@@ -123,7 +126,7 @@ test("Play fetches the clip with the token and plays it from a blob", async ({ p
     return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: wav });
   });
   await openCast(page);
-  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
+  await page.getByRole("button", { name: "Play sample for Narrator (Onyx · American English · Male)" }).click();
   await expect.poll(() => tokens).toEqual(["test-token"]);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -139,7 +142,7 @@ test("a missing clip is seeded and says to press Play again", async ({ page }) =
     }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
+  await page.getByRole("button", { name: "Play sample for Narrator (Onyx · American English · Male)" }).click();
   await expect(castStatus(page)).toContainText("sample queued (job-sample-1): press Play again");
 });
 
@@ -148,8 +151,8 @@ test("an undrafted book says the cast appears after drafting", async ({ page }) 
   detail.drafted = false;
   await installApi(page, { ...overrides, "GET /api/books/book-alice": { body: detail } });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Cast", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Alice's Adventures in Wonderland", exact: true }).press("Enter");
   await expect(page.getByText("Cast appears after drafting.")).toBeVisible();
   await expect(page.getByRole("table", { name: "Cast" })).toHaveCount(0);
 });
@@ -160,7 +163,7 @@ test("Stop ends playback without an error note", async ({ page }) => {
     route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: silentWav() }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
+  await page.getByRole("button", { name: "Play sample for Narrator (Onyx · American English · Male)" }).click();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await page.waitForTimeout(300);
@@ -173,8 +176,8 @@ test("a clip that will not decode says Could not play", async ({ page }) => {
     route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": route.request().headers()["origin"] ?? "*" }, contentType: "audio/wav", body: Buffer.from("not audio") }),
   );
   await openCast(page);
-  await page.getByRole("button", { name: "Play sample for narrator (am_onyx)" }).click();
-  await expect(castStatus(page)).toContainText("Could not play am_onyx");
+  await page.getByRole("button", { name: "Play sample for Narrator (Onyx · American English · Male)" }).click();
+  await expect(castStatus(page)).toContainText("Could not play Onyx");
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
 

@@ -28,45 +28,60 @@ const overrides = {
 async function open(page: Page, extra: Record<string, Answer> = {}) {
   await installApi(page, { ...overrides, ...extra });
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).focus();
-  await page.keyboard.press("Space");
+  await selectBook(page);
+}
+
+async function selectBook(page: Page, title = "Alice's Adventures in Wonderland") {
+  await page.getByRole("button", { name: title, exact: true }).press("Enter");
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name: "Make audio" }).press("Enter");
   await expect(page.getByRole("region", { name: "Make audio" })).toBeVisible();
 }
 
-test("keyboard only: pick a chapter, check the plan, start the render", async ({ page }, testInfo) => {
-  const bodies: Record<string, string> = {};
-  page.on("request", (req) => {
-    if (req.method() === "POST" && /\/(plan|build)$/.test(req.url())) bodies[req.url().split("/").pop()!] = req.postData() ?? "";
+test("one action checks and queues the whole book with options collapsed", async ({ page }) => {
+  const requests: unknown[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && /\/(plan|build)$/.test(req.url())) requests.push([req.url().split("/").pop(), req.postDataJSON()]);
   });
   await open(page);
   const render = page.getByRole("region", { name: "Make audio" });
-  await render.getByRole("button", { name: "Make audio" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(render.getByRole("status")).toHaveText("check the plan first");
+  await expect(render).toContainText("Whole book");
+  await expect(render.getByRole("group", { name: "Mode" })).toBeHidden();
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByRole("status")).toContainText("Audio queued");
+  expect(requests).toEqual([["plan", { device: "auto" }], ["build", { device: "auto" }]]);
+});
+
+test("preflight errors prevent queueing", async ({ page }) => {
+  await open(page, { "POST /api/books/book-alice/plan": { status: 400, body: { message: "Invalid selection" } } });
+  const builds: string[] = [];
+  page.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/build")) builds.push(req.url()); });
+  const render = page.getByRole("region", { name: "Make audio" });
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByRole("status")).toContainText("Invalid selection");
+  expect(builds).toEqual([]);
+});
+
+test("keyboard only: pick a chapter and queue audio", async ({ page }) => {
+  await open(page);
+  const render = page.getByRole("region", { name: "Make audio" });
+  await render.getByText("Customize", { exact: true }).press("Enter");
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).focus();
   await page.keyboard.press("Space");
-  await render.getByRole("button", { name: "Check plan" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(render.getByLabel("Plan")).toContainText("chapters cached: 0, to render: 1");
-  await testInfo.attach("Checked plan", {
-    body: await render.screenshot({ path: "tests/screenshots/render.png" }),
-    contentType: "image/png",
-  });
-  await render.getByRole("button", { name: "Make audio" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(render.getByRole("status")).toContainText("Audio queued (job-1277fdfd42e1)");
-  await expect(render.getByLabel("Plan")).toBeHidden();
-  await testInfo.attach("Audio queued", { body: await render.screenshot(), contentType: "image/png" });
-  expect(JSON.parse(bodies.plan)).toEqual({ device: "auto", chapters: "1" });
-  expect(JSON.parse(bodies.build)).toEqual({ device: "auto", chapters: "1" });
+  await render.getByRole("button", { name: "Make audio" }).press("Enter");
+  await expect(render.getByRole("status")).toContainText("Audio queued");
+  await expect(render.getByLabel("Plan")).toContainText("Chapters: 1 chapter to make");
+  await expect(render.getByLabel("Plan")).toContainText("Estimate available");
+  await expect(render.locator("pre")).toHaveCount(0);
 });
 
 test("typing a range clears the boxes and the plan", async ({ page }) => {
   await open(page);
+  await page.getByText("Customize", { exact: true }).press("Enter");
   const render = page.getByRole("region", { name: "Make audio" });
   const box = render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ });
   await box.check();
-  await render.getByRole("button", { name: "Check plan" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByText(/Audio queued/)).toBeVisible();
   await expect(render.getByLabel("Plan")).toBeVisible();
   await render.getByRole("textbox", { name: "Chapters (range)" }).fill("2");
   await expect(box).not.toBeChecked();
@@ -77,21 +92,24 @@ test("typing a range clears the boxes and the plan", async ({ page }) => {
 
 test("switching tabs keeps the book and render plan; a device change clears the plan", async ({ page }) => {
   await open(page);
+  await page.getByText("Customize", { exact: true }).press("Enter");
   const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
-  await render.getByRole("button", { name: "Check plan" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByText(/Audio queued/)).toBeVisible();
   await expect(render.getByLabel("Plan")).toBeVisible();
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   await expect(render).toBeHidden();
-  await page.getByRole("button", { name: "Books", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Make audio" }).click();
   await expect(render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ })).toBeChecked();
   await expect(render.getByLabel("Plan")).toBeVisible();
-  await render.getByRole("radio", { name: "cpu", exact: true }).check();
+  await render.getByRole("radio", { name: "CPU", exact: true }).check();
   await expect(render.getByLabel("Plan")).toBeHidden();
 });
 
 test("the Pages field shows only for a PDF", async ({ page }) => {
   await open(page);
+  await page.getByText("Customize", { exact: true }).press("Enter");
   await expect(page.getByRole("textbox", { name: "Pages" })).toBeHidden();
 });
 
@@ -102,8 +120,6 @@ test("a double click on Make audio posts one build", async ({ page }) => {
   });
   await open(page);
   const render = page.getByRole("region", { name: "Make audio" });
-  await render.getByRole("button", { name: "Check plan" }).click();
-  await expect(render.getByLabel("Plan")).toBeVisible();
   await render.getByRole("button", { name: "Make audio" }).dblclick();
   await expect(render.getByRole("status")).toContainText("Audio queued");
   expect(builds).toBe(1);
@@ -121,13 +137,14 @@ test("a PDF book shows Pages and sends pages", async ({ page }) => {
   page.on("request", (req) => {
     if (req.method() === "POST" && req.url().endsWith("/plan")) body = req.postData() ?? "";
   });
-  await installApi(page, { ...overrides, "GET /api/books/book-moby": "book-detail.json", "POST /api/books/book-moby/plan": "plan.json" });
+  await installApi(page, { ...overrides, "GET /api/books/book-moby": "book-detail.json", "POST /api/books/book-moby/plan": "plan.json", "POST /api/books/book-moby/build": "build-queued.json" });
   await page.goto("/");
-  await page.getByRole("radio", { name: /Moby/ }).focus();
-  await page.keyboard.press("Space");
+  await selectBook(page, "Moby-Dick; or, The Whale");
+  await page.getByText("Customize", { exact: true }).press("Enter");
   const render = page.getByRole("region", { name: "Make audio" });
   await render.getByRole("textbox", { name: "Pages" }).fill("5-6");
-  await render.getByRole("button", { name: "Check plan" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByText(/Audio queued/)).toBeVisible();
   await expect(render.getByLabel("Plan")).toBeVisible();
   expect(JSON.parse(body)).toEqual({ device: "auto", pages: "5-6" });
 });
@@ -143,15 +160,19 @@ test("reviews a source sentence and queues only one retry", async ({ page }) => 
     ["POST " + path + "b/accept"]: { body: [] },
   });
   const review = page.getByRole("region", { name: /Review speech/ });
+  const make = page.getByRole("region", { name: "Make audio" }).getByRole("button", { name: "Make audio" });
+  await expect(make).toBeDisabled();
   await expect(review).toContainText("Chapter 207, sentence 3");
   await expect(review).toContainText("Long gap");
   await expect(review.getByRole("button", { name: "Listen" })).toHaveCount(2);
   await expect(review.getByText("Retry sentence")).toHaveCount(1);
   await review.getByText("Retry sentence").click();
   await expect(review).toContainText("Retry queued");
+  await expect(make).toBeDisabled();
   await expect(review).toContainText("Speech missing");
   await review.getByText("Accept silence").click();
   await expect(review).toContainText("Take accepted");
+  await expect(make).toBeEnabled();
 });
 
 test("build modes send mode and optional continue position only on build POST", async ({ page }) => {
@@ -163,20 +184,17 @@ test("build modes send mode and optional continue position only on build POST", 
     if (req.url().endsWith("/build")) builds.push(JSON.parse(req.postData() ?? "{}"));
   });
   await open(page);
+  await page.getByText("Customize", { exact: true }).press("Enter");
   const render = page.getByRole("region", { name: "Make audio" });
   await expect(render.getByRole("radio", { name: "Maximum throughput" })).toBeChecked();
 
   // Listen now: plan unchanged, build sends mode: "listen".
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
-  await render.getByRole("button", { name: "Check plan" }).click();
-  await expect(render.getByLabel("Plan")).toBeVisible();
   await render.getByRole("radio", { name: "Listen now" }).check();
   await render.getByRole("button", { name: "Make audio" }).click();
   await expect(render.getByRole("status")).toContainText("Audio queued");
 
   // Continue reading: invalid position blocks build POST; blank omits position; positive int sends position.
-  await render.getByRole("button", { name: "Check plan" }).click();
-  await expect(render.getByLabel("Plan")).toBeVisible();
   await render.getByRole("radio", { name: "Continue reading" }).check();
   const posInput = render.getByRole("textbox", { name: /Start from chapter/ });
   await posInput.fill("0");
@@ -188,8 +206,6 @@ test("build modes send mode and optional continue position only on build POST", 
   await render.getByRole("button", { name: "Make audio" }).click();
   await expect(render.getByRole("status")).toContainText("Audio queued");
 
-  await render.getByRole("button", { name: "Check plan" }).click();
-  await expect(render.getByLabel("Plan")).toBeVisible();
   await posInput.fill("2");
   await render.getByRole("button", { name: "Make audio" }).click();
   await expect(render.getByRole("status")).toContainText("Audio queued");
@@ -249,7 +265,7 @@ test("reopen shows chapters in priority order, plays ready MP3 with play/pause/s
   });
 
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await selectBook(page);
   const progress = page.getByRole("region", { name: "Chapter progress" });
   await expect(progress).toContainText("Waiting for chapters to start");
 
@@ -373,7 +389,7 @@ test("stops obsolete playback on cancel, job change, and book change", async ({ 
   });
 
   await page.goto("/");
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await selectBook(page);
   const progress = page.getByRole("region", { name: "Chapter progress" });
   const player = progress.getByRole("region", { name: "Chapter audio player" });
 
@@ -399,11 +415,13 @@ test("stops obsolete playback on cancel, job change, and book change", async ({ 
   // Start playback on job-b, then switch books -> playback stops.
   await progress.getByRole("button", { name: "Listen to chapter 2" }).click();
   await expect(player).toBeVisible();
-  await page.getByRole("radio", { name: /Moby/ }).check();
+  await page.getByRole("button", { name: "All books" }).click();
+  await selectBook(page, "Moby-Dick; or, The Whale");
   await expect(progress).toBeHidden();
 
   // Switch back to Alice, start playback on job-b, then cancel job-b -> playback stops.
-  await page.getByRole("radio", { name: "Alice's Adventures in Wonderland" }).check();
+  await page.getByRole("button", { name: "All books" }).click();
+  await selectBook(page);
   await progress.getByRole("button", { name: "Listen to chapter 2" }).click();
   await expect(player).toBeVisible();
   jobsPayload = [makeBuildJob("job-b", "book-alice", "cancelled")];
@@ -481,6 +499,7 @@ test("keyboard only: narration panel lazy-loads, checks matches, previews unsave
     });
   });
 
+  await page.getByText("Customize", { exact: true }).press("Enter");
   const render = page.getByRole("region", { name: "Make audio" });
   const toggleBtn = render.getByRole("button", { name: "Narration settings" });
 
@@ -488,9 +507,10 @@ test("keyboard only: narration panel lazy-loads, checks matches, previews unsave
   await expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
   expect(getCount).toBe(0);
 
-  // Pick chapter 1 and check plan so we can verify plan invalidation on save.
+  // Queue chapter 1 so we can verify plan invalidation on save.
   await render.getByRole("checkbox", { name: /^1\. The Amber Lamp/ }).check();
-  await render.getByRole("button", { name: "Check plan" }).click();
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByText(/Audio queued/)).toBeVisible();
   await expect(render.getByLabel("Plan")).toBeVisible();
 
   // Open panel via keyboard.
@@ -563,8 +583,9 @@ test("keyboard only: narration panel lazy-loads, checks matches, previews unsave
   await expect(render.getByLabel("Plan")).toBeHidden();
   expect(putBodies).toEqual([{ profile: "natural", rules: [], revision: "rev-1" }]);
 
-  // Check plan again, then UI Undo restores previous saved version using current revision (rev-2) and invalidates plan.
-  await render.getByRole("button", { name: "Check plan" }).click();
+  // Queue again, then UI Undo restores previous saved version using current revision (rev-2) and invalidates plan.
+  await render.getByRole("button", { name: "Make audio" }).click();
+  await expect(render.getByText(/Audio queued/)).toBeVisible();
   await expect(render.getByLabel("Plan")).toBeVisible();
   await panel.getByRole("button", { name: "Undo" }).focus();
   await page.keyboard.press("Enter");

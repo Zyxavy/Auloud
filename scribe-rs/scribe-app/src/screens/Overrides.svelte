@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatSpeakerName, formatQuoteLocation } from "../lib/logic/cast.ts";
   import { get, post } from "../lib/api/client.ts";
   import type { QuoteEntry, QuotesPage, SpeakerSuggestion } from "../lib/api/types.ts";
   import { pageWindow } from "../lib/logic/cast.ts";
@@ -87,8 +88,8 @@
       if (mine !== reviewSeq) return;
       const speaker = result.suggested_speaker;
       if (!speaker) review = { id, at, message: "No suggestion with a matching name in nearby narration." };
-      else if (speaker === q.resolved) review = { id, at, message: `The model agrees with ${speaker}.` };
-      else review = { id, at, speaker, message: `Suggested speaker: ${speaker}. Nearby narration mentions “${result.evidence}”.` };
+      else if (speaker === q.resolved) review = { id, at, message: `The model agrees with ${formatSpeakerName(speaker)}.` };
+      else review = { id, at, speaker, message: `Suggested speaker: ${formatSpeakerName(speaker)}. Nearby narration mentions “${result.evidence}”.` };
     } catch (err) {
       if (mine === reviewSeq) review = { id, at, message: err instanceof Error ? err.message : "Could not get a suggestion." };
     }
@@ -108,89 +109,94 @@
   function addMatch() {
     const pattern = matchText.trim();
     const speaker = matchSpeaker || speakers[0] || "";
-    if (pattern === "" || speaker === "") note = "match needs a pattern and a speaker";
+    if (pattern === "" || speaker === "") note = "Enter a pattern and choose a speaker.";
     else send({ op: "add_override", match: pattern, speaker });
   }
 </script>
 
 <section class="overrides" aria-labelledby="overrides-heading">
-  <h3 id="overrides-heading">Overrides</h3>
-  <form class="filter" onsubmit={(event) => { event.preventDefault(); query = search.trim(); goToPage(1); }}>
-    <label>Search quotes <input type="search" bind:value={search} /></label>
-    <button type="submit">Search</button>
-    <label>Current speaker
-      <select value={speakerFilter} onchange={(e) => { speakerFilter = e.currentTarget.value; goToPage(1); }}>
-        <option value="">All speakers</option>
-        {#each roles as name}<option value={name}>{name}</option>{/each}
-      </select>
-    </label>
-    {#if query}<button type="button" onclick={() => { search = query = ""; goToPage(1); }}>Clear search</button>{/if}
-  </form>
-  <p class="filter">
-    <label><input type="checkbox" checked={lowOnly} onchange={setLowOnly} /> Low confidence only</label>
-    {#if quotes}<span>{pageWindow(quotes.total, quotes.page, quotes.per_page)}</span>{/if}
-  </p>
-  {#if speakers.length > 1}
-    <label><input type="checkbox" bind:checked={local} onchange={dismiss} /> Local speaker suggestions (experimental)</label>
-    {#if local}
-      <p>Ask Ollama about one quote at a time. It receives the quote, nearby paragraphs and cast names. Disable cloud features in Ollama first.</p>
-      <label>Installed model <input bind:value={model} oninput={dismiss} /></label>
-    {/if}
-  {/if}
-  {#if note}<p role="status">{note}</p>{/if}
-  {#if failed}<button type="button" onclick={load}>Retry</button>{/if}
-  {#if !quotes}
-    {#if !failed}<p>Loading quotes…</p>{/if}
-  {:else}
-    <p>
-      <button type="button" disabled={page <= 1} onclick={() => goToPage(page - 1)}>Prev</button>
-      <button type="button" disabled={!hasNext} onclick={() => goToPage(page + 1)}>Next</button>
+  <details>
+    <summary id="overrides-heading">Overrides</summary>
+    <form class="filter" onsubmit={(event) => { event.preventDefault(); query = search.trim(); goToPage(1); }}>
+      <label>Search quotes <input type="search" bind:value={search} /></label>
+      <button type="submit">Search</button>
+      <label>Current speaker
+        <select value={speakerFilter} onchange={(e) => { speakerFilter = e.currentTarget.value; goToPage(1); }}>
+          <option value="">All speakers</option>
+          {#each roles as name (name)}<option value={name}>{formatSpeakerName(name)}</option>{/each}
+        </select>
+      </label>
+      {#if query}<button type="button" onclick={() => { search = query = ""; goToPage(1); }}>Clear search</button>{/if}
+    </form>
+    <p class="filter">
+      <label><input type="checkbox" checked={lowOnly} onchange={setLowOnly} /> Low confidence only</label>
+      {#if quotes}<span>{pageWindow(quotes.total, quotes.page, quotes.per_page)}</span>{/if}
     </p>
-    <ul class="quotes" aria-label="Quotes">
-      {#if quotes.total === 0}<li>No matching quotes. Try another speaker or turn off the low confidence filter.</li>{/if}
-      {#each quotes.quotes as q (key(q))}
-        {@const was = q.resolved ?? q.speaker}
-        {@const chosen = picks[key(q)] ?? was}
-        <li>
-          <p>{key(q)}: {q.text}</p>
-          <span class="role" style:border-color={`hsl(${roles.indexOf(was) * 137.5} 52% 50%)`}>was {q.resolved_roles?.join(", ") ?? was}</span>
-          <select aria-label={`Speaker for ${key(q)}`} value={chosen} onchange={(e) => (picks[key(q)] = e.currentTarget.value)}>
-            {#if !speakers.includes(chosen)}<option disabled value={chosen}>{chosen}</option>{/if}
-            {#each speakers as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
-          </select>
-          <button type="button" aria-label={`Override ${key(q)}`} disabled={!speakers.includes(chosen)} onclick={() => override(q, chosen)}>Override</button>
-          <button type="button" aria-label={`Clear ${key(q)}`} onclick={() => clear(q)}>Clear</button>
-          <button
-            type="button"
-            aria-label={`Review scene for quote ${key(q)}`}
-            aria-expanded={openScene === key(q)}
-            onclick={() => openScene = openScene === key(q) ? null : key(q)}
-          >Review scene</button>
-          {#if local && speakers.length > 1 && q.confidence === "low" && !q.overridden}
-            {#if review && review.id === key(q)}
-              <p role="status">{review.message}</p>
-              {#if review.speaker}
-                <button type="button" onclick={() => review?.speaker && override(q, review.speaker, review.at)}>Accept suggestion</button>
+    {#if speakers.length > 1}
+      <label><input type="checkbox" bind:checked={local} onchange={dismiss} /> Local speaker suggestions (experimental)</label>
+      {#if local}
+        <p>Ask Ollama about one quote at a time. It receives the quote, nearby paragraphs and cast names. Disable cloud features in Ollama first.</p>
+        <label>Installed model <input bind:value={model} oninput={dismiss} /></label>
+      {/if}
+    {/if}
+    {#if note}<p role="status">{note}</p>{/if}
+    {#if failed}<button type="button" onclick={load}>Retry</button>{/if}
+    {#if !quotes}
+      {#if !failed}<p>Loading quotes…</p>{/if}
+    {:else}
+      <p>
+        <button type="button" disabled={page <= 1} onclick={() => goToPage(page - 1)}>Prev</button>
+        <button type="button" disabled={!hasNext} onclick={() => goToPage(page + 1)}>Next</button>
+      </p>
+      <ul class="quotes" aria-label="Quotes">
+        {#if quotes.total === 0}<li>No matching quotes. Try another speaker or turn off the low confidence filter.</li>{/if}
+        {#each quotes.quotes as q (key(q))}
+          {@const was = q.resolved ?? q.speaker}
+          {@const chosen = picks[key(q)] ?? was}
+          <li>
+            <p>{formatQuoteLocation(q)}: {q.text}</p>
+            <span class="role" style:border-color={`hsl(${roles.indexOf(was) * 137.5} 52% 50%)`}>was {q.resolved_roles?.map(formatSpeakerName).join(", ") ?? formatSpeakerName(was)}</span>
+            <select aria-label={`Speaker for ${formatQuoteLocation(q)}`} value={chosen} onchange={(e) => (picks[key(q)] = e.currentTarget.value)}>
+              {#if !speakers.includes(chosen)}<option disabled value={chosen}>{formatSpeakerName(chosen)}</option>{/if}
+              {#each speakers as speaker (speaker)}<option value={speaker}>{formatSpeakerName(speaker)}</option>{/each}
+            </select>
+            <button type="button" aria-label={`Override ${formatQuoteLocation(q)}`} disabled={!speakers.includes(chosen)} onclick={() => override(q, chosen)}>Override</button>
+            <button type="button" aria-label={`Clear ${formatQuoteLocation(q)}`} onclick={() => clear(q)}>Clear</button>
+            <button
+              type="button"
+              aria-label={`Review scene for quote ${formatQuoteLocation(q)}`}
+              aria-expanded={openScene === key(q)}
+              onclick={() => openScene = openScene === key(q) ? null : key(q)}
+            >Review scene</button>
+            {#if local && speakers.length > 1 && q.confidence === "low" && !q.overridden}
+              {#if review && review.id === key(q)}
+                <p role="status">{review.message}</p>
+                {#if review.speaker}
+                  <button type="button" onclick={() => review?.speaker && override(q, review.speaker, review.at)}>Accept suggestion</button>
+                {/if}
+                <button type="button" onclick={dismiss}>Dismiss</button>
+              {:else}
+                <button type="button" disabled={!model.trim() || !!review} aria-label={`Suggest speaker for ${formatQuoteLocation(q)}`} onclick={() => suggest(q)}>Suggest speaker</button>
               {/if}
-              <button type="button" onclick={dismiss}>Dismiss</button>
-            {:else}
-              <button type="button" disabled={!model.trim() || !!review} aria-label={`Suggest speaker for ${key(q)}`} onclick={() => suggest(q)}>Suggest speaker</button>
             {/if}
-          {/if}
-          {#if openScene === key(q)}
-            <ScenePreview {bookId} {mtime} quote={q} />
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <p>
-    <label>Match <input bind:value={matchText} /></label>
-    <select aria-label="Match speaker" value={matchSpeaker || speakers[0]} onchange={(e) => (matchSpeaker = e.currentTarget.value)}>
-      {#each speakers as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
-    </select>
-    <button type="button" onclick={addMatch}>Add match</button>
-  </p>
+            {#if openScene === key(q)}
+              <ScenePreview {bookId} {mtime} quote={q} />
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <details>
+      <summary>Match quotes with a regular expression</summary>
+      <p>
+        <label>Match <input bind:value={matchText} /></label>
+        <select aria-label="Match speaker" value={matchSpeaker || speakers[0]} onchange={(e) => (matchSpeaker = e.currentTarget.value)}>
+          {#each speakers as speaker (speaker)}<option value={speaker}>{formatSpeakerName(speaker)}</option>{/each}
+        </select>
+        <button type="button" onclick={addMatch}>Add match</button>
+      </p>
+    </details>
+  </details>
 </section>
 
 <style>

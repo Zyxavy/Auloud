@@ -181,3 +181,27 @@ dialog {
   color: var(--on-surface);
 }
 dialog::backdrop { background: rgb(0 0 0 / 45%); }
+
+details {
+  margin-block: var(--space-md);
+  border: 1px solid var(--surface-variant);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+details > summary {
+  cursor: pointer;
+  padding: var(--space) var(--space-md);
+  font: 500 0.9375rem/1.4 var(--body-font);
+  border-radius: var(--control-radius);
+}
+details[open] > summary {
+  border-bottom: 1px solid var(--surface-variant);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+details > :not(summary) {
+  margin-inline: var(--space-md);
+}
+details > :last-child {
+  margin-block-end: var(--space-md);
+}

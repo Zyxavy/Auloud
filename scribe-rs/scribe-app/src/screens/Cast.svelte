@@ -4,13 +4,16 @@
   import { loadClip, playBlob } from "../lib/audition.ts";
   import Overrides from "./Overrides.svelte";
   import Report from "./Report.svelte";
-  import { AUDITION_ENGINE, mergeVoiceOptions, parseSpeed, speakerOptions } from "../lib/logic/cast.ts";
+  import { formatVoiceLabel } from "../lib/logic/voices.ts";
+  import { formatSpeakerName, formatSpeakerRole, AUDITION_ENGINE, mergeVoiceOptions, parseSpeed, speakerOptions } from "../lib/logic/cast.ts";
 
   // Parent keys this component by book, so one instance serves one book.
   let { bookId }: { bookId: string } = $props();
 
   let cast = $state<CastPayload | null>(null);
-  let voices = $state<string[]>([]);
+  let catalog = $state<VoicesResponse>();
+  const details = $derived(new Map(catalog?.details?.map(d => [d.name, d])));
+  const voiceLabel = (id: string) => formatVoiceLabel(id, details.get(id));
   let note = $state("");
   let conflict = $state(false);
   let showMinor = $state(false);
@@ -25,7 +28,7 @@
   let auditionSeq = 0;
 
   const base = $derived(`/api/books/${encodeURIComponent(bookId)}/cast`);
-  const options = $derived(cast ? mergeVoiceOptions(cast.stats.map((s) => s.voice), voices) : []);
+  const options = $derived(cast ? mergeVoiceOptions(cast.stats.map((s) => s.voice), catalog?.voices ?? []) : []);
   const castRows = $derived([...(cast?.stats ?? [])].sort((a, b) => Number(b.kind === "narrator") - Number(a.kind === "narrator")));
 
   function adopt(next: CastPayload) {
@@ -41,7 +44,7 @@
       if (!alive) return;
       adopt(next);
       // Dropdown options are best effort: the table renders from the cast alone.
-      get<VoicesResponse>(`/api/cast/voices?engine=${AUDITION_ENGINE}`).then((r) => alive && (voices = r.voices), () => {});
+      get<VoicesResponse>(`/api/cast/voices?engine=${AUDITION_ENGINE}`).then((r) => alive && (catalog = r), () => {});
     } catch (err) {
       if (alive) note = err instanceof Error ? err.message : "Could not load the cast";
     }
@@ -131,12 +134,12 @@
       }
       const player = playBlob(clip.blob, (failed) => {
         playing = null;
-        if (failed && alive) note = `Could not play ${voice}`;
+        if (failed && alive) note = `Could not play ${voiceLabel(voice)}`;
       });
       playing = { voice, stop: player.stop };
       await player.started;
     } catch (err) {
-      if (alive) note = err instanceof Error ? `Could not play ${voice}: ${err.message}` : `Could not play ${voice}`;
+      if (alive) note = err instanceof Error ? `Could not play ${voiceLabel(voice)}: ${err.message}` : `Could not play ${voiceLabel(voice)}`;
     }
   }
 </script>
@@ -167,7 +170,7 @@
   {#if note}<p role="status">{note}</p>{/if}
   {#if conflict}<button type="button" onclick={load}>Reload their version</button>{/if}
   {#if playing}
-    <p><span class="on-air">On air</span> playing {playing.voice} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
+    <p><span class="on-air">On air</span> playing {voiceLabel(playing.voice)} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
   {/if}
 
   {#if !cast}
@@ -183,17 +186,17 @@
       </div>
       {#each castRows as stat (stat.character)}
         <div role="row" class="row">
-          <span role="cell" class="cue">{stat.character} [{stat.kind}]</span>
+          <span role="cell" class="cue">{formatSpeakerName(stat.character)}{#if formatSpeakerRole(stat.kind)} · {formatSpeakerRole(stat.kind)}{/if}</span>
           <span role="cell">
             <span class="compact-label" aria-hidden="true">Voice</span>
-            <select aria-label={`Voice for ${stat.character}`} value={stat.voice} onchange={(e) => setVoice(stat.character, e)}>
-              {#each options as voice (voice)}<option value={voice}>{voice}</option>{/each}
+            <select aria-label={`Voice for ${formatSpeakerName(stat.character)}`} value={stat.voice} onchange={(e) => setVoice(stat.character, e)}>
+              {#each options as voice (voice)}<option value={voice}>{voiceLabel(voice)}</option>{/each}
             </select>
           </span>
           <span role="cell">
             <span class="compact-label" aria-hidden="true">Speed</span>
             <input
-              aria-label={`Speed for ${stat.character}`}
+              aria-label={`Speed for ${formatSpeakerName(stat.character)}`}
               bind:value={speedEdits[stat.character]}
               onblur={() => commitSpeed(stat.character, stat.speed)}
               onkeydown={(e) => e.key === "Enter" && commitSpeed(stat.character, stat.speed)}
@@ -201,7 +204,7 @@
           </span>
           <span role="cell">{stat.lines} lines, {stat.minutes} min{stat.low > 0 ? `, ${stat.low} low` : ""}</span>
           <span role="cell">
-            <button type="button" aria-label={`Play sample for ${stat.character} (${stat.voice})`} onclick={() => audition(stat.voice)}>Play sample</button>
+            <button type="button" aria-label={`Play sample for ${formatSpeakerName(stat.character)} (${voiceLabel(stat.voice)})`} onclick={() => audition(stat.voice)}>Play sample</button>
           </span>
         </div>
       {/each}
@@ -211,7 +214,7 @@
       <label>
         First person
         <select aria-label="First person" value={cast.first_person} onchange={setFirstPerson}>
-          {#each speakerOptions(cast.stats) as speaker (speaker)}<option value={speaker}>{speaker}</option>{/each}
+          {#each speakerOptions(cast.stats) as speaker (speaker)}<option value={speaker}>{formatSpeakerName(speaker)}</option>{/each}
         </select>
       </label>
     </p>
@@ -226,7 +229,7 @@
       {#if showMinor}
         <ul aria-label="Minor speakers">
           {#each cast.minor as entry (entry.speaker)}
-            <li>{entry.speaker}: {entry.lines} lines, resolves to {entry.resolved}</li>
+            <li>{formatSpeakerName(entry.speaker)}: {entry.lines} lines read by {formatSpeakerName(entry.resolved)}</li>
           {/each}
         </ul>
       {/if}
@@ -254,7 +257,7 @@
   .cast { container-type: inline-size; }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(7rem, 1.5fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1fr) minmax(0, 2fr) minmax(7rem, 1.5fr);
     gap: var(--space);
     align-items: center;
     padding-block: calc(var(--space) / 2);
@@ -275,6 +278,7 @@
     width: 5em;
   }
   .compact-label { display: none; }
+  .row select { inline-size: 100%; }
   .row button { white-space: nowrap; }
   @container (max-width: 37rem) {
     .row.head {
@@ -290,7 +294,6 @@
       contain-intrinsic-block-size: auto 9rem;
     }
     .row .cue { grid-column: 1 / -1; }
-    .row select { inline-size: 100%; }
     .compact-label {
       display: block;
       margin-block-end: var(--space-xs);

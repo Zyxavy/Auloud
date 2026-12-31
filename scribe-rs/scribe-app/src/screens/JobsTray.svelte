@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatVoiceLabel } from "../lib/logic/voices.ts";
   import { tick } from "svelte";
   import { post } from "../lib/api/client.ts";
   import type { BooksSnapshot } from "../lib/logic/books-refresh.ts";
@@ -10,6 +11,7 @@
     formatRtf,
     formatWall,
     jobLabel,
+    jobStateLabel,
     rtf,
     splitJobs,
   } from "../lib/logic/progress.ts";
@@ -72,28 +74,33 @@
         {#if job.kind === "transfer" && job.bytes_copied != null}
           <span>{job.bytes_copied.toLocaleString()}{job.bytes_total != null ? " of " + job.bytes_total.toLocaleString() : ""} bytes copied</span>
         {:else if job.kind === "voices-sample" && job.voices?.length}
-          <span>{job.voices.join(", ")}</span>
+          <span>{job.voices.map(id => formatVoiceLabel(id)).join(", ")}</span>
         {/if}
         <strong>{gpu ? label : `${label}: ${title}`}</strong>
-        <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{job.state}</span>
-        {#if job.kind === "build"}<span>{doneSentences(job.summary)} sentences ({job.summary.cached} cached)</span>{/if}
+        <span class="chip" class:warn={job.state === "failed"} class:ready={job.state === "done"}>{jobStateLabel(job.state)}</span>
+        {#if job.kind === "build"}<span>{doneSentences(job.summary)} sentences ({job.summary.cached} reused)</span>{/if}
       </div>
       {#if job.kind === "build"}<div class="line">
-        {#if speed !== null}<span>RTF {formatRtf(speed)}</span>{/if}
-        <span>wall {formatWall(job.summary.wall_s)}</span>
+        <span>Elapsed {formatWall(job.summary.wall_s)}</span>
         {#if scan !== null}
           <!-- The book scan's number, never the job's own percent: the jobs feed carries no totals. -->
           <progress max="100" value={scan} aria-label={`Book scan of ${title}`}></progress>
           <span>scan {scan}%</span>
         {/if}
       </div>{/if}
-      {#if job.kind === "build" && backend}
-        <div class="backend">
-          {backend.engine === "rust" ? "Rust" : "Python"} backend ·
-          {backend.workers} {backend.workers === 1 ? "worker" : "workers"} ·
-          {backend.threads} {backend.threads === 1 ? "thread" : "threads"} per worker
-          {#if backend.reason}<div>{backend.reason}</div>{/if}
-        </div>
+      {#if job.kind === "build" && (backend || speed !== null)}
+        <details>
+          <summary>Technical details</summary>
+          {#if speed !== null}<span>RTF {formatRtf(speed)}</span>{/if}
+          {#if backend}
+            <div class="backend">
+              {backend.engine === "rust" ? "Rust" : "Python"} backend ·
+              {backend.workers} {backend.workers === 1 ? "worker" : "workers"} ·
+              {backend.threads} {backend.threads === 1 ? "thread" : "threads"} per worker
+              {#if backend.reason}<div>{backend.reason}</div>{/if}
+            </div>
+          {/if}
+        </details>
       {/if}
       {#if job.kind === "build" && job.state === "paused" && job.exit === 3}
         <p>Review flagged sentences in Make audio, then resume this job.</p>

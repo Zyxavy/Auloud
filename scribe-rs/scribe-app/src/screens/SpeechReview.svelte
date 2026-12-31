@@ -4,7 +4,7 @@
   import type { SpeechFinding } from "../lib/api/types.ts";
   import { playBlob } from "../lib/audition.ts";
 
-  let { base, findings }: { base: string; findings: SpeechFinding[] } = $props();
+  let { base, pending, ondecided }: { base: string; pending: SpeechFinding[]; ondecided: (id: string) => void } = $props();
   const reasons: Record<string, string> = {
     silence: "Nearly silent", clipping: "Clipping", too_short: "Unusually short",
     too_long: "Unusually long", gap: "Long gap", level_jump: "Sudden volume change",
@@ -13,8 +13,6 @@
   let busy = $state(false);
   let note = $state("");
   let playing = $state<{ id: string; stop: () => void } | null>(null);
-  let dismissed = $state<string[]>([]);
-  const pending = $derived(findings.filter((row) => !dismissed.includes(row.id)));
   let alive = true;
   onDestroy(() => {
     alive = false;
@@ -39,7 +37,7 @@
         playing = { id, stop: player.stop };
       } else {
         await post(url);
-        dismissed = [...dismissed, id];
+        ondecided(id);
         note = action === "retry" ? "Retry queued for the next render." : "Take accepted.";
       }
     } catch (error) {
