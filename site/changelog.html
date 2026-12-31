@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog | Auloud</title>
+  <link rel="icon" href="assets/img/auloud-icon.svg">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="index.html"><img src="assets/img/auloud-icon.svg" alt="" width="36" height="36">Auloud</a>
+    <nav aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="downloads.html">Downloads</a>
+      <a href="guides.html">Guides</a>
+      <a href="changelog.html" aria-current="page">Changelog</a>
+    </nav>
+    <a href="https://github.com/Zyxavy/Auloud">GitHub</a>
+    <button id="theme" hidden>Dark mode</button>
+  </div>
+</header>
+<main class="wrap" id="main">
+  <h1>Changelog</h1>
+  <p><a href="https://github.com/Zyxavy/Auloud/releases">All releases and downloads on GitHub</a></p>
+  <div class="columns" id="releases">
+    <article class="panel" data-tag="v4.1.0">
+      <span class="label">Upcoming</span><h2>v4.1.0</h2>
+      <p>Player gets a redesigned library, reader themes, Piper Joe and Kitten voices. Preview PDFs immediately, select text, save marks and search offline.</p>
+      <p>Scribe guides first-time setup, finds tablets on Wi-Fi, generates missing covers and exports smaller Opus audiobooks.</p>
+    </article>
+    <article class="panel" data-tag="v4.0.0">
+      <h2>v4.0.0</h2>
+      <p>Install Scribe on Windows 11, organize books in the new Books workspace and send audio over Wi-Fi. Start with CPU support or add NVIDIA acceleration in Settings.</p>
+      <a href="https://github.com/Zyxavy/Auloud/releases/tag/v4.0.0">Full release notes</a>
+    </article>
+    <article class="panel" data-tag="v3.0.0">
+      <h2>v3.0.0</h2>
+      <p>Scribe arrives on the Windows desktop. Audition voices, assign characters, make audio and check each book before transferring it to your tablet.</p>
+      <a href="https://github.com/Zyxavy/Auloud/releases/tag/v3.0.0">Full release notes</a>
+    </article>
+    <article class="panel" data-tag="v2.1.6">
+      <h2>v2.1.6</h2>
+      <p>This Android release offers Core for system voices and Full for additional offline voices. Read along with EPUBs and PDFs or listen with the screen off.</p>
+      <a href="https://github.com/Zyxavy/Auloud/releases/tag/v2.1.6">Full release notes</a>
+    </article>
+  </div>
+  <section class="section">
+    <h2>Engineering and benchmarks</h2>
+    <div class="columns">
+      <div>
+        <h3>How the apps work</h3>
+        <p><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/05-ScribeDesign.md">Scribe</a> uses Tauri 2, Svelte 5 and Rust on the desktop. A local Python helper assigns voices and makes audio.</p>
+        <p><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/06-PlayerDesign.md">Player</a> uses Kotlin, Jetpack Compose, Media3 for playback and Room for local storage.</p>
+        <p>The <a href="https://github.com/Zyxavy/Auloud/blob/main/docs/03-BundleSpec.md">open bundle specification</a> pairs chapter audio with sentence timings. Both apps share the <a href="https://github.com/Zyxavy/Auloud/blob/main/DESIGN.md">On Air design</a>.</p>
+      </div>
+      <div>
+        <h3>Measurements and tests</h3>
+        <ul>
+          <li><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/perf/desktop-ranges.md">Time to make selected chapters</a></li>
+          <li><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/perf/player-pdf1.md">Opening a 1,000-page PDF on Android</a></li>
+          <li><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/perf/scribe-p15.md">Scribe audio format tests</a></li>
+          <li><a href="https://github.com/Zyxavy/Auloud/blob/main/docs/test-log.md">Project test log</a></li>
+        </ul>
+        <table>
+          <thead><tr><th>Open source software</th><th>License</th></tr></thead>
+          <tbody>
+            <tr><td>Scribe</td><td>AGPL-3.0-or-later</td></tr>
+            <tr><td>Player Core</td><td>Apache-2.0</td></tr>
+            <tr><td>Player Full</td><td>GPL-3.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>Auloud for Windows and Android</span>
+  <a href="guides.html#help">Get help</a>
+  <a href="https://github.com/Zyxavy/Auloud/blob/main/docs/08-Licenses.md">Licenses</a>
+  <a href="https://github.com/Zyxavy/Auloud/issues">Report an issue</a>
+</footer>
+</body>
+</html>

@@ -1,6 +1,6 @@
 [project]
 name = "auloud-scribe"
-version = "0.1.0"
+version = "4.1.0"
 description = "Auloud Scribe: turn ebooks into multi-voice audiobooks (PC tool)"
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later" }

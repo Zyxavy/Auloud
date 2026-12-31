@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 108 108">
+  <title>Auloud app icon</title>
+  <rect x="3" y="3" width="102" height="102" rx="23" fill="#8E2F1C" />
+  <g transform="translate(54 54) scale(1.16) translate(-54 -54)">
+    <path fill="#FFF4E6" d="M25 51 Q39 46 51 55 V82 Q38 74 25 79 Q22 80 22 77 V55 Q22 52 25 51 Z" />
+    <path fill="#FFDAD0" d="M83 51 Q69 46 57 55 V82 Q70 74 83 79 Q86 80 86 77 V55 Q86 52 83 51 Z" />
+    <path fill="#FFF4E6" d="M38 34 a4 4 0 0 1 8 0 v8 a4 4 0 0 1 -8 0 Z M50 27 a4 4 0 0 1 8 0 v15 a4 4 0 0 1 -8 0 Z M62 37 a4 4 0 0 1 8 0 v5 a4 4 0 0 1 -8 0 Z" />
+  </g>
+</svg>

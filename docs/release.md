@@ -54,8 +54,8 @@ The installer is `scribe-rs/target/release/bundle/nsis/Auloud Scribe_<desktop-ve
 
 1. Copy the installer and [check-install.ps1](../scribe-rs/scribe-app/scripts/check-install.ps1) to a Windows 11 VM or PC without Python on PATH. Install as a normal user. Record any SmartScreen or administrator prompt.
 2. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-install.ps1` beside the script. If you chose another location, add `-InstallDir "C:\path\to\Auloud Scribe"`. The script reads the installed helper and license files and compares their SHA-256 hashes with the bundled manifests.
-3. Open Scribe. Choose **Continue** and **Download missing files**. Cancel during the second file. Confirm the first file stays verified and the retry size drops to the remaining file.
-4. Retry the download. Confirm both files show **Verified**. Choose **Play test sample**, listen to it, and finish setup with **cpu**.
+3. Open Scribe. Choose **Continue** and **Download voices**. Cancel during the second file. Confirm the first file stays verified and the retry size drops to the remaining file.
+4. Retry the download. Confirm both files show **Verified**. Choose **Play sample**, listen to it, and finish setup with **cpu**.
 5. Restart the app. Confirm it opens the Library. Render a chapter and open the license documents in Settings. Record the Windows version, installer hash, and results in the [test log](test-log.md).
 
 ## Build the signed Player APKs
@@ -92,12 +92,12 @@ The script checks both APK signatures and version metadata. It stages the instal
 
 - Auloud Scribe <desktop-version> for Windows 11 x64
 - Auloud Player <player-version> core APK
-- Auloud Player <player-version> full APK with Piper support
+- Auloud Player <player-version> full APK with Piper and Kitten voices
 - SHA256SUMS.txt and license files
 
 ## Android setup
 
-Download one APK. Choose Core for system voices or Full for Piper support.
+Download one APK. Choose Core for Android system voices or Full for offline Piper and Kitten voices.
 Compare its SHA-256 hash with SHA256SUMS.txt. Open the APK in Files.
 If Android prompts you, allow this file manager to install unknown apps.
 Choose Install. Turn that permission off again after installation.
@@ -105,8 +105,8 @@ For an update, install over the existing app to keep your reading history.
 
 ## Windows setup
 
-Open Auloud Scribe after installation and choose Download missing files.
-Both Kokoro files must show Verified before you can play the test sample.
+Open Auloud Scribe after installation and choose Download voices.
+Both Kokoro files must show Verified before you can play the sample.
 If WebView2 is missing, Windows setup downloads it from Microsoft.
 Windows may warn that the publisher is unknown. If the SHA-256 hash matches
 and you trust this release, choose More info, then Run anyway.

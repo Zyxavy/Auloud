@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auloud | Offline multi-voice audiobooks</title>
+  <link rel="icon" href="assets/img/auloud-icon.svg">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="index.html"><img src="assets/img/auloud-icon.svg" alt="" width="36" height="36">Auloud</a>
+    <nav aria-label="Main">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="downloads.html">Downloads</a>
+      <a href="guides.html">Guides</a>
+      <a href="changelog.html">Changelog</a>
+    </nav>
+    <a href="https://github.com/Zyxavy/Auloud">GitHub</a>
+    <button id="theme" hidden>Dark mode</button>
+  </div>
+</header>
+<main class="wrap" id="main">
+  <div class="hero">
+    <section>
+      <span class="label">Windows 11 · Android 7.0+</span>
+      <h1>Turn your own EPUBs and PDFs into offline multi-voice audiobooks</h1>
+      <p>Give each character a voice on your PC. Listen on your tablet and follow the words as each speaker takes a turn.</p>
+      <div class="actions">
+        <a class="button primary" href="downloads.html">Download Auloud</a>
+        <a class="button" href="https://github.com/Zyxavy/Auloud">View on GitHub</a>
+      </div>
+    </section>
+    <section class="panel demo" aria-label="Interactive reader preview">
+      <div class="book">
+        <div class="cover" aria-hidden="true">Pride and Prejudice<small>Jane Austen</small></div>
+        <div><span class="air">On air</span>
+          <h2>Pride and Prejudice</h2>
+          Jane Austen · 1813 · Chapter 1
+        </div>
+      </div>
+      <div id="reader">
+        <button aria-pressed="false"><span aria-hidden="true"></span><span>Mr. Bennet made no answer.</span></button>
+        <button aria-pressed="true"><span>Mrs. Bennet</span><span>"Do you not want to know who has taken it?" cried his wife impatiently.</span></button>
+        <button aria-pressed="false"><span>Mr. Bennet</span><span>"<i>You</i> want to tell me, and I have no objection to hearing it."</span></button>
+        <button aria-pressed="false"><span aria-hidden="true"></span><span>This was invitation enough.</span></button>
+      </div>
+      <div class="tools">
+        <div role="group" aria-label="Reader theme">
+          <button data-mode="light">Light</button>
+          <button data-mode="dark">Dark</button>
+          <button data-mode="sepia">Sepia</button>
+        </div>
+        <label><input type="checkbox" checked id="cues"> Show speaker cues</label>
+      </div>
+      <p class="hint">Select a sentence to move the highlight. This preview is silent.</p>
+    </section>
+  </div>
+  <ul class="promise"><li>100% offline after setup</li><li>No account</li><li>No telemetry</li><li>Open source</li></ul>
+  <section class="section">
+    <h2>From bookshelf to headphones</h2>
+    <div class="columns">
+      <div>
+        <h3>Scribe for Windows</h3>
+        <p>Cast your characters and preview their voices. Make audio on your CPU or an optional NVIDIA GPU, then send the book over local Wi-Fi.</p>
+        <a href="guides.html#first">Make your first audiobook</a>
+      </div>
+      <div>
+        <h3>Player for Android</h3>
+        <p>Read along in sync on Android 7.0+, including older tablets. Open an EPUB or the original PDF and listen with on-device voices, even without a PC.</p>
+        <a href="guides.html#read">Read on Android</a>
+      </div>
+    </div>
+  </section>
+  <section class="section">
+    <h2>Inside the apps</h2>
+    <div class="columns">
+      <figure><a href="assets/img/scribe-books.png"><img src="assets/img/scribe-books.png" alt="Auloud Scribe Books library with generated covers and workflow sidebar"></a><figcaption>Scribe Books library</figcaption></figure>
+      <figure><a href="assets/img/scribe-cast.png"><img src="assets/img/scribe-cast.png" alt="Auloud Scribe Cast screen showing readable voice names and Play sample buttons"></a><figcaption>Scribe Cast screen in light mode</figcaption></figure>
+      <figure><a href="assets/img/scribe-send.png"><img src="assets/img/scribe-send.png" alt="Auloud Scribe Send to tablet screen with Find tablet, Wi-Fi pairing code, and USB transfer controls"></a><figcaption>Send to tablet over Wi-Fi or USB</figcaption></figure>
+      <figure><a href="assets/img/player-on-air.png"><img src="assets/img/player-on-air.png" alt="Auloud Player On Air tablet reader layout with Pride and Prejudice speaker cues and highlighted sentence"></a><figcaption>Player On Air reader layout study with Pride and Prejudice (public domain)</figcaption></figure>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>Auloud for Windows and Android</span>
+  <a href="guides.html#help">Get help</a>
+  <a href="https://github.com/Zyxavy/Auloud/blob/main/docs/08-Licenses.md">Licenses</a>
+  <a href="https://github.com/Zyxavy/Auloud/issues">Report an issue</a>
+</footer>
+</body>
+</html>
