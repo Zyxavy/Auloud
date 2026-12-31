@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SymbolIcon from "./Symbol.svelte";
   import { onDestroy } from "svelte";
   import { get } from "../lib/api/client.ts";
   import type { Job } from "../lib/api/types.ts";
@@ -63,6 +64,6 @@
 </script>
 
 <button type="button" class="primary" onclick={() => playback === "idle" ? play() : stop()}>
-  {playback === "idle" ? "Play sample" : playback === "preparing" ? "Stop waiting" : "Stop sample"}
+  <SymbolIcon name={playback === "idle" ? "play_arrow" : "stop"} />{playback === "idle" ? "Play sample" : playback === "preparing" ? "Stop waiting" : "Stop sample"}
 </button>
 <p role="status">{note}</p>

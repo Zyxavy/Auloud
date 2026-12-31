@@ -14,18 +14,27 @@
   import Settings from "./screens/Settings.svelte";
   import Voices from "./screens/Voices.svelte";
   import Licenses from "./screens/Licenses.svelte";
+  import SymbolIcon from "./screens/Symbol.svelte";
+  import type { SymbolName } from "./lib/symbols.ts";
 
   type BookView = "Books" | "Cast" | "Render" | "Validate" | "Send";
   const tools = ["Jobs", "Models", "Voices", "Settings"] as const;
   type ToolScreen = (typeof tools)[number];
   type Screen = BookView | ToolScreen | "Wizard" | "Licenses";
 
-  const workflow: readonly { view: Exclude<BookView, "Books">; label: string; headingId: string }[] = [
-    { view: "Cast", label: "Cast", headingId: "cast-heading" },
-    { view: "Render", label: "Make audio", headingId: "render-heading" },
-    { view: "Validate", label: "Check audio", headingId: "validate-heading" },
-    { view: "Send", label: "Send to tablet", headingId: "send-heading" },
+  const workflow: readonly { view: Exclude<BookView, "Books">; label: string; headingId: string; icon: SymbolName }[] = [
+    { view: "Cast", label: "Cast", headingId: "cast-heading", icon: "record_voice" },
+    { view: "Render", label: "Make audio", headingId: "render-heading", icon: "headphones" },
+    { view: "Validate", label: "Check audio", headingId: "validate-heading", icon: "info" },
+    { view: "Send", label: "Send to tablet", headingId: "send-heading", icon: "wifi" },
   ];
+
+  const toolIcons: Record<ToolScreen, SymbolName> = {
+    Jobs: "format_list_bulleted",
+    Models: "folder",
+    Voices: "record_voice",
+    Settings: "settings",
+  };
 
   const isBookView = (name: Screen): name is BookView =>
     name === "Books" || name === "Cast" || name === "Render" || name === "Validate" || name === "Send";
@@ -195,18 +204,18 @@
 <div class="shell" class:with-rail={ready}>
   {#if ready}
     <nav aria-label="Screens">
-      <button type="button" aria-current={screen === "Books" ? "page" : undefined} onclick={() => showBookView("Books")}>Books</button>
+      <button type="button" class="motion-select" aria-current={screen === "Books" ? "page" : undefined} onclick={() => showBookView("Books")}><SymbolIcon name="menu_book" />Books</button>
       {#each workflow as item (item.view)}
         <button
           type="button"
-          class="step-nav"
+          class="step-nav motion-select"
           aria-current={screen === item.view ? "page" : undefined}
           onclick={() => showBookView(item.view, true)}
-        >{item.label}</button>
+        ><SymbolIcon name={item.icon} />{item.label}</button>
       {/each}
       <hr />
       {#each tools as name (name)}
-        <button type="button" aria-current={screen === name ? "page" : undefined} onclick={() => showTool(name)}>{name}</button>
+        <button type="button" class="motion-select" aria-current={screen === name ? "page" : undefined} onclick={() => showTool(name)}><SymbolIcon name={toolIcons[name]} />{name}</button>
       {/each}
     </nav>
   {/if}
@@ -223,19 +232,21 @@
           />
         </div>
       {/if}
-      {#if voicesVisited || screen === "Voices"}<div hidden={screen !== "Voices"}><Voices /></div>{/if}
+      {#if voicesVisited || screen === "Voices"}<div class="view-panel" hidden={screen !== "Voices"}><Voices /></div>{/if}
     {:else if halt}<HaltScreen {halt} onretry={retry} />{/if}
     {#if !ready && screen !== "Settings" && screen !== "Licenses"}
-      <button type="button" onclick={() => (screen = "Settings")}>Settings</button>
+      <button type="button" onclick={() => (screen = "Settings")}><SymbolIcon name="settings" />Settings</button>
     {/if}
     {#if screen === "Settings" || screen === "Licenses"}
-      <div hidden={screen !== "Settings"}>
+      <div class="view-panel" hidden={screen !== "Settings"}>
         <Settings helperOrigin={ready ? origin : null} onsaved={(saved) => (device = saved.device)}
           onwizard={() => (screen = "Wizard")} onlicenses={() => (screen = "Licenses")} />
       </div>
     {/if}
     {#if screen === "Licenses"}
-      <Licenses onback={() => (screen = "Settings")} />
+      <div class="view-panel">
+        <Licenses onback={() => (screen = "Settings")} />
+      </div>
     {/if}
     {#key setupKey}
       <Setup page={ready && (screen === "Wizard" || screen === "Models") ? screen : null}

@@ -4,6 +4,7 @@
   import { loadClip, playBlob } from "../lib/audition.ts";
   import Overrides from "./Overrides.svelte";
   import Report from "./Report.svelte";
+  import SymbolIcon from "./Symbol.svelte";
   import { formatVoiceLabel } from "../lib/logic/voices.ts";
   import { formatSpeakerName, formatSpeakerRole, AUDITION_ENGINE, mergeVoiceOptions, parseSpeed, speakerOptions } from "../lib/logic/cast.ts";
 
@@ -170,7 +171,7 @@
   {#if note}<p role="status">{note}</p>{/if}
   {#if conflict}<button type="button" onclick={load}>Reload their version</button>{/if}
   {#if playing}
-    <p><span class="on-air">On air</span> playing {voiceLabel(playing.voice)} <button type="button" onclick={() => playing?.stop()}>Stop</button></p>
+    <p><span class="on-air">On air</span> playing {voiceLabel(playing.voice)} <button type="button" onclick={() => playing?.stop()}><SymbolIcon name="stop" />Stop</button></p>
   {/if}
 
   {#if !cast}
@@ -204,7 +205,7 @@
           </span>
           <span role="cell">{stat.lines} lines, {stat.minutes} min{stat.low > 0 ? `, ${stat.low} low` : ""}</span>
           <span role="cell">
-            <button type="button" aria-label={`Play sample for ${formatSpeakerName(stat.character)} (${voiceLabel(stat.voice)})`} onclick={() => audition(stat.voice)}>Play sample</button>
+            <button type="button" aria-label={`Play sample for ${formatSpeakerName(stat.character)} (${voiceLabel(stat.voice)})`} onclick={() => audition(stat.voice)}><SymbolIcon name="play_arrow" />Play sample</button>
           </span>
         </div>
       {/each}

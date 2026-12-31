@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SymbolIcon from "./Symbol.svelte";
   import { onDestroy } from "svelte";
   import { authedFetch, parseError } from "../lib/api/client.ts";
   import type { ChapterEntry, JobChaptersResponse, JobChapterStatus } from "../lib/api/types.ts";
@@ -217,6 +218,7 @@
       </div>
       <div class="player-controls">
         <button type="button" onclick={togglePlayPause}>
+          <SymbolIcon name={isPlaying ? "pause" : "play_arrow"} />
           {isPlaying ? "Pause" : "Play"}
         </button>
         <input
@@ -229,7 +231,7 @@
           disabled={duration <= 0}
           oninput={seek}
         />
-        <button type="button" onclick={() => releaseAudio()}>Stop</button>
+        <button type="button" onclick={() => releaseAudio()}><SymbolIcon name="stop" />Stop</button>
       </div>
     </div>
   {/if}
@@ -258,8 +260,10 @@
               {#if loading}
                 Loading…
               {:else if active}
+                <SymbolIcon name={isPlaying ? "pause" : "play_arrow"} />
                 {isPlaying ? "Pause" : "Play"}
               {:else}
+                <SymbolIcon name="play_arrow" />
                 Listen
               {/if}
             </button>

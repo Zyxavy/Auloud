@@ -158,6 +158,7 @@ Nothing below is in a shipped build. Each row is verified from the package itsel
 | Vite 8.4.1 | MIT | Frontend build tool; output is bundled, the tool is not shipped. Added in TS1c. | [x] |
 | TypeScript 6.0.3 (pinned below 7 until svelte-check accepts it) | Apache-2.0 | Compiler, build time only. Added in TS1c. | [x] |
 | Source Serif 4 Semibold 4.005R | OFL-1.1 | TS15 reuses the unmodified Player font and Adobe notice. Both are under `scribe-rs/scribe-app/public/fonts/` and are copied into `dist/fonts/`. | [x] |
+| Material Symbols Outlined | Apache-2.0 | Google, weight 400, grade 0, optical size 24. Desktop reuses twelve Player drawable paths as inline SVG in `src/lib/symbols.ts`. The SVG view boxes preserve the Android coordinate transforms. License in `public/Material-Symbols-LICENSE.txt`. | [x] |
 | Roboto Condensed variable 3.008 | OFL-1.1 | TS15 vendors the unmodified upright [Google Fonts file](https://github.com/google/fonts/tree/main/ofl/robotocondensed) with its OFL notice in `public/fonts/`. Font SHA-256: `dace262afcee68a5276f200d8026c57221735c0118ab5fda8c2c0d3dc409a8d0`. | [x] |
 | Playwright | Apache-2.0 (to confirm) | Dev only (screenshot and flow tests with `invoke` mocked). Not shipped. | [ ] |
 | Node LTS | MIT (to confirm) | Build tool only. Not shipped. | [ ] |

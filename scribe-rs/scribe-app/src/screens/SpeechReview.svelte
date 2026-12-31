@@ -3,6 +3,7 @@
   import { authedFetch, post } from "../lib/api/client.ts";
   import type { SpeechFinding } from "../lib/api/types.ts";
   import { playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
 
   let { base, pending, ondecided }: { base: string; pending: SpeechFinding[]; ondecided: (id: string) => void } = $props();
   const reasons: Record<string, string> = {
@@ -58,9 +59,9 @@
       <p>{row.failure ? "Failure" : "Warning"} &middot; {row.reasons.map((r) => reasons[r] ?? r).join(", ")}</p>
       <p>{row.text}</p>
       {#if playing?.id === row.id}
-        <button onclick={playing.stop}>Stop</button>
+        <button onclick={playing.stop}><SymbolIcon name="stop" />Stop</button>
       {:else}
-        <button disabled={busy} onclick={() => act(row.id, "listen")}>Listen</button>
+        <button disabled={busy} onclick={() => act(row.id, "listen")}><SymbolIcon name="play_arrow" />Listen</button>
       {/if}
       <button disabled={busy} onclick={() => act(row.id, "accept")}>{row.failure ? "Accept silence" : "Accept take"}</button>
       {#if !row.retried}

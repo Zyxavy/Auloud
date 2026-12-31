@@ -4,6 +4,7 @@
   import type { VoicesResponse } from "../lib/api/types.ts";
   import { formatVoiceLabel, formatVoiceMeta, voiceDisplayName } from "../lib/logic/voices.ts";
   import { loadClip, playBlob } from "../lib/audition.ts";
+  import SymbolIcon from "./Symbol.svelte";
 
   let engine = $state("kokoro");
   let listing = $state<VoicesResponse | null>(null);
@@ -85,7 +86,7 @@
   {#if loadError}<p role="alert">{loadError}</p>{/if}
   {#if note}<p role="status">{note}</p>{/if}
   {#if playing}
-    <p><span class="on-air">On air</span> Playing {playing.name} <button type="button" onclick={stop}>Stop</button></p>
+    <p><span class="on-air">On air</span> Playing {playing.name} <button type="button" onclick={stop}><SymbolIcon name="stop" />Stop</button></p>
   {/if}
   {#if listing}
     {#if listing.sample_text}<p>Sample: {listing.sample_text}</p>{/if}
@@ -96,7 +97,7 @@
           {@const label = formatVoiceLabel(voice.name, voice)}
           <li>
             <strong class="cue">{voiceDisplayName(voice.name)}</strong> <span>{formatVoiceMeta(voice.name, voice)}</span>
-            <button type="button" aria-label={`Play ${label}`} onclick={() => audition(voice.name, label)}>Play sample</button>
+            <button type="button" aria-label={`Play ${label}`} onclick={() => audition(voice.name, label)}><SymbolIcon name="play_arrow" />Play sample</button>
           </li>
         {/each}
       </ul>

@@ -8,6 +8,9 @@
   import Render from "./Render.svelte";
   import Send from "./Send.svelte";
   import Validate from "./Validate.svelte";
+  import BookCover from "./BookCover.svelte";
+  import SymbolIcon from "./Symbol.svelte";
+  import type { SymbolName } from "../lib/symbols.ts";
   import type { BooksRefresh, BooksSnapshot } from "../lib/logic/books-refresh.ts";
   import { bookStatus, bookStatusTone, cancellableDraft, draftProgress, stepper } from "../lib/logic/books.ts";
 
@@ -52,6 +55,9 @@
 
   const stepLabels: Record<string, string> = {
     extract: "Read text", draft: "Draft", cast: "Cast", render: "Make audio", validate: "Check audio", transfer: "Send",
+  };
+  const stepIcons: Record<string, SymbolName> = {
+    extract: "menu_book", draft: "format_list_bulleted", cast: "record_voice", render: "headphones", validate: "info", transfer: "wifi",
   };
   const viewTitles: Record<SubView, string> = {
     Cast: "Cast",
@@ -184,12 +190,12 @@
 </script>
 
 <div class="books-shell">
-  <section class="books" aria-labelledby="books-heading" hidden={view !== "Books"}>
+  <section class="books view-panel" aria-labelledby="books-heading" hidden={view !== "Books"}>
     <header class="books-header">
       <h2 id="books-heading" tabindex="-1">Books</h2>
       <div class="header-actions">
-        <button bind:this={addButton} id="add-book" class="primary" type="button" onclick={() => addBook()} aria-disabled={adding}>{adding ? "Adding book…" : "Add book"}</button>
-        <span class="drop-hint">Or drop an EPUB or PDF here</span>
+        <button bind:this={addButton} id="add-book" class="primary" type="button" onclick={() => addBook()} aria-disabled={adding}><SymbolIcon name="add" />{adding ? "Adding book…" : "Add book"}</button>
+        <span class="drop-hint"><SymbolIcon name="folder" />Or drop an EPUB or PDF here</span>
       </div>
     </header>
     {#if loadError}
@@ -208,54 +214,62 @@
             {@const title = book.title || book.id}
             {@const cancelable = cancellableDraft(jobs, book.id)}
             {@const tone = bookStatusTone(book)}
-            <li class:selected={selected === book.id}>
-              <div class="head">
-                <button
-                  type="button"
-                  id={`book-select-${book.id}`}
-                  class="book-select"
-                  aria-pressed={selected === book.id}
-                  onclick={() => requests.select(book.id)}
-                  onkeydown={(event) => moveBookSelection(event, i)}
-                >
-                  <strong>{title}</strong>
-                </button>
-                <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && book.validation_status !== "needs_revalidation" && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
-                {#if progress}<span class="draft-progress">{progress}</span>{/if}
-              </div>
-              <div class="meta">
-                <span>{book.sentences} sentences, {book.chapters} chapters</span>
-                {#if book.bundles > 0}
-                  <span>{book.bundles} {book.bundles === 1 ? "audiobook" : "audiobooks"}</span>
-                {/if}
-                {#if book.cast_edited}<span>cast edited</span>{/if}
-              </div>
-              <div class="actions">
-                {#if selected === book.id}
-                  <button type="button" class="link-action" onclick={() => document.getElementById("detail-heading")?.focus()}>Go to book details</button>
-                {/if}
-                {#if cancelable}
-                  <button type="button" aria-label={`Cancel draft of ${title}`} onclick={() => cancelDraft(cancelable)}>Cancel draft</button>
-                {/if}
-                {#if pendingRemove !== book.id}
-                  <button type="button" id={`remove-${book.id}`} aria-label={`Remove ${title}`} onclick={() => askRemove(book.id)}>Remove</button>
-                {/if}
-              </div>
-              {#if pendingRemove === book.id}
-                <div class="confirmation">
-                  <p id={`remove-note-${book.id}`}>This removes the imported book, its draft, and its audiobooks from this workspace.</p>
-                  <div class="actions">
-                    <button type="button" class="danger" id={`confirm-${book.id}`} aria-label={`Confirm remove of ${title}`} aria-describedby={`remove-note-${book.id}`} onclick={() => removeBook(book.id)}>Confirm remove</button>
-                    <button type="button" aria-label={`Cancel remove of ${title}`} onclick={() => keepBook(book.id)}>Cancel remove</button>
+            <li class="motion-select" class:selected={selected === book.id}>
+              <div class="book-row">
+                <BookCover {title} author={book.author} compact />
+                <div class="book-body">
+                  <div class="head">
+                    <button
+                      type="button"
+                      id={`book-select-${book.id}`}
+                      class="book-select"
+                      aria-pressed={selected === book.id}
+                      onclick={() => requests.select(book.id)}
+                      onkeydown={(event) => moveBookSelection(event, i)}
+                    >
+                      <strong>{title}</strong>
+                    </button>
+                    <span class="chip" class:warn={tone === "warn"} class:ready={book.valid && book.validation_status !== "needs_revalidation" && !book.rendering && tone !== "warn"}>{bookStatus(book)}</span>
+                    {#if progress}<span class="draft-progress">{progress}</span>{/if}
                   </div>
+                  <div class="meta">
+                    <span>{book.sentences} sentences, {book.chapters} chapters</span>
+                    {#if book.bundles > 0}
+                      <span>{book.bundles} {book.bundles === 1 ? "audiobook" : "audiobooks"}</span>
+                    {/if}
+                    {#if book.cast_edited}<span>cast edited</span>{/if}
+                  </div>
+                  <div class="actions">
+                    {#if selected === book.id}
+                      <button type="button" class="link-action" onclick={() => document.getElementById("detail-heading")?.focus()}>Go to book details</button>
+                    {/if}
+                    {#if cancelable}
+                      <button type="button" aria-label={`Cancel draft of ${title}`} onclick={() => cancelDraft(cancelable)}>Cancel draft</button>
+                    {/if}
+                    {#if pendingRemove !== book.id}
+                      <button type="button" id={`remove-${book.id}`} aria-label={`Remove ${title}`} onclick={() => askRemove(book.id)}>Remove</button>
+                    {/if}
+                  </div>
+                  {#if pendingRemove === book.id}
+                    <div class="confirmation">
+                      <p id={`remove-note-${book.id}`}>This removes the imported book, its draft, and its audiobooks from this workspace.</p>
+                      <div class="actions">
+                        <button type="button" class="danger" id={`confirm-${book.id}`} aria-label={`Confirm remove of ${title}`} aria-describedby={`remove-note-${book.id}`} onclick={() => removeBook(book.id)}>Confirm remove</button>
+                        <button type="button" aria-label={`Cancel remove of ${title}`} onclick={() => keepBook(book.id)}>Cancel remove</button>
+                      </div>
+                    </div>
+                  {/if}
                 </div>
-              {/if}
+              </div>
             </li>
           {/each}
         </ul>
         {#if selected}
           <section class="detail" aria-labelledby="detail-heading">
-            <h3 id="detail-heading" tabindex="-1">{detail?.title || selectedBook?.title || "Book details"}</h3>
+            <div class="detail-head">
+              <BookCover title={detail?.title || selectedBook?.title || "Book details"} author={detail?.author ?? selectedBook?.author} />
+              <h3 id="detail-heading" tabindex="-1">{detail?.title || selectedBook?.title || "Book details"}</h3>
+            </div>
             {#if detailNote}
               <div class="recovery">
                 <p role="alert">{detailNote}</p>
@@ -266,17 +280,17 @@
               <ol aria-label="Book steps">
                 {#each stepper(detail, selectedBook?.cast_edited ?? false) as step (step.label)}
                   <li class="step">
-                    <strong>{stepLabels[step.label]}</strong>
+                    <span class="step-title"><SymbolIcon name={stepIcons[step.label] ?? "menu_book"} /><strong>{stepLabels[step.label]}</strong></span>
                     <span class="chip" class:warn={step.status === "failed"} class:ready={step.status === "done"}>{step.status === "done" ? "Done" : step.status === "failed" ? "Failed" : "Pending"}</span>
                     {#if step.note}<span class="step-note">{step.note}</span>{/if}
                   </li>
                 {/each}
               </ol>
               <div class="workflow-links" aria-label="Book workflow actions">
-                <button type="button" onclick={() => onnavigate("Cast")}>Open Cast</button>
-                <button type="button" class="primary" onclick={() => onnavigate("Render")}>Open Make audio</button>
-                <button type="button" onclick={() => onnavigate("Validate")}>Open Check audio</button>
-                <button type="button" onclick={() => onnavigate("Send")}>Open Send to tablet</button>
+                <button type="button" onclick={() => onnavigate("Cast")}><SymbolIcon name="record_voice" />Open Cast</button>
+                <button type="button" class="primary" onclick={() => onnavigate("Render")}><SymbolIcon name="headphones" />Open Make audio</button>
+                <button type="button" onclick={() => onnavigate("Validate")}><SymbolIcon name="info" />Open Check audio</button>
+                <button type="button" onclick={() => onnavigate("Send")}><SymbolIcon name="wifi" />Open Send to tablet</button>
               </div>
             {:else if !detailNote}
               <p role="status">Loading book details…</p>
@@ -284,6 +298,7 @@
           </section>
         {:else}
           <section class="detail selection-prompt" aria-labelledby="choose-book-heading">
+            <SymbolIcon name="menu_book" large />
             <h3 id="choose-book-heading">Select a book</h3>
             <p>Open a book to review its cast, make audio, or send it to your tablet.</p>
           </section>
@@ -291,6 +306,7 @@
       </div>
     {:else if loaded && !loadError}
       <div class="empty">
+        <SymbolIcon name="menu_book" large />
         <h3>No books yet.</h3>
         <p>Use Add book to import an EPUB or PDF and start its draft.</p>
       </div>
@@ -301,13 +317,15 @@
 
   {#if view !== "Books"}
     {#if books.length === 0}
-      <section class="empty" aria-labelledby={viewHeadings[view]}>
+      <section class="empty view-panel" aria-labelledby={viewHeadings[view]}>
+        <SymbolIcon name="menu_book" large />
         <h2 id={viewHeadings[view]} tabindex="-1">{viewTitles[view]}</h2>
         <p>No books yet. Add an EPUB or PDF on the Books screen first.</p>
-        <button id="go-to-books" type="button" class="primary" onclick={() => onnavigate("Books")}>Go to Books</button>
+        <button id="go-to-books" type="button" class="primary" onclick={() => onnavigate("Books")}><SymbolIcon name="menu_book" />Go to Books</button>
       </section>
     {:else if !selected}
-      <section class="selection-prompt" aria-labelledby={viewHeadings[view]}>
+      <section class="selection-prompt view-panel" aria-labelledby={viewHeadings[view]}>
+        <SymbolIcon name="menu_book" large />
         <h2 id={viewHeadings[view]} tabindex="-1">{viewTitles[view]}</h2>
         <p>Select a book to continue to {viewTitles[view]}.</p>
         <ul class="pick-book-list" aria-label="Choose a book">
@@ -345,7 +363,7 @@
   {#if selected && detail}
     {#key selected}
       {#if visited.Cast || view === "Cast"}
-        <div hidden={view !== "Cast"}>
+        <div class="view-panel" hidden={view !== "Cast"}>
           {#if detail.drafted}
             <Cast bookId={selected} />
           {:else}
@@ -357,7 +375,7 @@
         </div>
       {/if}
       {#if visited.Render || view === "Render"}
-        <div hidden={view !== "Render"}>
+        <div class="view-panel" hidden={view !== "Render"}>
           <Render
             bookId={selected}
             {detail}
@@ -369,14 +387,14 @@
         </div>
       {/if}
       {#if visited.Validate || view === "Validate"}
-        <div hidden={view !== "Validate"}>
+        <div class="view-panel" hidden={view !== "Validate"}>
           {#key validationRevision}
             <Validate bookId={selected} {detail} onchecked={() => void requests.refresh()} />
           {/key}
         </div>
       {/if}
       {#if visited.Send || view === "Send"}
-        <div hidden={view !== "Send"}>
+        <div class="view-panel" hidden={view !== "Send"}>
           <Send {detail} {jobs} onreceived={() => void requests.refresh()} bind:address={tabletAddress} />
         </div>
       {/if}
@@ -401,7 +419,40 @@
     align-items: center;
     gap: var(--space);
   }
-  .drop-hint { color: var(--on-surface-variant); font-size: 0.875rem; }
+  .drop-hint {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-xs) var(--space);
+    border: 1px dashed var(--outline);
+    border-radius: var(--control-radius);
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
+  }
+  .book-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-md);
+  }
+  .book-body {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+  .detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-md);
+    margin-block-end: var(--space-md);
+  }
+  .detail-head h3 {
+    flex: 1 1 8rem;
+    min-inline-size: 0;
+    margin: 0;
+  }
+  .step-title {
+    display: inline-flex;
+    align-items: center;
+  }
   .workspace { display: grid; align-items: start; gap: var(--space-lg); }
   ul, ol {
     list-style: none;
@@ -431,7 +482,7 @@
     font: 500 1rem/1.4 var(--body-font);
     text-align: start;
   }
-  .book-select:hover { background: transparent; text-decoration: underline; }
+  button.book-select:not(:disabled):not([aria-disabled="true"]):hover { background: transparent; text-decoration: underline; }
   .head,
   .actions,
   .meta,
