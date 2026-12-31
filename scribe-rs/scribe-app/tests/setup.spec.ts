@@ -11,6 +11,7 @@ test("first run downloads both files, then resumes just the missing file after c
   await download.click();
   await expect(setup.getByRole("progressbar")).toHaveAttribute("max", "353719767");
   await page.clock.fastForward(5500);
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("value", "339612568");
   await setup.getByRole("button", { name: "Cancel download" }).click();
   await page.clock.fastForward(5500);
   await expect(setup).toContainText("Download cancelled");
@@ -40,8 +41,9 @@ test("keyboard setup requires verified voices and imports the first book immedia
   await setup.getByText("Already have the files?").click();
   await expect(setup.getByRole("button", { name: "Sideload kokoro-v1.0.onnx" })).toBeVisible();
   await setup.getByRole("button", { name: "Download voices", exact: true }).press("Enter");
-  await expect(setup.getByRole("progressbar")).toBeVisible();
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("max", "353719767");
   await page.clock.fastForward(5500);
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("value", "339612568");
   await page.clock.fastForward(5500);
   await expect(setup.getByRole("heading", { name: "Play a sample" })).toBeFocused();
   await setup.getByRole("button", { name: "Next" }).press("Enter");
@@ -59,7 +61,7 @@ test("Skip leaves an active wizard download accessible through Models", async ({
   const setup = page.getByRole("region", { name: "First-run setup" });
   await setup.getByRole("button", { name: "Continue" }).click();
   await setup.getByRole("button", { name: "Download voices", exact: true }).click();
-  await expect(setup.getByRole("progressbar")).toBeVisible();
+  await expect(setup.getByRole("progressbar")).toHaveAttribute("max", /\d+/);
   await setup.getByRole("button", { name: "Skip" }).click();
   await expect(page.getByRole("button", { name: "Add book" })).toBeVisible();
   await page.getByRole("button", { name: "Resume setup" }).click();
@@ -100,7 +102,7 @@ test("verified models unlock a sample that plays when its job finishes", async (
   await setup.getByText("Already have the files?").click();
   for (const name of ["kokoro-v1.0.onnx", "voices-v1.0.bin"]) {
     await setup.getByRole("button", { name: `Download ${name}` }).click();
-    await expect(setup.getByRole("progressbar")).toBeVisible();
+    await expect(setup.getByRole("progressbar")).toHaveAttribute("max", /\d+/);
     await page.clock.fastForward(6000);
     await expect(setup.getByRole("progressbar")).toHaveCount(0);
   }
