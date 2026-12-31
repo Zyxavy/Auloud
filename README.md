@@ -10,7 +10,7 @@ Auloud runs locally on your own devices with no account, no cloud TTS, and no te
 
 ![Auloud Scribe desktop app showing the Cast screen with readable voices and audition controls](site/assets/img/scribe-cast.png)
 
-![Auloud Player On Air reader layout showing speaker cues, chapter rail, and active sentence highlight](site/assets/img/player-on-air.png)
+![Auloud Player 2.3.0 running on an Android tablet reading Pride and Prejudice with live word highlighting and playback controls](site/assets/img/player-tablet-live.png)
 
 ## Two apps, one open format
 
